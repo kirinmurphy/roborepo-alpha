@@ -1,11 +1,12 @@
 ---
 id: x6hkisto
-next_action: Review the design and its one open question, then run /plan-promote on this plan to prepare it for implementation
+next_action: Start implementation with /plan-execute; the first task is a failing title-hook test for a marked stage title
 blocked_by: []
 depends_on: []
-related: ["gcfw77cq", "96r9wbj0"]
+related: ["gcfw77cq", "96r9wbj0", "cl5aiypu"]
 reviewed_commit: aa27cdf4ef509509b0bbf35363b95355239feb08
 worktree:
+case_study: skip
 ---
 # Session Titles Show Whether a Plan Step Is Ready or Blocked
 
@@ -29,8 +30,8 @@ user is never asked to approve a rename.
 | --- | --- | --- |
 | Title hook | `globals/packages/plan-suite/hooks-claude.json` runs `roborepo plans session-title --harness claude` (`scripts/cli/plans-session-title.mjs`) | On each prompt, sets the stage title. Replaces the current title only when it starts with a stage prefix; any other title counts as one the user wrote and is left alone |
 | Title text rules | `modules/plan-suite/session-title.mjs` | Formats titles (`sessionTitle`), recognizes stage prefixes (`hasStagePrefix`), caps length at 59 characters |
-| Report command | `roborepo plans report` (`modules/plan-suite/report-lines.mjs`) | Every plan command runs it before its completion report. It returns the `statusLine`, which starts with ✅, 🟡, or ⛔ (`MARKS`) |
-| `session-title` capability | `globals/harnesses/claude/provider.json`, `scripts/harnesses/contract.mjs`, `scripts/harnesses/claude/session-title.mjs` | Declares that Claude can set a title from a hook, and holds the Claude-specific hook input and output shapes |
+| Report command | `roborepo plans report` (`modules/plan-suite/report-lines.mjs`, wired in `scripts/cli/plans-command.mjs`) | Every plan command runs it before its completion report. It returns the `statusLine`, which starts with ✅, 🟡, or ⛔ (the private `MARKS` constant) |
+| `session-title` capability | `scripts/harnesses/contract.mjs`, `globals/harnesses/claude/provider.json`, `scripts/harnesses/claude/session-title.mjs` | Declares that a harness can set a title from a hook, and holds its hook input and output shapes. Claude and OpenCode declare it; Codex does not |
 
 The title is set only when a prompt is submitted, so it never reflects how a run ended.
 
@@ -39,7 +40,8 @@ The title is set only when a prompt is submitted, so it never reflects how a run
 Claude Code runs in two places that matter here: the Claude desktop app, which gives the agent
 session-management tools, and a terminal, which does not. The desktop app's tools include one that
 reads a session's details, its title among them (`get_session`), and one that renames a session
-(`set_session_title`); both accept `self` for the agent's own session.
+(`set_session_title`); both accept `self` for the agent's own session. Both use the same RoboRepo
+provider (`claude`), so the provider cannot tell them apart.
 
 | Route | Renames at report time? |
 | --- | --- |
@@ -53,18 +55,22 @@ avoids that prompt by never renaming such a title.
 ### How CodeRabbit reviews are requested today
 
 `/plan-execute` (at its handoff) and `/plan-review` run `roborepo delivery request-review`
-(`modules/delivery/review-requests.mjs`). It posts `@coderabbitai review` on the pull request once
-per head commit and reports how CodeRabbit answered. The CodeRabbit reviewer provider
-(`modules/delivery/reviewers/coderabbit.mjs`) reads only the pull request's comments and decides:
+(`requestReviews` in `modules/delivery/review-requests.mjs`, from "Pull requests ask their
+automated reviewer for a review without a person typing it", `cl5aiypu`, completed). It posts
+`@coderabbitai review` on the pull request once per head commit and reports how CodeRabbit
+answered. The CodeRabbit reviewer provider (`modules/delivery/reviewers/coderabbit.mjs`) reads only
+the pull request's comments. Its `assess` returns one of four states:
 
-| Function | Result | Meaning |
-| --- | --- | --- |
-| `assess` | `absent` | CodeRabbit never posted its summary comment: it is not installed on this repo |
-| `classifyReply` | `started` | CodeRabbit answered the request with "Action performed": a review is running or ran |
-| `classifyReply` | `rate-limited` | CodeRabbit answered "Review rate limited": no review runs |
-| `classifyReply` | `refused` or `pending` | Any other answer, or none yet: no review is confirmed |
+| `assess` state | Meaning |
+| --- | --- |
+| `absent` | CodeRabbit never posted its summary comment: it is not installed on this repo |
+| `needed` | The current identity has not asked since the head commit |
+| `requested` | The newest such request started a review, or is still inside its 60-second reply wait |
+| `retry` | The newest such request was rate-limited, refused, or got no reply in time |
 
-Only `started` means a CodeRabbit review is actually running or has run for the current code.
+`classifyReply`, exposed on the same provider object, reads the reply to one request: `started`
+("Action performed"), `rate-limited`, `refused`, or `pending` (no reply yet). Only `started` means a
+CodeRabbit review is actually running or has run for the current code.
 
 ## Goals
 
@@ -85,6 +91,8 @@ Only `started` means a CodeRabbit review is actually running or has run for the 
 - Marks in Codex or in Claude Code run in a terminal. Neither lets the agent rename its session; the
   Codex work stays in "Stage Titles for Codex Sessions" (`96r9wbj0`).
 - Marking `Quick Change:` or `/plan sub-task:` sessions. They have no report command or mark.
+- Marking a run that stops before the report command, such as a crash or a refused start (see
+  Decision Log).
 
 ## Proposed design
 
@@ -123,16 +131,18 @@ This module is pure and imports only the lifecycle manifest, which keeps the tit
 every prompt. It stays that way.
 
 - A stage title may start with emoji badges, each followed by a space: the status mark, then any
-  reviewer badges. The private prefix parser behind `hasStagePrefix` and `titleFromPrompt` skips
-  any leading emoji tokens, so it needs no list of reviewer badges and a new reviewer needs no
-  change here. The title hook then still replaces a marked title at the next stage instead of
-  treating it as the user's. A `Session title:` line in a prompt that carries badges yields the
-  title without them, since a new stage has no outcome.
+  reviewer badges. The private prefix parser behind `hasStagePrefix` and `titleFromPrompt`
+  (`stagePrefixOf`) skips any leading emoji tokens, so it needs no list of reviewer badges and a
+  new reviewer needs no change here. The title hook then still replaces a marked title at the next
+  stage instead of treating it as the user's. A `Session title:` line in a prompt that carries
+  badges yields the title without them, since a new stage has no outcome.
 - A new exported function in this module takes a current title, a mark, and a list of badges. It
   returns the title with any old badges removed and the new ones in front, or null when the
   current title has no stage prefix. It lives here because it reuses the private `fitTitle`
   helper, which cuts a description at a word boundary to the 59-character cap; the badges and
-  their spaces count toward that cap.
+  their spaces count toward that cap. The cap is measured with JavaScript string length, as
+  `fitTitle` does today, so 🟡 and 🐇 (two UTF-16 units each) count as two. That over-counts
+  rather than under-counts against the desktop app's limit.
 - The marks move here as an exported constant, and `report-lines.mjs` imports them in place of its
   private `MARKS`. Importing the other way would form a cycle (`report-lines.mjs` imports
   `index.mjs`, which imports `session-title.mjs`) and pull Git and review code into the hook.
@@ -140,12 +150,21 @@ every prompt. It stays that way.
 ### Harness provider
 
 - A new capability, `session-title-rename`, means "the agent can rename its own session during a
-  run." The Claude provider manifest (`globals/harnesses/claude/provider.json`) declares it; no
-  other provider does. `scripts/harnesses/contract.mjs` lists it as a capability with no adapter
-  methods, since the agent performs the rename with its own tool.
+  run." Only the Claude provider manifest (`globals/harnesses/claude/provider.json`) declares it.
+- `scripts/harnesses/contract.mjs` adds it to `HARNESS_CAPABILITIES` and to
+  `CAPABILITY_REQUIRED_METHODS`, which must have an entry for every capability (the manifest check
+  asserts it, and `validateCapabilityAdapters` fails a declared capability without one). The entry
+  is `{ group: "sessionTitle", methods: [] }`: the agent performs the rename with its own tool, so
+  no adapter method is needed, and requiring the `sessionTitle` group means only a harness that can
+  already set a title from a hook can declare it. The provider manifest schema
+  (`scripts/harnesses/provider-manifest.schema.json`) lists it in its capability enum.
+- The capability is a per-provider upper bound, not proof that a tool exists: Claude in a terminal
+  shares the Claude provider but has no rename tool. The agent's own tool list is the last gate; an
+  agent without `get_session` cannot read its title and passes no `--current-title`, so it gets
+  null.
 - `roborepo plans report` gains `--harness <id>` and `--current-title <title>`. It returns a
-  `sessionTitle` field only when the named provider declares `session-title-rename`; otherwise the
-  field is null. Without `--harness`, it behaves as today.
+  `sessionTitle` field only when the named provider declares `session-title-rename` and the current
+  title has a stage prefix; otherwise the field is null. Without `--harness`, it behaves as today.
 
 ### Reviewer badge
 
@@ -156,19 +175,24 @@ pull request only through it.
 - The CodeRabbit reviewer provider gains `badge: "🐇"` and a pure function that is true only when
   `assess` finds a request newer than the head commit and `classifyReply` for that request returns
   `started`. It does not use `assess`'s `requested` state, which also covers a request still
-  waiting for a reply. `absent`, `rate-limited`, `refused`, and `pending` all mean false.
+  waiting for a reply. `absent`, `needed`, `rate-limited`, `refused`, and `pending` all mean false.
 - The delivery module (`modules/delivery/review-requests.mjs`) gains a read-only function that
   takes a checkout path and returns the badges of every reviewer provider whose review is active on
   that checkout's pull request. It finds the pull request with `currentPullRequest`, reads the
   conversation once through the forge provider, as `requestReviews` does, and posts nothing.
-  `modules/plan-suite/sync-base.mjs` already imports delivery code, and delivery imports nothing
-  from the plan suite, so this adds no import cycle.
+  `review-requests.mjs` and what it imports (`operations.mjs`, the forge registry, repository Git
+  helpers, the reviewer providers) import nothing from the plan suite, and
+  `modules/plan-suite/sync-base.mjs` already imports `modules/delivery/operations.mjs`, so this adds
+  no import cycle. (Another delivery file, `merged-change.mjs`, does import the plan suite; the
+  report must not import it.)
 - `roborepo plans report` already finds the plan's linked worktree (`linkedWorktreeNamed` in
   `report-lines.mjs`). When it is computing a `sessionTitle` and that worktree exists, it passes the
   worktree's path, never the directory the report runs in, which is usually the primary checkout.
   `currentPullRequest` refuses unless exactly one open pull request has the pushed head, so a plan
   with no worktree, no open pull request, or a merged one (as at `/plan-close`) gets no badges. A
-  refusal or an unreachable host gives no badges and never fails the report.
+  refusal or an unreachable host gives no badges and never fails the report. The badge lookup runs
+  only when `sessionTitle` is being computed, so reports without `--harness` make no extra host
+  calls.
 
 ### Agent instructions
 
@@ -182,52 +206,69 @@ pull request only through it.
 
 ## Implementation plan
 
-- [ ] Add a failing case to `scripts/test/plan-session-title-check.mjs`: the hook replaces
-      `⛔ /plan-execute: X` with the new stage title, and still leaves `My retry work` alone.
-- [ ] Make `hasStagePrefix` accept a leading status mark; add the marked-title function and its
-      cases from the table above, including the 59-character cut.
-- [ ] Add the `session-title-rename` capability to the contract, the manifest schema
-      (`scripts/harnesses/provider-manifest.schema.json`), and the Claude provider manifest;
-      update `scripts/test/harness-manifest-check.mjs` and its fixture if they enumerate
-      capabilities.
-- [ ] Add the CodeRabbit badge and its review-active check, with cases for `started`,
+- [ ] Add failing cases to `scripts/test/plan-session-title-check.mjs`: the hook replaces
+      `⛔ /plan-execute: X` and `✅ 🐇 /plan-execute: X` with the new stage title, still leaves
+      `My retry work` alone, and a `Session title:` line carrying badges yields the title without
+      them.
+- [ ] Make the prefix parser skip leading emoji tokens; export the marks and add the marked-title
+      function with the cases from the title table above, including the 59-character cut with
+      two-unit emoji. Switch `report-lines.mjs` to the exported marks.
+- [ ] Add the `session-title-rename` capability to `HARNESS_CAPABILITIES`,
+      `CAPABILITY_REQUIRED_METHODS` (`sessionTitle` group, no methods), the manifest schema enum,
+      and the Claude provider manifest. In `scripts/test/harness-manifest-check.mjs`, assert that
+      Claude declares it and Codex and OpenCode do not.
+- [ ] Add the CodeRabbit `badge` and its review-active check, with cases for `started`,
       `rate-limited`, `refused`, no reply, a request older than the head commit, and `absent`;
-      add the read-only badge function to the delivery module with a fake forge host.
+      add the read-only badge function to the delivery module, tested with a fake forge host,
+      including a refusal from `currentPullRequest` returning no badges.
 - [ ] Add `--harness` and `--current-title` to `roborepo plans report`, returning `sessionTitle`
       with the badges of the plan's open pull request, read from the plan's worktree even when
-      the report runs in the primary checkout (a test covers that case);
-      cover declared, undeclared, hand-written, and absent titles in
-      `scripts/test/plan-suite-report-check.mjs`. Update the command's usage line.
-- [ ] Update `completion-report.md` and the rule text in `rules.md`, then regenerate outputs with
-      the repo's generate step.
-- [ ] Try it in the desktop app: run `/plan-write` on a scratch plan and confirm the title gains ✅
-      with no approval prompt. Only the user can see whether the app shows that prompt, so record
-      it under `## Not tested` if an agent runs the rest.
+      the report runs in the primary checkout (a test covers that case). Cover a declaring
+      harness, a non-declaring harness, a hand-written title, an absent title, and no `--harness`
+      (output unchanged) in `scripts/test/plan-suite-report-check.mjs`. Update the command's usage
+      line in `scripts/cli/plans-command.mjs`.
+- [ ] Update `completion-report.md` and the rule text in `rules.md`, regenerate the tracked outputs
+      built from rule fragments, and update the docs under Documentation impact.
+- [ ] Run this plan's own `/plan-execute` handoff report through the worktree's CLI
+      (`node bin/roborepo plans report …` from the worktree) with `--harness claude` and the
+      session's title, after `roborepo delivery request-review` reports a started review, and
+      confirm the returned `sessionTitle` carries 🐇.
 
 ## Validation
 
 - `node scripts/test/plan-session-title-check.mjs` and
   `node scripts/test/plan-suite-report-check.mjs` pass, including the new cases.
 - `node scripts/test/harness-manifest-check.mjs` passes with the new capability.
-- In the Claude desktop app, a finished plan command leaves its session titled with the report's
-  mark, and a session the user renamed keeps its name, with no approval prompt in either case.
-- A `/plan-execute` run whose handoff got "review started" from CodeRabbit ends with
-  `✅ 🐇 /plan-execute: …`; in a repo without CodeRabbit the same run ends with no rabbit.
+- The delivery and CodeRabbit provider tests that cover `requestReviews` pass with the new badge
+  cases.
+- On this plan's own pull request, after CodeRabbit answers a request with "Action performed", the
+  worktree's `plans report --harness claude --current-title "/plan-execute: <title>" --json`
+  returns `sessionTitle` starting `✅ 🐇 ` (or the run's mark); with `--harness codex` it returns
+  null.
+
+## Post-merge checks
+
+- [ ] In the Claude desktop app, run `/plan-write` on a scratch plan, then confirm the session title
+      gains ✅ with no approval prompt; rename a second session by hand, run a plan command in it,
+      and confirm its title is unchanged and no prompt appears. Expected: marked title, user title
+      untouched, no prompt in either. Needs the merge: the `roborepo` CLI runs from the primary
+      checkout and the completion-report instructions install through `roborepo update` from the
+      merged base. Only the user can see whether the app shows an approval prompt.
 
 ## Documentation impact
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/guides/plan/lifecycle/plan-suite.md` | Session titles section: the outcome mark and what each mark means |
+| `docs/user/guides/plan/lifecycle/plan-suite.md` | Session Titles section: the outcome mark, what each mark means, the 🐇 badge, and that only the Claude desktop app marks titles |
 | `docs/user/guides/harnesses/supported-harnesses.md` | Note the new capability and that only the Claude desktop app marks titles |
-| `docs/internal/harness-provider-interface.md` | Add `session-title-rename` to the capability table |
-| `docs/user/reference/plans-portal.md` | Check whether its title description needs the mark; update if so |
+| `docs/internal/harness-provider-interface.md` | Add `session-title-rename` to the capability table (no adapter methods; requires the `sessionTitle` group) |
+| `docs/user/reference/plans-portal.md` | The `roborepo plans report` row: the `--harness` and `--current-title` flags and the `sessionTitle` field |
 
 ## Risks
 
 - The desktop app's own rule for "the user set this title" might count a hook-set title as
-  user-set. Then every rename would prompt. The desktop trial in the implementation plan catches
-  this; if it happens, the plan returns to the user before shipping.
+  user-set. Then every rename would prompt. The post-merge desktop check catches this; if it
+  happens, the plan goes back to the user before it closes.
 - The rabbit is decided only from replies to `@coderabbitai review` requests. A review CodeRabbit
   starts on its own when a commit is pushed, with no request, is not seen. Plan sessions always
   request one through `roborepo delivery request-review`, so this misses only reviews outside that
@@ -235,6 +276,8 @@ pull request only through it.
   is not checked; if it answers otherwise, that commit gets no rabbit.
 - `assess` counts only requests posted by the identity running `roborepo` (RoboRepo's GitHub bot
   account). A request the user posts by hand from their own account gives no rabbit.
+- The badge lookup adds a host read to reports that compute a title. It fails open (no badge) and
+  is skipped without `--harness`, so reports in a terminal or Codex cost nothing extra.
 - An agent that skips the instruction leaves the title unmarked. That is the current behavior, so
   nothing gets worse.
 
@@ -251,10 +294,9 @@ pull request only through it.
 - The 🐇 belongs to the CodeRabbit reviewer provider, and the title parser skips any leading emoji
   rather than a fixed list, so adding a reviewer needs no change to title code. A parser that
   skips only the three marks and 🐇 is as small, but ties title code to one reviewer.
-
-## Open questions
-
-- Should a plan command that marks its title also mark it ⛔ when it stops early without running the
-  report command, such as a crash or a refused start? Recommendation: no. Only the report command
-  decides the mark, which keeps the title and the report in agreement.
-
+- A run that stops before the report command (a crash, a refused start) leaves its title unmarked
+  rather than marking it ⛔. Only the report command decides the mark, which keeps the title and
+  the report in agreement. Settled at promotion on the plan's own recommendation; easy to revisit.
+- The new capability's contract entry is `{ group: "sessionTitle", methods: [] }`. The contract
+  requires an entry for every capability, and tying it to the `sessionTitle` group keeps a harness
+  that cannot set any title from declaring it. Settled at promotion.
