@@ -139,20 +139,14 @@ async function settleAll(promises) {
 // What the required checks are chosen from: the workflows that count (`workflows`: those whose
 // file is on the default branch, plus GitHub's dynamic workflows), the job names read from their
 // pull-request runs (`jobs`, null when none was found), and whether Actions is turned off
-// (`actionsOff`). The folder is read first because only the workflow files still in it count. A
-// repository with Actions off answers the Actions endpoints with 404; that is the same as having
-// no successful run to read job names from, and only the workflow files count then. Any other HTTP
-// error (rate limit, 5xx), from either read, makes the whole read `unavailable`: reading it as "no
-// run" or "no workflows" would drop the required checks, and a `protect` run would then loosen the
-// merge ruleset.
+// (`actionsOff`). The folder is read first because only the workflow files still in it count. The
+// client reads a 404 from the workflow list as Actions turned off, which is the same as having no
+// successful run to read job names from. Any other HTTP error (rate limit, 5xx), from either read,
+// makes the whole read `unavailable`: reading it as "no run" or "no workflows" would drop the
+// required checks, and a `protect` run would then loosen the merge ruleset.
 async function readChecks(client, context, repo, defaultBranch) {
   const workflowFiles = await client.workflowFiles(context, repo, defaultBranch);
-  try {
-    return { ...(await client.pullRequestCheckJobs(context, repo, workflowFiles)), actionsOff: false };
-  } catch (error) {
-    if (error instanceof GitHubError && error.kind === "http" && error.status === 404) return { workflows: workflowFiles, jobs: null, actionsOff: true };
-    throw error;
-  }
+  return client.pullRequestCheckJobs(context, repo, workflowFiles);
 }
 
 const isManaged = (ruleset) => ruleset.source_type === "Repository" && String(ruleset.name).startsWith(MANAGED_PREFIX);

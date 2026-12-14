@@ -203,7 +203,7 @@ test.describe("Branch protection", () => {
     // CI removed from the default branch: the kept checks could never report, so they are dropped.
     await reopen({ rulesets: managed, workflowFiles: [] });
     await expect(state).toHaveText("drifted");
-    await expect(dialog).toContainText("Required CI checks: none. The default branch has no workflows in .github/workflows, so merges are not held for CI.");
+    await expect(dialog).toContainText("Required CI checks: none. The default branch has no workflows in .github/workflows and no dynamic workflow is active, so the RoboRepo policy requires no CI checks.");
 
     const loosened = structuredClone(managed);
     loosened.find((ruleset) => ruleset.name === "roborepo-plans").rules.pop();

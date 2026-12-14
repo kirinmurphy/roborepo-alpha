@@ -136,6 +136,16 @@ async function allPages(context, endpoint, pick = (body) => body) {
   return items;
 }
 
+// The answer of a read, or null when GitHub answered 404.
+async function unlessNotFound(pending) {
+  try {
+    return await pending;
+  } catch (error) {
+    if (error instanceof GitHubError && error.kind === "http" && error.status === 404) return null;
+    throw error;
+  }
+}
+
 // `context` is `{ cwd, timeoutMs }`; `repo` is `owner/name`.
 export const githubClient = {
   host: "github.com",
@@ -226,21 +236,31 @@ export const githubClient = {
   // a check a pull request cannot satisfy. Asking GitHub for `status=success` passes over cancelled
   // and failed runs. Each workflow is asked for its own newest run, so a quiet workflow is never
   // crowded out by a busy one.
+  //
+  // A 404 from the workflow list means Actions is turned off: `actionsOff` is true and only the
+  // workflow files count, since no dynamic workflow runs then. A 404 for one workflow's runs or one
+  // run's jobs (deleted between reads) only means that workflow has no run to read; it never
+  // changes which workflows count. Any other error is thrown.
   async pullRequestCheckJobs(context, repo, workflowFiles) {
     const onDefaultBranch = new Set(workflowFiles);
-    const listed = await allPages(context, `${repoPath(repo)}/actions/workflows`, (body) => body.workflows);
+    const listed = await unlessNotFound(allPages(context, `${repoPath(repo)}/actions/workflows`, (body) => body.workflows));
+    if (listed === null) return { workflows: workflowFiles, jobs: null, actionsOff: true };
     const active = listed.filter((workflow) => workflow.state === "active");
     const dynamic = active.filter((workflow) => String(workflow.path).startsWith("dynamic/"));
     const counted = active.filter((workflow) => onDefaultBranch.has(workflow.path)).concat(dynamic);
     const names = new Set();
     // One request at a time, so a failed read leaves no other `gh` request running.
     for (const workflow of counted) {
-      const runs = await api(context, `${repoPath(repo)}/actions/workflows/${workflow.id}/runs?event=pull_request&status=success&per_page=1`);
-      const run = runs.workflow_runs?.[0];
+      const runs = await unlessNotFound(api(context, `${repoPath(repo)}/actions/workflows/${workflow.id}/runs?event=pull_request&status=success&per_page=1`));
+      const run = runs?.workflow_runs?.[0];
       if (!run) continue;
-      const jobs = await allPages(context, `${repoPath(repo)}/actions/runs/${run.id}/jobs`, (body) => body.jobs);
-      for (const job of jobs) if (job.conclusion === "success") names.add(job.name);
+      const jobs = await unlessNotFound(allPages(context, `${repoPath(repo)}/actions/runs/${run.id}/jobs`, (body) => body.jobs));
+      for (const job of jobs || []) if (job.conclusion === "success") names.add(job.name);
     }
-    return { workflows: [...workflowFiles, ...dynamic.map((workflow) => workflow.path)], jobs: names.size > 0 ? [...names].sort() : null };
+    return {
+      workflows: [...workflowFiles, ...dynamic.map((workflow) => workflow.path)],
+      jobs: names.size > 0 ? [...names].sort() : null,
+      actionsOff: false,
+    };
   },
 };

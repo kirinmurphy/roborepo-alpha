@@ -285,7 +285,7 @@ try {
   start({ failure: "actions-off" });
   result = run(["--check", "--json"]);
   assert.deepEqual([result.json.state, result.json.requiredChecks, result.json.checksSource, result.json.checksReason], ["missing", [], "none", "actions-off"], "Actions off with no managed ruleset has nothing to keep");
-  assert.match(run(["--check"]).stdout, /Required CI checks: none\. GitHub Actions is turned off for this repo, so merges are not held for CI\./);
+  assert.match(run(["--check"]).stdout, /Required CI checks: none\. GitHub Actions is turned off for this repo, so the RoboRepo policy requires no CI checks\./);
 
   // Workflows removed from the default branch drop the checks they produced, even from an existing
   // managed merge ruleset (a repo whose CI moved to a folder GitHub does not run).
@@ -296,7 +296,7 @@ try {
     assert.match(policy(result.json, "main-merge").detail, /rule required_status_checks is not part of the policy/);
     result = run([]);
     assert.equal(result.status, 0, result.stdout);
-    assert.match(result.stdout, /Required CI checks: none\. The default branch has no workflows in \.github\/workflows, so merges are not held for CI\./);
+    assert.match(result.stdout, /Required CI checks: none\. The default branch has no workflows in \.github\/workflows and no dynamic workflow is active, so the RoboRepo policy requires no CI checks\./);
     assert.deepEqual(writes().map((call) => [call.method, call.body.name, call.body.rules.map((rule) => rule.type)]), [["PUT", "roborepo-main-merge", ["pull_request"]]], "the merge ruleset is rewritten without the status rule");
     assert.ok(!gh.calls().some((call) => /\/actions\/(workflows\/\d+\/runs|runs\/)/.test(call.endpoint)), "with no workflow files, no run is read");
   }
@@ -311,6 +311,11 @@ try {
   start({ ...guarded, runs: [], workflows: [codeql], workflowFiles: [] });
   result = run(["--check", "--json"]);
   assert.deepEqual([result.json.state, result.json.checksSource, result.json.checksReason], ["protected", "kept", "no-runs"], "a dynamic workflow alone keeps existing checks when it has no run");
+  // A run deleted between reads (its jobs answer 404) is a run with nothing to read, not Actions
+  // turned off: the dynamic workflow still counts, so its checks are kept rather than dropped.
+  start({ ...guarded, runs: analyze, workflows: [codeql], workflowFiles: [], failure: "jobs-gone" });
+  result = run(["--check", "--json"]);
+  assert.deepEqual([result.json.state, result.json.checksSource, result.json.checksReason], ["protected", "kept", "no-runs"], "a 404 for one run's jobs never drops the workflows that count");
 
   // A workflow GitHub still lists as active but whose file is gone from the default branch adds no
   // check, even with a successful pull-request run.
