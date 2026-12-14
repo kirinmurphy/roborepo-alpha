@@ -249,7 +249,7 @@ async function plansReportCommand(args) {
   // An option given without a value, or followed by another option, is a usage error, never its
   // default. A current title may be empty: a session with no title has none to pass.
   const missingValue = ["command", "outcome", "base", "next", "harness"].some((name) => name in flags && (!flags[name] || flags[name].startsWith("--")))
-    || ("current-title" in flags && typeof flags["current-title"] !== "string");
+    || ("current-title" in flags && (typeof flags["current-title"] !== "string" || flags["current-title"].startsWith("--")));
   const outcome = flags.outcome ?? "done";
   const next = flags.next ?? null;
   const harness = flags.harness ?? null;

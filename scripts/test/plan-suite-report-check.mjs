@@ -261,6 +261,8 @@ try {
   assert.equal(report("back0001", "plan-promote", "--harness", "nope").status, 2, "an unknown harness is a usage error");
   assert.equal(report("back0001", "plan-promote", "--current-title", stageTitle).status, 2, "--current-title without --harness is a usage error");
   assert.equal(report("back0001", "plan-promote", "--harness").status, 2, "--harness with no value is a usage error");
+  assert.equal(roborepo(["plans", "report", "back0001", "--command", "plan-promote", "--harness", "claude", "--current-title", "--json"], { cwd: root }).status, 2,
+    "--current-title followed by another option is a usage error, not a title");
 
   // Badges come from the plan's own worktree, even when the report runs in the primary checkout.
   {
