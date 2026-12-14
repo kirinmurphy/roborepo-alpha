@@ -74,11 +74,16 @@ export function tokenComposition(captures, sessions, latestTs) {
 }
 
 const WEEK_MS = 7 * 86400000;
-const USAGE_KINDS = ["input", "cache_creation", "cache_read", "output"];
+// `unattributed`: growth in a provider's total that none of the other kinds account for.
+const USAGE_KINDS = ["input", "cache_creation", "cache_read", "output", "unattributed"];
 const emptyUsage = () => Object.fromEntries(USAGE_KINDS.map((kind) => [kind, 0]));
-const withTotal = (usage) => ({ ...usage, total: USAGE_KINDS.reduce((sum, kind) => sum + usage[kind], 0) });
+const withTotal = ({ unattributed, ...usage }) => ({
+  ...usage,
+  ...(unattributed ? { unattributed } : {}),
+  total: USAGE_KINDS.reduce((sum, kind) => sum + (kind === "unattributed" ? unattributed : usage[kind]), 0),
+});
 function addUsage(target, usage) {
-  for (const kind of USAGE_KINDS) target[kind] += usage[kind];
+  for (const kind of USAGE_KINDS) target[kind] += usage?.[kind] ?? 0;
 }
 
 function sessionConcentration(sessions) {

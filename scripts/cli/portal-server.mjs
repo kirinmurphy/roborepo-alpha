@@ -3,6 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import crypto from "node:crypto";
 import { repoRoot } from "./paths.mjs";
+import { refreshWorkspaceRoot } from "./roots.mjs";
 import { computePortalSourceHash, computeServerCodeSignature } from "./portal-source-hash.mjs";
 import { runWithWriteActor } from "./write-log.mjs";
 import { send } from "./portal-routes-http.mjs";
@@ -209,6 +210,8 @@ export function startPortalServer(handlers) {
   const mutationToken = crypto.randomBytes(32).toString("base64url");
   const server = http.createServer((req, res) => {
     try {
+      // A workspace move from the CLI only rewrites the pointer on disk; follow it here.
+      refreshWorkspaceRoot();
       route(req, res, handlers, mutationToken);
     } catch (err) {
       send(

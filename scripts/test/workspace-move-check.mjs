@@ -247,6 +247,18 @@ try {
   };
   assert.equal(packagesFolder("..local"), "..local");
   assert.equal(packagesFolder("../outside"), "packages");
+
+  // A long-running process (the portal) follows a move another process wrote to the pointer.
+  const refreshHome = path.join(tmp, "refresh-home");
+  const elsewhere = path.join(tmp, "elsewhere");
+  fs.mkdirSync(path.join(refreshHome, ".roborepo"), { recursive: true });
+  const followed = run(refreshHome, `async (m, roots) => {
+    const before = roots.workspaceRoot;
+    (await import("node:fs")).writeFileSync(${JSON.stringify(path.join(refreshHome, ".roborepo", "workspace-root.json"))}, JSON.stringify({ workspaceRoot: ${JSON.stringify(elsewhere)} }));
+    roots.refreshWorkspaceRoot();
+    return { before, after: roots.workspaceRoot, skills: roots.workspaceSkillsDir };
+  }`);
+  assert.deepEqual(followed, { before: path.join(refreshHome, ".roborepo", "workspace"), after: elsewhere, skills: path.join(elsewhere, "skills") });
   console.log("workspace-move-check: ok");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

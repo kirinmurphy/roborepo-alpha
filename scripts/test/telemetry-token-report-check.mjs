@@ -32,6 +32,7 @@ testStartupMedianExcludesUnmeasuredSessions();
 testMidSessionContextIsNotStartup();
 testEachCaptureSplitsItsDeltaAndCountsItsCalls();
 testSplitOfABoundedDeltaAddsUp();
+testTotalAboveItsKindsKeepsTheRemainder();
 console.log("telemetry token report checks passed");
 
 function testCompositionAndTokensPerToolCall() {
@@ -194,4 +195,15 @@ function testSplitOfABoundedDeltaAddsUp() {
   const [row] = analyzeTelemetry([capture("cut", { input: 100, cache_read: 100, output: 100 }, { counter: "a", delta_tokens: 2 })]).timeline;
   assert.equal(row.delta, 2);
   assert.equal(row.parts.reread + row.parts.new + row.parts.output, 2);
+}
+
+// A provider total above the sum of its kinds keeps the difference as unattributed usage, so the
+// composition agrees with the usage window for the same captures.
+function testTotalAboveItsKindsKeepsTheRemainder() {
+  const row = capture("extra", { input: 40, output: 50 });
+  row.tokens.total = 100;
+  const report = analyzeTelemetry([row]);
+  assert.deepEqual(report.composition.all, { input: 40, cache_creation: 0, cache_read: 0, output: 50, unattributed: 10, total: 100 });
+  assert.equal(report.composition.all.total, report.usage_windows.seven_day);
+  assert.deepEqual(report.timeline[0].parts, { reread: 0, new: 40, output: 50, unattributed: 10 });
 }

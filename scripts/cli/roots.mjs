@@ -111,6 +111,13 @@ export function useWorkspaceRoot(root) {
   setWorkspacePaths(path.resolve(root));
 }
 
+// Re-reads the pointer and repoints this process if another process moved the workspace. A
+// long-running process (the portal server) calls it before each request.
+export function refreshWorkspaceRoot() {
+  const current = envPath("ROBOREPO_WORKSPACE_ROOT") || selectedWorkspaceRoot() || defaultWorkspaceRoot;
+  if (current !== workspaceRoot) setWorkspacePaths(current);
+}
+
 export function requireDevelopmentCheckout(action) {
   if (!packageMode) return;
   const suffix = action ? ` for ${action}` : "";
