@@ -7,6 +7,8 @@
 // Each command is an argv array run without a shell, in order. A command that fails is reported and
 // the next one still runs: a repo lists only commands that are safe to repeat and independent.
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { runGitProcess } from "../repositories/git-exec.mjs";
 import { defaultForge, git, proveMerge, Report, reportLines, resolveTarget, revParse, short } from "./merged-change.mjs";
 import { fetchTrackingRefs } from "./operations.mjs";
@@ -69,7 +71,8 @@ export async function postMerge({ cwd = process.cwd(), branch = null, plan = nul
 // The commands are read from the upstream base commit the merge was proven against, and run only while
 // the primary checkout has the base checked out at that same commit: a local base with unpushed commits
 // could otherwise run something nobody merged. Uncommitted edits to tracked files refuse the run for
-// the same reason; untracked files are not checked.
+// the same reason; untracked files are not checked. The shared Git runner hides edits inside
+// submodules, so a checkout with any submodule (or whose index cannot be read) is refused outright.
 async function runDeclaredCommands({ primary, remote, base, upstreamRef, upstreamTip, onCommandStart }) {
   const declared = await readPostMergeCommands(primary, upstreamTip);
   const { commands } = declared;
@@ -88,6 +91,12 @@ async function runDeclaredCommands({ primary, remote, base, upstreamRef, upstrea
   // out, so its files are that branch's, not the merged base's.
   if ((await git(primary, ["symbolic-ref", "--quiet", "HEAD"])).stdout?.trim() !== `refs/heads/${base}`) {
     return { status: "refused", summary: `not run: the primary checkout ${primary} does not have ${base} checked out, so its files are not the merged ${base}; switch it to ${base}, then rerun`, evidence: { commands } };
+  }
+  // A submodule is a `.gitmodules` file or a gitlink (mode 160000) in the index, which can exist
+  // without that file.
+  const index = await git(primary, ["ls-files", "--stage", "-z"]);
+  if (fs.existsSync(path.join(primary, ".gitmodules")) || !index.ok || index.stdout.split("\0").some((entry) => entry.startsWith("160000 "))) {
+    return { status: "refused", summary: `not run: the primary checkout ${primary} has submodules, or its index could not be read, so uncommitted edits inside them cannot be ruled out; run the commands by hand once it is clean`, evidence: { commands } };
   }
   // Staged and unstaged edits to tracked files, compared with the commit checked out.
   const changed = await git(primary, ["diff", "--name-only", "HEAD"]);

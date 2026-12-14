@@ -256,9 +256,13 @@ try {
     const before = roots.workspaceRoot;
     (await import("node:fs")).writeFileSync(${JSON.stringify(path.join(refreshHome, ".roborepo", "workspace-root.json"))}, JSON.stringify({ workspaceRoot: ${JSON.stringify(elsewhere)} }));
     roots.refreshWorkspaceRoot();
-    return { before, after: roots.workspaceRoot, skills: roots.workspaceSkillsDir };
+    const after = roots.workspaceRoot;
+    // A half-written pointer keeps the root it had rather than falling back to the default.
+    (await import("node:fs")).writeFileSync(${JSON.stringify(path.join(refreshHome, ".roborepo", "workspace-root.json"))}, "");
+    roots.refreshWorkspaceRoot();
+    return { before, after, skills: roots.workspaceSkillsDir, unreadable: roots.workspaceRoot };
   }`);
-  assert.deepEqual(followed, { before: path.join(refreshHome, ".roborepo", "workspace"), after: elsewhere, skills: path.join(elsewhere, "skills") });
+  assert.deepEqual(followed, { before: path.join(refreshHome, ".roborepo", "workspace"), after: elsewhere, skills: path.join(elsewhere, "skills"), unreadable: elsewhere });
   console.log("workspace-move-check: ok");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
