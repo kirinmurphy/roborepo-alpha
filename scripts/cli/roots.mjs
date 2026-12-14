@@ -111,6 +111,24 @@ export function useWorkspaceRoot(root) {
   setWorkspacePaths(path.resolve(root));
 }
 
+// Re-reads the pointer and repoints this process if another process moved the workspace. A
+// long-running process (the portal server) calls it before each request.
+// A pointer that exists but cannot be read or parsed keeps the current root rather than falling back
+// to the default; only a missing pointer means "no choice made".
+export function refreshWorkspaceRoot() {
+  let current = envPath("ROBOREPO_WORKSPACE_ROOT");
+  if (!current) {
+    let data;
+    try {
+      data = JSON.parse(fs.readFileSync(path.join(STATE_ROOT, "workspace-root.json"), "utf8"));
+    } catch (error) {
+      if (error?.code !== "ENOENT") return;
+    }
+    current = data?.workspaceRoot ? path.resolve(data.workspaceRoot) : defaultWorkspaceRoot;
+  }
+  if (current !== workspaceRoot) setWorkspacePaths(current);
+}
+
 export function requireDevelopmentCheckout(action) {
   if (!packageMode) return;
   const suffix = action ? ` for ${action}` : "";

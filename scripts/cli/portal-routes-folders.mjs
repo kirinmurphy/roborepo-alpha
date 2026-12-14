@@ -160,8 +160,12 @@ export const foldersRoutes = defineRoutes([
           send(res, 400, "application/json", JSON.stringify({ error: error.message }));
           return;
         }
-        const result = await openNativeFolderDialog(body?.start);
-        send(res, result.status, "application/json", JSON.stringify(result.body));
+        try {
+          const result = await openNativeFolderDialog(body?.start);
+          send(res, result.status, "application/json", JSON.stringify(result.body));
+        } catch (failure) {
+          send(res, 500, "application/json", JSON.stringify({ error: failure?.message || String(failure) }));
+        }
       });
       return true;
     },

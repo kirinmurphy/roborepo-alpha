@@ -99,6 +99,8 @@ try {
   assert.deepEqual(macFailure, { status: "failed", error: "execution error" }, "on macOS exit 1 is a failure, not a cancel");
   const slow = await runNativeDialog(spec, { ...fakeSpawn({ delayMs: 50 }), timeoutMs: 5 });
   assert.equal(slow.status, "failed");
+  const throwingSpawn = { spawnProcess: () => { throw new Error("spawn EACCES"); } };
+  assert.deepEqual(await runNativeDialog(spec, throwingSpawn), { status: "failed", error: "spawn EACCES" }, "a launch that throws reports its own error");
 
   // The route: a missing start opens at home, one window at a time, unavailable says why.
   const opened = [];

@@ -300,13 +300,37 @@ export function refreshSources(sourceId = null) {
   return targets.map((record) => {
     if (record.type !== "git") return { id: record.id, live: true, changed: false };
     try {
-      const { catalog, changed, previousRevision } = runRefresh(record);
-      pruneGitCache(record.id, [catalog.revision, ...Object.values(readPackageLock().packages).filter((entry) => entry.sourceId === record.id).map((entry) => entry.resolved)]);
+      const { catalog, changed, previousRevision } = runRefresh(record, {
+        commit: (publish) => withPackageLock(() => {
+          refuseChangedSource(record);
+          publish();
+        }),
+      });
+      pruneSourceCache(record, [catalog.revision]);
       return { id: record.id, changed, revision: catalog.revision, previousRevision: previousRevision ?? null, packages: catalog.packages.map((item) => item.packageId) };
     } catch (err) {
       if (sourceId) throw toServiceError(err);
       return { id: record.id, error: err.message, revision: readGitCatalog(record.id)?.revision || null };
     }
+  });
+}
+
+// The fetch runs without the lock, so by the time it ends the source may have been removed and its
+// id given to another repo. Call under the package lock.
+function refuseChangedSource(record) {
+  const current = findSource(record.id, readSourceConfig().sources);
+  if (!current || current.type !== "git" || current.url !== record.url) {
+    throw new PackageServiceError(`package source ${record.id} was removed or changed during the refresh, so nothing was published`, { code: "refused" });
+  }
+}
+
+// Drops cached revisions of `record` that neither `keep` nor an installed package names, unless the
+// source changed meanwhile: its id may now name another repo whose revisions are not ours to judge.
+function pruneSourceCache(record, keep) {
+  withPackageLock(() => {
+    const current = findSource(record.id, readSourceConfig().sources);
+    if (!current || current.type !== "git" || current.url !== record.url) return;
+    pruneGitCache(record.id, [...keep, ...Object.values(readPackageLock().packages).filter((entry) => entry.sourceId === record.id).map((entry) => entry.resolved)]);
   });
 }
 
@@ -895,7 +919,7 @@ export async function updatePackage(reference, { confirmed = false, expectedRevi
     }
   }
   if (previous?.installedPath && previous.installedPath !== written.installedPath) deleteMaterializedCopy(previous.installedPath);
-  pruneGitCache(record.id, [latest, ...Object.values(readPackageLock().packages).filter((r) => r.sourceId === record.id).map((r) => r.resolved)]);
+  pruneSourceCache(record, [latest]);
   return { ...change, changed: true, reapplied };
 }
 

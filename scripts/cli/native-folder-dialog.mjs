@@ -107,6 +107,8 @@ export function runNativeDialog(spec, { spawnProcess = spawn, timeoutMs = DIALOG
     let stdout = "";
     let stderr = "";
     let settled = false;
+    // Declared before the launch so a launch that throws can still finish() without a TDZ error.
+    let timer;
     const finish = (result) => {
       if (settled) return;
       settled = true;
@@ -124,7 +126,7 @@ export function runNativeDialog(spec, { spawnProcess = spawn, timeoutMs = DIALOG
       finish({ status: "failed", error: error.message });
       return;
     }
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       child.kill();
       finish({ status: "failed", error: "The folder window was open too long and was closed." });
     }, timeoutMs);

@@ -133,7 +133,15 @@ async function addLocalSkill(target, flags) {
     resources: [resource],
   };
 
-  // refuseTakenId made sure packageDir did not exist, so on any failure it is all ours to delete.
+  // Claim packageDir with a non-recursive mkdir, which fails if another add of the same id got there
+  // first since refuseTakenId looked. Once claimed, the folder is ours to delete on any failure.
+  try {
+    fs.mkdirSync(path.dirname(packageDir), { recursive: true });
+    fs.mkdirSync(packageDir);
+  } catch (err) {
+    if (err.code === "EEXIST") throw new PackageServiceError(`${id} was just added by another command; choose another name with --id`, { code: "refused" });
+    throw err;
+  }
   let written;
   try {
     ({ written } = scaffoldPackage(workspacePackagesDir, config, [{ path: resource.source, copyFrom: folder }]));
