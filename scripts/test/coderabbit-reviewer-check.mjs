@@ -54,3 +54,15 @@ assert.equal(reviewer.classifyReply(unmarked, "2026-11-27T19:25:50Z"), "pending"
 const fromSomeoneElse = pr(95).comments.map((comment) => ({ ...comment, author: comment.author === "coderabbitai" ? "mallory" : comment.author }));
 assert.equal(reviewer.classifyReply(fromSomeoneElse, "2026-11-27T19:25:50Z"), "pending", "a marker posted by anyone else is ignored");
 console.log("✓ Replies classify as started, rate-limited, refused, or pending.");
+
+// The title badge: CodeRabbit accepted this identity's newest request since the head commit. A
+// request still waiting, rate-limited, or refused, an older one, and no CodeRabbit at all show none.
+assert.equal(reviewer.badge, "🐇");
+assert.equal(reviewer.reviewActive(asPerson, "2026-11-24T00:00:00Z"), true, "a request answered with Action performed");
+assert.equal(reviewer.reviewActive(pr(94).comments, pr(94).headCommittedAt), false, "a rate-limited request");
+assert.equal(reviewer.reviewActive(refusedReply, pr(94).headCommittedAt), false, "a refused request");
+assert.equal(reviewer.reviewActive(unanswered, pr(97).headCommittedAt), false, "a request with no reply yet");
+assert.equal(reviewer.reviewActive(pr(95).comments, pr(95).headCommittedAt), false, "a started review older than the head commit");
+assert.equal(reviewer.reviewActive(pr(84).comments, "2026-11-24T00:00:00Z"), false, "a request someone else posted");
+assert.equal(reviewer.reviewActive([], pr(97).headCommittedAt), false, "CodeRabbit absent");
+console.log("✓ The badge shows only for a review CodeRabbit accepted at the current head.");

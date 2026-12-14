@@ -2,8 +2,8 @@
   "path": ["plans", "report"],
   "kind": "internal",
   "title": "Print a plan report's checked lines",
-  "description": "Print the status line, next-step prompts, and record lines a plan command's closing report copies",
-  "usage": "roborepo plans report <plan> --command <plan-command> [--outcome done|not-done] [--next plan-archive] [--base <branch>] [--json]",
+  "description": "Print the status line, next-step prompts, and record lines a plan command's closing report copies, and with --harness the session title marked with the outcome",
+  "usage": "roborepo plans report <plan> --command <plan-command> [--outcome done|not-done] [--next plan-archive] [--base <branch>] [--harness <id> [--current-title <title>]] [--json]",
   "execution": {
     "adapter": "module",
     "module": "scripts/cli/plans-command.mjs",

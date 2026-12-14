@@ -42,6 +42,23 @@ function outcomeLine(provider, outcome, replyWaitMs) {
   return `${provider.label}: ${lines[outcome]}`;
 }
 
+// The badges of every reviewer whose review is active at the pull request's head commit, for a
+// session title. Read-only: posts nothing and waits for nothing. Any refusal (no single open pull
+// request at the pushed head) or host failure gives no badges, since a badge is never worth failing
+// the caller over.
+export async function reviewBadges(cwd, { providers = PROVIDERS } = {}) {
+  try {
+    const { pr, target } = await currentPullRequest(cwd);
+    const conversation = await pullRequestsOf(target).readConversation(cwd, target.repo, pr.number);
+    const committedAt = headCommittedAt(conversation, target.head);
+    return providers
+      .filter((provider) => provider.badge && provider.reviewActive?.(conversation.comments, committedAt))
+      .map((provider) => provider.badge);
+  } catch {
+    return [];
+  }
+}
+
 // Returns one line per provider that applies; an empty list means no reviewer is installed.
 // The CLI passes no options; tests pass their own providers and short waits.
 export async function requestReviews(cwd, { providers = PROVIDERS, commentWaitMs = 20_000, replyWaitMs = 60_000, pollMs = 2_000 } = {}) {

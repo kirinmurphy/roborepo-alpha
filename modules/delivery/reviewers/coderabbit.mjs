@@ -47,10 +47,21 @@ function classifyReply(comments, requestedAt) {
   return "refused";
 }
 
+// True only when CodeRabbit accepted this identity's newest request since the head commit, so a
+// review is running or ran for the current code. Not `assess`'s `requested` state, which also covers
+// a request still waiting for its reply.
+function reviewActive(comments, headCommittedAt) {
+  const { requestedAt } = assess(comments, headCommittedAt);
+  return Boolean(requestedAt) && classifyReply(comments, requestedAt) === "started";
+}
+
 export const coderabbitReviewer = Object.freeze({
   id: "coderabbit",
   label: "CodeRabbit",
   requestText: REQUEST_TEXT,
+  // Shown in a plan session's title while reviewActive holds.
+  badge: "🐇",
   assess,
   classifyReply,
+  reviewActive,
 });

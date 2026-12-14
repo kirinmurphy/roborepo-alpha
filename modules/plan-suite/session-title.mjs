@@ -36,13 +36,33 @@ export function sessionTitle(kind, description) {
   return fitTitle(prefix, text);
 }
 
-export function hasStagePrefix(title) {
-  return stagePrefixOf(title) !== null;
+// The outcome a plan command's completion report opens with. A stage title carries one in front once
+// the command has reported, so a sidebar of sessions shows which are ready and which need attention.
+export const STATUS_MARKS = Object.freeze({ done: "✅", waiting: "🟡", failed: "⛔" });
+
+// The title with any earlier mark and badges replaced by `mark` and then `badges` (reviewer badges,
+// such as a reviewer provider's), or null when `current` is not a stage title: a title the user
+// wrote is never renamed.
+export function markedSessionTitle(current, mark, badges = []) {
+  const stage = parseStageTitle(current);
+  if (!stage?.description) return null;
+  return fitTitle([mark, ...badges, stage.prefix].join(" "), stage.description);
 }
 
-function stagePrefixOf(title) {
+export function hasStagePrefix(title) {
+  return parseStageTitle(title) !== null;
+}
+
+// Leading emoji tokens, each followed by whitespace: the status mark and any reviewer badges a stage
+// title carries. Any pictograph counts, so a new reviewer's badge needs no change here.
+const LEADING_BADGES = /^(?:[\p{Extended_Pictographic}️‍]+\s+)*/u;
+
+// `{ prefix, description }` for a stage title, ignoring its badges; null for any other title.
+function parseStageTitle(title) {
   if (typeof title !== "string") return null;
-  return STAGE_PREFIXES.find((prefix) => title.startsWith(`${prefix} `)) ?? null;
+  const bare = title.replace(LEADING_BADGES, "");
+  const prefix = STAGE_PREFIXES.find((candidate) => bare.startsWith(`${candidate} `));
+  return prefix ? { prefix, description: collapse(bare.slice(prefix.length)) } : null;
 }
 
 export function titleLine(title) {
@@ -56,10 +76,9 @@ export function titleFromPrompt(prompt) {
   for (const line of prompt.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed.startsWith(`${TITLE_LINE_LABEL} `)) continue;
-    const title = collapse(trimmed.slice(TITLE_LINE_LABEL.length));
-    const prefix = stagePrefixOf(title);
-    const description = prefix ? collapse(title.slice(prefix.length)) : "";
-    return description ? fitTitle(prefix, description) : null;
+    // A copied title's badges are dropped: a stage that is starting has no outcome yet.
+    const stage = parseStageTitle(collapse(trimmed.slice(TITLE_LINE_LABEL.length)));
+    return stage?.description ? fitTitle(stage.prefix, stage.description) : null;
   }
   return null;
 }

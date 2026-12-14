@@ -52,6 +52,17 @@ carries it), and its branch.
 The only addition is the needs-you line under the status line. When the command exits 1 because the
 plan does not resolve, write the ⛔ status line yourself, with the reason and the path of any draft file.
 
+### Marking the session title
+
+When you have a tool that renames your own session (in the Claude desktop app, `set_session_title`
+with `self`), read your session's current title first (`get_session` with `self`), then add
+`--harness <your harness id> --current-title "<that title>"` to the report command. Its JSON then
+carries `sessionTitle`: when it is a string, set your session's title to it, without asking; when it
+is null, leave the title alone. The CLI decides: it marks only a stage title, never one the user
+wrote, and puts a reviewer's badge (🐇 for CodeRabbit) after the mark only while that reviewer's
+review is running or ran on the pull request's current head commit. Without such a tool, or without
+a title to read, run the command as above.
+
 ## Shape
 
 The response output rules' closing report, with these plan columns:

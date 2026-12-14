@@ -80,4 +80,8 @@ description at a word boundary and end it with `…`. Never put a plan id in a t
   a prompt starts the stage. In Codex, print one line the person can paste, `/rename <title>`, once
   each time a plan command starts, and continue without waiting. Print no rename line for
   `Quick Change:`, and none in any other harness.
-- Leave a title the person wrote that carries no stage prefix as it is.
+- Once a plan command reports, its title may start with the report's outcome mark (✅, 🟡, or ⛔)
+  and a reviewer's badge, as in `✅ 🐇 /plan-execute: <plan title>`; the title is still a stage
+  title, and the next stage replaces it. Set it only from `roborepo plans report`'s `sessionTitle`
+  (see the completion report reference).
+- Leave a title the person wrote that carries no stage prefix as it is: never rename it.

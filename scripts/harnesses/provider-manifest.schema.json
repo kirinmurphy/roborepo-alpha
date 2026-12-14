@@ -104,6 +104,7 @@
         "session-launch",
         "session-resume",
         "session-title",
+        "session-title-rename",
         "paired-skill-gate"
       ]
     },

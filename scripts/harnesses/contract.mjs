@@ -17,6 +17,7 @@ export const HARNESS_CAPABILITIES = Object.freeze([
   "session-launch",
   "session-resume",
   "session-title",
+  "session-title-rename",
   "paired-skill-gate",
 ]);
 
@@ -57,6 +58,11 @@ export const CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // { prompt, title } (title null when the session has no custom title); hookOutput({ title })
   // returns the text a hook prints to set that title.
   "session-title": { group: "sessionTitle", methods: ["readHookInput", "hookOutput"] },
+  // The agent can rename its own session during a run, so a plan command's report can put its
+  // outcome mark on the title. The agent renames with its own tool, so no adapter method is needed;
+  // requiring the sessionTitle group keeps a harness that cannot set any title from declaring it.
+  // An upper bound per provider: one provider can serve surfaces where the agent has no such tool.
+  "session-title-rename": { group: "sessionTitle", methods: [] },
   // The harness's side of the plan-suite paired-skill gate, so shared code decides whether to hold
   // a plan-store write without reading one harness's hook or transcript format.
   // readHookInput(text) returns { command, ... } from a pre-tool hook's input (command "" for a

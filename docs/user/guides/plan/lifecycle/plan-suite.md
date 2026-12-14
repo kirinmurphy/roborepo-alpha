@@ -148,6 +148,28 @@ How the title gets set depends on the harness:
 A title you set yourself is never replaced, unless it starts with one of the stage prefixes above.
 A copied Plans page prompt for one plan includes a `Session title:` line with the title to use.
 
+### Outcome marks
+
+In the Claude desktop app, when a plan command finishes its report, the agent puts the report's
+mark at the front of the session's title, so the sidebar shows which sessions are ready and which
+need you:
+
+| Mark | Meaning | Example |
+| --- | --- | --- |
+| ✅ | The command reached its goal; the plan can move to its next stage | `✅ /plan-execute: <plan title>` |
+| 🟡 | The plan waits on your decision, such as an approval | `🟡 /plan-review: <plan title>` |
+| ⛔ | The command did not reach its goal; the report says what blocks it | `⛔ /plan-execute: <plan title>` |
+
+A 🐇 after the mark means CodeRabbit accepted a review request for the plan's pull request at its
+latest commit, so a review is running or ran on the current code: `✅ 🐇 /plan-execute: <plan
+title>`. A rate-limited or refused request, a repo without CodeRabbit, and a plan with no open pull
+request get no 🐇. The next plan command in the session replaces the marked title with its own stage
+title, unmarked, because a stage in progress has no outcome yet.
+
+Only stage titles are marked: a title you wrote is never renamed, so the app never asks you to
+approve a rename. A run that stops before its report keeps its unmarked title. The Claude Code CLI
+and Codex leave titles unmarked, since their agents cannot rename their own session.
+
 ## Enable The Plan Suite
 
 The seven plan commands ship as one package, `plan-suite`, and turn on and off together.

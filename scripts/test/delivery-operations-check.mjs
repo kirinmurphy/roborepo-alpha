@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { readBodyFile, scratchRoots as scratchBodyRoots } from "../cli/guarded-file.mjs";
-import { requestReviews } from "../../modules/delivery/review-requests.mjs";
+import { requestReviews, reviewBadges } from "../../modules/delivery/review-requests.mjs";
 
 // These fixtures use a local bare repository as their remote, which RoboRepo's own Git transfers
 // refuse outside a check.
@@ -193,6 +193,31 @@ try {
       conversation();
       assert.deepEqual(await requestReviews(checkout, { ...fast, providers: [testReviewer] }), ["TestBot: request not completed. Check the pull request"]);
       assert.deepEqual(requestComments().map((call) => call.input), ["@testbot please"]);
+
+      // Title badges: read-only, and only for a review the reviewer accepted at the head commit.
+      conversation();
+      await requestReviews(checkout, fast);
+      fs.writeFileSync(gh.log, "");
+      assert.deepEqual(await reviewBadges(checkout), ["🐇"], "an accepted request at the head shows the badge");
+      assert.deepEqual(requestComments(), [], "reading badges posts nothing");
+      conversation({ reply: "rate-limited" });
+      await requestReviews(checkout, fast);
+      assert.deepEqual(await reviewBadges(checkout), [], "a rate-limited request shows no badge");
+      conversation();
+      assert.deepEqual(await reviewBadges(checkout), [], "no request at the head shows no badge");
+      conversation({ comments: [] });
+      assert.deepEqual(await reviewBadges(checkout), [], "no reviewer installed shows no badge");
+      assert.deepEqual(await reviewBadges(checkout, { providers: [testReviewer] }), [], "a reviewer with no badge adds none");
+      conversation();
+      await requestReviews(checkout, fast);
+      process.env.FAKE_GH_PRS = JSON.stringify([{ ...pr, headRefOid: latest }]);
+      assert.deepEqual(await reviewBadges(checkout), [], "a pull request currentPullRequest refuses shows no badge, without failing");
+      process.env.FAKE_GH_PRS = JSON.stringify([]);
+      assert.deepEqual(await reviewBadges(checkout), [], "no open pull request shows no badge");
+      process.env.FAKE_GH_PRS = JSON.stringify([pr]);
+      conversation({ failView: true });
+      assert.deepEqual(await reviewBadges(checkout), [], "an unreachable host shows no badge");
+      console.log("✓ Review badges show only for an accepted review at the head, and fail open.");
     } finally {
       for (const [key, value] of Object.entries(savedEnv)) {
         if (value === undefined) delete process.env[key];

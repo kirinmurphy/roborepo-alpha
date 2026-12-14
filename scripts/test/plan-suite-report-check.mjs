@@ -6,7 +6,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { buildPlanSnapshot, buildPrompt } from "../../modules/plan-suite/index.mjs";
+import { buildPlanSnapshot, buildPrompt, buildRepositoryPlanSnapshot, selectRepositoryPlan } from "../../modules/plan-suite/index.mjs";
+import { reportLines } from "../../modules/plan-suite/report-lines.mjs";
 import { addRepositorySource } from "../cli/repository-sources.mjs";
 import { createPlanFixture, planDoc } from "./lib/plan-git-fixture.mjs";
 
@@ -37,8 +38,10 @@ try {
   const store = storePath(root);
   const base = git(root, "rev-parse", "HEAD");
   const tips = {};
+  const worktreePaths = {};
   for (const name of ["feat-active", "feat-pending", "feat-await", "feat-findings", "feat-fresh"]) {
     const wt = worktree(root, name);
+    worktreePaths[name] = wt.path;
     tips[name] = commit(wt.path, `Implement ${name}`, { [`src/${name}.txt`]: `${name}\n` });
   }
 
@@ -241,6 +244,47 @@ try {
   }
   assert.deepEqual(reportJson("revf0001", "plan-close").nextSteps.map(({ label }) => label), ["to continue the review", "to fix the open findings in a separate session"],
     "a plan without a fresh approval keeps its review steps");
+
+  // ── Session title: the report's mark on a stage title, for a harness that can rename ────────
+  const stageTitle = "/plan-promote: Back";
+  assert.ok(!("sessionTitle" in reportJson("back0001", "plan-promote")), "without --harness the output is unchanged");
+  assert.equal(reportJson("back0001", "plan-promote", "--harness", "claude", "--current-title", stageTitle).sessionTitle, "⛔ /plan-promote: Back",
+    "a renaming harness gets the stage title with the report's mark");
+  assert.equal(reportJson("back0001", "plan-write", "--harness", "claude", "--current-title", "⛔ /plan-promote: Back").sessionTitle, "✅ /plan-promote: Back",
+    "an earlier mark is replaced");
+  assert.equal(reportJson("reva0001", "plan-review", "--harness", "claude", "--current-title", "/plan-review: Await", "--base", "main").sessionTitle?.slice(0, 2), "🟡",
+    "a review awaiting approval marks 🟡");
+  assert.equal(reportJson("back0001", "plan-promote", "--harness", "codex", "--current-title", stageTitle).sessionTitle, null, "a harness that cannot rename gets null");
+  assert.equal(reportJson("back0001", "plan-promote", "--harness", "claude", "--current-title", "My retry work").sessionTitle, null, "a hand-written title is left alone");
+  assert.equal(reportJson("back0001", "plan-promote", "--harness", "claude").sessionTitle, null, "no current title, no new one");
+  assert.equal(reportJson("back0001", "plan-promote", "--harness", "claude", "--current-title", "").sessionTitle, null, "an empty current title, no new one");
+  assert.equal(report("back0001", "plan-promote", "--harness", "nope").status, 2, "an unknown harness is a usage error");
+  assert.equal(report("back0001", "plan-promote", "--current-title", stageTitle).status, 2, "--current-title without --harness is a usage error");
+  assert.equal(report("back0001", "plan-promote", "--harness").status, 2, "--harness with no value is a usage error");
+
+  // Badges come from the plan's own worktree, even when the report runs in the primary checkout.
+  {
+    const snapshot = buildRepositoryPlanSnapshot({ cwd: root });
+    const record = selectRepositoryPlan(snapshot, "revf0001", { cwd: root });
+    const asked = [];
+    const reviewBadges = async (cwd) => {
+      asked.push(cwd);
+      return ["🐇"];
+    };
+    const lines = (session) => reportLines({ primary: root, snapshot, record, command: "plan-review", session, reviewBadges });
+    const marked = await lines({ renames: true, currentTitle: "/plan-review: Findings" });
+    assert.equal(marked.sessionTitle, "⛔ 🐇 /plan-review: Findings", "a reviewer badge follows the mark");
+    assert.deepEqual(asked, [fs.realpathSync(worktreePaths["feat-findings"])], "badges are read once, from the plan's worktree, not the primary checkout");
+    asked.length = 0;
+    assert.equal((await lines({ renames: false, currentTitle: "/plan-review: Findings" })).sessionTitle, null);
+    assert.equal((await lines({ renames: true, currentTitle: "Mine" })).sessionTitle, null);
+    assert.deepEqual(asked, [], "no badge lookup when no title will be set");
+    assert.ok(!("sessionTitle" in await lines(null)), "no session, no field");
+    const ready = selectRepositoryPlan(snapshot, "redy0001", { cwd: root });
+    const noWorktree = await reportLines({ primary: root, snapshot, record: ready, command: "plan-promote", session: { renames: true, currentTitle: "/plan-promote: Ready one" }, reviewBadges });
+    assert.equal(noWorktree.sessionTitle, "✅ /plan-promote: Ready one", "a plan with no worktree gets no badges");
+    assert.deepEqual(asked, [], "and no lookup");
+  }
 
   // ── Help and the usage error list the same options ──────────────────────────────────────────
   const help = roborepo(["plans", "report", "--help"], { cwd: root });
