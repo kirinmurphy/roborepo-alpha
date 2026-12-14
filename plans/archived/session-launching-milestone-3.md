@@ -1,6 +1,6 @@
 ---
 id: plan-session-launching-milestone-3
-next_action: Define the platform adapter contract from the completed macOS implementation and establish the Linux support matrix
+next_action:
 blocked_by: []
 depends_on: []
 related: ["plan-session-launching-milestone-1", "plan-session-launching-milestone-2"]
@@ -460,3 +460,7 @@ owns shared Windows provisioning, isolation, compatibility reporting, and CI art
 adds session-specific platform scenarios to that environment; it does not create another general
 Windows runner. Native Windows/WSL path and executable boundaries still require separate observed
 acceptance. Current provider launch declarations are stubs, not platform implementations.
+
+## Archived
+
+2026-12-14: Superseded by "Start and Track Agent Sessions Through T3 Code, Cloudroom or RoboRepo's Own Tools" (0ji5jg0). Its adapters ported milestone 1 and 2's session model, which is replaced. Linux, Windows and WSL support for the native orchestrator is a non-goal of the new plan and will get its own plan, starting from this one's platform analysis.
