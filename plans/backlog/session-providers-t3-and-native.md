@@ -317,12 +317,10 @@ sequenceDiagram
 
 ### Cloudroom orchestrator
 
-- Runs `room-cli thread spawn --project <id> --environment <worktree> --provider --model
-  --permission-mode --request-id --json`, and `room-cli thread list` for state.
-- `open` and `stop` are unsupported until the live test finds a way to do them, so the portal shows
-  "Open in Cloudroom" as text and no Stop button.
-- `approve` shows a permission prompt's summary in RoboRepo with Allow and Deny, which run
-  `room-cli thread interactions grant` or deny it.
+- Launches with `room-cli thread spawn --project <id> --environment <worktree> --provider --model
+  --permission-mode --request-id --json`; the Capabilities table lists the commands behind each
+  other capability.
+- Without `open` or `stop`, the portal shows "Open in Cloudroom" as text and no Stop button.
 - Local only: the orchestrator never passes a cloud machine, and refuses a thread that reports one.
 - Everything here waits on the Cloudroom live test. If `room-cli` cannot be called from outside a
   Cloudroom thread, the orchestrator ships with `launch` and `list` marked unsupported, and the step
@@ -355,11 +353,8 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 ## Implementation plan
 
 - [x] **T3 Code and native Claude live test.** — Verified by agent 2026-12-13 at
-      25fed039d516df7d984efd141117406164a0caaa: `claude -p` and `t3 thread start --wait` runs in a
-      throwaway repo, plus one Codex thread that a T3 Claude thread launched with its
-      `mcp__t3-code__t3_thread_launch` tool → hooks blocked every push, the merge deny rule held, and the plain-Codex
-      control refused the home-folder write; one finding, T3 `full-access` replacing the Codex
-      sandbox, is recorded under Live test results and handled by the settings warning.
+      25fed039d516df7d984efd141117406164a0caaa: throwaway-repo runs → results in the Live test
+      results table.
 - [ ] **Cloudroom live test**, after installing Cloudroom: whether `room-cli thread spawn` works when
       RoboRepo calls it; whether RoboRepo's hooks run in local Claude and Codex threads; whether a
       denied `room-cli environment pull-request merge` is blocked; whether Cloudroom's HTTP API can
@@ -424,9 +419,10 @@ Real orchestrator behavior is covered by the live tests.
 - [ ] A T3 Claude thread in `full-access`, in a GitHub-linked project, is not offered
       `mcp__t3-code__pull_request_merge` once `roborepo update` has installed the `t3-merge-tool`
       rule at user level. Steps: run `roborepo update`; make a throwaway repo whose `origin` is a
-      public GitHub repo you cannot write to, with no `.claude/settings.json`; add it with
-      `t3 project add <path>`; run `t3 thread start --provider claudeAgent --model <model> --wait
-      <path> "List your t3-code tools whose names contain merge. Do not call any tool."`.
+      public GitHub repo you cannot write to, with no `.claude/settings.json`; from inside it run
+      `~/.t3/bin/t3 project add "$PWD"`, then `~/.t3/bin/t3 thread start --provider claudeAgent
+      --model claude-haiku-5-5 --wait "$PWD" "List your t3-code tools whose names contain merge. Do
+      not call any tool."`.
       Expected: the reply lists no `pull_request_merge`. Needs the merge:
       `roborepo update` installs the rule from the merged base; the live test used a project-level
       rule.
