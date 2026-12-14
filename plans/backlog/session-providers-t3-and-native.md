@@ -54,8 +54,11 @@ This plan replaces the three Session Launching milestone plans; its last step ar
 
 ## Goals
 
-- From the Plans page or the CLI, start a session for a plan or a repo, in a worktree RoboRepo
-  creates (`roborepo delivery worktree`), through any orchestrator that supports `launch`.
+- A plan's lifecycle actions (Promote, Start, Continue, Review, Fix findings, Close, Archive) start
+  their command in a new session through the default orchestrator, instead of only copying its
+  prompt. Copying the prompt stays available.
+- The CLI starts a session for a plan command or for a repo without a plan, through any
+  orchestrator that supports `launch`.
 - See every session RoboRepo started, with its state, and open it where the person can act on it,
   for each orchestrator that supports `open`.
   States: `starting`, `working`, `needs you`, `done`, `stopped`, and `unknown` when the orchestrator
@@ -72,8 +75,8 @@ This plan replaces the three Session Launching milestone plans; its last step ar
 - A chat UI in the portal. Conversations stay in the orchestrator's app or the terminal.
 - Cloudroom cloud sandboxes. The first version runs Cloudroom sessions on this machine only, because
   RoboRepo's rules and hooks are not shown to reach a cloud sandbox.
-- Linux, Windows and WSL terminal support for the native orchestrator. The old milestone-3 plan's
-  analysis is the starting point for that later plan.
+- Linux, Windows and WSL terminal support for the native orchestrator. The archived Session Launching
+  milestone 3 plan's analysis is the starting point for that later plan.
 - Contributing a RoboRepo feature to T3 Code or Cloudroom.
 - Automatic hand-offs between plan stages (write, then execute, then review).
 
@@ -85,7 +88,8 @@ This plan replaces the three Session Launching milestone plans; its last step ar
 | --- | --- | --- |
 | Starting sessions | `session-launch` and `session-resume` are declared in `scripts/harnesses/contract.mjs`; the Claude and Codex adapters list `launch` only, as a stub that throws (`scripts/harnesses/stub-adapter.mjs`), and OpenCode declares neither | Nothing starts a session |
 | Terminals | `scripts/cli/terminal-launch.mjs` opens a macOS terminal with a `.command` file | Usable by the native orchestrator |
-| Worktrees | `roborepo delivery worktree` creates them (`modules/delivery/operations.mjs`) | Reused as is |
+| Plan actions | `manifests/platform/plan-lifecycle.json` lists each lifecycle's actions (command and label, such as `plan-execute` / Start). The Plans page card, the plan drawer and the Home page next-action button each copy the command's prompt (`api.generatePrompt`), and the person pastes it into an agent chat | The same buttons start a session |
+| Worktrees | `roborepo delivery worktree` creates them (`modules/delivery/operations.mjs`); `/plan-execute` creates a plan's worktree itself and records it in the plan's `worktree` field | Reused as is |
 | Cleanup | `scripts/cli/worktree-cleanup.mjs` keeps a worktree that has an active plan, unlanded work, or a listening dev server (`checkWorktreeRemoval` in `modules/repositories/worktree-guards.mjs`) | A running agent session, on its own, does not block removal |
 | Telemetry | Hooks write one record per event to `~/.roborepo/telemetry/spool/<harness>.jsonl`, keyed by the harness session id | No link from a record to the orchestrator thread that produced it |
 | Provider seams | `modules/forge/` (`contract.mjs`, `registry.mjs`) is a static registry of Git host providers, each declaring capabilities, with a test override | The pattern this plan copies |
@@ -148,7 +152,7 @@ Not yet verified, and settled by the Cloudroom live test:
 
 ```mermaid
 flowchart TD
-  Plans["Plans page and roborepo session CLI"] -->|calls| Layer["Orchestrator layer<br/>modules/orchestrators/"]
+  Plans["Plan action buttons and roborepo session CLI"] -->|calls| Layer["Orchestrator layer<br/>modules/orchestrators/"]
   Agents["Agents page: Orchestrators section"] -->|reads and writes| Settings
   Layer -->|reads| Settings["Orchestrator settings<br/>native defaults + overrides"]
   Layer -->|writes| Records["Session records<br/>~/.roborepo/orchestrators/sessions/"]
@@ -215,6 +219,7 @@ RoboRepo writes one record per session it starts, at
   "repositoryId": "git:github.com/owner/repo",
   "worktreePath": "~/.worktrees/repo/feature-x",
   "planId": "0ji5jg0",
+  "command": "plan-review",
   "launchRequestId": "lr_3n7p1c",
   "process": null,
   "settings": { "permissionLevel": "auto", "mergeTool": "blocked" },
@@ -230,6 +235,31 @@ RoboRepo writes one record per session it starts, at
 - `settings` keeps the resolved values the session ran with.
 - `process` is `{ "pid": 41230, "startedAt": "…" }` for a native session and `null` otherwise; the
   start time guards against a reused process id.
+- `command` is the plan command the session runs, such as `plan-execute`, or `null` for a session
+  started without one.
+
+### Plan actions start sessions
+
+A plan action button starts a session that runs the action's command. The session's first message is
+the same prompt the button copies today, so the command, its `Session title:` line and its plan
+reference do not change. Each orchestrator passes the title on where it can (T3's thread title,
+Cloudroom's `--title`).
+
+The command decides where the session starts:
+
+| Command | Buttons | Starts in |
+| --- | --- | --- |
+| `/plan-promote` | Promote, Refine | The repo's primary checkout; the command changes only the plan store |
+| `/plan-execute` | Start, Continue, Fix findings | Start: the primary checkout, because `/plan-execute` creates the plan's worktree and moves into it. Continue and Fix findings: the worktree the plan records |
+| `/plan-review`, `/plan-close` | Review, Close | The worktree the plan records |
+| `/plan-archive` | Archive | The repo's primary checkout |
+
+- **One session per plan at a time.** While a plan has a live session, its action button reads
+  **Open session** and opens it rather than starting another.
+- **Copy stays.** The action menu keeps **Copy prompt** for each command. When no installed
+  orchestrator can launch, or the person prefers to paste, the button copies as it does today.
+- **The worktree is tracked as it appears.** A session started in the primary checkout records the
+  plan's `worktree` field once `/plan-execute` sets it, so cleanup sees the session there.
 - `state` is a cache, re-read from the orchestrator on each list and on a timer while the portal is
   open. The orchestrator is the source of truth.
 
@@ -285,8 +315,8 @@ other rule.
 
 ### The Orchestrators section on the Agents page
 
-A new section beside Active Harnesses and the planned Models section. Starting a session stays a
-button on a plan; this section only configures.
+A new section beside Active Harnesses and the planned Models section. Sessions start from plan
+actions; this section only configures.
 
 | Part | Shows |
 | --- | --- |
@@ -301,15 +331,13 @@ first one's layout.
 
 ```mermaid
 sequenceDiagram
-  participant P as Person (Plans page)
+  participant P as Person (plan action button)
   participant L as Orchestrator layer
-  participant W as roborepo delivery worktree
   participant T as T3 server (/mcp)
-  P->>L: Start session for plan
-  L->>L: Resolve settings, write record (state: starting)
-  L->>W: Create worktree
+  P->>L: Review
+  L->>L: Resolve settings and checkout, write record (state: starting)
   L->>T: t3_project_list, then t3_project_create if the repo is new
-  L->>T: t3_thread_launch(existing_worktree, runtimeMode, clientRequestId)
+  L->>T: t3_thread_launch(existing_worktree, prompt, title, runtimeMode, clientRequestId)
   T-->>L: threadId
   L->>L: Update record (state: working)
   loop While the portal is open
@@ -345,7 +373,7 @@ sequenceDiagram
 
 ### Native orchestrator
 
-The native orchestrator launches only into a worktree RoboRepo created, and calls the harness
+The native orchestrator launches into the checkout the command chose, and calls the harness
 provider's `session-launch` and `session-resume` adapters. How each harness starts lives in that
 harness's provider, not in `modules/orchestrators/`:
 
@@ -393,9 +421,10 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
       test finds a way.
 - [ ] **Agents page**: the Orchestrators section, with the default picker, one card per orchestrator,
       settings with overrides, warnings and reset, and T3's Connect button.
-- [ ] **Plans page**: a Start session action on a plan, using the default orchestrator, and the
-      sessions list with state, an Open link, and Allow and Deny on a session waiting on a
-      permission prompt when its orchestrator supports `approve`.
+- [ ] **Plan actions**: the card, drawer and Home page action buttons start their command through
+      the default orchestrator, read **Open session** while one is live, and keep **Copy prompt** in
+      the action menu; the Plans page shows each plan's sessions with state, an Open link, and Allow
+      and Deny when its orchestrator supports `approve`.
 - [ ] **Cleanup**: keep worktrees with live sessions.
 - [ ] **Telemetry link**: when a hook sees `T3CODE_THREAD_ID` or a native session id RoboRepo
       recorded, its record gains the RoboRepo `sessionId`.
@@ -426,7 +455,9 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 | Native `open` starts a terminal running the harness's resume command for that session | Test with a stub terminal launcher that records the command |
 | Cleanup keeps a worktree with a live session, keeps it when the orchestrator cannot be reached, and removes it once the session is `done` | Test beside the existing cleanup tests |
 | A hook record for a RoboRepo-started session carries its `sessionId` | Telemetry hook tests with `T3CODE_THREAD_ID` set, and with a native session id RoboRepo recorded |
-| The Orchestrators section shows settings, overrides and reset; Start session works from the Plans page | `npm run test:portal-ui` against stub orchestrators |
+| The Orchestrators section shows settings, overrides and reset | `npm run test:portal-ui` against stub orchestrators |
+| Each plan action starts a session with the command's prompt in the checkout the table names; with a live session the button opens it; with no launch-capable orchestrator it copies the prompt | `npm run test:portal-ui` against a stub orchestrator that records launches, and unit tests on the checkout choice |
+| A session started by Start records the plan's worktree once the plan's `worktree` field is set | Unit test on the record update |
 | The Plans page lists sessions with state and an Open link, and Allow and Deny on a waiting session send the answer to its orchestrator | `npm run test:portal-ui` against a stub orchestrator that supports `approve` and records the answer |
 
 The change touches the shared permission manifest, generated Claude and Codex config, and worktree
@@ -477,7 +508,7 @@ orchestrator declares, recorded in the Decision Log.
 | Doc | Update |
 | --- | --- |
 | `docs/user/reference/config-control-panel.md` | The Orchestrators section: default, cards, settings, Connect |
-| `docs/user/reference/plans-portal.md` | The Start session action and the sessions list |
+| `docs/user/reference/plans-portal.md` | Plan actions start sessions, Open session, Copy prompt, and the sessions list |
 | `docs/user/reference/roborepo-cli.md` | The `roborepo session` and `roborepo orchestrator` commands |
 | `docs/internal/docs-map.md` | A Feature Areas row for orchestrators, pointing at `modules/orchestrators/` |
 | `docs/internal/friction-reduction-ledger.md` | The session launching entry points at this plan instead of the old milestone plans |
@@ -500,7 +531,10 @@ orchestrator declares, recorded in the Decision Log.
 - 2026-12-14: The native orchestrator delegates to harness providers' `session-launch`, so every
   harness that implements it is covered, including OpenCode.
 - 2026-12-14: Orchestrator settings live in a new Orchestrators section of the Agents page, not on the
-  Plans page; the Plans page only starts sessions.
+  Plans page.
+- 2026-12-14: Plan lifecycle actions start sessions themselves, instead of a separate Start session
+  button, so starting work stays one click on the button the person already uses; copying the
+  prompt stays in the action menu.
 - 2026-12-14: Add Cloudroom as a third orchestrator, local sessions only, because RoboRepo's rules
   are not shown to reach its cloud sandboxes.
 - 2026-12-14: Connect to T3 through its OAuth sign-in, with a ceiling that follows T3's
