@@ -239,8 +239,9 @@ export const githubClient = {
   //
   // A 404 from the workflow list means Actions is turned off: `actionsOff` is true and only the
   // workflow files count, since no dynamic workflow runs then. A 404 for one workflow's runs or one
-  // run's jobs (deleted between reads) only means that workflow has no run to read; it never
-  // changes which workflows count. Any other error is thrown.
+  // run's jobs (deleted between reads) leaves the names incomplete: `jobs` is then null, so the
+  // caller keeps the checks it already requires rather than drop that workflow's checks on a partial
+  // list. It never changes which workflows count. Any other error is thrown.
   async pullRequestCheckJobs(context, repo, workflowFiles) {
     const onDefaultBranch = new Set(workflowFiles);
     const listed = await unlessNotFound(allPages(context, `${repoPath(repo)}/actions/workflows`, (body) => body.workflows));
@@ -249,17 +250,20 @@ export const githubClient = {
     const dynamic = active.filter((workflow) => String(workflow.path).startsWith("dynamic/"));
     const counted = active.filter((workflow) => onDefaultBranch.has(workflow.path)).concat(dynamic);
     const names = new Set();
+    let incomplete = false;
     // One request at a time, so a failed read leaves no other `gh` request running.
     for (const workflow of counted) {
       const runs = await unlessNotFound(api(context, `${repoPath(repo)}/actions/workflows/${workflow.id}/runs?event=pull_request&status=success&per_page=1`));
-      const run = runs?.workflow_runs?.[0];
+      if (runs === null) { incomplete = true; continue; }
+      const run = runs.workflow_runs?.[0];
       if (!run) continue;
       const jobs = await unlessNotFound(allPages(context, `${repoPath(repo)}/actions/runs/${run.id}/jobs`, (body) => body.jobs));
-      for (const job of jobs || []) if (job.conclusion === "success") names.add(job.name);
+      if (jobs === null) { incomplete = true; continue; }
+      for (const job of jobs) if (job.conclusion === "success") names.add(job.name);
     }
     return {
       workflows: [...workflowFiles, ...dynamic.map((workflow) => workflow.path)],
-      jobs: names.size > 0 ? [...names].sort() : null,
+      jobs: names.size > 0 && !incomplete ? [...names].sort() : null,
       actionsOff: false,
     };
   },

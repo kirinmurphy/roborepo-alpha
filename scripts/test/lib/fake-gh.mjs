@@ -7,7 +7,6 @@
 //             | "actions-off" (runs endpoint answers 404) | "runs-error" (runs endpoint answers 502)
 //             | "workflows-rate-limited" (the workflow folder read answers 403 for a rate limit)
 //             | "workflows-error" (the workflow folder read answers 502)
-//             | "jobs-gone" (a run's jobs answer 404, as for a run deleted between reads)
 //             | "classic-refused" (classic protection answers 403 with the upgrade message)
 //             | "classic-rate-limited" (classic protection answers 403 for a rate limit)
 //             | "user-unauthorized" (calls as the user, without GH_CONFIG_DIR, answer 401)
@@ -35,6 +34,7 @@
 //             `event` (default "pull_request") and `workflow` (workflow id, default 1)
 //   workflows optional [{ id, state, path }]; by default every workflow a run names, all "active";
 //             `path` defaults to ".github/workflows/<id>.yml"
+//   goneRuns  optional run ids whose jobs answer 404, as for a run deleted between reads
 //   workflowFiles  optional repo paths in the default branch's `.github/workflows/` folder, served by
 //             the contents endpoint (default: every workflow's path). A path in a subfolder lists as
 //             that folder; an empty list answers 404, as GitHub does for a missing folder
@@ -291,7 +291,7 @@ if (workflowRuns) {
   reply({ workflow_runs: runs.slice(0, Number(params.get("per_page") || 30)).map((run) => ({ id: run.id, conclusion: run.conclusion, status: "completed", event: run.event || "pull_request", workflow_id: workflowOf(run) })) });
 }
 const jobs = route.match(/^actions\\/runs\\/(\\d+)\\/jobs$/);
-if (jobs && state.failure === "jobs-gone") httpError(404, "Not Found");
+if (jobs && (state.goneRuns || []).includes(Number(jobs[1]))) httpError(404, "Not Found");
 if (jobs) reply({ jobs: paged((state.runs.find((run) => run.id === Number(jobs[1])) || { jobs: [] }).jobs) });
 
 httpError(404, "Not Found");

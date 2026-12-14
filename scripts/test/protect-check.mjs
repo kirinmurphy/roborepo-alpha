@@ -313,9 +313,16 @@ try {
   assert.deepEqual([result.json.state, result.json.checksSource, result.json.checksReason], ["protected", "kept", "no-runs"], "a dynamic workflow alone keeps existing checks when it has no run");
   // A run deleted between reads (its jobs answer 404) is a run with nothing to read, not Actions
   // turned off: the dynamic workflow still counts, so its checks are kept rather than dropped.
-  start({ ...guarded, runs: analyze, workflows: [codeql], workflowFiles: [], failure: "jobs-gone" });
+  start({ ...guarded, runs: analyze, workflows: [codeql], workflowFiles: [], goneRuns: [730] });
   result = run(["--check", "--json"]);
   assert.deepEqual([result.json.state, result.json.checksSource, result.json.checksReason], ["protected", "kept", "no-runs"], "a 404 for one run's jobs never drops the workflows that count");
+  // The same with another workflow that passes: a partial list would drop the deleted run's checks,
+  // so the existing checks are kept and nothing is written.
+  start({ ...guarded, runs: [...analyze, { id: 731, conclusion: "success", workflow: 1, jobs: [{ name: "build", conclusion: "success" }] }], workflows: [{ id: 1, state: "active" }, codeql], goneRuns: [730] });
+  result = run(["--check", "--json"]);
+  assert.deepEqual([result.json.state, result.json.checksSource, result.json.requiredChecks], ["protected", "kept", CHECKS], "an incomplete read keeps the existing checks rather than a partial list");
+  assert.equal(run([]).status, 0);
+  assert.deepEqual(writes(), [], "an incomplete read writes nothing");
 
   // A workflow GitHub still lists as active but whose file is gone from the default branch adds no
   // check, even with a successful pull-request run.
