@@ -55,7 +55,8 @@ promoted.
 
 - From the Plans page or the CLI, start a session for a plan or a repo, in a worktree RoboRepo
   creates (`roborepo delivery worktree`), through any orchestrator.
-- See every session RoboRepo started, with its state, and open it where the person can act on it.
+- See every session RoboRepo started, with its state, and open it where the person can act on it,
+  for each orchestrator that supports `open`.
   States: `starting`, `working`, `needs you`, `done`, `stopped`, and `unknown` when the orchestrator
   cannot tell whether the session waits on the person.
 - RoboRepo's hooks, rules and permission policy apply inside every session. When an orchestrator's
@@ -239,7 +240,7 @@ from them and can override each one. Settings are declared once, with a native d
 | `defaultOrchestrator` | `native` | — | — | Any installed orchestrator |
 | `harness` | `claude` | Native default | Native default | Any harness the orchestrator can run |
 | `permissionLevel` | `supervised` | Native default | `accept-edits` (it has no supervised level) | `supervised`, `accept-edits`, `auto`, `full` |
-| `mergeTool` | — (no merge tool) | `blocked` | `blocked` | `blocked`, `allowed` |
+| `mergeTool` (stored as a permission behavior, below) | — (no merge tool) | `blocked` | `blocked` | `blocked`, `allowed` |
 
 - Each orchestrator maps a value to its own terms: `supervised` is T3's `approval-required` and
   Claude's `default` permission mode; `full` is T3's `full-access`. The mapping lives in the
@@ -248,10 +249,16 @@ from them and can override each one. Settings are declared once, with a native d
 - An orchestrator can attach a warning to a value. T3 Code warns on `full` with Codex: "RoboRepo's
   Codex sandbox does not apply; T3's replaces it." The warning shows beside the choice and in the
   launch confirmation.
-- Overrides are stored in `~/.roborepo/orchestrators/settings.json` as
-  `{ "defaultOrchestrator": "t3code", "orchestrators": { "t3code": { "permissionLevel": "auto" } } }`;
-  a missing `defaultOrchestrator` means `native`. Resolution is: the
-  orchestrator's override, then its own default, then the native default.
+- Overrides other than `mergeTool` are stored in `~/.roborepo/orchestrators/settings.json`; a
+  missing `defaultOrchestrator` means `native`. Resolution is: the orchestrator's override, then its
+  own default, then the native default.
+
+  ```json
+  {
+    "defaultOrchestrator": "t3code",
+    "orchestrators": { "t3code": { "permissionLevel": "auto" } }
+  }
+  ```
 - A launch may override one setting for one session (`--permission-level auto`).
 
 `mergeTool` is a permission, so it is stored as permission behaviors rather than in the settings
@@ -317,9 +324,13 @@ sequenceDiagram
 
 ### Cloudroom orchestrator
 
-- Launches with `room-cli thread spawn --project <id> --environment <worktree> --provider --model
-  --permission-mode --request-id --json`; the Capabilities table lists the commands behind each
-  other capability.
+- Launches with the command below; the Capabilities table lists the commands behind each other
+  capability.
+
+  ```bash
+  room-cli thread spawn --project <id> --environment <worktree> --provider <harness> \
+    --model <model> --permission-mode <mode> --request-id <launchRequestId> --json
+  ```
 - Without `open` or `stop`, the portal shows "Open in Cloudroom" as text and no Stop button.
 - Local only: the orchestrator never passes a cloud machine, and refuses a thread that reports one.
 - Everything here waits on the Cloudroom live test. If `room-cli` cannot be called from outside a
@@ -390,7 +401,7 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 | Settings resolve override, then the orchestrator's default, then the native default; a reset removes the override | Unit tests in `modules/orchestrators/` with a temporary state root |
 | An orchestrator offers only the values it can honor, and its warnings appear with the value | Unit test with a fake orchestrator |
 | A missing capability returns `supported: false` with a reason, and the CLI prints it | Unit test with a fake orchestrator passed to the registry |
-| Both merge behaviors render as deny by default and disappear after the override | Render test on Claude settings and Codex config output |
+| `t3-merge-tool` renders as a deny in Claude settings, and `cloudroom-merge-command` as a denied command for Claude and Codex; each disappears after its override | Render test on Claude settings and Codex config output |
 | Each `permissionLevel` value maps to the expected T3 runtime mode, Cloudroom mode and Claude permission mode, and every launch sends it | Unit tests on each mapping and on the recorded launch call |
 | A retried launch with the same `launchRequestId` starts one thread | Tests against a fake T3 MCP server and a fake `room-cli` that record calls |
 | T3 and Cloudroom state map to `starting`, `working`, `needs you`, `done`, `stopped`; a native Codex session without a needs-input signal shows `unknown` while it runs | Unit tests on recorded list responses and native records |
