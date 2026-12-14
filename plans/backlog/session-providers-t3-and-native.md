@@ -139,6 +139,8 @@ Not yet verified, and settled by the Cloudroom live test:
   settings (`settingSources: ["user"]`) outside Full access, which is where RoboRepo's hooks live.
 - RoboRepo's command guard blocks `room-cli environment pull-request merge` once it is a denied
   command.
+- `room-cli thread list` shows a pending permission prompt, and `room-cli thread interactions grant`
+  answers it, which the Cloudroom `needs-input` and `approve` capabilities rely on.
 
 ## Proposed design
 
@@ -328,7 +330,7 @@ sequenceDiagram
   that reason.
 - **State.** Read by listing threads: `needs you` when `pendingRequestCount > 0`, `done` when the run
   has settled, `stopped` when it was interrupted or archived.
-- **Open.** A link into T3, which works from the person's other devices when T3 remote access is on.
+- **Open.** The link works from the person's other devices when T3 remote access is on.
 
 ### Cloudroom orchestrator
 
@@ -356,8 +358,7 @@ A native session ends when its process ends: `done` after a normal exit, `stoppe
 an error. The layer checks the recorded process on each list, so an `unknown` session leaves that
 state, and stops holding its worktree, as soon as the process is gone.
 
-`open` attaches in a terminal through `terminal-launch.mjs`, using the harness provider's resume
-command.
+`open` goes through `terminal-launch.mjs` with the harness provider's resume command.
 
 ### Cleanup knows about sessions
 
@@ -373,7 +374,8 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 - [ ] **Cloudroom live test**, after installing Cloudroom: whether `room-cli thread spawn` works when
       RoboRepo calls it; whether RoboRepo's hooks run in local Claude and Codex threads; whether a
       denied `room-cli environment pull-request merge` is blocked; whether Cloudroom's HTTP API can
-      open or stop a local thread. Record the answers in the Decision
+      open or stop a local thread; whether `room-cli thread list` shows a pending permission prompt
+      and `room-cli thread interactions grant` answers it. Record the answers in the Decision
       Log, and stop to bring back any result that breaks a goal.
 - [ ] **Native live checks**: the Claude and Codex commands the native orchestrator uses, and whether
       Claude's Notification hook fires for a waiting background session.
@@ -382,7 +384,8 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 - [ ] **Merge behaviors**: `t3-merge-tool` and `cloudroom-merge-command` in
       `manifests/inventory/agent-permissions.json`, rendered for Claude and Codex.
 - [ ] **Native orchestrator**: `session-launch` and `session-resume` in the Claude provider, then the
-      Codex provider, and the Claude Notification hook.
+      Codex provider, and the Claude Notification hook; then a live run of launch, list, open, send
+      and stop with the real `claude` and `codex`.
 - [ ] **T3 Code orchestrator**: Connect flow and credential, version gate, project lookup, launch into
       an existing worktree, state, open link, send, stop; then a live run of Connect, launch, list,
       send and stop against T3.
@@ -429,8 +432,8 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 The change touches the shared permission manifest, generated Claude and Codex config, and worktree
 cleanup, so it also runs `npm run check` (the repo's CI gate, `scripts/test/ci.sh`) before review.
 The finished live test covers RoboRepo's rules inside T3 sessions, not the T3 calls this plan makes.
-The T3 Code and Cloudroom steps each end with a live run of launch, list, send and stop against the
-real app, recorded in the Decision Log.
+Each orchestrator step ends with a live run, against the real CLIs or app, of every capability that
+orchestrator declares, recorded in the Decision Log.
 
 ## Post-merge checks
 
