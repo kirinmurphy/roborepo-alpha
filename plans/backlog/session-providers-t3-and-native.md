@@ -20,6 +20,8 @@ worktree:
 | T3 Code | An open-source (MIT) desktop and web app that runs agent sessions on a host machine and lets other devices drive them |
 | Cloudroom | An open-source (Apache-2.0) desktop app that runs agent sessions on this machine or in a cloud sandbox, and moves a session between them |
 | Thread | What T3 Code and Cloudroom call a session |
+| Capability | A named thing an orchestrator can do, such as `launch`, `open` or `stop`; Proposed design lists them |
+| Session state | Where a session stands: `starting`, `working`, `needs you` (waiting on the person), `done`, `stopped`, or `unknown` |
 | T3 Connect | T3's service that links a host to the person's other devices without port forwarding |
 | Permission ceiling | The highest permission level T3 lets an outside client start threads with, set when the person approves the client's sign-in |
 | `room-cli` | Cloudroom's command-line tool for starting, listing and managing its threads |
@@ -48,8 +50,7 @@ section of the Agents page, beside Harnesses and a Models section that the plan 
 Verification proposes. The first setting with a
 safety stake blocks each orchestrator's merge tool by default; the person can turn it on.
 
-This plan replaces the three Session Launching milestone plans, which are archived when this one is
-promoted.
+This plan replaces the three Session Launching milestone plans; its last step archives them.
 
 ## Goals
 
@@ -191,8 +192,8 @@ does.
 | `open` (bring the session in front of the person) | Yes: a terminal attached to it | Yes: the thread's T3 link | No: `room-cli` has no link command; the person opens Cloudroom |
 | `stop` | Yes | Yes | No: `room-cli` has no stop command, only `archive` |
 | `send` (a follow-up message) | Yes: resume with a new message | Yes | Yes |
-| `needs-input` (knows when the session waits on the person) | Claude through a RoboRepo Notification hook; Codex unknown | Yes | Yes |
-| `approve` (answer a permission prompt from RoboRepo) | No | No | Yes |
+| `needs-input` (knows when the session waits on the person) | Claude through a RoboRepo Notification hook; Codex unknown | Yes | Yes, pending the live test |
+| `approve` (answer a permission prompt from RoboRepo) | No | No | Yes, pending the live test |
 | `remote` (drive the session from another device) | No | Yes | No |
 
 The native column rests on help output and hook documentation, not on running code. The native
@@ -338,11 +339,7 @@ sequenceDiagram
   room-cli thread spawn --project <id> --environment <worktree> --provider <harness> \
     --model <model> --permission-mode <mode> --request-id <launchRequestId> --json
   ```
-- Without `open` or `stop`, the portal shows "Open in Cloudroom" as text and no Stop button.
 - Local only: the orchestrator never passes a cloud machine, and refuses a thread that reports one.
-- Everything here waits on the Cloudroom live test. If `room-cli` cannot be called from outside a
-  Cloudroom thread, the orchestrator ships with `launch` and `list` marked unsupported, and the step
-  records why.
 
 ### Native orchestrator
 
@@ -465,9 +462,10 @@ real app, recorded in the Decision Log.
 
 ## Open questions
 
-- Does `room-cli` accept calls from RoboRepo? The Cloudroom live test answers it. If not, Cloudroom
-  ships without `launch` and `list`, or is dropped from this plan; that choice comes back to the
-  person with the test result.
+- Does Cloudroom fit RoboRepo's rules? The Cloudroom live test answers each item under "Not yet
+  verified" in Context, plus whether its HTTP API can open or stop a thread. If `room-cli` refuses
+  RoboRepo's calls, or RoboRepo's hooks do not run in Cloudroom threads, Cloudroom is dropped from
+  this plan or ships with less; that choice comes back to the person with the test result.
 - Can a native Codex session report that it waits on the person? The native live checks answer it.
   If not, its sessions show `unknown` while they run.
 
