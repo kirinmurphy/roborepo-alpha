@@ -67,7 +67,7 @@ export function startupInventory(config, report) {
 }
 
 // The page's groups, in the order they render. Hidden actions leave their status group for the
-// Hidden line, whatever their status; the report does not know about hiding.
+// Hidden group, whatever their status; the report does not know about hiding.
 export const ACTION_GROUPS = ["todo", "trying", "done", "checked", "not_measured"];
 
 export function groupActions(actions = [], hidden = new Set()) {
@@ -75,15 +75,6 @@ export function groupActions(actions = [], hidden = new Set()) {
   for (const action of actions) groups[hidden.has(action.kind) ? "hidden" : action.status ?? "checked"]?.push(action);
   return groups;
 }
-
-// One sentence from the largest action in To do, or one saying nothing stands out.
-export function listHeadline(groups) {
-  const top = groups.todo[0];
-  if (!top) return "Nothing stands out: no change in this report could remove a noticeable share of your tokens.";
-  return `About ${shareLabel(top.share)} of your tokens are at stake in one change: ${lowerFirst(top.title)}.`;
-}
-
-const lowerFirst = (text) => (text ? text.charAt(0).toLowerCase() + text.slice(1) : "");
 
 // The text behind "Copy agent prompt": the token split and the To do and Trying actions the page
 // lists, without the ones the viewer hid, so the prompt and the page never disagree. `scope` is set

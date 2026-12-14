@@ -316,18 +316,13 @@ function showScopeUnavailable() {
 }
 
 // ── Frame-of-reference meta line ──
-// The token total and period beside the headline, then the counts they are drawn from as a dim
-// detail line. Sessions are distinct agent sessions; "with token data" are those whose usage was
-// captured; events are the individual records inside them (data.event_count — see the tooltip).
+// The token total and period at the top of the report, then the session count they are drawn
+// from; the tooltip adds how many have token data and the events inside them (data.event_count).
 function renderMeta(data) {
   const el = document.getElementById("tokensmeta");
   if (!el) return;
   const sessions = data.sessions || [];
   const total = data.conditions.data_quality.sessions;
-  const parts = [
-    fmt(total) + " sessions" + (sessions.length < total ? ` (${fmt(sessions.length)} with token data)` : ""),
-    fmt(data.event_count ?? data.capture_count ?? 0) + " events recorded",
-  ];
   // Period: first session start → last session end (no precomputed field; derived here).
   const firstTs = sessions.length ? sessions.reduce((m, s) => (s.first_ts < m ? s.first_ts : m), sessions[0].first_ts) : null;
   const lastTs = sessions.length ? sessions.reduce((m, s) => (s.last_ts > m ? s.last_ts : m), sessions[0].last_ts) : null;
@@ -341,8 +336,8 @@ function renderMeta(data) {
   }
   const detail = document.createElement("div");
   detail.className = "t2-meta-detail";
-  detail.textContent = parts.join(" · ");
-  detail.dataset.tip = "Sessions: distinct agent sessions seen.\nWith token data: sessions whose token usage was captured.\nEvents: the individual activity records (such as tool calls) logged inside those sessions.";
+  detail.textContent = `${fmt(total)} sessions`;
+  detail.dataset.tip = `${fmt(total)} distinct agent sessions seen, ${fmt(sessions.length)} with token data.\n${fmt(data.event_count ?? data.capture_count ?? 0)} activity records (such as tool calls) inside them.`;
   el.appendChild(detail);
 }
 

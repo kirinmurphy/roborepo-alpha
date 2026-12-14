@@ -17,29 +17,29 @@ If the page asks you to turn on telemetry, enable it and run a session in an ins
 harness. Until the first capture arrives, the page may show a **simulated tracking report** built
 from sample data. Recording changes requires live telemetry.
 
-A typical visit: read the headline, open the first row under **To do**, make the change, and select
+A typical visit: open the first row under **To do**, follow its steps, and select
 **Mark as tried**. The row moves to **Trying** while sessions after the change are collected, then
-to **Done** when it worked, or back to **To do** with a note saying how the attempt went.
+to **Done** when it worked, or back to **To do** with a badge saying how the attempt went.
 
 ## The Tokens page
 
-The headline names the largest change in **To do** and the share of your tokens at stake in it, or
-says that nothing stands out. Beside it are the report's token total, its dates, and how many
-sessions and events it is drawn from.
+The top line is the report's token total, its dates and its session count; hover the count for how
+many sessions have token data and how many events they hold. With nothing in **To do** or
+**Trying**, the list says "✓ Nothing to fix right now".
 
 Every change the page knows is in exactly one group, and a group shows only when it has something
 in it. **To do** and **Trying** are rows. The other groups need nothing from you now, so they share
-one closed line under the rows that counts them, such as "Other checks: 4 fine · 1 not measured
-yet"; open it to see their names:
+one closed line of symbols and counts under the rows, such as "✓ 4 fine · ○ 1 not measured"; open
+it for one chip per check, and hover a chip for its detail:
 
 | Group | An action is here when | Shown as |
 | --- | --- | --- |
-| **Trying** | You marked it as tried and the change is still collecting sessions | A row with how many sessions it has, such as "Collecting: 4 of 10 sessions since the change" |
-| **Not measured yet** | Its rule lacks the data it needs, such as a measurement added after your older sessions | Under Other checks, with the reason |
+| **Trying** | You marked it as tried and the change is still collecting sessions | A row with ◔ and the sessions collected, such as "◔ 4/10" |
+| **Not measured yet** | Its rule lacks the data it needs, such as a measurement added after your older sessions | ○, with the reason on hover |
 | **To do** | Its tokens at stake are 1% or more of the report's tokens | A row, largest first |
-| **Done** | It is below 1% and the last change you marked for it worked | Under Other checks, with the date of that change |
-| **Checked, nothing to do** | It is below 1% | Under Other checks |
-| **Hidden** | You chose **Not for me** on it in this browser | Under Other checks, each with **Show** |
+| **Done** | It is below 1% and the last change you marked for it worked | Green ✓ "worked", with the change's date on hover |
+| **Checked, nothing to do** | It is below 1% | ✓ "fine" |
+| **Hidden** | You chose **Not for me** on it in this browser | ⊘, each with **Show** |
 
 The groups are tested in that order, first match wins: an action still collecting sessions stays in
 **Trying** whatever its size. **Hidden** comes before all of them: a hidden action stays hidden
@@ -66,18 +66,29 @@ failing rerun counts only after a full suite already failed earlier in the same 
 
 ### A row
 
-A row is one line: the change to make, its tokens at stake and share, and **Mark as tried**, or in
-**Trying**, how many sessions the change has collected. An opened row reads top to bottom:
+A row is one line: the change to make, a bar and percentage for its share of all tokens, its tokens
+at stake, a badge for the last attempt, and **Mark as tried**. A badge is a symbol and a date, or in
+**Trying** the sessions collected; hover it for the full verdict:
+
+| Symbol | Verdict |
+| --- | --- |
+| ◔ | Collecting sessions since the change |
+| ✓ (green) | Worked |
+| = | No clear change |
+| ▲ (red) | Got worse |
+| ? | Can't judge, with the reason on hover |
+
+An opened row reads top to bottom:
 
 - how the last attempt went, when you tried it before;
-- **How to fix it**: numbered steps, then a reminder to select **Mark as tried**;
+- the fix, as numbered steps;
 - for **Trim what loads every call**, the five largest things that [load at startup](#what-loads-at-startup), each linking to the Agents page;
-- **Where it comes from**: one sentence of evidence. Open it for the sessions behind it, largest first, at most five, each opening [Session details](#session-details);
+- one closed line of evidence. Open it for the sessions behind it, largest first, at most five, each with a bar against the largest and opening [Session details](#session-details);
 - **Not for me**, which moves the action to **Hidden**. The mark is kept in this browser only.
 
 **Mark as tried** records the change at once, with the action's title, the repo the page is showing,
 and what to watch. It records which action you tried, so the report can judge it: by the action's measure where it has one, otherwise by the problems it watches. A row returned to
-**To do** keeps a note such as "Tried Dec 3: no clear change" and offers **Mark as tried** again.
+**To do** keeps its badge, such as "= Dec 3" for no clear change, and offers **Mark as tried** again.
 To change what was recorded, use **Edit** under [Recorded changes](#recorded-changes), which also
 says how each verdict is reached.
 
@@ -243,9 +254,9 @@ What a session loads before any work, largest first.
 
 | Row | Source |
 | --- | --- |
-| A package and `~` tokens | The estimate the **Agents** page shows for that package's rules and skill listings. Select the row to open **Agents**, where the package can be turned off. |
-| **Measured** | The median startup context from your own sessions. Use it as the total the estimates should roughly add up to. |
-| **MCP servers in use** | Servers your sessions called. Their tool definitions load at startup too, but are not sized, so they are listed by name only. |
+| **measured at start** | The median startup context from your own sessions. Use it as the total the estimates should roughly add up to. |
+| A package, a bar and `~` tokens | The estimate the **Agents** page shows for that package's rules and skill listings; the bar compares it with the largest. Select the row to open **Agents**, where the package can be turned off. |
+| **MCP servers** | Servers your sessions called. Their tool definitions load at startup too, but are not sized, so they are listed by name only. |
 
 ## Flagged tokens
 

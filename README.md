@@ -158,7 +158,7 @@ flowchart LR
   Portal -->|shows| Compare["Before / After"]
 ```
 
-![The Tokens page: a headline naming the largest saving, then the changes worth making grouped as To do, Trying, Done, Checked and Not measured, each with its tokens at stake](docs/images/tokens.png)
+![The Tokens page: the changes worth making under To do, each with a bar for its share of tokens and its tokens at stake, then one line of symbols counting the other checks](docs/images/tokens.png)
 
 [Tokens page user guide →](docs/user/guides/telemetry.md)
 

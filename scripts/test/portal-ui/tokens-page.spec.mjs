@@ -38,7 +38,7 @@ async function clearHidden(page) {
   }, HIDDEN_KEY);
 }
 
-test("the headline and the To do list are visible without scrolling, and All data starts closed", async ({ page }) => {
+test("the To do list is visible without scrolling, each row with its share bar, and All data starts closed", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.stack || error.message));
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -46,12 +46,16 @@ test("the headline and the To do list are visible without scrolling, and All dat
   const demo = await routeReadyDemo(page);
   await page.goto("/tokens");
   const todo = demo.insights.filter((action) => action.status === "todo");
-  await expect(page.locator("#changes-headline")).toHaveText(new RegExp(`^About \\S+ of your tokens are at stake in one change: ${todo[0].title.toLowerCase()}\\.$`));
-  await expect(page.locator("#changes-headline")).toBeInViewport();
+  await expect(page.locator("#tokensmeta")).toHaveText(/^\S+ tokens · .+ – .+\d+ sessions$/);
   const todoGroup = group(page, "To do");
   for (const action of todo) await expect(row(page, action.title)).toBeInViewport();
   expect(await todoGroup.locator("[data-title]").allTextContents()).toEqual(todo.map((action) => action.title));
-  await expect(row(page, todo[0].title).locator("[data-stake]")).toHaveText(/^~\S+ · \S+%$/);
+  const top = row(page, todo[0].title);
+  await expect(top.locator("[data-percent]")).toHaveText(/^\d+%$/);
+  await expect(top.locator("summary [data-tokens]")).toHaveText(/^~\S+$/);
+  // The bar's fill is the action's share of all tokens.
+  const fill = await top.locator("[data-share] [data-fill]").evaluate((node) => node.style.width);
+  expect(Number.parseFloat(fill)).toBeCloseTo(todo[0].share * 100, 0);
   await expect(page.locator("#all-data")).not.toHaveAttribute("open", "");
   await expect(page.locator("#tokensbanner-stack")).toBeHidden();
   expect(errors).toEqual([]);
@@ -63,15 +67,23 @@ test("the demo report shows every status and every verdict word", async ({ page 
   await page.goto("/tokens");
   const list = page.locator("#change-list");
   await expect(group(page, "To do")).toBeVisible();
-  await expect(group(page, "Trying")).toContainText("Collecting: 1 of 10 sessions since the change");
-  // The checks that need nothing sit on one closed line that counts them.
+  // Trying shows sessions collected as a figure; the full label is the badge's tooltip.
+  const collecting = group(page, "Trying").locator(".change-status.collecting");
+  await expect(collecting).toHaveText("◔ 1/10");
+  await expect(collecting).toHaveAttribute("title", "Collecting: 1 of 10 sessions since the change");
+  // The checks that need nothing sit on one closed line of symbols and counts.
   const others = list.locator("details.change-others");
-  await expect(others.locator("> summary")).toHaveText(/^Other checks: \d+ worked · \d+ fine · \d+ not measured yet$/);
-  for (const label of ["Done:", "Checked, nothing to do:", "Not measured yet:"]) await expect(list.getByText(label, { exact: true })).toBeHidden();
+  await expect(others.locator("> summary")).toHaveText(/^✓ \d+ worked · ✓ \d+ fine · ○ \d+ not measured$/);
+  const chips = others.locator(".change-chip");
+  await expect(chips.first()).toBeHidden();
   await others.locator("> summary").click();
-  for (const label of ["Done:", "Checked, nothing to do:", "Not measured yet:"]) await expect(list.getByText(label, { exact: true })).toBeVisible();
-  // An action tried before is back in To do, with a note saying how the attempt went.
-  await expect(group(page, "To do")).toContainText(/Tried \w+ \d+: no clear change/);
+  for (const group of ["done", "checked", "not_measured"]) await expect(others.locator(`.change-chip[data-group="${group}"]`).first()).toBeVisible();
+  // A not-measured chip says why on hover.
+  await expect(others.locator('.change-chip[data-group="not_measured"]').first()).toHaveAttribute("title", /\S/);
+  // An action tried before is back in To do, with a badge for how the attempt went.
+  const tried = group(page, "To do").locator(".change-status.no_change");
+  await expect(tried).toHaveText(/^= \w+ \d+$/);
+  await expect(tried).toHaveAttribute("title", /Tried \w+ \d+: no clear change/);
   await page.locator("#all-data > summary").click();
   const changes = page.locator("#condition-changes");
   for (const word of ["Worked", "No clear change", "Got worse", "Collecting", "Can't judge"]) await expect(changes).toContainText(word);
@@ -89,19 +101,27 @@ test("no heading renders for an empty group", async ({ page }) => {
   await expect(page.locator("#change-list details.change-others")).toHaveCount(0);
 });
 
-test("an opened row says how to fix it first, and where it comes from stays closed", async ({ page }) => {
+test("with nothing to do the list says so", async ({ page }) => {
+  const demo = await (await page.request.get("/api/tokens/mock")).json();
+  const report = { ...demo, insights: demo.insights.map((action) => ({ ...action, status: "checked", note: null, attempt: null })) };
+  await clearHidden(page);
+  await routeReadyDemo(page, { report });
+  await page.goto("/tokens");
+  await expect(page.locator("#change-list .change-empty")).toHaveText("✓ Nothing to fix right now");
+  await expect(page.getByRole("heading", { name: "To do", exact: true })).toHaveCount(0);
+});
+
+test("an opened row shows the fix as steps, and the evidence line stays closed over its sessions", async ({ page }) => {
   await clearHidden(page);
   const demo = await routeReadyDemo(page);
   await page.goto("/tokens");
   const action = demo.insights.find((entry) => entry.status === "todo" && entry.sessions?.length);
   const opened = row(page, action.title);
   await opened.locator("summary [data-title]").click();
-  await expect(opened.getByRole("heading", { name: "How to fix it", exact: true })).toBeVisible();
   expect(action.steps.length).toBeGreaterThan(1);
-  await expect(opened.locator("[data-steps] > li")).toHaveText(action.steps);
-  await expect(opened.locator("[data-then]")).toHaveText("Then click Mark as tried. This row will show whether it helped.");
+  await expect(opened.getByRole("list", { name: "How to fix it" }).locator("> li")).toHaveText(action.steps);
   const source = opened.locator("details.change-source");
-  await expect(source.locator("> summary")).toHaveText(`▸Where it comes from: ${action.evidence}`);
+  await expect(source.locator("> summary")).toHaveText(`▸${action.evidence}`);
   await expect(source.locator(".change-session").first()).toBeHidden();
   await source.locator("> summary").click();
   await expect(source.locator(".change-session")).toHaveCount(action.sessions.length);
@@ -166,9 +186,9 @@ test("not for me moves a row under Other checks, and Show brings it back", async
   await page.getByRole("button", { name: `Not for me: ${action.title}`, exact: true }).click();
   await expect(row(page, action.title)).toHaveCount(0);
   const others = page.locator("#change-list details.change-others");
-  const hidden = others.locator(".change-line-hidden");
-  await expect(others.locator("> summary")).toContainText("1 hidden");
-  await expect(hidden).toContainText(`Hidden: ${action.name}`);
+  const hidden = others.locator('.change-chip[data-group="hidden"]');
+  await expect(others.locator("> summary")).toContainText("⊘ 1 hidden");
+  await expect(hidden).toHaveText(`⊘ ${action.name} Show`);
   await page.reload();
   await expect(hidden).toContainText(action.name);
   await others.locator("> summary").click();
@@ -292,7 +312,8 @@ test("the startup row lists packages largest first and links to the Agents page"
   const rows = startup.locator(".startup-inventory-rows li");
   await expect(rows).toHaveCount(expected.length);
   expect(await rows.locator("a").allTextContents()).toEqual(expected);
-  await expect(rows.first()).toContainText("~4,200 tokens");
+  await expect(rows.first()).toContainText("~4k");
+  await expect(rows.first()).toHaveAttribute("title", "~4,200 tokens");
   await rows.first().locator("a").click();
   await expect(page).toHaveURL(/\/agents$/);
 });

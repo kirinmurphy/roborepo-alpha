@@ -10,7 +10,7 @@ import { deriveInsights, sizeActions, actionLine, actionStatusLabel, changeStatu
 import { ACTION_MIN_SHARE } from "../cli/telemetry-analysis/policy.mjs";
 import { ACTION_KINDS } from "../cli/telemetry-schemas/marker-schema.mjs";
 import { computeMetric } from "../cli/telemetry-metrics.mjs";
-import { setupRows, buildAgentPrompt, groupActions, listHeadline } from "../../portal/tokens/report-model.js";
+import { setupRows, buildAgentPrompt, groupActions } from "../../portal/tokens/report-model.js";
 
 // What the report says about where tokens go and which changes to make first: the token split,
 // how concentrated usage is, tokens per tool call, startup context, and the ranked action list
@@ -613,19 +613,15 @@ function actionOf(report, kind) {
   return action;
 }
 
-// The page's groups follow each action's status; a hidden action leaves its group for Hidden, and
-// the headline names the largest To do action, or says nothing stands out.
+// The page's groups follow each action's status; a hidden action leaves its group for Hidden.
 function testListGroupsActionsAndHidesTheViewersPicks() {
   const row = (kind, status, share) => ({ kind, status, share, title: `Fix ${kind}`, tokens_at_stake: share * 1000 });
   const actions = [row("a", "todo", 0.4), row("b", "todo", 0.1), row("c", "trying", 0.05), row("d", "checked", 0), row("e", "not_measured", 0)];
   const groups = groupActions(actions);
   assert.deepEqual(Object.fromEntries(Object.entries(groups).map(([key, list]) => [key, list.map((action) => action.kind)])),
     { todo: ["a", "b"], trying: ["c"], done: [], checked: ["d"], not_measured: ["e"], hidden: [] });
-  assert.equal(listHeadline(groups), "About 40% of your tokens are at stake in one change: fix a.");
   const hidden = groupActions(actions, new Set(["a", "c"]));
   assert.deepEqual(hidden.hidden.map((action) => action.kind), ["a", "c"], "hidden whatever the status");
-  assert.equal(listHeadline(hidden), "About 10% of your tokens are at stake in one change: fix b.");
-  assert.match(listHeadline(groupActions([row("d", "checked", 0)])), /^Nothing stands out/);
 }
 
 // The copied prompt lists To do in order, then Trying, and leaves out what the viewer hid.

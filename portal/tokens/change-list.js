@@ -1,16 +1,28 @@
-// The Tokens page's list of changes worth making: a headline, then To do and Trying as one-line rows,
-// then one quiet, collapsed line counting every other check (Done, Checked, Not measured, Hidden).
-// Each group renders only when it has an entry. The report sizes each action and gives it its
-// status (report.insights); this module only presents it, plus the viewer's "Not for me" marks,
-// which live in this browser.
+// The Tokens page's list of changes worth making: To do and Trying as one-line rows, each with a bar
+// for its share of tokens, then one quiet line of symbols for every other check (Done, Checked,
+// Not measured, Hidden). Each group renders only when it has an entry. The report sizes each action
+// and gives it its status (report.insights); this module only presents it, plus the viewer's
+// "Not for me" marks, which live in this browser.
 import { conditionTemplate, setText, shortDate } from "./conditions-dom.js";
 import { renderStartupInventory } from "./startup-inventory.js";
-import { groupActions, listHeadline } from "./report-model.js";
+import { groupActions } from "./report-model.js";
 import { tokShort, shareLabel } from "./token-format.js";
 
 const HIDDEN_KEY = "roborepo.tokens.hidden-actions";
 // The startup row lists the largest few things to turn off; All data lists them all.
 const INVENTORY_ROWS = 5;
+
+// One symbol per verdict state, so a row's last attempt reads at a glance; the CSS colors them.
+const VERDICT_SYMBOLS = { worked: "✓", no_change: "=", worse: "▲", cant_judge: "?", collecting: "◔" };
+
+// The other checks, in the order the quiet line counts them: symbol, count word, and the tooltip
+// each entry carries.
+const OTHER_GROUPS = [
+  { group: "done", symbol: "✓", word: "worked", tip: (action) => `Worked${action.attempt?.effective_at ? `, changed ${shortDate(action.attempt.effective_at)}` : ""}` },
+  { group: "checked", symbol: "✓", word: "fine", tip: () => "Checked: below 1% of your tokens" },
+  { group: "not_measured", symbol: "○", word: "not measured", tip: (action) => action.unmeasured_reason ?? "Not measured yet" },
+  { group: "hidden", symbol: "⊘", word: "hidden", tip: () => "Hidden in this browser" },
+];
 
 // Storage can be full or blocked; the marks then live in this copy until the page reloads.
 let unsaved = null;
@@ -38,7 +50,6 @@ function writeHidden(kinds) {
 // `rerender()` paints the list again after a "Not for me" or "Show" click.
 export function renderChangeList(data, { config, canRecord, markTried, rerender }) {
   const groups = groupActions(data.insights ?? [], readHidden());
-  setText(document, "#changes-headline", listHeadline(groups));
   const host = document.getElementById("change-list");
   host.replaceChildren();
   const toggleHidden = (kind) => {
@@ -48,6 +59,12 @@ export function renderChangeList(data, { config, canRecord, markTried, rerender 
     writeHidden(hidden);
     rerender();
   };
+  if (!groups.todo.length && !groups.trying.length) {
+    const empty = document.createElement("p");
+    empty.className = "change-empty";
+    empty.textContent = "✓ Nothing to fix right now";
+    host.appendChild(empty);
+  }
   const rowOptions = { data, config, canRecord, markTried, toggleHidden };
   appendRowGroup(host, "To do", groups.todo, rowOptions);
   appendRowGroup(host, "Trying", groups.trying, rowOptions);
@@ -66,25 +83,29 @@ function appendRowGroup(host, heading, actions, options) {
   host.appendChild(section);
 }
 
-// One line closed; opening it shows the last verdict, how to fix it, then a collapsed "Where it
-// comes from" with the evidence and the sessions behind it, and "Not for me". The data-sec-keys
-// keep both open across report refreshes (view-state.js).
+// One line closed: title, share bar, tokens, a verdict badge and "Mark as tried". Opening it shows
+// the last verdict, the fix as numbered steps, and a closed evidence line over the sessions behind
+// it. The data-sec-keys keep both open across report refreshes (view-state.js).
 function changeRow(action, { data, config, canRecord, markTried, toggleHidden }) {
   const row = conditionTemplate("change-row-template");
   row.dataset.secKey = `action-${action.kind}`;
   row.dataset.actionKind = action.kind;
+  row.dataset.actionStatus = action.status;
   setText(row, "[data-title]", action.title);
-  const stake = row.querySelector("[data-stake]");
-  stake.textContent = `~${tokShort(action.tokens_at_stake)} · ${shareLabel(action.share)}`;
-  stake.title = `About ${tokShort(action.tokens_at_stake)} tokens at stake, ${shareLabel(action.share)} of all tokens`;
+  const share = row.querySelector("[data-share]");
+  share.title = `About ${tokShort(action.tokens_at_stake)} tokens at stake, ${shareLabel(action.share)} of all tokens`;
+  share.querySelector("[data-fill]").style.width = `${Math.min(100, Math.max(1, action.share * 100))}%`;
+  setText(share, "[data-percent]", shareLabel(action.share));
+  setText(row, "[data-tokens]", `~${tokShort(action.tokens_at_stake)}`);
   const status = row.querySelector("[data-status]");
   const tried = row.querySelector("[data-tried]");
   if (action.status === "trying") {
-    status.textContent = action.attempt?.status?.label ?? "Collecting";
+    const progress = action.attempt?.status;
+    setBadge(status, progress?.state ?? "collecting", progress?.minimum ? `${progress.count}/${progress.minimum}` : "", progress?.label ?? "Collecting");
     tried.remove();
   } else {
-    status.textContent = action.note ?? "";
-    status.hidden = !action.note;
+    if (action.attempt) setBadge(status, action.attempt.status.state, shortDate(action.attempt.effective_at), action.note ?? action.attempt.status.label);
+    else status.hidden = true;
     tried.disabled = !canRecord;
     tried.title = canRecord ? "Record that you made this change, then watch whether it helped" : "Turn on tracking to record changes";
     tried.setAttribute("aria-label", `Mark as tried: ${action.title}`);
@@ -95,6 +116,7 @@ function changeRow(action, { data, config, canRecord, markTried, toggleHidden })
       try {
         await markTried(action);
       } catch (error) {
+        status.className = "change-status error";
         status.textContent = `Could not record the change: ${error.message}`;
         status.hidden = false;
         tried.disabled = false;
@@ -104,10 +126,10 @@ function changeRow(action, { data, config, canRecord, markTried, toggleHidden })
   const verdict = row.querySelector("[data-verdict]");
   verdict.hidden = !action.attempt;
   if (action.attempt) {
-    setText(verdict, "[data-verdict-label]", `${action.attempt.title}, ${shortDate(action.attempt.effective_at)}: ${action.attempt.status.label}`);
+    const state = action.attempt.status.state;
+    verdict.classList.add(state);
+    setText(verdict, "[data-verdict-label]", `${VERDICT_SYMBOLS[state] ?? ""} ${action.attempt.status.label} · ${shortDate(action.attempt.effective_at)}`.trim());
     setText(verdict, "[data-verdict-detail]", action.attempt.status.detail ?? "");
-    // "worked" and "worse" color the verdict's edge.
-    verdict.classList.add(action.attempt.status.state);
   }
   const steps = row.querySelector("[data-steps]");
   for (const text of action.steps ?? [action.change]) {
@@ -118,7 +140,6 @@ function changeRow(action, { data, config, canRecord, markTried, toggleHidden })
   const inventory = row.querySelector("[data-inventory]");
   inventory.hidden = action.kind !== "startup_context";
   if (!inventory.hidden) renderStartupInventory(inventory, config, data, { limit: INVENTORY_ROWS });
-  row.querySelector("[data-then]").hidden = action.status === "trying" || !canRecord;
   const source = row.querySelector("[data-source]");
   source.dataset.secKey = `source-${action.kind}`;
   setText(source, "[data-evidence]", action.evidence);
@@ -129,13 +150,23 @@ function changeRow(action, { data, config, canRecord, markTried, toggleHidden })
   return row;
 }
 
-// Each session opens the shared session dialog through the page's .session-chip delegate.
-// Returns whether any session was listed.
-function renderSessions(host, action, data) {
-  const list = host.querySelector("ol");
+// A verdict symbol and a short figure (a date, or sessions collected), with the full label on hover.
+function setBadge(node, state, text, label) {
+  node.className = `change-status ${state}`;
+  node.textContent = `${VERDICT_SYMBOLS[state] ?? ""} ${text}`.trim();
+  node.title = label;
+  node.setAttribute("aria-label", label);
+  node.hidden = false;
+}
+
+// Each session opens the shared session dialog through the page's .session-chip delegate; its bar
+// is its tokens against the largest listed. Returns whether any session was listed.
+function renderSessions(list, action, data) {
   list.replaceChildren();
-  host.hidden = !action.sessions?.length;
-  for (const entry of action.sessions ?? []) {
+  const entries = action.sessions ?? [];
+  list.hidden = !entries.length;
+  const largest = Math.max(1, ...entries.map((entry) => entry.tokens));
+  for (const entry of entries) {
     const session = (data.sessions ?? []).find((row) => row.session_id === entry.session_id && (row.harness ?? null) === (entry.harness ?? null));
     const item = conditionTemplate("change-session-template");
     const button = item.querySelector("button");
@@ -144,72 +175,62 @@ function renderSessions(host, action, data) {
     button.dataset.harness = entry.harness ?? "";
     button.dataset.finding = action.title;
     setText(item, "[data-date]", session?.first_ts ? shortDate(session.first_ts) : "");
-    setText(item, "[data-session-title]", session?.title || session?.activity || entry.session_id);
+    setText(item, "[data-session-title]", readableTitle(session?.title || session?.activity || entry.session_id));
+    item.querySelector("[data-fill]").style.width = `${Math.max(2, (entry.tokens / largest) * 100)}%`;
     setText(item, "[data-tokens]", `~${tokShort(entry.tokens)}`);
     list.appendChild(item);
   }
-  return !host.hidden;
+  return !list.hidden;
 }
 
-// Every check that needs nothing now, counted on one closed line; opening it names them, and
-// Hidden keeps a Show button for each.
+// A session's title is its first prompt, which can open with markup tags; the words read better
+// without them.
+function readableTitle(text) {
+  return String(text).replace(/<\/?[a-z][\w-]*(?:\s[^>]*)?>/gi, " ").replace(/\s+/g, " ").trim();
+}
+
+// Every check that needs nothing now, as symbols with counts on one closed line; opening it shows
+// one chip per check, each explaining itself on hover, and a Show button on each hidden one.
 function appendOtherChecks(host, groups, toggleHidden) {
-  const counts = [
-    [groups.done.length, "worked"],
-    [groups.checked.length, "fine"],
-    [groups.not_measured.length, "not measured yet"],
-    [groups.hidden.length, "hidden"],
-  ].filter(([count]) => count > 0);
-  if (!counts.length) return;
+  const present = OTHER_GROUPS.filter(({ group }) => groups[group].length);
+  if (!present.length) return;
   const others = document.createElement("details");
   others.className = "change-others";
   others.dataset.secKey = "other-checks";
   const summary = document.createElement("summary");
-  summary.textContent = `Other checks: ${counts.map(([count, label]) => `${count} ${label}`).join(" · ")}`;
+  present.forEach(({ group, symbol, word }, index) => {
+    if (index) summary.append(" · ");
+    summary.append(symbolSpan(group, symbol), ` ${groups[group].length} ${word}`);
+  });
   others.appendChild(summary);
-  appendLine(others, "Done", groups.done.map((action) => `${action.name} (${doneNote(action)})`));
-  appendLine(others, "Checked, nothing to do", groups.checked.map((action) => action.name));
-  appendLine(others, "Not measured yet", groups.not_measured.map((action) => `${action.name} (${lowerFirst(stripPeriod(action.unmeasured_reason))})`));
-  appendHiddenLine(others, groups.hidden, toggleHidden);
+  const chips = document.createElement("div");
+  chips.className = "change-chips";
+  for (const { group, symbol, tip } of present) {
+    for (const action of groups[group]) {
+      const chip = document.createElement("span");
+      chip.className = "change-chip";
+      chip.dataset.group = group;
+      chip.title = tip(action);
+      chip.append(symbolSpan(group, symbol), ` ${action.name}`);
+      if (group === "hidden") {
+        const show = document.createElement("button");
+        show.type = "button";
+        show.textContent = "Show";
+        show.setAttribute("aria-label", `Show ${action.name}`);
+        show.onclick = () => toggleHidden(action.kind);
+        chip.append(" ", show);
+      }
+      chips.appendChild(chip);
+    }
+  }
+  others.appendChild(chips);
   host.appendChild(others);
 }
 
-function appendLine(host, label, entries) {
-  if (!entries.length) return;
-  const line = document.createElement("p");
-  line.className = "change-line";
-  const strong = document.createElement("strong");
-  strong.textContent = `${label}:`;
-  line.append(strong, ` ${entries.join(", ")}`);
-  host.appendChild(line);
+function symbolSpan(group, symbol) {
+  const span = document.createElement("span");
+  span.className = `change-symbol ${group}`;
+  span.setAttribute("aria-hidden", "true");
+  span.textContent = symbol;
+  return span;
 }
-
-function appendHiddenLine(host, actions, toggleHidden) {
-  if (!actions.length) return;
-  const line = document.createElement("p");
-  line.className = "change-line change-line-hidden";
-  const strong = document.createElement("strong");
-  strong.textContent = "Hidden:";
-  line.appendChild(strong);
-  actions.forEach((action, index) => {
-    const entry = document.createElement("span");
-    entry.className = "change-hidden-entry";
-    const show = document.createElement("button");
-    show.type = "button";
-    show.textContent = "Show";
-    show.setAttribute("aria-label", `Show ${action.name}`);
-    show.onclick = () => toggleHidden(action.kind);
-    entry.append(` ${action.name} `, show);
-    if (index < actions.length - 1) entry.append(",");
-    line.appendChild(entry);
-  });
-  host.appendChild(line);
-}
-
-function doneNote(action) {
-  const when = action.attempt?.effective_at ? `, ${shortDate(action.attempt.effective_at)}` : "";
-  return `worked${when}`;
-}
-
-const lowerFirst = (text) => (text ? text.charAt(0).toLowerCase() + text.slice(1) : "");
-const stripPeriod = (text) => String(text ?? "").replace(/\.$/, "");

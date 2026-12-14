@@ -358,12 +358,12 @@ every 5 seconds. See `docs/internal/portal-architecture.md` for the shared porta
 (loopback bind, mutation-token contract, route dispatch). Telemetry-specific pieces:
 
 - **Page modules** — `app.js` owns setup state, loading, polling and the session dialog.
-  `change-list.js` renders the headline, the To do and Trying rows (fix steps first, then a closed
-  "Where it comes from"), one closed line counting the other statuses, and keeps "Not for me" in
+  `change-list.js` renders the To do and Trying rows (share bars, verdict badges; fix steps, then a closed
+  evidence line), one closed line of symbols for the other statuses, and keeps "Not for me" in
   `localStorage`. Each row is a `<details data-sec-key="action-<kind>">`, so `preserveViewState`
   keeps it open across refreshes. The collapsed All data holds the `conditions-*.js` change records
   and comparison cards, and `explore.js`'s findings and tables, including `compare-setups.js`'s.
-  `report-model.js` derives what those modules show (groups, headline, setup rows, startup
+  `report-model.js` derives what those modules show (groups, setup rows, startup
   inventory, the copied agent prompt) with no DOM, so checks read the same values the page does. On a repo-scoped page the prompt is a function the copy button awaits: it fetches the
   unscoped `/api/data` only when copied, so report polling never doubles its requests.
 - **Startup inventory** — package sizes come from the `contextCost` estimate `/api/config` already

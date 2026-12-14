@@ -156,11 +156,11 @@ test("Tokens re-reads its report after a repo change, even when the report versi
     json: { ...demo, version: "fixed", capture_count: 1, event_count: changed ? 222 : 111 },
   }));
   await page.goto("/tokens");
-  await expect(page.locator("#tokensmeta")).toContainText("111 events recorded");
+  await expect(page.locator("#tokensmeta .t2-meta-detail")).toHaveAttribute("data-tip", /111 activity records/);
 
   await openManageRepos(page);
   changed = true;
   await ignoreInDialog(page, names.beta);
   await page.keyboard.press("Escape");
-  await expect(page.locator("#tokensmeta")).toContainText("222 events recorded", { timeout: 2000 });
+  await expect(page.locator("#tokensmeta .t2-meta-detail")).toHaveAttribute("data-tip", /222 activity records/, { timeout: 2000 });
 });
