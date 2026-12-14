@@ -259,7 +259,8 @@ The command decides where the session starts:
 | `/plan-archive` | Archive | The repo's primary checkout |
 
 - **One session per plan at a time.** While a plan has a live session, its action button reads
-  **Open session** and opens it rather than starting another.
+  **Open session** and opens it rather than starting another. For an orchestrator without `open`
+  (Cloudroom), the button reads **Session running** and starts nothing.
 - **Copy stays.** The action menu keeps **Copy prompt** for each command. When no installed
   orchestrator can launch, or the person prefers to paste, the button copies as it does today.
 - **The worktree is tracked as it appears.** A session started in the primary checkout records the
@@ -371,7 +372,7 @@ sequenceDiagram
 
   ```bash
   room-cli thread spawn --project <id> --environment <checkout> --provider <harness> \
-    --model <model> --permission-mode <mode> --request-id <launchRequestId> --json
+    --model <model> --permission-mode <mode> --request-id <launchRequestId> --title <title> --json
   ```
 - Local only: the orchestrator never passes a cloud machine, and refuses a thread that reports one.
 
