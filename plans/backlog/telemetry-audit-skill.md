@@ -166,6 +166,7 @@ flowchart TD
   G -- no plan: fixes --> H["Quick change"]
   G -- plan: writes --> I["/plan-write, with a post-merge check to mark it tried"]
   H -- prints --> J["Mark command, for the user to run once the fix is in effect"]
+  H -- in effect now: runs with the user's yes --> J
   I -- ends with --> R
   J -- ends with --> R["Note marker recording this audit run"]
 ```
@@ -274,12 +275,14 @@ The user's rules, and how each is met:
 
 | Rule | Mechanism |
 | --- | --- |
-| Turning telemetry on turns the audit on; off turns it off | Enabling `telemetry` also enables `telemetry-audit`. Disabling `telemetry` always cascades. Cascade is opt-in today (`--cascade`); without it, disabling telemetry is refused while a selected audit requires it. With it, the selected packages that require telemetry turn off too |
+| Turning telemetry on turns the audit on; off turns it off | Enabling `telemetry` enables `telemetry-audit`; disabling `telemetry` always cascades |
 | Turning the audit on turns telemetry on when it is off | The `telemetry-audit` package declares `requires: ["telemetry"]` |
 | With telemetry on, turning the audit off leaves telemetry on | Enabling `telemetry-audit` also selects `telemetry` as a root. With `requires` alone, telemetry would be on only as a dependency and would turn off with the audit |
 | The audit shows under system packages, category Monitoring | `presentation.category: "monitoring"`, ordered after `telemetry` |
 
-The three special cases (telemetry on enables the audit, telemetry off cascades, the audit on
+Cascade is opt-in today (`--cascade`): without it, disabling telemetry is refused while a selected
+audit requires it; with it, the selected packages that require telemetry turn off too. The three
+special cases (telemetry on enables the audit, telemetry off cascades, the audit on
 selects telemetry as a root) live in `enablePackage` and `disablePackage`, which every path reaches (the
 Settings toggle, the Packages page, `roborepo package`, `roborepo telemetry` and bulk changes), so
 every path follows the same rules. No other package needs this yet, so they stay special cases
@@ -310,7 +313,11 @@ Remove:
 - `portal/shared/doc-guide-modal.js`, and any helper left with no importer after it goes.
 - Home's **Token Activity** shortcut, with its per-repo token-warnings badge and hover panel
   (`repository-shortcuts.js`, and `notableTokenWarnings` and `tokenWarningsPanel` in
-  `portal/home/domains.js`). Those warnings now reach the user through the audit's report.
+  `portal/home/domains.js`), its `tpl-token-warnings` and `tpl-token-warnings-panel` templates in
+  `portal/home/index.html`, and the `warningCount`, `warnings` and `recent` fields the repository
+  projection builds for it from spikes, loops and read warnings. The audit covers the same problems
+  in aggregate, as the `oversized_tool_output`, `repeated_commands` and `document_reads` actions,
+  not as a list of single events.
 - The harness warning's link to `/tokens`; the warning keeps its text and names `/telemetry-audit`.
 - The "tokens dashboard" URL `portal-server.mjs` prints at startup.
 - `portal/tokens/mock-spool.jsonl` moves to `local/dev-fixtures/telemetry-mock-spool.jsonl`, beside
@@ -390,7 +397,9 @@ Tests to edit: `portal-ui.spec.mjs`, `repository-list-change.spec.mjs`, `reposit
 `repository-scope-portal-check.mjs` (`repository-scope-check.mjs` also stops importing the
 telemetry routes), `portal-style-scale-check.mjs`, `opencode-lifecycle-check.mjs` (imports
 `loadSessionDetail`), the portal block of `test-cli.sh`, and `telemetry-oracle-check.mjs`, which
-reads the mock spool from its new place.
+reads the mock spool from its new place, and `repository-overview-check.mjs` and
+`repository-scope-portal-check.mjs` for the projection's dropped warning fields. Remove the
+warning fixture path (`FIXTURE_TOKEN_SPOOL_PATH` in `telemetry.mjs`) if nothing else reads it.
 
 The quality of the audit's explanations is judged by a person; it goes under `## Not tested` during
 implementation if no fixture run settles it.
@@ -413,7 +422,8 @@ implementation if no fixture run settles it.
 - Comments that name the page: `scripts/cli/telemetry-waste.mjs`,
   `scripts/cli/telemetry-repository-overview.mjs`, `scripts/test/config-source-harness-check.mjs`,
   `portal/shared/markdown-mermaid.js`, `portal/shared/vendor/README.md`.
-- `scripts/dev/docs-screenshots.mjs`: drop the Tokens screenshot.
+- `scripts/dev/docs-screenshots.mjs`: drop the Tokens screenshot and its copy of
+  `portal/tokens/mock-spool.jsonl`.
 - `docs/internal/tokens-portal-review.md`: delete; it reviews only the page.
 
 ## Risks
