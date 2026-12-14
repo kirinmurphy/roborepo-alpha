@@ -4,7 +4,7 @@ next_action: Choose how roborepo protect decides required CI checks (open questi
 blocked_by: []
 depends_on: []
 related: [3xh2sq32, m7gjz0p6]
-reviewed_commit: 693772d7
+reviewed_commit: 693772d791e5ce064fc73d4a16b6354606206c55
 worktree:
 ---
 
@@ -81,7 +81,7 @@ and `blocked`.
 
 Two facts follow, and the design must respect both:
 
-- **Before PR #2 merges, no reader of the repo can fix it.** The default branch still holds
+- **Before PR #2 merges, no change to `protect` can unblock it.** The default branch still holds
   `test.yml`, so the checks are still correct for that branch. Any pull request that removes or
   renames a required job needs a repo admin to merge it with the bypass, or
   `roborepo protect --skip main-merge` first. This is how GitHub required checks work; the docs
@@ -126,7 +126,8 @@ is why moving `test.yml` into `archive/v1/` turns it off.
 | New surface | A YAML parser and GitHub's matrix and expression rules (`include`, `exclude`, `${{ }}` in names, reusable-workflow `caller / callee` names) | One folder listing per read | A file or setting, a reader, docs, portal copy |
 | Risk | A naming mismatch requires a check nothing reports, the very failure being fixed | Partial removal with expired runs still keeps stale checks (see Risks) | A stale declaration repeats the problem by hand |
 
-Option 4 from the brief (say why checks were kept) is not an alternative: every option includes it.
+Saying in the report why checks were kept or dropped is not an alternative to these: every option
+includes it.
 
 **Recommendation: option 2.** GitHub keeps computing the job names, so no naming rules are
 copied. The one new read (the default branch's `.github/workflows/` folder) answers the question
@@ -177,7 +178,7 @@ list came from runs. The CLI line and the portal panel word each case:
 | `none`, `no-runs` | `Required CI checks: none yet. No workflow has a pull-request run to read job names from; run roborepo protect again after the first one.` |
 
 With research-bots after PR #2 merges, the folder read returns 404 (`archive/v1/` is outside it),
-the report reads `drifted` (`no longer a CI job: test (3.13), test (3.9)`), doctor shows the drift
+the report reads `drifted` (`rule required_status_checks is not part of the policy`), doctor shows the drift
 as a hint, and `roborepo protect` writes the merge ruleset without the status rule.
 
 ### Callers
