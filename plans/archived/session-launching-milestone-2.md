@@ -1,6 +1,6 @@
 ---
 id: plan-session-launching-milestone-2
-next_action: Review Milestone 1 runtime incidents and define the reconciliation and terminal-registry contracts
+next_action:
 blocked_by: []
 depends_on: []
 related: ["plan-session-launching-milestone-1", "plan-session-launching-milestone-3"]
@@ -505,3 +505,7 @@ provisional until its lifecycle and incident evidence exist. `modules/retention/
 shared policy/measurement primitives: reuse them for output bounds while keeping session-record
 references, prune preview, and resume metadata safe. This milestone owns reconciliation/concurrency
 and terminal registration; generic store policy belongs to the existing retention owner.
+
+## Archived
+
+2026-12-14: Superseded by "Start and Track Agent Sessions Through T3 Code, Cloudroom or RoboRepo's Own Tools" (0ji5jg0). This milestone hardened milestone 1's launcher, which is replaced. The new plan covers session state including unknown, and keeps worktrees with live sessions from cleanup. Restart reconciliation, concurrency policy, output retention and a terminal registry are left to follow-up plans driven by observed problems, as this plan itself intended.
