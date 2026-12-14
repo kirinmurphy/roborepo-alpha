@@ -2,7 +2,7 @@
 id: 06w0gvq2
 next_action: Run /plan-promote on this plan once "Make the Tokens Page a Todo List of Changes Worth Making" (pull request 159) merges
 blocked_by: []
-depends_on: ["j5rvawzh"]
+depends_on: []
 related: ["nl40n9vr", "5c9yallm", "k8mngttv"]
 reviewed_commit:
 worktree:

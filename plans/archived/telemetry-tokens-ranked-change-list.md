@@ -1,6 +1,6 @@
 ---
 id: j5rvawzh
-next_action: Review the finished Tokens page list on pull request 159 with /plan-review: open the page on your own report and judge whether the headline and rows read well
+next_action:
 blocked_by: []
 depends_on: ["b0i6t311"]
 related: ["5c9yallm", "nl40n9vr", "f0j4j8y2", "k8mngttv", "57sy12d1"]
@@ -692,3 +692,7 @@ Phase 3: page
   Findings are cards too, or join the evidence of the action they are about. The global prompt
   button, share bars, verdict symbols and the nested Full data drawer were removed; All data is
   one level deep. Commit e192b3b3.
+
+## Archived
+
+2026-12-14: Superseded by "Audit Telemetry With a Skill Instead of Reading a Dashboard" (06w0gvq2). The user decided a dashboard is more effort than value and does not want a new Tokens page. The audit plan carries over this branch's command-line, analysis and test work (the action list, statuses and action-tied markers) and retires the Tokens page instead of redesigning it.
