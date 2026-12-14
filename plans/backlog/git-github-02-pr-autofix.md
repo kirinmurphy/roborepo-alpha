@@ -1,6 +1,6 @@
 ---
 id: f0jwe76j
-next_action: After GitHub Integration Part 01 (w7vls1yk) lands, confirm Claude desktop Auto-fix reads and resolves review threads as the bot, then run the remaining Phase 1 checks
+next_action: Run /plan-promote on this plan; Phase 2 (the delivery rule watches each push's CI) needs only the Codex wake-up check from Phase 1 and can ship first, while the skill waits for GitHub Integration Part 01 (w7vls1yk)
 blocked_by: []
 depends_on: ["w7vls1yk", "cngtkkqx"]
 related: ["developer-runtime-remote-branch-status", "plan-session-launching-milestone-1", "permva27", "vzgsx5vz", "i5mnkm7z"]
@@ -20,15 +20,18 @@ GitHub Integration Part 01 (`w7vls1yk`) gives agent shells their own GitHub iden
 threads, reply, and resolve them. What remains is **parity for harnesses that do not get Auto-fix
 from the Claude app**: Codex and the Claude CLI alone.
 
-This plan recommends three layers, cheapest first:
+This plan recommends three layers, cheapest first, and defers a fourth:
 
-1. **A portable skill** that any harness runs on request: read the PR and its review threads, fix,
+1. **A check-your-own-push step** in the shared delivery rule: an agent that pushes to a pull
+   request waits for that push's CI result and fixes a failure before it moves on. No one has to
+   ask, and it works on every harness.
+2. **A portable skill** that any harness runs on request: read the PR and its review threads, fix,
    push through the existing push guard, then reply to and resolve the threads it addressed. It is
    the floor every harness gets.
-2. **Documentation of each harness's native auto-fix**, for users who want unattended watching.
+3. **Documentation of each harness's native auto-fix**, for users who want unattended watching.
    The harness vendors already run that loop.
-3. **No roborepo watcher for now.** The plan records the evidence against building one and the
-   conditions that would justify revisiting it.
+4. **Deferred: a roborepo watcher** that reacts without a person or session present. The plan
+   records the conditions that would justify building it.
 
 The work stays inside roborepo's role: shared config, skills, and guardrails. The app or harness
 decides when an agent runs.
@@ -37,6 +40,8 @@ decides when an agent runs.
 
 - Any installed harness, including a future provider, can fix its own PR on request with no
   per-harness code.
+- An agent that pushes to a pull request outside a plan run sees that push's CI result and fixes
+  a failure before it moves on, without waiting to be asked. Plan runs keep their own CI watch.
 - Fixes reach the PR branch only through the push guard and pre-push backstop. Nothing weakens
   those guardrails.
 - Review comment text is handled as untrusted data, and only trusted authors' comments are acted on.
@@ -48,8 +53,9 @@ decides when an agent runs.
 - Merging, approving, closing, or marking PRs ready from this skill. Agents never merge, and
   plan-suite delivery alone marks a plan's pull request ready.
 - Fixing CI during a plan run. `/plan-execute` and `/plan-review` already watch CI and fix failures
-  through `plan-execute/references/pr-delivery.md` (`i5mnkm7z`). This skill serves pull requests
-  outside that flow, and review threads and conflicts inside it.
+  through the Watch CI section of `plan-execute/references/handoff.md` (`i5mnkm7z`). This skill
+  and the check-your-own-push step serve pull requests outside that flow; the skill also serves
+  review threads and conflicts inside it.
 - A background poller, scheduler, or webhook listener in roborepo or Runtime.
 - Turning on vendor features (GitHub Apps, cloud environments, Actions workflows) for the user.
 - The agent identity, the token, and the `gh api` permission change. Part 01 owns them.
@@ -85,7 +91,7 @@ Two consequences shape this plan:
 
 | Harness | Native PR follow-up | How it is turned on | Reacts to | Source |
 | --- | --- | --- | --- | --- |
-| Claude, desktop app (Code tab) | **Auto-fix** toggle on a local session's PR; wakes the session on events. With Part 01 it can read, reply to, and resolve threads | The app's PR controls | CI failures, merge conflicts, review comments | Observed in the desktop app's session instructions; no public doc page found |
+| Claude, desktop app (Code tab) | **Auto-fix** toggle on a local session's PR; wakes the session on events. With Part 01 it can read, reply to, and resolve threads | The app's PR controls, per pull request. Off by default; the app has no setting to turn it on for new PRs | CI failures, merge conflicts, review comments | Observed in the desktop app's session instructions; no public doc page found |
 | Claude, cloud sessions | **Auto-fix pull requests**: subscribes to PR activity, pushes clear fixes, asks when ambiguous | `/autofix-pr` from the CLI on the PR branch (spawns a cloud session), the session's Changes card, or a prompt | CI failures, review comments. **Not conflicts**: the docs say GitHub sends no webhook when the base advances | [Claude Code cloud docs](https://code.claude.com/docs/en/claude-code-on-the-web#auto-fix-pull-requests); needs the Claude GitHub App |
 | Claude Code CLI alone | No local watcher. `/autofix-pr` hands off to a cloud session | — | — | Same page |
 | Claude GitHub Action | `@claude` mention in a PR comment runs Claude in Actions; it can push commits | `/install-github-app` or a copied workflow plus a repo secret | Mentions, or any event with a `prompt` input | [Claude Code GitHub Actions](https://code.claude.com/docs/en/github-actions) |
@@ -97,6 +103,34 @@ session that roborepo's hooks and permissions govern. Every other route runs in 
 GitHub Actions, where roborepo's local hooks and `~/.claude` or `~/.codex` permissions do not
 apply. Cloud and Actions runs read the repo's checked-in config instead. Claude's docs say cloud
 sessions read the repo's `.claude/settings.json`; the Codex equivalent is unverified.
+
+### The gap before anyone asks
+
+Native auto-fix covers a pull request only once someone turns it on, and the skill below runs only
+when someone asks. Between the push and either of those, no one looks at CI.
+
+Pull request kirinmurphy/roborepo-alpha#160 showed this on 2026-12-11. It was a quick change, not
+a plan run:
+
+| Time (UTC) | Event | Source |
+| --- | --- | --- |
+| 16:16 | The session opens the PR; the app reports Auto-fix off | Local session transcript (private) |
+| 16:52 | The session pushes its last commit and ends its turn; it never runs `gh pr checks` | `gh pr view 160 --json commits`; local session transcript (private) |
+| 17:07–17:15 | Both `check` jobs fail (run 48829824722) | `gh run view 48829824722 --json jobs` |
+| 17:21 | The user reports the failure; the app reports Auto-fix on for the first time | Local session transcript (private) |
+
+Rows sourced only to the transcript were read on 2026-12-11 and cannot be rechecked from the
+repository.
+
+Plan runs do not have this gap, because `plan-execute/references/handoff.md` tells the agent to
+watch CI after each push. The shared delivery rule in
+`globals/system/rules/shared/09-deliver-finished-work.md` only says "follow CI at the pushed head",
+with no method, so a quick change pushes and moves on.
+
+In Claude Code a background command that ends wakes the session even after its turn has ended, so
+a watch started before the turn ends still reaches the agent. On 2026-12-11 the PR #160 session
+received a background test result at 17:43, after its reply had ended at 17:41 (session
+transcript). Whether Codex wakes an idle session the same way is unverified; see Open question 3.
 
 ### What roborepo has to build on
 
@@ -119,8 +153,9 @@ undefined in it today.
 
 ### Recommendation
 
-Build the portable skill (option b), document native features (option a), and defer a watcher
-(option c). The comparison follows the diagram.
+Make the delivery rule check each push's CI, build the portable skill (option b), document native
+features (option a), and defer a watcher (option c). "Checking its own push" below covers the
+first; the diagram routes a pull request that needs follow-up, and the comparison follows it.
 
 ```mermaid
 flowchart TD
@@ -132,7 +167,7 @@ flowchart TD
     S -- reads PR --> R[Read PR and review threads with gh]
     R -- leads to --> F[Fix, commit, merge base if conflicted]
     F -- pushes via --> P[git push through push guard and pre-push backstop]
-    P -- then --> T[Reply to and resolve the addressed threads]
+    P -- closes threads with --> T[Reply to and resolve the addressed threads]
 ```
 
 ### Options compared
@@ -156,6 +191,37 @@ headless agent contract, network access in Runtime, and a verified
 fail-closed mode on every harness. It would also duplicate loops that Claude (desktop and cloud)
 and Codex (cloud and Actions) already run. Part 01 removes one argument against it: an unattended
 fixer would push as the bot, under GitHub's own limits, not as the admin. The rest still holds.
+
+### Checking its own push
+
+The "follow CI at the pushed head" sentence in
+`globals/system/rules/shared/09-deliver-finished-work.md` becomes a short procedure, the same
+method the Watch CI section of `plan-execute/references/handoff.md` gives plan runs, without its
+draft-state and plan-record columns:
+
+| Result at head | Action |
+| --- | --- |
+| At least one check, all passed | Report it |
+| A failure that does not occur on base | Read `gh run view <run-id> --log-failed`, fix, commit, push, watch again |
+| The same check still failing after 3 fix commits for it | Stop and report it |
+| A failure that also occurs on base | Report it as a base failure |
+| No checks reported 2 minutes after the push | Report that CI did not start |
+
+- **Watch.** After a push that the pull request shows, run `gh pr checks <number> --watch` in the
+  background, so the wait spends no tokens and the agent is woken when it ends. Never poll with
+  repeated reads. It returns at once when no checks exist yet, so wait the 2 minutes with the
+  harness's background wait first.
+- **Confirm the commit.** Read `gh pr view <number> --json headRefOid,statusCheckRollup`. A result
+  for an older commit is not the result: watch again.
+- **Base failure.** A failure counts as one only when the base branch's CI result for the base
+  commit the branch last merged shows the same check failing; with no such result, rerun the check
+  locally on the base branch.
+- **Who skips it.** A plan run follows its own Watch CI section instead, so it does not watch twice.
+  A session whose harness says it is already watching this pull request skips it too, as the
+  desktop app does when Auto-fix is on and tells the agent not to poll.
+
+The step lasts only while the session is open. It is not unattended watching: a failure that
+appears later, new review comments, and conflicts still need native auto-fix or the skill below.
 
 ### The skill
 
@@ -233,8 +299,22 @@ Reopen option (c) as its own plan only when all of these hold:
       sandbox-blocked commands are refused, not escalated; `ask`-bucket commands the sandbox allows
       run without a prompt.
 - [ ] Check what `authorAssociation` GitHub reports for bot reviewers, to set the bot-list default.
+- [ ] Check whether Codex wakes an idle session when a background command it started ends, and
+      settle Open question 3 with the result.
 
-### Phase 2: The skill and package
+### Phase 2: The delivery rule checks each push
+
+This phase needs nothing from Part 01. It needs only Phase 1's Codex wake-up check, which settles
+Open question 3, and can land before the rest.
+
+- [ ] Replace "follow CI at the pushed head" in
+      `globals/system/rules/shared/09-deliver-finished-work.md` with the procedure under
+      "Checking its own push", including the Codex fallback that Open question 3 settles.
+- [ ] Extend `scripts/test/agent-workflow-rules-check.mjs` to assert the generated rules carry the
+      background watch, the head-commit check, the three-fix stop, and both skips: plan runs, and a
+      harness already watching.
+
+### Phase 3: The skill and package
 
 - [ ] Add `globals/packages/pr-followup/package.config.json` (optional, one skill resource,
       `invocation: auto`).
@@ -245,7 +325,7 @@ Reopen option (c) as its own plan only when all of these hold:
 - [ ] Add a test that reads the skill text and fails on `gh pr merge`, `mergePullRequest`,
       `enablePullRequestAutoMerge`, `rebase`, or any force flag.
 
-### Phase 3: Native feature documentation
+### Phase 4: Native feature documentation
 
 - [ ] Add a "PR follow-up" section to `docs/user/guides/harnesses/supported-harnesses.md`: the
       native table, how each is turned on, and that cloud and Actions runs are outside local
@@ -253,9 +333,15 @@ Reopen option (c) as its own plan only when all of these hold:
 
 ## Validation
 
+- `node scripts/test/agent-workflow-rules-check.mjs` passes with the new rule text and fails when
+  the watch, the head-commit check, the three-fix stop, or either skip is removed from it.
+- After `roborepo update`, a quick change in a session without Auto-fix watches CI after its push
+  and reports the result at the pushed head without being asked.
+- The same quick change run from Codex follows the fallback Open question 3 chose, and reports the
+  result at the pushed head.
 - `node scripts/test/skill-trigger-fixtures-check.mjs` and
   `node scripts/test/skill-structure-check.mjs` pass with the new package.
-- The skill-text test from Phase 2 fails when a forbidden command is added to `SKILL.md`, and passes
+- The skill-text test from Phase 3 fails when a forbidden command is added to `SKILL.md`, and passes
   otherwise.
 - One manual run of the skill from Codex on a real PR with a failing check, one trusted inline
   thread, and one untrusted comment: the fix is pushed as a fast-forward by the bot, the trusted
@@ -266,7 +352,8 @@ Reopen option (c) as its own plan only when all of these hold:
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/guides/harnesses/supported-harnesses.md` | New PR follow-up section (Phase 3) |
+| `docs/user/guides/harnesses/supported-harnesses.md` | New PR follow-up section (Phase 4), including that the delivery rule checks each push's CI on every harness |
+| `globals/system/rules/shared/09-deliver-finished-work.md` | The rule text is the reader-facing change for agents (Phase 2); `roborepo update` regenerates each harness's rules from it |
 | `docs/user/reference/roborepo-skills.md` | List the `pr-followup` skill |
 | `docs/internal/harness-provider-interface.md` | No change: no new capability is added |
 
@@ -279,6 +366,9 @@ Reopen option (c) as its own plan only when all of these hold:
   limit where the result can go.
 - **Resolving threads hides unread feedback.** A thread the skill resolves wrongly drops out of the
   reviewer's view. The reply names the commit, so the reviewer can check and reopen it.
+- **Two copies of the watch method.** The delivery rule and `plan-execute/references/handoff.md`
+  both describe it, and they can drift. The plan run keeps its own table because it also governs
+  draft state and blockers.
 - **Native unattended routes bypass local guards.** Users who enable them depend on the vendor's
   controls and on GitHub's rulesets. The docs must say so.
 
@@ -288,3 +378,8 @@ Reopen option (c) as its own plan only when all of these hold:
    users who rely on native auto-fix can leave it off.
 2. **Attempt cap for a future watcher.** Proposed: 2 per head commit. Only matters if the revisit
    conditions are met.
+3. **Codex fallback for the push check.** If Codex does not wake an idle session when a background
+   command ends (Phase 1), a background watch never reaches the agent. Options: the agent waits for
+   the watch before ending its turn, or reports the PR's checks link and leaves the result to the
+   user. Recommended: wait, because a red result that no one reads is the gap this layer closes.
+   Settle it before Phase 2 ships.
