@@ -34,13 +34,13 @@ RoboRepo can show plans, worktrees, telemetry and dev servers, but it cannot sta
 or tell you which sessions are running and which are waiting on you. This plan adds that: one place
 in RoboRepo that starts, lists, opens and stops sessions through an **orchestrator**.
 
-Three orchestrators ship, behind one adapter contract:
+Three orchestrators are planned, behind one adapter contract:
 
 | Orchestrator | Role | What it adds |
 | --- | --- | --- |
 | **Native** | RoboRepo's default, with no other app needed | Start any launch-capable harness in a worktree, list sessions, open one in a terminal |
 | **T3 Code** | The full option for people who run T3 | Live status and "needs you" from T3, and driving the session from a phone, a browser or another computer (T3 Connect, LAN or Tailscale) |
-| **Cloudroom** | A second full option, local sessions first | Live status, answering permission prompts from RoboRepo, many harnesses |
+| **Cloudroom** | A second full option, local sessions first, if its live test passes (Open questions) | Live status, answering permission prompts from RoboRepo, many harnesses |
 
 Each orchestrator has **settings**. The native orchestrator's values are RoboRepo's defaults; another
 orchestrator uses them unless the person overrides one. Settings live in a new **Orchestrators**
@@ -54,7 +54,7 @@ promoted.
 ## Goals
 
 - From the Plans page or the CLI, start a session for a plan or a repo, in a worktree RoboRepo
-  creates (`roborepo delivery worktree`), through any orchestrator.
+  creates (`roborepo delivery worktree`), through any orchestrator that supports `launch`.
 - See every session RoboRepo started, with its state, and open it where the person can act on it,
   for each orchestrator that supports `open`.
   States: `starting`, `working`, `needs you`, `done`, `stopped`, and `unknown` when the orchestrator
@@ -243,9 +243,15 @@ from them and can override each one. Settings are declared once, with a native d
 | `permissionLevel` | `supervised` | Native default | `accept-edits` (it has no supervised level) | `supervised`, `accept-edits`, `auto`, `full` |
 | `mergeTool` (stored as a permission behavior, below) | — (no merge tool) | `blocked` | `blocked` | `blocked`, `allowed` |
 
-- Each orchestrator maps a value to its own terms: `supervised` is T3's `approval-required` and
-  Claude's `default` permission mode; `full` is T3's `full-access`. The mapping lives in the
-  orchestrator, so settings stay orchestrator-neutral.
+- Each orchestrator maps a value to its own terms. The mapping lives in the orchestrator, so
+  settings stay orchestrator-neutral:
+
+  | `permissionLevel` | T3 runtime mode | Cloudroom mode | Claude permission mode (native) |
+  | --- | --- | --- | --- |
+  | `supervised` | `approval-required` | Refused | `default` |
+  | `accept-edits` | `auto-accept-edits` | `accept-edits` | `acceptEdits` |
+  | `auto` | `auto` | `auto` | `auto` |
+  | `full` | `full-access` | `full` | `bypassPermissions` |
 - An orchestrator lists the values it can honor, and the settings page offers only those.
 - An orchestrator can attach a warning to a value. T3 Code warns on `full` with Codex: "RoboRepo's
   Codex sandbox does not apply; T3's replaces it." The warning shows beside the choice and in the
@@ -381,8 +387,9 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 - [ ] **Native orchestrator**: `session-launch` and `session-resume` in the Claude provider, then the
       Codex provider, and the Claude Notification hook.
 - [ ] **T3 Code orchestrator**: Connect flow and credential, version gate, project lookup, launch into
-      an existing worktree, state, open link, send, stop.
-- [ ] **Cloudroom orchestrator**: launch, list, send and approve, local only; open and stop only if the live
+      an existing worktree, state, open link, send, stop; then a live run of Connect, launch, list,
+      send and stop against T3.
+- [ ] **Cloudroom orchestrator**: launch, list, send and approve, local only, then a live run of each; open and stop only if the live
       test finds a way.
 - [ ] **Agents page**: the Orchestrators section, with the default picker, one card per orchestrator,
       settings with overrides, warnings and reset, and T3's Connect button.
@@ -424,7 +431,9 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 
 The change touches the shared permission manifest, generated Claude and Codex config, and worktree
 cleanup, so it also runs `npm run check` (the repo's CI gate, `scripts/test/ci.sh`) before review.
-Real orchestrator behavior is covered by the live tests.
+The finished live test covers RoboRepo's rules inside T3 sessions, not the T3 calls this plan makes.
+The T3 Code and Cloudroom steps each end with a live run of launch, list, send and stop against the
+real app, recorded in the Decision Log.
 
 ## Post-merge checks
 
@@ -453,6 +462,14 @@ Real orchestrator behavior is covered by the live tests.
 | `room-cli` refuses outside callers | The Cloudroom orchestrator cannot launch | The Cloudroom live test runs first; the orchestrator ships with only what works |
 | The T3 credential expires after 30 days | Launches through T3 stop | The card returns to Connect, and launches offer native meanwhile |
 | Native state is weaker | Codex sessions may never show `needs you` | Shown as `unknown`, with the Open link |
+
+## Open questions
+
+- Does `room-cli` accept calls from RoboRepo? The Cloudroom live test answers it. If not, Cloudroom
+  ships without `launch` and `list`, or is dropped from this plan; that choice comes back to the
+  person with the test result.
+- Can a native Codex session report that it waits on the person? The native live checks answer it.
+  If not, its sessions show `unknown` while they run.
 
 ## Documentation impact
 
