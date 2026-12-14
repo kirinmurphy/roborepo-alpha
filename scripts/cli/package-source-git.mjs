@@ -466,8 +466,9 @@ export function refreshGitSource(record, { revision = null, validate = null, sta
   target ||= resolveHeadCommit(record.url);
   const current = stage ? null : readGitCatalog(record.id);
   // Reuse the cache only when every listed package is still there; one deleted package folder
-  // would otherwise stay missing until the branch moved.
-  const cached = current?.revision === target && current.packages.every((item) =>
+  // would otherwise stay missing until the branch moved. A listing built from another URL is not
+  // reused even at the same commit: readers ignore a catalog whose URL is not the source's.
+  const cached = current?.revision === target && current.url === record.url && current.packages.every((item) =>
     fs.existsSync(path.join(revisionCacheDir(record.id, target), "packages", item.packageId, "package.config.json")));
   if (cached) return { catalog: current, changed: false };
   const built = buildGitRevision(record, target, validate);
