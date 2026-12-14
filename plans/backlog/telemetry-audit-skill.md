@@ -135,7 +135,8 @@ it requires, and a required package that is not itself a selected root turns off
   derives.
 - Scoping the report to one repo, harness, model, or time range. The audit reads the all-repos
   report.
-- Changing telemetry capture, the Settings switch, or Home's repository figures.
+- Changing telemetry capture, the Settings switch, or Home's repository figures other than the
+  token warnings, which go with the Token Activity shortcut.
 
 ## Proposed design
 
@@ -314,8 +315,10 @@ Remove:
 - Home's **Token Activity** shortcut, with its per-repo token-warnings badge and hover panel
   (`repository-shortcuts.js`, and `notableTokenWarnings` and `tokenWarningsPanel` in
   `portal/home/domains.js`), its `tpl-token-warnings` and `tpl-token-warnings-panel` templates in
-  `portal/home/index.html`, and the `warningCount`, `warnings` and `recent` fields the repository
-  projection builds for it from spikes, loops and read warnings. The audit covers the same problems
+  `portal/home/index.html`, and the `warningCount`, `warnings`, `recent` and `highestSeverity`
+  fields the repository projection builds for it from spikes, loops and read warnings
+  (`telemetry-repository-overview.mjs`), with their readers in `repository-overview-sources.mjs`
+  and `mock-home.mjs`. The audit covers the same problems
   in aggregate, as the `oversized_tool_output`, `repeated_commands` and `document_reads` actions,
   not as a list of single events.
 - The harness warning's link to `/tokens`; the warning keeps its text and names `/telemetry-audit`.
