@@ -40,7 +40,7 @@ Three orchestrators are planned, behind one adapter contract:
 
 | Orchestrator | Role | What it adds |
 | --- | --- | --- |
-| **Native** | RoboRepo's default, with no other app needed | Start any launch-capable harness in a worktree, list sessions, open one in a terminal |
+| **Native** | RoboRepo's default, with no other app needed | Start any launch-capable harness in a checkout, list sessions, open one in a terminal |
 | **T3 Code** | The full option for people who run T3 | Live status and "needs you" from T3, and driving the session from a phone, a browser or another computer (T3 Connect, LAN or Tailscale) |
 | **Cloudroom** | A second full option, local sessions first, if its live test passes (Open questions) | Live status, answering permission prompts from RoboRepo, many harnesses |
 
@@ -50,11 +50,12 @@ section of the Agents page, beside Harnesses and a Models section that the plan 
 Verification proposes. The first setting with a
 safety stake blocks each orchestrator's merge tool by default; the person can turn it on.
 
-This plan replaces the three Session Launching milestone plans; its last step archives them.
+This plan replaces the three Session Launching milestone plans, which are archived.
 
 ## Goals
 
-- A plan's lifecycle actions (Promote, Start, Continue, Review, Fix findings, Close, Archive) start
+- A plan's lifecycle actions (Promote, Refine, Update, Start, Continue, Review, Fix findings, Close,
+  Archive) start
   their command in a new session through the default orchestrator, instead of only copying its
   prompt. Copying the prompt stays available.
 - The CLI starts a session for a plan command or for a repo without a plan, through any
@@ -124,7 +125,7 @@ design, described under Proposed design.
 | | T3 Code | Cloudroom |
 | --- | --- | --- |
 | Entry point | MCP at `/mcp`, after a one-time sign-in the person approves in T3 (30 days, with a permission ceiling) | `room-cli` |
-| Start in RoboRepo's worktree | `t3_thread_launch` with `existing_worktree` | `room-cli thread spawn --environment <path>` |
+| Start in a chosen checkout | `t3_thread_launch` with `existing_worktree` (any existing checkout path) | `room-cli thread spawn --environment <path>` |
 | Retry without a double start | `clientRequestId` | `--request-id` |
 | Permission levels | `approval-required`, `auto-accept-edits`, `auto`, `full-access` | `accept-edits`, `auto`, `full`; no supervised level |
 | State | `t3_thread_list`: status, `pendingRequestCount`, settled | `room-cli thread list`; pending interactions |
@@ -193,7 +194,7 @@ does.
 
 | Capability | Native | T3 Code | Cloudroom |
 | --- | --- | --- | --- |
-| `launch` (start in an existing worktree) | Yes | Yes | Yes |
+| `launch` (start in an existing checkout) | Yes | Yes | Yes |
 | `list` (state of sessions it started) | Yes | Yes | Yes |
 | `open` (bring the session in front of the person) | Yes: a terminal attached to it | Yes: the thread's T3 link | No: `room-cli` has no link command; the person opens Cloudroom |
 | `stop` | Yes | Yes | No: `room-cli` has no stop command, only `archive` |
@@ -230,6 +231,7 @@ RoboRepo writes one record per session it starts, at
 ```
 
 - `planId` is optional. A session can belong to a repo without a plan.
+- `worktreePath` is the checkout the session runs in: the primary checkout or a worktree.
 - `launchRequestId` is generated before the orchestrator call and passed as its retry key
   (`clientRequestId`, `--request-id`), so a retried launch finds the existing thread.
 - `settings` keeps the resolved values the session ran with.
@@ -251,7 +253,9 @@ The command decides where the session starts:
 | --- | --- | --- |
 | `/plan-promote` | Promote, Refine | The repo's primary checkout; the command changes only the plan store |
 | `/plan-execute` | Start, Continue, Fix findings | Start: the primary checkout, because `/plan-execute` creates the plan's worktree and moves into it. Continue and Fix findings: the worktree the plan records |
-| `/plan-review`, `/plan-close` | Review, Close | The worktree the plan records |
+| `/plan-review` | Review | The worktree the plan records |
+| `/plan-close` | Close | The repo's primary checkout, because `/plan-close` ends by removing the plan's worktree, and a live session there would keep cleanup from removing it |
+| `/plan-write` | Update | The repo's primary checkout; the command changes only the plan store |
 | `/plan-archive` | Archive | The repo's primary checkout |
 
 - **One session per plan at a time.** While a plan has a live session, its action button reads
@@ -337,7 +341,7 @@ sequenceDiagram
   P->>L: Review
   L->>L: Resolve settings and checkout, write record (state: starting)
   L->>T: t3_project_list, then t3_project_create if the repo is new
-  L->>T: t3_thread_launch(existing_worktree, prompt, title, runtimeMode, clientRequestId)
+  L->>T: t3_thread_launch(existing_worktree = chosen checkout, prompt, title, runtimeMode, clientRequestId)
   T-->>L: threadId
   L->>L: Update record (state: working)
   loop While the portal is open
@@ -366,7 +370,7 @@ sequenceDiagram
   commands behind the other capabilities.
 
   ```bash
-  room-cli thread spawn --project <id> --environment <worktree> --provider <harness> \
+  room-cli thread spawn --project <id> --environment <checkout> --provider <harness> \
     --model <model> --permission-mode <mode> --request-id <launchRequestId> --json
   ```
 - Local only: the orchestrator never passes a cloud machine, and refuses a thread that reports one.
@@ -428,8 +432,9 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 - [ ] **Cleanup**: keep worktrees with live sessions.
 - [ ] **Telemetry link**: when a hook sees `T3CODE_THREAD_ID` or a native session id RoboRepo
       recorded, its record gains the RoboRepo `sessionId`.
-- [ ] Archive the three Session Launching milestone plans with `/plan-archive`, naming this plan as
-      their replacement.
+- [x] Archive the three Session Launching milestone plans with `/plan-archive`, naming this plan as
+      their replacement. — Verified by agent 2026-12-14 at 693772d791e5ce064fc73d4a16b6354606206c55:
+      `roborepo plans archive` on each → all three in `archived/` with reasons.
 
 ## Validation
 
@@ -450,7 +455,7 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 | Connect asks for the ceiling that matches T3's `permissionLevel`, and the settings page offers `full` for T3 only while the stored ceiling allows it | Unit tests on the sign-in request and on the offered values |
 | A per-launch `--permission-level` applies to that session only and is kept in its record | Unit test on two launches |
 | Connect stores the T3 credential readable by the owner only, and an expired credential turns the card back to Connect | Unit test on the file mode and on an expired credential |
-| Native Claude and Codex launch, list and stop a session in a worktree; a session whose process exits becomes `done`, or `stopped` after an error | Integration test with stub `claude` and `codex` executables on `PATH` |
+| Native Claude and Codex launch, list and stop a session in a checkout; a session whose process exits becomes `done`, or `stopped` after an error | Integration test with stub `claude` and `codex` executables on `PATH` |
 | The Claude Notification hook marks a native session `needs you`, and the next prompt clears it | Hook test with recorded Notification and UserPromptSubmit payloads |
 | Native `open` starts a terminal running the harness's resume command for that session | Test with a stub terminal launcher that records the command |
 | Cleanup keeps a worktree with a live session, keeps it when the orchestrator cannot be reached, and removes it once the session is `done` | Test beside the existing cleanup tests |
@@ -535,6 +540,9 @@ orchestrator declares, recorded in the Decision Log.
 - 2026-12-14: Plan lifecycle actions start sessions themselves, instead of a separate Start session
   button, so starting work stays one click on the button the person already uses; copying the
   prompt stays in the action menu.
+- 2026-12-14: Close starts in the primary checkout, not the plan's worktree, because a live session
+  there would block the worktree removal that `/plan-close` ends with.
+- 2026-12-14: Archived the three Session Launching milestone plans as superseded by this one.
 - 2026-12-14: Add Cloudroom as a third orchestrator, local sessions only, because RoboRepo's rules
   are not shown to reach its cloud sandboxes.
 - 2026-12-14: Connect to T3 through its OAuth sign-in, with a ceiling that follows T3's
