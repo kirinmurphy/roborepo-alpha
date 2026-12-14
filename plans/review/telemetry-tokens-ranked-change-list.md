@@ -684,3 +684,11 @@ Phase 3: page
   (each action now carries `steps`), then a closed "Where it comes from" with the evidence and
   sessions. Done, Checked, Not measured and Hidden share one closed "Other checks" line. The
   period line and All data are toned down. Commit 4c2b073d.
+- 2026-12-13 (owner): Bars and symbols instead of sentences: share bars, verdict badges, a
+  headline-free meta line. Commit 46832802.
+- 2026-12-14 (owner): Bars and symbols read as obscure, and the nesting was too deep. Every
+  problem is now a card of one shape: the problem (new `problem` field) and its size, the fix
+  in one sentence, a Copy agent prompt for that problem alone, and one closed Evidence section.
+  Findings are cards too, or join the evidence of the action they are about. The global prompt
+  button, share bars, verdict symbols and the nested Full data drawer were removed; All data is
+  one level deep. Commit e192b3b3.
