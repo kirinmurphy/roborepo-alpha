@@ -1,11 +1,12 @@
 ---
 id: dgs0q94w
-next_action: The design is chosen (default-branch cross-check); run /plan-promote on this plan to prepare it for implementation.
+next_action: Ready to build. Start with the client's new workflow-folder read and the fake gh route that serves it, then change how required checks are chosen; the Implementation plan lists the steps in order.
 blocked_by: []
 depends_on: []
 related: [3xh2sq32, m7gjz0p6]
 reviewed_commit: 693772d791e5ce064fc73d4a16b6354606206c55
 worktree:
+case_study: write
 ---
 
 # Required CI Checks Follow the Workflows on the Default Branch
@@ -14,10 +15,10 @@ worktree:
 
 `roborepo protect` writes a GitHub ruleset, `roborepo-main-merge`, that holds every pull request
 until a list of CI checks passes. Today that list comes from recent pull-request runs, and when no
-run can be found it keeps whatever the ruleset already required. When a repo removes its CI, the
-kept checks can never report, so every later pull request is stuck. This plan makes the list
-depend on what the default branch actually runs: a check is required only while the workflow that
-produces it still exists there, and the report says where each list came from.
+successful run can be found it keeps whatever the ruleset already required. When a repo removes its
+CI, the kept checks can never report, so every later pull request is stuck. This plan makes the
+list depend on what the default branch actually runs: a check is required only while the workflow
+that produces it still exists there, and the report says where each list came from.
 
 ## Context
 
@@ -33,11 +34,13 @@ produces it still exists there, and the report says where each list came from.
 ### Current behavior
 
 `readProtection` in `modules/forge/providers/github/protection.mjs` reads a snapshot of the repo
-and `assessProtection` turns it into a report. Required checks come from two steps:
+(`readSnapshot`) and `assessProtection` turns it into a report. Required checks come from two steps:
 
 1. `githubClient.pullRequestCheckJobs` (`modules/forge/providers/github/client.mjs`) lists the
    workflows whose `state` is `active`, reads each one's newest pull-request run with
-   `status=success`, and collects the names of the jobs whose conclusion is `success`.
+   `status=success`, and collects the names of the jobs whose conclusion is `success`. The local
+   wrapper of the same name in `protection.mjs` turns a 404 from the Actions endpoints into `null`,
+   the same answer as "no run".
 2. `chooseRequiredChecks` uses those names (`checksSource: "pull-requests"`). With none, it keeps
    the checks the existing managed merge ruleset requires (`checksSource: "kept"`), or leaves the
    status-check rule out (`checksSource: "none"`).
@@ -52,9 +55,9 @@ flowchart TD
 ```
 
 Safeguards that stay: an Actions read that fails with anything other than 404 makes the whole
-report `unavailable`, so a rate limit never loosens the ruleset (comment above
-`pullRequestCheckJobs` in `protection.mjs`). A 404 from the Actions endpoints means Actions is off
-and reads as "no run". Only rulesets named `roborepo-*` are written.
+report `unavailable`, so a rate limit never loosens the ruleset (comment above the
+`pullRequestCheckJobs` wrapper in `protection.mjs`). A 404 from the Actions endpoints means Actions
+is off and reads as "no run". Only rulesets named `roborepo-*` are written.
 
 ### The problem
 
@@ -65,11 +68,8 @@ The `kept` branch cannot tell two situations apart:
 | CI is quiet: runs expired, no pull request lately | Keeps the checks | Keep them |
 | CI was removed from the default branch | Keeps the checks | Drop them |
 
-Reading run history also depends on timing:
-
-- Only successful runs count, so a job added since a workflow's last successful pull-request run
-  is not required until it passes once, and a workflow that has never passed contributes nothing.
-- Running `protect` before any pull-request run has passed writes no status rule at all.
+The CLI and portal also word every `kept` and `none` case the same way, so the reader cannot tell
+which situation they are in.
 
 ### Real case
 
@@ -84,26 +84,26 @@ Two facts follow, and the design must respect both:
 - **Before PR #2 merges, no change to `protect` can unblock it.** The default branch still holds
   `test.yml`, so the checks are still correct for that branch. Any pull request that removes or
   renames a required job needs a repo admin to merge it with the bypass, or
-  `roborepo protect --skip main-merge` first. This is how GitHub required checks work; the docs
-  warn about renames today but do not name the bypass.
+  `roborepo protect --skip main-merge` first. This is how GitHub required checks work. The user
+  reference (`docs/user/reference/roborepo-cli.md`) warns about renames but does not name the
+  bypass; only the internal `docs/internal/testing.md` does.
 - **After it merges, `protect` must stop requiring the checks.** Today it keeps them, so every
   later pull request is stuck too.
 
 ### What GitHub reports about a removed workflow (checked 2026-12-14)
 
-The `deleted` workflow state was unverified. A read of `kirinmurphy/roborepo-alpha` shows that
-`state` does not track the default branch: the workflow `CI parallel probe`
-(`.github/workflows/ci-parallel-probe.yml`) reads `state: active`, yet the file is not on `main`
-(the contents endpoint answers 404) and its only run was a push to a branch. So `state` alone
-cannot tell "removed" from "present". The workflow record's `path`, checked against the default
-branch's `.github/workflows/` listing, can. GitHub runs only files directly in that folder, which
-is why moving `test.yml` into `archive/v1/` turns it off.
+A read of `kirinmurphy/roborepo-alpha` shows that a workflow record's `state` does not track the
+default branch: the workflow `CI parallel probe` (`.github/workflows/ci-parallel-probe.yml`) reads
+`state: active`, yet the file is not on `main` (the contents endpoint answers 404) and its only run
+was a push to a branch. So `state` alone cannot tell "removed" from "present". The workflow
+record's `path`, checked against the default branch's `.github/workflows/` listing, can. GitHub
+runs only files directly in that folder, which is why moving `test.yml` into `archive/v1/` turns
+it off.
 
 ## Goals
 
 - A required check whose workflow file is gone from the default branch is never kept.
 - A quiet repo still keeps its checks when runs cannot be found but its workflows still exist.
-- A failing job is still required: it stays on the list.
 - The report says why the list is what it is: read from runs, kept and why, or none and why.
 - No read failure or rate limit loosens the ruleset.
 
@@ -111,6 +111,9 @@ is why moving `test.yml` into `archive/v1/` turns it off.
 
 - Changing anything on `kirinmurphy/research-bots`. Its PR #2 needs an admin merge either way.
 - Running `protect` on its own. It still runs only when a person starts it.
+- Changing which runs and jobs supply names. Required checks still come from each workflow's
+  newest successful pull-request run, so a new job is required only once it has passed, and
+  `protect` before any passing run writes no status rule (see the Decision Log).
 - Checks reported by systems other than GitHub Actions. A hand-made ruleset already adds those,
   and managed and hand-made rulesets stack.
 - Workflows with path filters that skip some pull requests. Their checks wait forever on those
@@ -129,29 +132,47 @@ is why moving `test.yml` into `archive/v1/` turns it off.
 Saying in the report why checks were kept or dropped is not an alternative to these: every option
 includes it.
 
-**Chosen: option 2** (see the Decision Log). GitHub keeps computing the job names, so no naming rules are
-copied. The one new read (the default branch's `.github/workflows/` folder) answers the question
-that `kept` cannot. An override (option 3) adds a second source of truth without fixing a case
-that option 2 misses. If it is wanted later, the place for it is a file on the default branch read
-through the GitHub API, not local state, so every clone and the portal see the same answer.
+**Chosen: option 2** (see the Decision Log). GitHub keeps computing the job names, so no naming
+rules are copied. The one new read (the default branch's `.github/workflows/` folder) answers the
+question that `kept` cannot. An override (option 3) adds a second source of truth without fixing a
+case that option 2 misses. If it is wanted later, the place for it is a file on the default branch
+read through the GitHub API, not local state, so every clone and the portal see the same answer.
 
 ## Proposed design (option 2)
 
-`readSnapshot` adds one read: the default branch's `.github/workflows/` folder through the contents
-endpoint (`repos/<repo>/contents/.github/workflows?ref=<default>`).
+### The new read
+
+The client gains `workflowFiles(context, repo, ref)`: the contents endpoint
+`repos/<repo>/contents/.github/workflows?ref=<ref>`, returning the paths of the `.yml` and `.yaml`
+files directly in that folder.
 
 | Folder read answers | Meaning |
 | --- | --- |
-| A list of files | The workflow paths the default branch runs |
-| 404 | No workflow folder: the repo has no Actions CI |
-| Any other error | The report is `unavailable`, as for a failed runs read |
+| A list of files | The workflow paths the default branch runs (other files, such as a README, are ignored) |
+| 404 | No workflow folder: the repo has no Actions CI. The client returns `[]` |
+| Any other error | `GitHubError`; the report is `unavailable`, as for a failed runs read |
 
-The client's run read changes in two ways:
+The contents endpoint is not an Actions endpoint, so with Actions turned off it still answers.
 
-- It reads runs only for active workflows whose `path` is in that list.
-- It takes the newest finished pull-request run whose conclusion is `success` or `failure`, and
-  every job name in it whose conclusion is `success` or `failure`. A failing job stays required.
-  Skipped and cancelled jobs are left out, as today.
+### Where it runs
+
+The folder read needs the default branch, and the run read needs the folder's answer, so the two
+run in order inside the `pullRequestCheckJobs` wrapper in `protection.mjs`. That wrapper still runs
+beside the ruleset and classic-protection reads in `readSnapshot`, which passes `defaultBranch` to
+it. The wrapper returns one value the snapshot stores:
+
+| Field | Meaning |
+| --- | --- |
+| `workflowFiles` | The folder's workflow paths (`[]` when there are none) |
+| `jobs` | The job names read from runs, or `null` when no run was found |
+| `actionsOff` | `true` when an Actions endpoint answered 404 |
+
+With no workflow files the wrapper skips the run read. Otherwise `client.pullRequestCheckJobs`
+takes the paths and reads runs only for active workflows whose `path` is among them. Which run and
+which jobs count is unchanged: each workflow's newest successful pull-request run, and its jobs
+whose conclusion is `success`.
+
+### Choosing the checks
 
 `chooseRequiredChecks` then picks the source:
 
@@ -159,11 +180,11 @@ The client's run read changes in two ways:
 flowchart TD
   W{Workflow files on<br/>the default branch?} -- folder read failed --> U[unavailable<br/>nothing written]
   W -- none --> N1[No status rule<br/>checksSource: none<br/>reason: no-workflows]
-  W -- some --> R{Pull-request run<br/>for any of them?}
+  W -- some --> R{Successful pull-request<br/>run for any of them?}
   R -- yes --> P[Their job names<br/>checksSource: pull-requests]
   R -- no --> K{Managed merge ruleset<br/>requires checks?}
   K -- yes --> KE[Keep them<br/>checksSource: kept<br/>reason: no-runs or actions-off]
-  K -- no --> N2[No status rule<br/>checksSource: none<br/>reason: no-runs]
+  K -- no --> N2[No status rule<br/>checksSource: none<br/>reason: no-runs or actions-off]
 ```
 
 The report gains `checksReason`, one of `no-workflows`, `no-runs`, or `actions-off`, null when the
@@ -172,14 +193,24 @@ list came from runs. The CLI line and the portal panel word each case:
 | Source and reason | Line |
 | --- | --- |
 | `pull-requests` | `Required CI checks: build, lint` |
-| `kept`, `no-runs` | `Required CI checks: test (3.9) (kept from roborepo-main-merge: the default branch still has workflows, but none has a pull-request run to read job names from).` |
+| `kept`, `no-runs` | `Required CI checks: test (3.9) (kept from roborepo-main-merge: the default branch still has workflows, but none has a successful pull-request run to read job names from).` |
 | `kept`, `actions-off` | Same, ending `GitHub Actions is turned off for this repo).` |
 | `none`, `no-workflows` | `Required CI checks: none. The default branch has no workflows in .github/workflows, so merges are not held for CI.` |
-| `none`, `no-runs` | `Required CI checks: none yet. No workflow has a pull-request run to read job names from; run roborepo protect again after the first one.` |
+| `none`, `no-runs` | `Required CI checks: none yet. No workflow has a successful pull-request run to read job names from; run roborepo protect again after the first one.` |
+| `none`, `actions-off` | `Required CI checks: none. GitHub Actions is turned off for this repo, so merges are not held for CI.` |
 
 With research-bots after PR #2 merges, the folder read returns 404 (`archive/v1/` is outside it),
-the report reads `drifted` (`rule required_status_checks is not part of the policy`), doctor shows the drift
-as a hint, and `roborepo protect` writes the merge ruleset without the status rule.
+the report reads `drifted` (`rule required_status_checks is not part of the policy`), doctor shows
+the drift as a hint, and `roborepo protect` writes the merge ruleset without the status rule.
+
+### What this supersedes
+
+The landed plan "Protect a repo's plans and main branches on GitHub from one command" (`3xh2sq32`,
+completed) decided that an existing merge ruleset keeps its checks whenever no workflow has a
+successful pull-request run. This plan narrows that: checks are kept only while the default branch
+still has workflow files. Its other decisions stand (successful runs only, `unavailable` on any
+non-404 error, dropping a quiet workflow's checks when others have runs). That plan is completed,
+so no lifecycle cleanup is needed; its prose stays as the record of the earlier rule.
 
 ### Callers
 
@@ -193,24 +224,28 @@ as a hint, and `roborepo protect` writes the merge ruleset without the status ru
 
 ## Implementation plan
 
-- [ ] Add `workflowFiles(context, repo, ref)` to `githubClient`: file paths in `.github/workflows/`
-      at `ref`, `[]` on 404, `GitHubError` otherwise.
-- [ ] Change `pullRequestCheckJobs` to take those paths, skip workflows whose `path` is not among
-      them, and read the newest pull-request run with conclusion `success` or `failure`, keeping
-      every job name whose conclusion is `success` or `failure`. Update its comment.
-- [ ] Read the folder in `readSnapshot` beside the other reads, and pass the result to the
-      run read and into the snapshot.
-- [ ] Change `chooseRequiredChecks` to the flow above, returning `checksReason`, and rewrite its
-      comment to state when checks are kept and when they are dropped.
-- [ ] Add `checksReason` to `emptyProtectionReport`.
+- [ ] Add `workflowFiles(context, repo, ref)` to `githubClient` in `client.mjs`: the `.yml` and
+      `.yaml` paths directly in `.github/workflows/` at `ref`, `[]` on 404, `GitHubError`
+      otherwise.
+- [ ] Change `githubClient.pullRequestCheckJobs` to take those paths and skip active workflows
+      whose `path` is not among them. Keep its run and job filters as they are.
+- [ ] Change the `pullRequestCheckJobs` wrapper in `protection.mjs` to take `defaultBranch`, read
+      the folder, skip the run read when it is empty, and return `{ workflowFiles, jobs,
+      actionsOff }`. Update its comment. Store the result in the snapshot from `readSnapshot`.
+- [ ] Change `chooseRequiredChecks` to the flow above, returning `checksReason`, and add it to the
+      report from `assessProtection`. Rewrite the comment above `chooseRequiredChecks` to state
+      when checks are kept and when they are dropped.
+- [ ] Add `checksReason: null` to `emptyProtectionReport`.
 - [ ] Update `requiredChecksLine` and `requiredChecksText` to the wording table, keeping the two
       identical.
-- [ ] Extend `scripts/test/lib/fake-gh.mjs`: a `contents/.github/workflows` route answering from a
-      new `workflowFiles` state (default: every workflow's path), 404 when it is empty, and a
-      failure mode that answers 403 with a rate-limit message. Give each fake workflow a `path`.
+- [ ] Extend `scripts/test/lib/fake-gh.mjs`: give each fake workflow a `path` (default
+      `.github/workflows/<id>.yml`); add a `contents/.github/workflows` route answering from a new
+      `workflowFiles` state (default: every workflow's path), 404 when it is empty; add failure
+      modes `workflows-rate-limited` (403 with a rate-limit message) and `workflows-error` (502).
+      Document them in the header comment.
 - [ ] Add the tests listed under Validation to `scripts/test/protect-check.mjs`.
-- [ ] Update the portal spec `scripts/test/portal-ui/branch-protection.spec.mjs` for the new kept
-      wording.
+- [ ] Update the kept wording in `scripts/test/portal-ui/branch-protection.spec.mjs`, and add a
+      case for one `none` reason.
 - [ ] Update the docs listed under Documentation impact.
 
 ## Validation
@@ -220,45 +255,55 @@ as a hint, and `roborepo protect` writes the merge ruleset without the status ru
 - A managed merge ruleset requires checks and the default branch has no workflow folder (404):
   the report is `drifted`, `checksSource` is `none`, `checksReason` is `no-workflows`, and
   `protect` writes the merge ruleset without the status rule. This is the research-bots case.
+- The folder holds only a non-workflow file (`README.md`): the same result as no folder.
 - A workflow whose file is not on the default branch but whose `state` is `active` adds no check,
   even with a successful pull-request run.
-- The default branch has workflows, no runs, and a managed ruleset with checks: `kept`,
-  `no-runs`, nothing written. The same with Actions off (404): `kept`, `actions-off`.
-- The newest pull-request run failed: its failing job is required; a skipped or cancelled job is
-  not.
+- The default branch has workflows, no successful runs, and a managed ruleset with checks:
+  `kept`, `no-runs`, nothing written. The same with Actions off (404): `kept`, `actions-off`.
+- The default branch has workflows, no runs, and no managed ruleset: `none`, `no-runs`, and the
+  CLI line says to run `protect` again after the first run.
 - The folder read answers 403 rate limit or 502: `unavailable`, nothing written.
-- The existing tests for busy workflows, large matrices, and push-only workflows still pass.
+- The existing tests for busy workflows, large matrices, push-only workflows, and failed or
+  cancelled runs being passed over still pass.
 
 Also run `scripts/test/doctor-protection-check.mjs` and the portal spec, then the repo's health
 check, because the report shape is shared by the CLI, doctor, setup, and the portal.
+
+Live read, no writes: from the worktree, `node scripts/cli/protect.mjs --check --json` (or
+`roborepo protect --check --json` run from the worktree's code) in this repo reads the folder from
+GitHub, reports `checksSource: "pull-requests"`, and lists no job from `ci-parallel-probe.yml`.
 
 ## Documentation impact
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/reference/roborepo-cli.md#branch-protection` | Rewrite the two paragraphs on required checks: workflows count only while their file is on the default branch, failing jobs stay required, and when checks are kept or dropped. Add: a pull request that removes or renames a required job needs an admin merge with the bypass, or `--skip main-merge`, then `roborepo protect` after it merges |
-| `docs/internal/testing.md` (branch protection section) | Say the fake `gh` now serves the workflow folder, and how to make it answer 404 or fail |
+| `docs/user/reference/roborepo-cli.md#branch-protection` | Rewrite the two paragraphs on required checks: workflows count only while their file is on the default branch, and when checks are kept or dropped. Add: a pull request that removes or renames a required job needs an admin merge with the bypass, or `--skip main-merge`, then `roborepo protect` after it merges |
+| `docs/internal/testing.md` (the branch protection checks, beside the paragraph on renamed jobs) | Say the fake `gh` now serves the workflow folder, and how to make it answer 404 or fail. Add that removing a workflow file drops its checks once the removal has merged |
 | `docs/internal/cli-internals.md` (GitHub provider row) | Mention the workflow folder read in `client.mjs` |
 
 ## Risks
 
 - **Partial removal with expired runs.** If one of two workflows is removed and the remaining one
-  has no pull-request run, the kept list can still name the removed workflow's jobs, because a
-  ruleset does not record which workflow produced a check. The report says the checks were kept,
-  and the first pull-request run after that makes them read as `drifted`.
-- **Actions off with workflow files present.** Kept checks cannot report while Actions is off.
-  The 404 is ambiguous (see the open question), so this plan keeps them and says why.
+  has no successful pull-request run, the kept list can still name the removed workflow's jobs,
+  because a ruleset does not record which workflow produced a check. The report says the checks
+  were kept, and the first successful pull-request run after that makes them read as `drifted`.
+- **Actions off with workflow files present.** Kept checks cannot report while Actions is off, so
+  pull requests stay held until an admin bypasses or Actions comes back. The report says why. This
+  is the chosen trade (see the Decision Log).
 - **One more request per read.** Doctor runs the read with a timeout; one small request should not
   approach it, but `doctor-protection-check.mjs` will show it if it does.
-
-## Open questions
-
-- **Actions turned off, workflow files present: keep or drop?** Recommended: keep and say so. A
-   404 from the Actions endpoints has not been checked against a token that lacks Actions read
-   access; if that also answers 404, dropping would loosen protection on a permissions gap.
 
 ## Decision Log
 
 - 2026-12-14: The user chose option 2, the default-branch cross-check, over parsing workflow files
   and over adding a per-repo override. Job names stay GitHub's own, and checks from other systems
   keep going through hand-made rulesets.
+- 2026-12-14, user: required checks keep coming from each workflow's newest successful
+  pull-request run. The earlier draft read the newest run that passed or failed so a failing job
+  stayed required. That reversed the landed rule that passes over failed runs, and a failed run
+  marks jobs that depend on the failing one as skipped, which would drop them from the list until
+  a run passed. A union of the last success and newer failures was also considered.
+- 2026-12-14, user: with Actions turned off and workflow files present, an existing merge ruleset
+  keeps its checks and the report says why. A 404 from the Actions endpoints has not been checked
+  against a token that lacks Actions read access; if that also answers 404, dropping would loosen
+  protection over a permissions gap.
