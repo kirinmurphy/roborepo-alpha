@@ -298,8 +298,19 @@ try {
     assert.equal(result.status, 0, result.stdout);
     assert.match(result.stdout, /Required CI checks: none\. The default branch has no workflows in \.github\/workflows, so merges are not held for CI\./);
     assert.deepEqual(writes().map((call) => [call.method, call.body.name, call.body.rules.map((rule) => rule.type)]), [["PUT", "roborepo-main-merge", ["pull_request"]]], "the merge ruleset is rewritten without the status rule");
-    assert.ok(!gh.calls().some((call) => /\/actions\//.test(call.endpoint)), "with no workflow files, no run is read");
+    assert.ok(!gh.calls().some((call) => /\/actions\/(workflows\/\d+\/runs|runs\/)/.test(call.endpoint)), "with no workflow files, no run is read");
   }
+
+  // GitHub's dynamic workflows (CodeQL default setup) run from a repo setting, not a file, so they
+  // count without one, as they did before workflow files were checked.
+  const codeql = { id: 7, state: "active", path: "dynamic/github-code-scanning/codeql" };
+  const analyze = [{ id: 730, conclusion: "success", workflow: 7, jobs: [{ name: "Analyze (javascript)", conclusion: "success" }] }];
+  start({ runs: analyze, workflows: [codeql], workflowFiles: [] });
+  result = run(["--check", "--json"]);
+  assert.deepEqual([result.json.requiredChecks, result.json.checksSource, result.json.checksReason], [["Analyze (javascript)"], "pull-requests", null], "a dynamic workflow's pull-request run supplies checks with no workflow file");
+  start({ ...guarded, runs: [], workflows: [codeql], workflowFiles: [] });
+  result = run(["--check", "--json"]);
+  assert.deepEqual([result.json.state, result.json.checksSource, result.json.checksReason], ["protected", "kept", "no-runs"], "a dynamic workflow alone keeps existing checks when it has no run");
 
   // A workflow GitHub still lists as active but whose file is gone from the default branch adds no
   // check, even with a successful pull-request run.

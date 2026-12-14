@@ -213,30 +213,34 @@ export const githubClient = {
     return entries.filter((entry) => entry.type === "file" && /\.ya?ml$/i.test(entry.name)).map((entry) => entry.path).sort();
   },
 
-  // The checks that report on pull requests: the successful job names from the newest successful
-  // pull-request run of each active workflow whose file is among `workflowFiles` (the paths the
-  // default branch runs), combined. GitHub keeps an `active` record for a workflow file that has
-  // left the default branch, so `state` alone cannot exclude a removed workflow. A workflow that
-  // never runs on pull requests (release, docs) contributes nothing, so it never adds a check a
-  // pull request cannot satisfy. Null when no such workflow has a successful pull-request run with
-  // a passing job, so the caller can keep the checks it already requires. Asking GitHub for
-  // `status=success` passes over cancelled and failed runs. Each workflow is asked for its own
-  // newest run, so a quiet workflow is never crowded out by a busy one.
+  // The checks that report on pull requests, from the workflows that count: each active workflow
+  // whose file is among `workflowFiles` (the paths the default branch runs), plus each active
+  // dynamic workflow (CodeQL default setup, Dependabot), which GitHub runs from a repo setting
+  // rather than a file and lists under a `dynamic/` path. GitHub keeps an `active` record for a
+  // workflow file that has left the default branch, so `state` alone cannot exclude a removed
+  // workflow. `workflows` is the paths that count: every file in `workflowFiles`, active or not,
+  // plus the active dynamic workflows. `jobs` is the successful job names from the newest
+  // successful pull-request run of each active one, combined, or null when none has
+  // such a run with a passing job, so the caller can keep the checks it already requires. A
+  // workflow that never runs on pull requests (release, docs) contributes nothing, so it never adds
+  // a check a pull request cannot satisfy. Asking GitHub for `status=success` passes over cancelled
+  // and failed runs. Each workflow is asked for its own newest run, so a quiet workflow is never
+  // crowded out by a busy one.
   async pullRequestCheckJobs(context, repo, workflowFiles) {
     const onDefaultBranch = new Set(workflowFiles);
-    const workflows = await allPages(context, `${repoPath(repo)}/actions/workflows`, (body) => body.workflows);
-    const active = workflows.filter((workflow) => workflow.state === "active" && onDefaultBranch.has(workflow.path));
-    const runIds = [];
+    const listed = await allPages(context, `${repoPath(repo)}/actions/workflows`, (body) => body.workflows);
+    const active = listed.filter((workflow) => workflow.state === "active");
+    const dynamic = active.filter((workflow) => String(workflow.path).startsWith("dynamic/"));
+    const counted = active.filter((workflow) => onDefaultBranch.has(workflow.path)).concat(dynamic);
     const names = new Set();
     // One request at a time, so a failed read leaves no other `gh` request running.
-    for (const workflow of active) {
+    for (const workflow of counted) {
       const runs = await api(context, `${repoPath(repo)}/actions/workflows/${workflow.id}/runs?event=pull_request&status=success&per_page=1`);
       const run = runs.workflow_runs?.[0];
       if (!run) continue;
-      runIds.push(run.id);
       const jobs = await allPages(context, `${repoPath(repo)}/actions/runs/${run.id}/jobs`, (body) => body.jobs);
       for (const job of jobs) if (job.conclusion === "success") names.add(job.name);
     }
-    return names.size > 0 ? { runIds, jobs: [...names].sort() } : null;
+    return { workflows: [...workflowFiles, ...dynamic.map((workflow) => workflow.path)], jobs: names.size > 0 ? [...names].sort() : null };
   },
 };

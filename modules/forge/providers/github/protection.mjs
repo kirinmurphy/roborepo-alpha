@@ -136,22 +136,21 @@ async function settleAll(promises) {
   return results.map((result) => result.value);
 }
 
-// What the required checks are chosen from: the workflow files on the default branch
-// (`workflowFiles`), the job names read from those workflows' pull-request runs (`jobs`, null
-// when none was found), and whether Actions is turned off (`actionsOff`). The folder is read first
-// because only the workflows still in it count. A repository with Actions off answers the Actions
-// endpoints with 404; that is the same as having no successful run to read job names from. Any
-// other HTTP error (rate limit, 5xx), from either read, makes the whole read `unavailable`: reading
-// it as "no run" or "no workflows" would drop the required checks, and a `protect` run would then
-// loosen the merge ruleset.
+// What the required checks are chosen from: the workflows that count (`workflows`: those whose
+// file is on the default branch, plus GitHub's dynamic workflows), the job names read from their
+// pull-request runs (`jobs`, null when none was found), and whether Actions is turned off
+// (`actionsOff`). The folder is read first because only the workflow files still in it count. A
+// repository with Actions off answers the Actions endpoints with 404; that is the same as having
+// no successful run to read job names from, and only the workflow files count then. Any other HTTP
+// error (rate limit, 5xx), from either read, makes the whole read `unavailable`: reading it as "no
+// run" or "no workflows" would drop the required checks, and a `protect` run would then loosen the
+// merge ruleset.
 async function readChecks(client, context, repo, defaultBranch) {
   const workflowFiles = await client.workflowFiles(context, repo, defaultBranch);
-  if (workflowFiles.length === 0) return { workflowFiles, jobs: null, actionsOff: false };
   try {
-    const run = await client.pullRequestCheckJobs(context, repo, workflowFiles);
-    return { workflowFiles, jobs: run ? run.jobs : null, actionsOff: false };
+    return { ...(await client.pullRequestCheckJobs(context, repo, workflowFiles)), actionsOff: false };
   } catch (error) {
-    if (error instanceof GitHubError && error.kind === "http" && error.status === 404) return { workflowFiles, jobs: null, actionsOff: true };
+    if (error instanceof GitHubError && error.kind === "http" && error.status === 404) return { workflows: workflowFiles, jobs: null, actionsOff: true };
     throw error;
   }
 }
@@ -237,14 +236,15 @@ export function assessProtection(snapshot) {
 }
 
 // The checks the merge policy requires, where they came from (`checksSource`: `pull-requests`,
-// `kept`, or `none`), and why when they were not read from runs (`checksReason`). A default branch
-// with no workflow files has no CI, so nothing is required and an existing managed merge ruleset's
-// checks are dropped (`no-workflows`): they could never report again. With workflow files but no
-// passing job to read names from (runs aged out or all jobs skipped: `no-runs`; Actions turned
-// off: `actions-off`), an existing managed merge ruleset keeps the checks it already requires, so a
-// quiet repo never loses its CI gate on the next `protect`; without one, nothing is required.
+// `kept`, or `none`), and why when they were not read from runs (`checksReason`). With no workflow
+// that counts (no workflow file on the default branch and no dynamic workflow) there is no CI, so
+// nothing is required and an existing managed merge ruleset's checks are dropped (`no-workflows`):
+// they could never report again. With workflows but no passing job to read names from (runs aged
+// out or all jobs skipped: `no-runs`; Actions turned off: `actions-off`), an existing managed merge
+// ruleset keeps the checks it already requires, so a quiet repo never loses its CI gate on the next
+// `protect`; without one, nothing is required.
 function chooseRequiredChecks(checks, managed) {
-  if (checks.workflowFiles.length === 0) return { requiredChecks: [], checksSource: "none", checksReason: "no-workflows" };
+  if (checks.workflows.length === 0) return { requiredChecks: [], checksSource: "none", checksReason: "no-workflows" };
   if (checks.jobs) return { requiredChecks: checks.jobs, checksSource: "pull-requests", checksReason: null };
   const checksReason = checks.actionsOff ? "actions-off" : "no-runs";
   const merge = managed.get(`${MANAGED_PREFIX}main-merge`);

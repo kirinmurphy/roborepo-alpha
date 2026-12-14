@@ -483,7 +483,9 @@ every rule in it:
 The required CI checks are the checks that report on pull requests: for each active workflow whose
 file is on the default branch, the jobs that passed in its newest successful pull-request run,
 combined. GitHub runs only the `.yml` and `.yaml` files directly in `.github/workflows/`, so a
-workflow file deleted or moved elsewhere (into a subfolder, say) no longer counts. They are read
+workflow file deleted or moved elsewhere (into a subfolder, say) no longer counts. GitHub's
+dynamic workflows, such as CodeQL default setup, run from a repo setting rather than a file, and
+count whenever they are active. They are read
 each time the command runs. A workflow that never runs on pull requests, such as a release or docs
 workflow, adds no check.
 
