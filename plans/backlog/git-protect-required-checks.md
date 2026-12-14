@@ -1,6 +1,6 @@
 ---
 id: dgs0q94w
-next_action: Choose how roborepo protect decides required CI checks (open question 1; the recommendation is the default-branch cross-check), then run /plan-promote on this plan.
+next_action: The design is chosen (default-branch cross-check); run /plan-promote on this plan to prepare it for implementation.
 blocked_by: []
 depends_on: []
 related: [3xh2sq32, m7gjz0p6]
@@ -118,7 +118,7 @@ is why moving `test.yml` into `archive/v1/` turns it off.
 
 ## Options
 
-| | 1. Parse workflow files | 2. Cross-check against the default branch (recommended) | 3. Per-repo override |
+| | 1. Parse workflow files | 2. Cross-check against the default branch (chosen) | 3. Per-repo override |
 | --- | --- | --- | --- |
 | Where names come from | The YAML on the default branch, with matrices expanded the way GitHub does | Pull-request runs, as today; each workflow counts only while its `path` is on the default branch | A declared list, or "no CI" |
 | Fixes research-bots after merge | Yes | Yes: no workflow file, so no kept checks | Only once someone declares it |
@@ -129,7 +129,7 @@ is why moving `test.yml` into `archive/v1/` turns it off.
 Saying in the report why checks were kept or dropped is not an alternative to these: every option
 includes it.
 
-**Recommendation: option 2.** GitHub keeps computing the job names, so no naming rules are
+**Chosen: option 2** (see the Decision Log). GitHub keeps computing the job names, so no naming rules are
 copied. The one new read (the default branch's `.github/workflows/` folder) answers the question
 that `kept` cannot. An override (option 3) adds a second source of truth without fixing a case
 that option 2 misses. If it is wanted later, the place for it is a file on the default branch read
@@ -247,14 +247,18 @@ check, because the report shape is shared by the CLI, doctor, setup, and the por
   ruleset does not record which workflow produced a check. The report says the checks were kept,
   and the first pull-request run after that makes them read as `drifted`.
 - **Actions off with workflow files present.** Kept checks cannot report while Actions is off.
-  The 404 is ambiguous (see open question 2), so this plan keeps them and says why.
+  The 404 is ambiguous (see the open question), so this plan keeps them and says why.
 - **One more request per read.** Doctor runs the read with a timeout; one small request should not
   approach it, but `doctor-protection-check.mjs` will show it if it does.
 
 ## Open questions
 
-1. **Which option?** Recommended: option 2, the default-branch cross-check. Alternatives: option
-   1 (parse workflow files), or option 2 plus an override file on the default branch (option 3).
-2. **Actions turned off, workflow files present: keep or drop?** Recommended: keep and say so. A
+- **Actions turned off, workflow files present: keep or drop?** Recommended: keep and say so. A
    404 from the Actions endpoints has not been checked against a token that lacks Actions read
    access; if that also answers 404, dropping would loosen protection on a permissions gap.
+
+## Decision Log
+
+- 2026-12-14: The user chose option 2, the default-branch cross-check, over parsing workflow files
+  and over adding a per-repo override. Job names stay GitHub's own, and checks from other systems
+  keep going through hand-made rulesets.
