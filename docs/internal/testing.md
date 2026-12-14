@@ -103,11 +103,17 @@ After a CI job is added, removed, or renamed in `.github/workflows/ci.yml`, the 
 `drifted` as soon as a pull request with the change has a successful run, before it merges. The
 pull request that renames a job is itself held by the old check name, so the owner merges it with
 the admin bypass and only then runs `roborepo protect` again. `roborepo doctor` reports the drift as a hint.
+Removing a workflow file from `.github/workflows/` drops its checks the same way once the removal
+has merged: a workflow counts only while its file is on the default branch, and a default branch
+with no workflow files requires no checks at all.
 
 `scripts/test/protect-check.mjs`, `scripts/test/doctor-protection-check.mjs`, and
 `scripts/test/portal-ui/branch-protection.spec.mjs` cover the command, the doctor line, and the
 portal against a fake `gh` (`scripts/test/lib/fake-gh.mjs`) that answers the ruleset API from a
-JSON state file. None of them reaches GitHub.
+JSON state file. None of them reaches GitHub. The fake also serves the default branch's
+`.github/workflows/` folder from the state's `workflowFiles` list (by default, every fake
+workflow's path). An empty list makes the folder answer 404, and the `workflows-rate-limited`
+(403) and `workflows-error` (502) failures make the read fail.
 
 ## Publish Matrix
 

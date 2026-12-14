@@ -196,16 +196,36 @@ export const githubClient = {
   createRuleset: (context, repo, body) => api(context, `${repoPath(repo)}/rulesets`, { method: "POST", body }),
   updateRuleset: (context, repo, id, body) => api(context, `${repoPath(repo)}/rulesets/${id}`, { method: "PUT", body }),
 
+  // The workflow files GitHub runs from `ref`: the `.yml` and `.yaml` files directly in
+  // `.github/workflows/`, as repo paths. GitHub ignores files in subfolders, so they are left out.
+  // A 404 means the branch has no workflow folder, read as `[]`. This is the contents endpoint, not
+  // an Actions one, so it still answers when Actions is turned off.
+  async workflowFiles(context, repo, ref) {
+    let entries;
+    try {
+      entries = await api(context, `${repoPath(repo)}/contents/.github/workflows?ref=${encodeURIComponent(ref)}`);
+    } catch (error) {
+      if (error instanceof GitHubError && error.kind === "http" && error.status === 404) return [];
+      throw error;
+    }
+    // A file at that path, rather than a folder, answers with one object instead of a list.
+    if (!Array.isArray(entries)) return [];
+    return entries.filter((entry) => entry.type === "file" && /\.ya?ml$/i.test(entry.name)).map((entry) => entry.path).sort();
+  },
+
   // The checks that report on pull requests: the successful job names from the newest successful
-  // pull-request run of each active workflow, combined. A workflow that never runs on pull requests
-  // (release, docs) contributes nothing, so it never adds a check a pull request cannot satisfy.
-  // Null when no active workflow has a successful pull-request run with a passing job, so the
-  // caller can keep the checks it already requires. Asking GitHub for `status=success` passes over
-  // cancelled and failed runs. Each workflow is asked for its own newest run, so a quiet workflow
-  // is never crowded out by a busy one.
-  async pullRequestCheckJobs(context, repo) {
+  // pull-request run of each active workflow whose file is among `workflowFiles` (the paths the
+  // default branch runs), combined. GitHub keeps an `active` record for a workflow file that has
+  // left the default branch, so `state` alone cannot exclude a removed workflow. A workflow that
+  // never runs on pull requests (release, docs) contributes nothing, so it never adds a check a
+  // pull request cannot satisfy. Null when no such workflow has a successful pull-request run with
+  // a passing job, so the caller can keep the checks it already requires. Asking GitHub for
+  // `status=success` passes over cancelled and failed runs. Each workflow is asked for its own
+  // newest run, so a quiet workflow is never crowded out by a busy one.
+  async pullRequestCheckJobs(context, repo, workflowFiles) {
+    const onDefaultBranch = new Set(workflowFiles);
     const workflows = await allPages(context, `${repoPath(repo)}/actions/workflows`, (body) => body.workflows);
-    const active = workflows.filter((workflow) => workflow.state === "active");
+    const active = workflows.filter((workflow) => workflow.state === "active" && onDefaultBranch.has(workflow.path));
     const runIds = [];
     const names = new Set();
     // One request at a time, so a failed read leaves no other `gh` request running.

@@ -480,19 +480,28 @@ every rule in it:
 | `roborepo-main-integrity` | Default branch | Block deletion, block force pushes | No one | Deleting or rewriting the default branch, even by an admin |
 | `roborepo-main-merge` | Default branch | Require a pull request with 1 approval, including approval of the last push; require the CI checks to pass | Repo admins | Direct pushes, unapproved merges, and merges while a check is failing or pending |
 
-The required CI checks are the checks that report on pull requests: for each active workflow, the
-jobs that passed in its newest successful pull-request run, combined. They are read each time the
-command runs. A workflow that never runs on pull requests, such as a release or docs workflow, adds
-no check.
+The required CI checks are the checks that report on pull requests: for each active workflow whose
+file is on the default branch, the jobs that passed in its newest successful pull-request run,
+combined. GitHub runs only the `.yml` and `.yaml` files directly in `.github/workflows/`, so a
+workflow file deleted or moved elsewhere (into a subfolder, say) no longer counts. They are read
+each time the command runs. A workflow that never runs on pull requests, such as a release or docs
+workflow, adds no check.
 
-When no workflow has a successful pull-request run (old runs expired, or Actions is turned off), an
-existing `roborepo-main-merge` keeps the checks it already requires, and the report says they were
-kept. A repo with no such ruleset gets the merge ruleset without required checks, and the report
-says so.
+The report says where the list came from:
+
+| Situation | Required checks |
+| --- | --- |
+| A workflow on the default branch has a successful pull-request run with a passing job | Those job names |
+| The default branch has workflows, but no such run (old runs expired, every job was skipped, or Actions is turned off) | An existing `roborepo-main-merge` keeps the checks it already requires, and the report says they were kept and why. Without one, none yet |
+| The default branch has no workflow files | None: merges are not held for CI. An existing `roborepo-main-merge` that requires checks reads `drifted`, and `roborepo protect` removes its status-check rule |
 
 After a CI job is renamed, the state reads `drifted` as soon as a pull request with the new name has
 a successful run, even before it merges. Running `roborepo protect` then requires the new name on
 every pull request, so wait until the rename has merged.
+
+A pull request that removes or renames a required job is held by the old check name, which nothing
+will report: GitHub waits for a required check forever. Merge it as a repo admin with the bypass, or
+run `roborepo protect --skip main-merge` first, then run `roborepo protect` once it has merged.
 
 The command writes only rulesets named `roborepo-*`. It never edits or deletes a ruleset you made by
 hand. Managed and hand-made rulesets stack, so adding the managed ones never loosens protection.

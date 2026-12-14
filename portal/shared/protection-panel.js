@@ -149,9 +149,15 @@ function buildProtectionPanel() {
 // Matches the CLI's line for the same report (requiredChecksLine in scripts/cli/protect.mjs).
 function requiredChecksText(report) {
   const names = report.requiredChecks.join(", ");
-  if (report.checksSource === "kept") return `Required CI checks: ${names} (kept from roborepo-main-merge: no workflow has a successful pull-request run to read them from).`;
+  const actionsOff = report.checksReason === "actions-off";
+  if (report.checksSource === "kept") {
+    const why = actionsOff ? "GitHub Actions is turned off for this repo" : "none has a successful pull-request run with a passing job to read job names from";
+    return `Required CI checks: ${names} (kept from roborepo-main-merge: the default branch still has workflows, but ${why}).`;
+  }
   if (report.requiredChecks.length > 0) return `Required CI checks: ${names}`;
-  return "Required CI checks: none. No workflow has a successful pull-request run to read job names from, so merges are not held for CI.";
+  if (report.checksReason === "no-workflows") return "Required CI checks: none. The default branch has no workflows in .github/workflows, so merges are not held for CI.";
+  if (actionsOff) return "Required CI checks: none. GitHub Actions is turned off for this repo, so merges are not held for CI.";
+  return "Required CI checks: none yet. No workflow has a successful pull-request run with a passing job to read job names from; run roborepo protect again after the first one.";
 }
 
 const mergeSkipped = (report) => report.policies.some((policy) => policy.status === "skipped");
