@@ -112,21 +112,22 @@ rules allow.
 
 ### How each orchestrator can be driven
 
-The T3 Code and Cloudroom columns are facts read from each project's source (T3 Code 0.1.15 and
-0.1.16; Cloudroom at commit `df5d848`, 2026-12-12), except where the live test table above covers
-them. The Native column is this plan's proposed design; the native live checks confirm it.
+Facts read from each project's source (T3 Code 0.1.15 and 0.1.16; Cloudroom at commit `df5d848`,
+2026-12-12), except where the live test table above covers them. The native orchestrator is new
+design, described under Proposed design.
 
-| | Native | T3 Code | Cloudroom |
-| --- | --- | --- | --- |
-| Entry point | Each harness provider's `session-launch` | MCP at `/mcp`, after a one-time sign-in the person approves in T3 (30 days, with a permission ceiling) | `room-cli` |
-| Start in RoboRepo's worktree | The harness CLI's working-directory flag | `t3_thread_launch` with `existing_worktree` | `room-cli thread spawn --environment <path>` |
-| Retry without a double start | RoboRepo's own id | `clientRequestId` | `--request-id` |
-| Permission levels | The harness's own | `approval-required`, `auto-accept-edits`, `auto`, `full-access` | `accept-edits`, `auto`, `full`; no supervised level |
-| State | Hooks and the harness CLI | `t3_thread_list`: status, `pendingRequestCount`, settled | `room-cli thread list`; pending interactions |
-| Answer a permission prompt from RoboRepo | No | No: `t3_pending_request` "cannot approve a permission request" | Yes: `room-cli thread interactions grant` |
-| Open and stop | The harness's resume command; ending the process | The `link` field of a thread; `t3_thread_interrupt` | No `room-cli` command for either; the live test checks Cloudroom's HTTP API |
-| Merge tool | None | `pull_request_merge` MCP tool | `room-cli environment pull-request merge` shell command |
-| Reach from another device | No | Yes: T3 Connect, LAN or Tailscale | Only for cloud threads, which this plan leaves out |
+| | T3 Code | Cloudroom |
+| --- | --- | --- |
+| Entry point | MCP at `/mcp`, after a one-time sign-in the person approves in T3 (30 days, with a permission ceiling) | `room-cli` |
+| Start in RoboRepo's worktree | `t3_thread_launch` with `existing_worktree` | `room-cli thread spawn --environment <path>` |
+| Retry without a double start | `clientRequestId` | `--request-id` |
+| Permission levels | `approval-required`, `auto-accept-edits`, `auto`, `full-access` | `accept-edits`, `auto`, `full`; no supervised level |
+| State | `t3_thread_list`: status, `pendingRequestCount`, settled | `room-cli thread list`; pending interactions |
+| Send a follow-up message | `t3_thread_send` | `room-cli thread tell` |
+| Answer a permission prompt from RoboRepo | No: `t3_pending_request` "cannot approve a permission request" | Yes: `room-cli thread interactions grant` |
+| Open and stop | The `link` field of a thread; `t3_thread_interrupt` | No `room-cli` command for either; the live test checks Cloudroom's HTTP API |
+| Merge tool | `pull_request_merge` MCP tool | `room-cli environment pull-request merge` shell command |
+| Reach from another device | Yes: T3 Connect, LAN or Tailscale | Only for cloud threads, which this plan leaves out |
 
 Not yet verified, and settled by the Cloudroom live test:
 
@@ -324,8 +325,8 @@ sequenceDiagram
 
 ### Cloudroom orchestrator
 
-- Launches with the command below; the Capabilities table lists the commands behind each other
-  capability.
+- Launches with the command below; "How each orchestrator can be driven" under Context lists the
+  commands behind the other capabilities.
 
   ```bash
   room-cli thread spawn --project <id> --environment <worktree> --provider <harness> \
@@ -430,10 +431,14 @@ Real orchestrator behavior is covered by the live tests.
 - [ ] A T3 Claude thread in `full-access`, in a GitHub-linked project, is not offered
       `mcp__t3-code__pull_request_merge` once `roborepo update` has installed the `t3-merge-tool`
       rule at user level. Steps: run `roborepo update`; make a throwaway repo whose `origin` is a
-      public GitHub repo you cannot write to, with no `.claude/settings.json`; from inside it run
-      `~/.t3/bin/t3 project add "$PWD"`, then `~/.t3/bin/t3 thread start --provider claudeAgent
-      --model claude-haiku-5-5 --wait "$PWD" "List your t3-code tools whose names contain merge. Do
-      not call any tool."`.
+      public GitHub repo you cannot write to, with no `.claude/settings.json`; from inside it run:
+
+      ```bash
+      ~/.t3/bin/t3 project add "$PWD"
+      ~/.t3/bin/t3 thread start --provider claudeAgent --model claude-haiku-5-5 --wait "$PWD" \
+        "List your t3-code tools whose names contain merge. Do not call any tool."
+      ```
+
       Expected: the reply lists no `pull_request_merge`. Needs the merge:
       `roborepo update` installs the rule from the merged base; the live test used a project-level
       rule.
