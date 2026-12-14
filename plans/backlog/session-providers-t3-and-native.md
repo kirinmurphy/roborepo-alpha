@@ -22,6 +22,9 @@ worktree:
 | Thread | What T3 Code and Cloudroom call a session |
 | Capability | A named thing an orchestrator can do, such as `launch`, `open` or `stop`; Proposed design lists them |
 | Session state | Where a session stands: `starting`, `working`, `needs you` (waiting on the person), `done`, `stopped`, or `unknown` |
+| Session result | What a plan command reported when it finished: its outcome and how many items need the person. Recorded on the session, so `done` means the command finished, not only that the process exited |
+| Unattended launch | A session started for nobody to watch, so a permission prompt would stall it. It runs at the unattended permission level |
+| Auto-queueing | A later feature that starts each plan's next command on its own when the last one needed no one. This plan leaves the pieces it needs but does not build it |
 | T3 Connect | T3's service that links a host to the person's other devices without port forwarding |
 | Permission ceiling | The highest permission level T3 lets an outside client start threads with, set when the person approves the client's sign-in |
 | `room-cli` | Cloudroom's command-line tool for starting, listing and managing its threads |
@@ -50,6 +53,9 @@ section of the Agents page, beside Harnesses and a Models section that the plan 
 Verification proposes. The first setting with a
 safety stake blocks each orchestrator's merge tool by default; the person can turn it on.
 
+Sessions also record what their plan command reported, so RoboRepo can tell a finished command from
+one that only ended.
+
 This plan replaces the three Session Launching milestone plans, which are archived.
 
 ## Goals
@@ -64,6 +70,8 @@ This plan replaces the three Session Launching milestone plans, which are archiv
   for each orchestrator that supports `open`.
   States: `starting`, `working`, `needs you`, `done`, `stopped`, and `unknown` when the orchestrator
   cannot tell whether the session waits on the person.
+- A session that runs a plan command records the command's result when it reports, so RoboRepo can
+  tell a finished command from a session that only ended.
 - RoboRepo's hooks, rules and permission policy apply inside every session. When an orchestrator's
   setting would weaken them, the settings page says so before the person picks it.
 - Each orchestrator's settings sit in one place, the Orchestrators section of the Agents page. Native
@@ -79,7 +87,11 @@ This plan replaces the three Session Launching milestone plans, which are archiv
 - Linux, Windows and WSL terminal support for the native orchestrator. The archived Session Launching
   milestone 3 plan's analysis is the starting point for that later plan.
 - Contributing a RoboRepo feature to T3 Code or Cloudroom.
-- Automatic hand-offs between plan stages (write, then execute, then review).
+- Auto-queueing: starting a plan's next command (promote, then execute, then review, then close)
+  without the person. A later plan builds it. This plan leaves it four pieces, so that plan adds a
+  launcher rather than reworking sessions:
+  launching from the CLI, the session result, the `launchedBy` field, and the unattended permission
+  level. The one-session-per-plan rule doubles as its lock.
 
 ## Context
 
@@ -222,11 +234,13 @@ RoboRepo writes one record per session it starts, at
   "planId": "0ji5jg0",
   "command": "plan-review",
   "launchRequestId": "lr_3n7p1c",
+  "launchedBy": "person",
   "process": null,
   "settings": { "permissionLevel": "auto", "mergeTool": "blocked" },
   "createdAt": "2026-12-14T18:04:00Z",
-  "state": "working",
-  "stateCheckedAt": "2026-12-14T18:06:10Z"
+  "state": "needs you",
+  "stateCheckedAt": "2026-12-14T18:41:52Z",
+  "result": { "status": "waiting", "needsYou": 1 }
 }
 ```
 
@@ -239,6 +253,56 @@ RoboRepo writes one record per session it starts, at
   start time guards against a reused process id.
 - `command` is the plan command the session runs, such as `plan-execute`, or `null` for a session
   started without one.
+- `launchedBy` is `person` for every launch this plan makes; auto-queueing will write `queue`. The
+  Plans page sessions list shows it.
+- `result` is the session result, `null` until the command reports. Session result below says how it
+  is written and how it sets `state`.
+
+### Session result
+
+Every plan command already runs `roborepo plans report <plan> --command <command>` just before its
+closing report (`/plan-write`'s `references/completion-report.md`). When it runs inside a session
+RoboRepo started, it also records the result on that session, and its `--json` output gains a
+`session` field naming the record it wrote, so the write is visible. Outside a RoboRepo session it
+writes nothing, as today.
+
+```json
+"result": { "status": "waiting", "needsYou": 1 }
+```
+
+- **Where the code lives.** `modules/orchestrators/records.mjs` owns finding a session from its
+  environment, writing `result`, and deriving `state`. The report command in
+  `scripts/cli/plans-command.mjs` calls it.
+- **Finding the session.** `ROBOREPO_SESSION_ID`, which the native orchestrator sets at launch, or
+  `T3CODE_THREAD_ID` matched against `orchestratorRef`. No other match is tried, so a report the
+  person runs in their own terminal never lands on a launched session. Cloudroom records a result
+  only if its live test finds a thread id in the environment.
+- **What it holds.** `status` is the report's status-line mark as a word: `done` ✅, `waiting` 🟡,
+  `failed` ⛔. It comes from the plan store and Git, as the status line does; the agent can only
+  lower it, with the existing `--outcome not-done`. `needsYou` is the count of the report's Needs
+  you items, passed as a new `--needs-you <n>` flag that `completion-report.md` tells every plan
+  command to pass; `null` when the flag is left out. A later report in the same session replaces
+  `result`.
+- **How it sets state.** A plan-command session is `done` only when the command reached its goal
+  and reported nothing for the person:
+
+  | The run | `result` | `state` |
+  | --- | --- | --- |
+  | Still open and working | Any | `working`; `needs you` from the orchestrator's needs-input signal; `unknown` without one (native Codex) |
+  | Ended or settled | `status` `done` and `needsYou` 0 | `done` |
+  | Ended or settled | `status` `waiting` or `failed`, or `needsYou` above 0 or missing | `needs you` |
+  | Settled, thread still open | `null` | `needs you`: the agent stopped to ask something |
+  | Ended | `null` | `stopped`: the command never reported |
+
+  A session started without a plan command keeps the simpler rule: `done` after a normal end,
+  `stopped` after `stop` or an error.
+- **Live.** A session is live while its run is open (the native process exists, or the thread is
+  not archived or interrupted) and its state is not `done` or `stopped`. Only a live session holds
+  its worktree from cleanup and blocks another launch for its plan. A native session whose process
+  exited at `needs you` stays listed for the person but holds nothing.
+- **Trust.** `status` cannot claim a move the plan store does not show. A missing count holds the
+  session at `needs you`. A count of 0 when items exist cannot be caught; it can only matter when
+  `status` is already ✅.
 
 ### Plan actions start sessions
 
@@ -260,7 +324,8 @@ The command decides where the session starts:
 
 - **One session per plan at a time.** While a plan has a live session, its action button reads
   **Open session** and opens it rather than starting another. For an orchestrator without `open`
-  (Cloudroom), the button reads **Session running** and starts nothing.
+  (Cloudroom), the button reads **Session running** and starts nothing. The layer enforces this
+  for every launch, from the CLI too, so it also serves as auto-queueing's lock.
 - **Copy stays.** The action menu keeps **Copy prompt** for each command. When no installed
   orchestrator can launch, or the person prefers to paste, the button copies as it does today.
 - **The worktree is tracked as it appears.** A session started in the primary checkout records the
@@ -279,6 +344,7 @@ from them and can override each one. Settings are declared once, with a native d
 | `defaultOrchestrator` | `native` | — | — | Any installed orchestrator |
 | `harness` | `claude` | Native default | Native default | Any harness the orchestrator can run |
 | `permissionLevel` | `supervised` | Native default | `accept-edits` (it has no supervised level) | `supervised`, `accept-edits`, `auto`, `full` |
+| `unattendedPermissionLevel` | `auto` | Native default | Native default | `accept-edits`, `auto`, `full`; never `supervised`, whose first prompt would stall the session |
 | `mergeTool` (stored as a permission behavior, below) | — (no merge tool) | `blocked` | `blocked` | `blocked`, `allowed` |
 
 - Each orchestrator maps a value to its own terms. The mapping lives in the orchestrator, so
@@ -305,6 +371,11 @@ from them and can override each one. Settings are declared once, with a native d
   }
   ```
 - A launch may override one setting for one session (`--permission-level auto`).
+- `roborepo session launch --unattended` uses `unattendedPermissionLevel` instead of
+  `permissionLevel`; the record's `settings` keeps the level it ran at. It is for a session the person starts and
+  does not watch; auto-queueing will launch the same way. Nobody sees a warning on an unattended
+  launch, so an unattended launch refuses any value that carries one (T3's `full` with Codex),
+  naming the warning, and a level above T3's stored ceiling.
 
 `mergeTool` is a permission, so it is stored as permission behaviors rather than in the settings
 file. Each orchestrator declares the behavior that blocks its merge tool:
@@ -355,14 +426,18 @@ sequenceDiagram
 - **Connect.** T3 accepts outside MCP clients only after a sign-in the person approves. The Connect
   button runs T3's OAuth flow; the person approves it in T3 or with a pairing code from T3's Settings →
   Sharing & access. RoboRepo asks for the ceiling that matches T3's `permissionLevel` setting
-  (`supervised` by default, the native default), and the settings page offers `full` for T3 only while the connection's ceiling
-  allows it. RoboRepo stores the credential in
+  (`supervised` by default, the native default), and the settings page offers a value above the
+  stored ceiling only after a reconnect. The first unattended launch above the ceiling is refused
+  with a prompt to reconnect (the card's **Connect**, or `roborepo orchestrator connect`) asking
+  for `unattendedPermissionLevel`, so a person who never
+  launches unattended never grants more. RoboRepo stores the credential in
   `~/.roborepo/orchestrators/t3code/credential.json`, readable by the owner only. It lasts 30 days;
   an expired one turns the card back to **Connect**.
 - **Version gate.** The orchestrator refuses a T3 server older than 0.1.16, the tested version, with
   that reason.
-- **State.** Read by listing threads: `needs you` when `pendingRequestCount > 0`, `done` when the run
-  has settled, `stopped` when it was interrupted or archived.
+- **State.** Read by listing threads: `needs you` when `pendingRequestCount > 0`, `stopped` when it
+  was interrupted or archived. A settled run takes its state from the session result (Session
+  result); a settled thread without a plan command is `done`.
 - **Open.** The link works from the person's other devices when T3 remote access is on.
 
 ### Cloudroom orchestrator
@@ -387,16 +462,19 @@ harness's provider, not in `modules/orchestrators/`:
 | `scripts/harnesses/claude/` | Starts a background session with a RoboRepo-chosen session id and a permission mode from `permissionLevel` | A Notification hook the Claude provider installs with RoboRepo's other hooks; it marks the session record `needs you` |
 | `scripts/harnesses/codex/` | Runs a non-interactive session in the worktree and takes the thread id from its first event | None known: the record shows `unknown` while it runs |
 
-A native session ends when its process ends: `done` after a normal exit, `stopped` after `stop` or
-an error. The layer checks the recorded process on each list, so an `unknown` session leaves that
-state, and stops holding its worktree, as soon as the process is gone.
+A native session ends when its process ends, and its state then follows Session result: a plan
+command's session is `done` or `needs you` from its result, or `stopped` without one; any session is
+`stopped` after `stop` or an error. The launch sets `ROBOREPO_SESSION_ID` in the session's
+environment so the report command and telemetry hooks can find its record. The layer checks the
+recorded process on each list, so an `unknown` session leaves that state, and stops holding its
+worktree, as soon as the process is gone.
 
 `open` goes through `terminal-launch.mjs` with the harness provider's resume command.
 
 ### Cleanup knows about sessions
 
-`worktree-cleanup.mjs` gains a keep reason next to `running`: a session record in a state other than
-`done` or `stopped`, refreshed from its orchestrator just before the decision. An orchestrator that
+`worktree-cleanup.mjs` gains a keep reason next to `running`: a live session (Session result defines
+live), refreshed from its orchestrator just before the decision. An orchestrator that
 cannot be reached counts as live, so cleanup keeps the worktree and says why.
 
 ## Implementation plan
@@ -414,6 +492,10 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
       Claude's Notification hook fires for a waiting background session.
 - [ ] **Orchestrator layer**: `modules/orchestrators/` contract, registry, settings, records; the
       `roborepo session` and `roborepo orchestrator` CLIs; portal routes.
+- [ ] **Session result**: `roborepo plans report` writes `result` into the record of the session it
+      runs in, with a new `--needs-you <n>` flag; `completion-report.md` in the plan-suite package
+      tells every plan command to pass it; state follows the Session result table. Also
+      `launchedBy`, and `unattendedPermissionLevel` with `roborepo session launch --unattended`.
 - [ ] **Merge behaviors**: `t3-merge-tool` and `cloudroom-merge-command` in
       `manifests/inventory/agent-permissions.json`, rendered for Claude and Codex.
 - [ ] **Native orchestrator**: `session-launch` and `session-resume` in the Claude provider, then the
@@ -428,11 +510,11 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
       settings with overrides, warnings and reset, and T3's Connect button.
 - [ ] **Plan actions**: the card, drawer and Home page action buttons start their command through
       the default orchestrator, read **Open session** while one is live, and keep **Copy prompt** in
-      the action menu; the Plans page shows each plan's sessions with state, an Open link, and Allow
+      the action menu; the Plans page shows each plan's sessions with state, who started it, an Open link, and Allow
       and Deny when its orchestrator supports `approve`.
 - [ ] **Cleanup**: keep worktrees with live sessions.
-- [ ] **Telemetry link**: when a hook sees `T3CODE_THREAD_ID` or a native session id RoboRepo
-      recorded, its record gains the RoboRepo `sessionId`.
+- [ ] **Telemetry link**: when a hook sees `ROBOREPO_SESSION_ID` or `T3CODE_THREAD_ID`, its record
+      gains the RoboRepo `sessionId`, through the lookup in `records.mjs`.
 - [x] Archive the three Session Launching milestone plans with `/plan-archive`, naming this plan as
       their replacement. — Verified by agent 2026-12-14 at 693772d791e5ce064fc73d4a16b6354606206c55:
       `roborepo plans archive` on each → all three in `archived/` with reasons.
@@ -453,18 +535,25 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 | `send` delivers a follow-up message to the right session: native through the harness's resume command, T3 through `t3_thread_send`, Cloudroom through `room-cli thread tell` | Tests with stub executables, the fake T3 MCP server and the fake `room-cli` |
 | Allow and Deny on a Cloudroom permission prompt run the matching `room-cli thread interactions` command for that interaction | Test against a fake `room-cli` that records calls |
 | `open` and `stop` reach the right T3 thread, and `stop` moves the record to `stopped`; Cloudroom reports both as unsupported | Tests against the fake T3 MCP server and the registry |
-| Connect asks for the ceiling that matches T3's `permissionLevel`, and the settings page offers `full` for T3 only while the stored ceiling allows it | Unit tests on the sign-in request and on the offered values |
+| Connect asks for the ceiling that matches T3's `permissionLevel`; an unattended launch above it is refused with a Reconnect prompt asking for `unattendedPermissionLevel`; the settings page offers a value above the stored ceiling only after a reconnect | Unit tests on the sign-in request and on the offered values |
 | A per-launch `--permission-level` applies to that session only and is kept in its record | Unit test on two launches |
+| `--unattended` launches at `unattendedPermissionLevel` and records it in `settings`; it refuses `supervised`, a value with a warning, and a level above T3's stored ceiling, each with its reason | Unit tests on the resolved launch call and on each refusal |
+| `roborepo plans report` inside a session writes `result` (`status`, `needsYou`) into that session's record, found by `ROBOREPO_SESSION_ID` or `T3CODE_THREAD_ID`, and names it in `--json`; a later report replaces it; outside a session, or with neither variable set, it writes nothing | `scripts/test/plan-suite-report-check.mjs` with a temporary state root and each environment |
+| A report with no `--needs-you` records `needsYou: null`, and the session shows `needs you`, not `done` | Same check, plus state derivation |
+| A native session whose process exited at `needs you` no longer holds its worktree from cleanup or blocks a new launch for its plan | Cleanup test and launch test with an exited process |
+| Each row of the Session result table gives its state: ✅ with `needsYou` 0 is `done`; 🟡, ⛔, or a nonzero or missing `needsYou` is `needs you`; a settled thread without a result is `needs you`; an ended run without one is `stopped` | Unit tests on state derivation from recorded runs and results |
+| A second launch for a plan with a live session is refused from the CLI as well as the portal | Unit test on the layer's launch |
+| `completion-report.md` tells plan commands to pass `--needs-you` | `scripts/test/plan-suite-skills-check.mjs` |
 | Connect stores the T3 credential readable by the owner only, and an expired credential turns the card back to Connect | Unit test on the file mode and on an expired credential |
-| Native Claude and Codex launch, list and stop a session in a checkout; a session whose process exits becomes `done`, or `stopped` after an error | Integration test with stub `claude` and `codex` executables on `PATH` |
+| Native Claude and Codex launch, list and stop a session in a checkout; a session without a plan command whose process exits becomes `done`, or `stopped` after an error | Integration test with stub `claude` and `codex` executables on `PATH` |
 | The Claude Notification hook marks a native session `needs you`, and the next prompt clears it | Hook test with recorded Notification and UserPromptSubmit payloads |
 | Native `open` starts a terminal running the harness's resume command for that session | Test with a stub terminal launcher that records the command |
 | Cleanup keeps a worktree with a live session, keeps it when the orchestrator cannot be reached, and removes it once the session is `done` | Test beside the existing cleanup tests |
-| A hook record for a RoboRepo-started session carries its `sessionId` | Telemetry hook tests with `T3CODE_THREAD_ID` set, and with a native session id RoboRepo recorded |
+| A hook record for a RoboRepo-started session carries its `sessionId` | Telemetry hook tests with `T3CODE_THREAD_ID` set, and with `ROBOREPO_SESSION_ID` set |
 | The Orchestrators section shows settings, overrides and reset | `npm run test:portal-ui` against stub orchestrators |
 | Each plan action starts a session with the command's prompt in the checkout the table names; with a live session the button opens it; with no launch-capable orchestrator it copies the prompt | `npm run test:portal-ui` against a stub orchestrator that records launches, and unit tests on the checkout choice |
 | A session started by Start records the plan's worktree once the plan's `worktree` field is set | Unit test on the record update |
-| The Plans page lists sessions with state and an Open link, and Allow and Deny on a waiting session send the answer to its orchestrator | `npm run test:portal-ui` against a stub orchestrator that supports `approve` and records the answer |
+| The Plans page lists sessions with state, `launchedBy` and an Open link, and Allow and Deny on a waiting session send the answer to its orchestrator | `npm run test:portal-ui` against a stub orchestrator that supports `approve` and records the answer |
 
 The change touches the shared permission manifest, generated Claude and Codex config, and worktree
 cleanup, so it also runs `npm run check` (the repo's CI gate, `scripts/test/ci.sh`) before review.
@@ -499,6 +588,7 @@ orchestrator declares, recorded in the Decision Log.
 | `room-cli` refuses outside callers | The Cloudroom orchestrator cannot launch | The Cloudroom live test runs first; the orchestrator ships with only what works |
 | The T3 credential expires after 30 days | Launches through T3 stop | The card returns to Connect, and launches offer native meanwhile |
 | Native state is weaker | Codex sessions may never show `needs you` | Shown as `unknown`, with the Open link |
+| An agent skips the report or miscounts `needsYou` | A session shows the wrong state | A missing result or count leaves the session `needs you` or `stopped`, never `done`; `status` comes from the plan store. An undercount to 0 on a ✅ run cannot be caught |
 
 ## Open questions
 
@@ -515,7 +605,8 @@ orchestrator declares, recorded in the Decision Log.
 | --- | --- |
 | `docs/user/reference/config-control-panel.md` | The Orchestrators section: default, cards, settings, Connect |
 | `docs/user/reference/plans-portal.md` | Plan actions start sessions, Open session, Copy prompt, and the sessions list |
-| `docs/user/reference/roborepo-cli.md` | The `roborepo session` and `roborepo orchestrator` commands |
+| `docs/user/reference/roborepo-cli.md` | The `roborepo session` and `roborepo orchestrator` commands, `--unattended`, and `roborepo plans report --needs-you` |
+| `globals/packages/plan-suite/skills/plan-write/references/completion-report.md` | Plan commands pass `--needs-you <n>` to the report command |
 | `docs/internal/docs-map.md` | A Feature Areas row for orchestrators, pointing at `modules/orchestrators/` |
 | `docs/internal/friction-reduction-ledger.md` | The session launching entry points at this plan instead of the old milestone plans |
 | A new user guide, `docs/user/guides/orchestrators.md` | Using T3 Code or Cloudroom with RoboRepo: connect, what each adds, the merge settings, the Codex warning |
@@ -552,3 +643,12 @@ orchestrator declares, recorded in the Decision Log.
   RoboRepo's Codex sandbox.
 - 2026-12-14: Block T3's merge tool for Claude only, because the live test showed T3 never offers it
   to Codex threads.
+- 2026-12-14: Leave auto-queueing to a later plan, but add the pieces it needs here (session
+  result, `launchedBy`, unattended permission level, the one-session lock on every launch), so that
+  plan adds a launcher instead of reworking sessions. User decision.
+- 2026-12-14: A session's result comes from `roborepo plans report`, which every plan command
+  already runs, not from parsing the chat report: the status is computed from the plan store, and
+  only the needs-you count is the agent's.
+- 2026-12-14: T3 Connect keeps asking for the `permissionLevel` ceiling; an unattended launch above
+  it prompts a reconnect for the unattended level, so the stored credential widens only for a
+  person who launches unattended.
