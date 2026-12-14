@@ -1,6 +1,6 @@
 ---
 id: x6hkisto
-next_action: Start implementation with /plan-execute; the first task is a failing title-hook test for a marked stage title
+next_action: Get CodeRabbit to answer a review request on PR #168 (kirinmurphy/roborepo-alpha), then run the worktree CLI report with --harness claude and confirm sessionTitle carries 🐇; then finish the Validation Loop
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "96r9wbj0", "cl5aiypu"]
@@ -206,28 +206,28 @@ pull request only through it.
 
 ## Implementation plan
 
-- [ ] Add failing cases to `scripts/test/plan-session-title-check.mjs`: the hook replaces
+- [x] Add failing cases to `scripts/test/plan-session-title-check.mjs`: the hook replaces
       `⛔ /plan-execute: X` and `✅ 🐇 /plan-execute: X` with the new stage title, still leaves
       `My retry work` alone, and a `Session title:` line carrying badges yields the title without
       them.
-- [ ] Make the prefix parser skip leading emoji tokens; export the marks and add the marked-title
+- [x] Make the prefix parser skip leading emoji tokens; export the marks and add the marked-title
       function with the cases from the title table above, including the 59-character cut with
       two-unit emoji. Switch `report-lines.mjs` to the exported marks.
-- [ ] Add the `session-title-rename` capability to `HARNESS_CAPABILITIES`,
+- [x] Add the `session-title-rename` capability to `HARNESS_CAPABILITIES`,
       `CAPABILITY_REQUIRED_METHODS` (`sessionTitle` group, no methods), the manifest schema enum,
       and the Claude provider manifest. In `scripts/test/harness-manifest-check.mjs`, assert that
       Claude declares it and Codex and OpenCode do not.
-- [ ] Add the CodeRabbit `badge` and its review-active check, with cases for `started`,
+- [x] Add the CodeRabbit `badge` and its review-active check, with cases for `started`,
       `rate-limited`, `refused`, no reply, a request older than the head commit, and `absent`;
       add the read-only badge function to the delivery module, tested with a fake forge host,
       including a refusal from `currentPullRequest` returning no badges.
-- [ ] Add `--harness` and `--current-title` to `roborepo plans report`, returning `sessionTitle`
+- [x] Add `--harness` and `--current-title` to `roborepo plans report`, returning `sessionTitle`
       with the badges of the plan's open pull request, read from the plan's worktree even when
       the report runs in the primary checkout (a test covers that case). Cover a declaring
       harness, a non-declaring harness, a hand-written title, an absent title, and no `--harness`
       (output unchanged) in `scripts/test/plan-suite-report-check.mjs`. Update the command's usage
       line in `scripts/cli/plans-command.mjs`.
-- [ ] Update `completion-report.md` and the rule text in `rules.md`, regenerate the tracked outputs
+- [x] Update `completion-report.md` and the rule text in `rules.md`, regenerate the tracked outputs
       built from rule fragments, and update the docs under Documentation impact.
 - [ ] Run this plan's own `/plan-execute` handoff report through the worktree's CLI
       (`node bin/roborepo plans report …` from the worktree) with `--harness claude` and the
@@ -300,3 +300,13 @@ pull request only through it.
 - The new capability's contract entry is `{ group: "sessionTitle", methods: [] }`. The contract
   requires an entry for every capability, and tying it to the `sessionTitle` group keeps a harness
   that cannot set any title from declaring it. Settled at promotion.
+- An unknown `--harness` id, and `--current-title` without `--harness`, are usage errors (exit 2)
+  rather than a null `sessionTitle`. Silently returning null would hide a typo in the agent's
+  instructions; every other bad report flag is already a usage error. An empty `--current-title`
+  is accepted and gives null, because a session with no title has nothing to pass.
+- `reportLines` takes the badge reader as an injectable `reviewBadges` parameter (default: the
+  delivery module's `reviewBadges`). The alternative, driving the CLI against a fake `gh`, would
+  need a GitHub-shaped pushed pull request in the plan-store fixture; injection tests the one fact
+  that matters here, that badges are read from the plan's worktree, with no host.
+- `globals/packages/plan-suite/rules.md` is a package fragment rendered into live homes only, not
+  into a tracked `generated/` baseline, so the rule change needed no regenerated output.
