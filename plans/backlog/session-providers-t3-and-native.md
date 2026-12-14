@@ -41,7 +41,8 @@ Three orchestrators ship, behind one adapter contract:
 
 Each orchestrator has **settings**. The native orchestrator's values are RoboRepo's defaults; another
 orchestrator uses them unless the person overrides one. Settings live in a new **Orchestrators**
-section of the Agents page, beside Harnesses and the planned Models section. The first setting with a
+section of the Agents page, beside Harnesses and a Models section that the plan Multi-Model
+Verification proposes. The first setting with a
 safety stake blocks each orchestrator's merge tool by default; the person can turn it on.
 
 This plan replaces the three Session Launching milestone plans, which are archived when this one is
@@ -58,7 +59,7 @@ promoted.
   setting would weaken them, the settings page says so before the person picks it.
 - Each orchestrator's settings sit in one place, the Orchestrators section of the Agents page. Native
   values are the defaults; an override shows as an override and can be reset.
-- Every orchestrator's merge tool is blocked unless the person turns it on.
+- Every merge tool an orchestrator offers is blocked unless the person turns it on.
 - Worktree cleanup never removes a worktree a live session is using.
 
 ## Non-goals
@@ -118,6 +119,7 @@ Facts read from each project's source (T3 Code 0.1.15 and 0.1.16; Cloudroom at c
 | Permission levels | The harness's own | `approval-required`, `auto-accept-edits`, `auto`, `full-access` | `accept-edits`, `auto`, `full`; no supervised level |
 | State | Hooks and the harness CLI | `t3_thread_list`: status, `pendingRequestCount`, settled | `room-cli thread list`; pending interactions |
 | Answer a permission prompt from RoboRepo | No | No: `t3_pending_request` "cannot approve a permission request" | Yes: `room-cli thread interactions grant` |
+| Open and stop | The harness's resume command; ending the process | The `link` field of a thread; `t3_thread_interrupt` | No `room-cli` command for either; the live test checks Cloudroom's HTTP API |
 | Merge tool | None | `pull_request_merge` MCP tool | `room-cli environment pull-request merge` shell command |
 | Reach from another device | No | Yes: T3 Connect, LAN or Tailscale | Only for cloud threads, which this plan leaves out |
 
@@ -180,9 +182,9 @@ does.
 | --- | --- | --- | --- |
 | `launch` (start in an existing worktree) | Yes | Yes | Yes |
 | `list` (state of sessions it started) | Yes | Yes | Yes |
-| `open` (bring the session in front of the person) | A terminal attached to it | A T3 link | A Cloudroom link |
-| `stop` | Yes | Yes | Yes |
-| `send` (a follow-up message) | Where the harness supports it | Yes | Yes |
+| `open` (bring the session in front of the person) | Yes: a terminal attached to it | Yes: the thread's T3 link | No: `room-cli` has no link command; the person opens Cloudroom |
+| `stop` | Yes | Yes | No: `room-cli` has no stop command, only `archive` |
+| `send` (a follow-up message) | Yes: resume with a new message | Yes | Yes |
 | `needs-input` (knows when the session waits on the person) | Claude through a RoboRepo Notification hook; Codex unknown | Yes | Yes |
 | `approve` (answer a permission prompt from RoboRepo) | No | No | Yes |
 | `remote` (drive the session from another device) | No | Yes | No |
@@ -296,7 +298,7 @@ sequenceDiagram
 - **Connect.** T3 accepts outside MCP clients only after a sign-in the person approves. The Connect
   button runs T3's OAuth flow; the person approves it in T3 or with a pairing code from T3's Settings →
   Sharing & access. RoboRepo asks for the ceiling that matches T3's `permissionLevel` setting
-  (`auto` by default), and the settings page offers `full` for T3 only while the connection's ceiling
+  (`supervised` by default, the native default), and the settings page offers `full` for T3 only while the connection's ceiling
   allows it. RoboRepo stores the credential in
   `~/.roborepo/orchestrators/t3code/credential.json`, readable by the owner only. It lasts 30 days;
   an expired one turns the card back to **Connect**.
@@ -310,6 +312,8 @@ sequenceDiagram
 
 - Runs `room-cli thread spawn --project <id> --environment <worktree> --provider --model
   --permission-mode --request-id --json`, and `room-cli thread list` for state.
+- `open` and `stop` are unsupported until the live test finds a way to do them, so the portal shows
+  "Open in Cloudroom" as text and no Stop button.
 - `approve` shows a permission prompt's summary in RoboRepo with Allow and Deny, which run
   `room-cli thread interactions grant` or deny it.
 - Local only: the orchestrator never passes a cloud machine, and refuses a thread that reports one.
@@ -328,6 +332,10 @@ harness's provider, not in `modules/orchestrators/`:
 | `scripts/harnesses/claude/` | Starts a background session with a RoboRepo-chosen session id and a permission mode from `permissionLevel` | A Notification hook the Claude provider installs with RoboRepo's other hooks; it marks the session record `needs you` |
 | `scripts/harnesses/codex/` | Runs a non-interactive session in the worktree and takes the thread id from its first event | None known: the record shows `unknown` while it runs |
 
+A native session ends when its process ends: `done` after a normal exit, `stopped` after `stop` or
+an error. The layer checks the recorded process on each list, so an `unknown` session leaves that
+state, and stops holding its worktree, as soon as the process is gone.
+
 `open` attaches in a terminal through `terminal-launch.mjs`, using the harness provider's resume
 command.
 
@@ -341,8 +349,10 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 
 - [x] **T3 Code and native Claude live test.** — Verified by agent 2026-12-13 at
       25fed039d516df7d984efd141117406164a0caaa: `claude -p` and `t3 thread start --wait` runs in a
-      throwaway repo, plus one T3 thread launched through `t3_thread_launch` → every row under Live
-      test results.
+      throwaway repo, plus one Codex thread that a T3 Claude thread launched with its
+      `mcp__t3-code__t3_thread_launch` tool → passed: every push was blocked and the merge deny rule
+      held; the one failure, T3 `full-access` replacing the Codex sandbox, is recorded under Live test
+      results.
 - [ ] **Cloudroom live test**, after installing Cloudroom: whether `room-cli thread spawn` works when
       RoboRepo calls it; whether RoboRepo's hooks run in local Claude and Codex threads; whether a
       denied `room-cli environment pull-request merge` is blocked. Record the answers in the Decision
@@ -357,7 +367,8 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
       Codex provider, and the Claude Notification hook.
 - [ ] **T3 Code orchestrator**: Connect flow and credential, version gate, project lookup, launch into
       an existing worktree, state, open link, stop.
-- [ ] **Cloudroom orchestrator**: launch, list, approve, open, stop, local only.
+- [ ] **Cloudroom orchestrator**: launch, list and approve, local only; open and stop only if the live
+      test finds a way.
 - [ ] **Agents page**: the Orchestrators section, with the default picker, one card per orchestrator,
       settings with overrides, warnings and reset, and T3's Connect button.
 - [ ] **Plans page**: a Start session action on a plan, using the default orchestrator, and the
@@ -382,9 +393,11 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 | No T3 server, an old one, or an expired credential gives a clear refusal and offers native | Unit tests |
 | A Cloudroom thread on a cloud machine is refused | Unit test on a recorded list response |
 | Allow and Deny on a Cloudroom permission prompt run the matching `room-cli thread interactions` command for that interaction | Test against a fake `room-cli` that records calls |
-| `open` and `stop` reach the right thread in T3 and Cloudroom, and `stop` moves the record to `stopped` | Tests against the fake T3 MCP server and fake `room-cli` |
+| `open` and `stop` reach the right T3 thread, and `stop` moves the record to `stopped`; Cloudroom reports both as unsupported | Tests against the fake T3 MCP server and the registry |
 | Connect stores the T3 credential readable by the owner only, and an expired credential turns the card back to Connect | Unit test on the file mode and on an expired credential |
-| Native Claude and Codex launch, list and stop a session in a worktree | Integration test with stub `claude` and `codex` executables on `PATH` |
+| Native Claude and Codex launch, list and stop a session in a worktree; a session whose process exits becomes `done`, or `stopped` after an error | Integration test with stub `claude` and `codex` executables on `PATH` |
+| The Claude Notification hook marks a native session `needs you`, and the next prompt clears it | Hook test with recorded Notification and UserPromptSubmit payloads |
+| Native `open` starts a terminal running the harness's resume command for that session | Test with a stub terminal launcher that records the command |
 | Cleanup keeps a worktree with a live session, keeps it when the orchestrator cannot be reached, and removes it once the session is `done` | Test beside the existing cleanup tests |
 | A hook record for a RoboRepo-started session carries its `sessionId` | Telemetry hook test with `T3CODE_THREAD_ID` set |
 | The Orchestrators section shows settings, overrides and reset; Start session works from the Plans page | `npm run test:portal-ui` against stub orchestrators |
