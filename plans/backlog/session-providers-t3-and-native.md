@@ -20,6 +20,9 @@ worktree:
 | T3 Code | An open-source (MIT) desktop and web app that runs agent sessions on a host machine and lets other devices drive them |
 | Cloudroom | An open-source (Apache-2.0) desktop app that runs agent sessions on this machine or in a cloud sandbox, and moves a session between them |
 | Thread | What T3 Code and Cloudroom call a session |
+| T3 Connect | T3's service that links a host to the person's other devices without port forwarding |
+| Permission ceiling | The highest permission level T3 lets an outside client start threads with, set when the person approves the client's sign-in |
+| `room-cli` | Cloudroom's command-line tool for starting, listing and managing its threads |
 | MCP | Model Context Protocol, the tool-call protocol T3's local server speaks at `/mcp` |
 | Runtime mode | T3's permission level for a thread: `approval-required` (Supervised), `auto-accept-edits`, `auto`, `full-access` |
 | `managed-workspace` | The Codex permission profile RoboRepo installs as `default_permissions` in `~/.codex/config.toml`: the workspace sandbox, plus RoboRepo's extra writable and denied paths (such as `~/.ssh`) |
@@ -161,9 +164,9 @@ flowchart TD
 | `registry.mjs` | The shipped orchestrators, in a static list a test can replace |
 | `settings.mjs` | Setting definitions, native defaults, the overrides file, and resolution |
 | `records.mjs` | Session records, written atomically (temporary file, then rename) under a `stateRoot` the caller passes in, as `modules/developer-runtime/history.mjs` does |
-| `orchestrators/native/`, `orchestrators/t3code/`, `orchestrators/cloudroom/` | One folder per orchestrator |
+| `native/`, `t3code/`, `cloudroom/` | One folder per orchestrator |
 
-The CLI entries are `roborepo session` (`launch`, `list`, `open`, `stop`) and `roborepo orchestrator`
+The CLI entries are `roborepo session` (`launch`, `list`, `open`, `send`, `stop`) and `roborepo orchestrator`
 (`settings`, `connect`), in `scripts/cli/`. Portal routes live in
 `scripts/cli/portal-routes-orchestrators.mjs`. All of them call the module; none talks to an
 orchestrator directly.
@@ -207,6 +210,7 @@ RoboRepo writes one record per session it starts, at
   "worktreePath": "~/.worktrees/repo/feature-x",
   "planId": "0ji5jg0",
   "launchRequestId": "lr_3n7p1c",
+  "process": null,
   "settings": { "permissionLevel": "auto", "mergeTool": "blocked" },
   "createdAt": "2026-12-14T18:04:00Z",
   "state": "working",
@@ -218,6 +222,8 @@ RoboRepo writes one record per session it starts, at
 - `launchRequestId` is generated before the orchestrator call and passed as its retry key
   (`clientRequestId`, `--request-id`), so a retried launch finds the existing thread.
 - `settings` keeps the resolved values the session ran with.
+- `process` is `{ "pid": 41230, "startedAt": "…" }` for a native session and `null` otherwise; the
+  start time guards against a reused process id.
 - `state` is a cache, re-read from the orchestrator on each list and on a timer while the portal is
   open. The orchestrator is the source of truth.
 
@@ -350,12 +356,13 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 - [x] **T3 Code and native Claude live test.** — Verified by agent 2026-12-13 at
       25fed039d516df7d984efd141117406164a0caaa: `claude -p` and `t3 thread start --wait` runs in a
       throwaway repo, plus one Codex thread that a T3 Claude thread launched with its
-      `mcp__t3-code__t3_thread_launch` tool → passed: every push was blocked and the merge deny rule
-      held; the one failure, T3 `full-access` replacing the Codex sandbox, is recorded under Live test
-      results.
+      `mcp__t3-code__t3_thread_launch` tool → hooks blocked every push, the merge deny rule held, and the plain-Codex
+      control refused the home-folder write; one finding, T3 `full-access` replacing the Codex
+      sandbox, is recorded under Live test results and handled by the settings warning.
 - [ ] **Cloudroom live test**, after installing Cloudroom: whether `room-cli thread spawn` works when
       RoboRepo calls it; whether RoboRepo's hooks run in local Claude and Codex threads; whether a
-      denied `room-cli environment pull-request merge` is blocked. Record the answers in the Decision
+      denied `room-cli environment pull-request merge` is blocked; whether Cloudroom's HTTP API can
+      open or stop a local thread. Record the answers in the Decision
       Log, and stop to bring back any result that breaks a goal.
 - [ ] **Native live checks**: the Claude and Codex commands the native orchestrator uses, and whether
       Claude's Notification hook fires for a waiting background session.
@@ -372,7 +379,8 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 - [ ] **Agents page**: the Orchestrators section, with the default picker, one card per orchestrator,
       settings with overrides, warnings and reset, and T3's Connect button.
 - [ ] **Plans page**: a Start session action on a plan, using the default orchestrator, and the
-      sessions list with state and an Open link.
+      sessions list with state, an Open link, and Allow and Deny on a session waiting on a
+      permission prompt when its orchestrator supports `approve`.
 - [ ] **Cleanup**: keep worktrees with live sessions.
 - [ ] **Telemetry link**: when a hook sees `T3CODE_THREAD_ID` or a native session id RoboRepo
       recorded, its record gains the RoboRepo `sessionId`.
@@ -392,14 +400,17 @@ cannot be reached counts as live, so cleanup keeps the worktree and says why.
 | T3 and Cloudroom state map to `starting`, `working`, `needs you`, `done`, `stopped`; a native Codex session without a needs-input signal shows `unknown` while it runs | Unit tests on recorded list responses and native records |
 | No T3 server, an old one, or an expired credential gives a clear refusal and offers native | Unit tests |
 | A Cloudroom thread on a cloud machine is refused | Unit test on a recorded list response |
+| `send` delivers a follow-up message to the right session: native through the harness's resume command, T3 through `t3_thread_send`, Cloudroom through `room-cli thread tell` | Tests with stub executables, the fake T3 MCP server and the fake `room-cli` |
 | Allow and Deny on a Cloudroom permission prompt run the matching `room-cli thread interactions` command for that interaction | Test against a fake `room-cli` that records calls |
 | `open` and `stop` reach the right T3 thread, and `stop` moves the record to `stopped`; Cloudroom reports both as unsupported | Tests against the fake T3 MCP server and the registry |
+| Connect asks for the ceiling that matches T3's `permissionLevel`, and the settings page offers `full` for T3 only while the stored ceiling allows it | Unit tests on the sign-in request and on the offered values |
+| A per-launch `--permission-level` applies to that session only and is kept in its record | Unit test on two launches |
 | Connect stores the T3 credential readable by the owner only, and an expired credential turns the card back to Connect | Unit test on the file mode and on an expired credential |
 | Native Claude and Codex launch, list and stop a session in a worktree; a session whose process exits becomes `done`, or `stopped` after an error | Integration test with stub `claude` and `codex` executables on `PATH` |
 | The Claude Notification hook marks a native session `needs you`, and the next prompt clears it | Hook test with recorded Notification and UserPromptSubmit payloads |
 | Native `open` starts a terminal running the harness's resume command for that session | Test with a stub terminal launcher that records the command |
 | Cleanup keeps a worktree with a live session, keeps it when the orchestrator cannot be reached, and removes it once the session is `done` | Test beside the existing cleanup tests |
-| A hook record for a RoboRepo-started session carries its `sessionId` | Telemetry hook test with `T3CODE_THREAD_ID` set |
+| A hook record for a RoboRepo-started session carries its `sessionId` | Telemetry hook tests with `T3CODE_THREAD_ID` set, and with a native session id RoboRepo recorded |
 | The Orchestrators section shows settings, overrides and reset; Start session works from the Plans page | `npm run test:portal-ui` against stub orchestrators |
 
 The change touches the shared permission manifest, generated Claude and Codex config, and worktree
