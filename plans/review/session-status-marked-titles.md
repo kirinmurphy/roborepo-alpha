@@ -1,6 +1,6 @@
 ---
 id: x6hkisto
-next_action: Run /plan-review; its open Not tested entry is the live 🐇 check on PR #168, waiting for CodeRabbit to review the head commit
+next_action: The review is done except for the pull request's CI result; rerun /plan-review to confirm CI and approve the work.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "96r9wbj0", "cl5aiypu"]
@@ -247,16 +247,12 @@ pull request only through it.
 
 ## Not tested
 
-- [ ] Live 🐇 on this plan's own pull request (kirinmurphy/roborepo-alpha#168). Once CodeRabbit has
-      submitted a review on the pull request's head commit, run from the plan's worktree:
+- [x] Live 🐇 on this plan's own pull request (kirinmurphy/roborepo-alpha#168), once CodeRabbit has
+      submitted a review on its head commit. Expected: `sessionTitle` starts with the run's mark
+      followed by `🐇 `, and is `null` for Codex. — Verified by agent 2026-12-15 at 72f4838c:
       `./bin/roborepo plans report x6hkisto --command plan-execute --harness claude
-      --current-title="/plan-execute: Session Titles Show Whether a Plan Step Is…" --json`, where
-      `gh` can verify GitHub's certificate (outside an agent sandbox; inside one the lookup fails
-      open and shows no 🐇). Expected: `sessionTitle` starts with the run's mark followed by `🐇 `;
-      the same command with `--harness codex` returns `null`. Checked so far: the real GitHub read
-      and the CodeRabbit check together report a review on 27677546, 780d5946, and 9443122c and none
-      on 19014994 or a7a3a93e. Blocked: CodeRabbit had submitted no review of head 72f4838c when this
-      was written; its check there was in progress.
+      --current-title="/plan-execute: Session Titles Show Whether a Plan Step Is…" --json` →
+      `✅ 🐇 /plan-execute: Session Titles Show Whether a Plan…`; with `--harness codex` → `null`.
 
 ## Post-merge checks
 
@@ -333,6 +329,7 @@ pull request only through it.
 ## Review
 
 ### Findings
+- [x] The title badge pattern held invisible characters (a variation selector and a joiner) — fixed in review (53696995)
 - [x] The Not tested entry named the wrong reviewed commits, a rate limit that was no longer there, and a command that fails inside the sandbox — fixed in review (plan text)
 
 ### Verification
@@ -348,3 +345,13 @@ pull request only through it.
   this plan's `next_action` stale (fixed in the plan); pass 3 at a7a3a93e was clean. All fresh-context
   subagents.
 - CI: green at a7a3a93e (check macos-latest, check ubuntu-latest, windows-installer).
+- `/plan-review` Validator (fresh-context subagents): pass 1 at a7a3a93e found only the outdated Not
+  tested entry; pass 2 at 72f4838c was clean, covering the review's two fix commits (53696995, 72f4838c).
+- Plan and affected tests passed locally at 72f4838c: plan-session-title-check,
+  plan-suite-report-check, delivery-operations-check, coderabbit-reviewer-check,
+  forge-provider-contract-check, harness-manifest-check, and the prose checks.
+
+### Result
+- Status: pending
+- Reviewed implementation commit: 72f4838c3d891ffb82fe123dd5b0989b8626d7da
+- Base commit: aa27cdf4ef509509b0bbf35363b95355239feb08
