@@ -1,6 +1,6 @@
 ---
 id: x6hkisto
-next_action: Answer the open question on what the CodeRabbit 🐇 should count (CodeRabbit reviewed PR #168 itself and never answered a review request), then rerun /plan-execute to finish the last task and submit
+next_action: Once CodeRabbit has reviewed the head commit of PR #168, run the worktree CLI report with --harness claude, confirm sessionTitle carries 🐇, check the last task off, and submit
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "96r9wbj0", "cl5aiypu"]
@@ -69,8 +69,8 @@ the pull request's comments. Its `assess` returns one of four states:
 | `retry` | The newest such request was rate-limited, refused, or got no reply in time |
 
 `classifyReply`, exposed on the same provider object, reads the reply to one request: `started`
-("Action performed"), `rate-limited`, `refused`, or `pending` (no reply yet). Only `started` means a
-CodeRabbit review is actually running or has run for the current code.
+("Action performed"), `rate-limited`, `refused`, or `pending` (no reply yet). Before this plan, only `started` meant a
+CodeRabbit review is actually running or has run for the current code; see the Decision Log for the rule the 🐇 uses.
 
 ## Goals
 
@@ -333,3 +333,6 @@ pull request only through it.
   and a CodeRabbit comment) and 19014994 (a title cut never splits an emoji's surrogate pair, from a
   CodeRabbit comment). `/plan-review`'s Validator covers them.
 - CI: green at 780d5946 (check macos-latest, check ubuntu-latest, windows-installer).
+- After the user's 🐇 decision (option C), the loop restarted: pass 1 at 9443122c found the plan's
+  requirement text still stating the request-only rule (fixed in the plan); pass 2 at a7a3a93e found
+  this plan's `next_action` stale (fixed in the plan). Both fresh-context subagents.
