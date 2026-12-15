@@ -86,15 +86,20 @@ and `severity`), so the action list cannot land while the page stays.
 
 | Piece | What it gives | Where |
 | --- | --- | --- |
-| Configuration snapshot | One per session, from its start: the enabled packages, rules, skills, hooks, commands and feature flags, hashed into a `snapshot_id`. The hash leaves out harness and model, which the session records separately | `docs/user/reference/telemetry.md`, "Configuration snapshots" |
+| Configuration snapshot | One per session, from its start (`buildEffectiveSnapshot` in `snapshot-schema.mjs`): enabled packages, installed skills, hook counts, the app version, and ambient evidence that includes the harness, hashed into a `snapshot_id`. Rules, commands and feature flags are recorded as `unavailable`, and no instruction file is read. So every app update makes a new `snapshot_id`, and the model is recorded on the session, not in the snapshot | `docs/user/reference/telemetry.md`, "Configuration snapshots" |
 | Single-condition comparison | For each model, repo, harness, package and skill: the share of sessions with a spike, loop or read warning, with the condition and without it. `relative_delta` is null until both groups pass the minimum size in `CONDITIONS_POLICY` | `conditions.comparisons` from `aggregateCondition` in `telemetry-observations.mjs` |
-| Ambient change | A session whose snapshot differs from the previous session's, found with no marker | `conditions.ambient_changes` from `ambientChanges` in `telemetry-boundaries.mjs` |
+| Ambient change | Consecutive sessions in one repo and harness whose ambient hash differs. The ambient evidence covers only packages with rules, hooks, MCP servers, config patches, services or runtime assets, so a skill-only change never registers. It gives the two hashes, not what changed, and repeats one change once per repo | `conditions.ambient_changes` from `ambientChanges` in `telemetry-boundaries.mjs` |
 | Change marker | A change the user records by hand, judged by its `metric` or `watching_kinds` | `conditions.changes` |
 
-Two gaps remain. Nothing groups sessions by their whole setup (snapshot, harness and model
-together), so "which collection of tools does best" has no answer. And an edit to a skill or rule
-file that keeps its id does not change the snapshot; the backlog plan [[f0j4j8y2]] adds per-file
-content hashes to close that.
+Three gaps remain:
+
+- Nothing groups sessions by their whole setup, so "which collection of tools does best" has no
+  answer, and nothing names what changed between two setups.
+- Rules and instruction files are not captured at all, so a rule change leaves no trace.
+- An edit to a skill file that keeps its id does not change the snapshot.
+
+The backlog plan [[f0j4j8y2]] adds per-file content hashes for skill and rule files, which closes
+the last two. Until it lands, those changes are recorded by hand (see "Recording manual changes").
 
 ### What the command line does today
 
@@ -197,7 +202,8 @@ flowchart TD
 The skill reads one JSON document and writes a short report in chat:
 
 1. **Since the last audit.** New sessions and tokens since then. Then:
-   - **Setup changes:** each ambient change since then, named by what was added or removed.
+   - **Setup changes:** each entry in `setups.changes` since then, named by the packages and
+     skills added and removed, the harness, and the model.
    - **Manual changes:** the audit asks whether anything was changed by hand that a snapshot cannot
      see (see "Recording manual changes").
    - **Verdicts:** for each change marker with a final verdict, that verdict in one line and what
@@ -231,21 +237,28 @@ evidence, the fix, then where the tokens go.
 
 ### Comparing setups
 
-A new pure function, `buildSetups(sessions, snapshots)`, groups sessions by setup: `snapshot_id`,
-`harness` and `model` together. For each group it gives:
+A new pure function, `buildSetups(sessions, snapshots)`, groups sessions by setup: the sorted
+lists of enabled packages and installed skills from the session's snapshot, plus its harness and
+model. It keys on those lists rather than `snapshot_id`, so an app update or a hook-count change
+does not split one setup into many small groups. For each group it gives:
 
 | Field | Contents |
 | --- | --- |
-| `setup` | `snapshot_id`, `harness`, `model`, and the snapshot's `packages` and `skills` |
+| `setup` | `packages`, `skills`, `harness`, `model` |
 | `sessions` | How many sessions used it |
 | `tokens_per_tool_call` | Pooled over its sessions with a trusted tool-call count, as the `tokens.per_tool_call` metric pools |
 | `problem_rates` | Share of its sessions with a spike, a loop, and a read warning |
 | `first_seen`, `last_seen` | When it was in use |
 
 Only groups with at least 10 sessions, the minimum a change verdict uses, are ranked, by
-`tokens_per_tool_call`. The output also counts the groups and sessions too small to rank, so the
+`tokens_per_tool_call`; on a tie, the group with more sessions first, then by setup key. The output also counts the groups and sessions too small to rank, so the
 audit can say "12 setups had too few sessions". When fewer than two setups can be ranked, the audit
 says so and shows the single-condition comparisons only.
+
+`buildSetups` also returns `changes`: each time a session's setup differs from the previous
+session's in the same harness, one entry with its time, the packages and skills added and removed,
+and any model change. A change seen in several repos at once is listed once. This replaces reading
+`ambient_changes`, which would miss skill-only changes and name no difference.
 
 The audit describes the best and the worst setup by their differences: the packages and skills one
 has and the other lacks, and any harness or model difference. Like every comparison here, it reports
@@ -263,10 +276,16 @@ roborepo telemetry mark --type change --title "Shorter CLAUDE.md in roborepo" \
   --metric tokens.per_tool_call --expect decrease
 ```
 
-A marker with neither a metric nor an action gets no verdict, so the audit asks what the change was
-meant to improve. When that matches an action, it uses `--action-kind`; otherwise it picks the
-closest registered metric and the expected direction, and records it without a metric only if the
-user names none. The same works outside an audit through the existing `/telemetry-marker` skill.
+A marker with neither a metric nor an action watches all three problem kinds (spike, loop, read
+warning) by default, and gets a verdict per kind. A per-kind verdict is a coarse judge of most
+manual changes, so the audit asks what the change was meant to improve. When that matches an
+action, it uses `--action-kind`; otherwise it picks the closest registered metric and the expected
+direction, and falls back to the default kinds only if the user names none.
+
+A command-line marker is scoped to the repo of the folder it runs in. `mark` gains
+`--scope all|repo` (default `repo`, as today): the audit uses `all` for a change that reaches every
+repo, such as a harness setting or a global skill, and `repo` for a change inside one repo, printing
+the command to run from that repo when it is not the current one. The same works outside an audit through the existing `/telemetry-marker` skill.
 
 ### From problem to change
 
@@ -300,7 +319,8 @@ roborepo telemetry mark --type change --action-kind long_sessions \
 
 - Accepted only with `--type change`; the marker schema refuses an unknown kind.
 - Fills `metric` and `watching_kinds` from the action's own definition, unless `--metric` is given.
-- The marker applies to all repos.
+- The audit passes `--scope all` for a change to the user's global setup, and `--scope repo` for a
+  change inside one repo (see "Recording manual changes").
 
 The action definitions live in `telemetry-insights.mjs`; export a lookup from `kind` to `{ metric,
 watching_kinds, title }` there rather than repeating the values in the command.
@@ -318,10 +338,9 @@ watching_kinds, title }` there rather than repeating the values in the command.
 | `insights` | Every action, with all its fields, as in the report object |
 | `data_quality_warnings`, `read_warnings` | As in the report object |
 | `since_last_audit` | `audited_at` (null when no audit has run), and the `sessions` and `tokens` after it |
-| `changes` | Per change marker: `marker_id`, `title`, `action_kind`, `effective_at`, and its verdict `status`, from the metric comparison when it has a metric, otherwise from its first watched problem kind |
-| `ambient_changes` | Setup changes after `since_last_audit.audited_at`, each with the packages and skills added and removed |
+| `changes` | Per change marker: `marker_id`, `title`, `action_kind`, `scope`, `effective_at`, and `verdicts`: the metric comparison's status when it has a metric, otherwise one status per watched problem kind |
 | `conditions` | The single-condition comparisons with a non-null `relative_delta` |
-| `setups` | `ranked` (the groups with enough sessions, best first) and `too_small` (`setups`, `sessions`) |
+| `setups` | `ranked` (the groups with enough sessions, best first), `too_small` (`setups`, `sessions`), and `changes` after `since_last_audit.audited_at` |
 
 The shape is a documented contract in `docs/user/reference/telemetry.md`, so the skill does not
 break when the text report changes. `--format text` is the default and prints the text report.
@@ -437,7 +456,9 @@ Add the audit:
 - [ ] Add `--action-kind` to `roborepo telemetry mark`, filling `metric` and `watching_kinds`.
 - [ ] Add `--format json|text` to `roborepo telemetry report`; refuse `--since` and `--group`.
 - [ ] Compute `since_last_audit` from the latest `telemetry-audit` note marker.
-- [ ] Add `buildSetups` and the `changes`, `ambient_changes`, `conditions` and `setups` JSON fields.
+- [ ] Add `buildSetups` (groups, ranking, and setup changes with what was added and removed) and
+      the `changes`, `conditions` and `setups` JSON fields.
+- [ ] Add `--scope all|repo` to `roborepo telemetry mark`.
 - [ ] Write the skill's setup-change, manual-change and setups steps.
 - [ ] Add the `telemetry-audit` package and its skill, with `references/concepts.md` covering every
       action kind.
@@ -452,8 +473,10 @@ Add the audit:
 | `report --format json` prints valid JSON with the documented fields, and every action field | Extend `scripts/test/telemetry-token-report-check.mjs` over a fixture spool |
 | `since_last_audit` counts only sessions and tokens after the latest audit marker, and has a null `audited_at` with no marker | Same check, with and without an audit marker in the fixture |
 | `--since` and `--group` are refused; `--format text` prints the text report | Same check |
-| `buildSetups` groups by snapshot, harness and model; ranks only groups of 10 or more sessions by pooled tokens per tool call; counts the rest as too small | A new `scripts/test/telemetry-setups-check.mjs` over fixture sessions and snapshots, including a group of 9 and a tie |
-| `ambient_changes` lists only setup changes after the last audit; `changes` carries each marker's verdict, with or without an `action_kind` | Extend `telemetry-token-report-check.mjs` |
+| `buildSetups` groups by packages, skills, harness and model, so two snapshots differing only in app version share a group; ranks only groups of 10 or more sessions by pooled tokens per tool call, breaking ties by session count; counts the rest as too small | A new `scripts/test/telemetry-setups-check.mjs` over fixture sessions and snapshots, including a group of 9 and a tie |
+| `setups.changes` names added and removed packages and skills, catches a skill-only change, lists a change seen in two repos once, and includes only changes after the last audit | Same check |
+| `changes` carries each marker's verdicts, with or without an `action_kind`, one per watched kind when it has no metric | Extend `telemetry-token-report-check.mjs` |
+| `mark --scope all` records an all-repos marker; the default stays the current repo | Extend `telemetry-marker-cli-check.mjs` |
 | `mark --action-kind` records `action_kind`, `metric` and `watching_kinds` from the action's definition; an unknown kind and a non-change type are refused | Extend `scripts/test/telemetry-marker-cli-check.mjs` |
 | A marker from the command line gives the action a verdict | `telemetry-marker-cli-check` asserting `attachActionStatus` sets `attempt` |
 | Every action kind has a concepts entry | A check that compares `ACTION_KINDS` with the headings in `references/concepts.md` |
@@ -515,8 +538,9 @@ implementation if no fixture run settles it.
   documented field, and the JSON is built from the same report object as the text.
 - **A marker recorded too early or too late misjudges the change.** Mitigation: the audit records it
   only when the user confirms the change is in effect, and plans carry it as a post-merge check.
-- **Setups rarely reach 10 sessions.** Every config edit makes a new snapshot, so most groups stay
-  small. Mitigation: the audit says how many setups were too small, and the single-condition
+- **Setups rarely reach 10 sessions.** Each package or skill change and each harness and model mix
+  makes a new group, so many stay small. Keying on packages and skills rather than `snapshot_id`
+  keeps app updates and hook counts from splitting groups further. Mitigation: the audit says how many setups were too small, and the single-condition
   comparisons, which pool across setups, still answer per package and skill.
 - **Explanations sound sure about thin data.** Mitigation: the skill reads `status` and
   `unmeasured_reason` rather than judging size itself, and says "associated with", never "caused
@@ -540,8 +564,13 @@ implementation if no fixture run settles it.
 - `--since` and `--group` are refused rather than left silently ignored; no caller uses them.
 - Setup tracking and manual changes live in the same audit, not a second skill: they read the same
   report and record the same markers. (User's choice.)
-- A setup is snapshot, harness and model together, ranked by pooled tokens per tool call, with the
-  same 10-session minimum a change verdict uses.
+- A setup is the enabled packages, installed skills, harness and model, ranked by pooled tokens per
+  tool call, with the same 10-session minimum a change verdict uses. It keys on packages and skills,
+  not `snapshot_id`, so app updates do not fragment groups; setups differing only in hook counts
+  merge. The model stays in the key, because mixing models would make a ranking compare models.
+- Setup changes come from `buildSetups`, not from `ambientChanges`, which misses skill-only changes
+  and names no difference.
+- Rule changes are recorded by hand until [[f0j4j8y2]] adds rule file hashes to the snapshot.
 - The package coupling is a special case in `enablePackage` and `disablePackage`, not a new manifest
   field, because no other package needs it.
 - The outside-activity scope mechanism is removed, not left dormant, so no code stays that only
