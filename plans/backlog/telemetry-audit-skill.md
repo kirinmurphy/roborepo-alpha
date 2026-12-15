@@ -1,11 +1,12 @@
 ---
 id: 06w0gvq2
-next_action: Run /plan-promote on this plan to prepare it for implementation; it depends on no other plan
+next_action: Run /plan-execute on this plan to replace the Tokens page with the /telemetry-audit skill; start by carrying the ranked action list over from the unmerged branch
 blocked_by: []
 depends_on: []
-related: ["j5rvawzh", "nl40n9vr", "u8211thb", "k8mngttv", "f0j4j8y2"]
-reviewed_commit:
+related: ["j5rvawzh", "nl40n9vr", "u8211thb", "k8mngttv", "f0j4j8y2", "nt33p9jn", "57sy12d1", "rtkmc8kf"]
+reviewed_commit: aa27cdf4ef509509b0bbf35363b95355239feb08
 worktree:
+case_study: write
 ---
 
 # Audit Telemetry With a Skill and Retire the Tokens Page
@@ -31,7 +32,7 @@ The plan has three parts:
    instruction files and other changes by hand) and ranks which whole setups, including harness
    and model, do best and worst.
 3. **Retire the Tokens page.** Remove the page, the server routes and code only it uses, its
-   tests, and its user guide.
+   tests, its user guide, and the token warnings on Home with the background analysis behind them.
 
 Telemetry capture, the `roborepo telemetry` commands, and the Settings page's token tracking switch
 all stay.
@@ -59,7 +60,8 @@ On `main`, `deriveInsights` in `scripts/cli/telemetry-insights.mjs` returns up t
 each with `severity`, `headline`, `detail` and `next_action`, and no status.
 
 The archived plan [[j5rvawzh]] replaced that, on branch `telemetry-tokens-ranked-change-list`
-(draft pull request 159, never merged), with one action per rule. `attachActionStatus` gives each
+(draft pull request 159, never merged; tip `e192b3b37036c1108835e776d57df6627b40cf46`), with one
+action per rule. `attachActionStatus` gives each
 action its status from the latest change marker whose `action_kind` matches. Each action carries
 `kind`, `problem`, `name`, `lever`, `title`, `tokens_at_stake`, `share`, `measured`,
 `unmeasured_reason`, `evidence`, `change`, `steps`, `metric`, `watching_kinds`, `sessions`, `status`,
@@ -78,6 +80,9 @@ needs:
 
 Two more branch files serve only the page and are deleted instead of carried over:
 `scripts/cli/telemetry-session-findings.mjs` and `scripts/test/telemetry-conditions-presentation-check.mjs`.
+
+`main` has since changed three of the 24: `telemetry.mjs`, `telemetry-analysis/sessions.mjs` and
+`telemetry-token-report-check.mjs`. A trial merge conflicts only in the last.
 
 The rest is the page, its browser tests, its guide and docs, a screenshot and a README line. The new
 action fields replace the ones `main`'s Tokens page reads (`portal/tokens/app.js` renders `headline`
@@ -123,7 +128,8 @@ which also builds the portal's navigation. It reaches further than its folder:
 | "Activity outside listed repos" scope (`outsideActivityScope`, `allowOutside`) | Only the Tokens page offers it |
 | `portal/shared/doc-guide-modal.js` | Imported only by the page |
 | Home's **Token Activity** shortcut (`portal/home/repository-shortcuts.js`) and the shared harness warning's "token tracking" link (`portal/shared/harness-warning.js`) | Link to `/tokens` |
-| The cached analysis and its repository projection (`cachedAnalysisEntry`, `startAnalysisRefresh`) | Also Home, through `loadTelemetryRepositoryProjection`, so it is not page-only |
+| The cached analysis, its background refresh and its repository projection (`cachedAnalysisEntry`, `startAnalysisRefresh`, `loadTelemetryRepositoryProjection`, `telemetry-repository-overview.mjs`) | The page, and Home's `tokens` data for each repo, whose only visible reader is the Token Activity shortcut's warnings |
+| The Tokens section of the repo detail page (`tokensBody` in `portal/repositories/templates.js`) | Reads the same `tokens` data. That page is parked: `/repositories/*` redirects to Home, so nobody sees it |
 
 ### Where telemetry is switched on
 
@@ -136,9 +142,13 @@ package enable`/`disable` and bulk changes all end in `enablePackage` and `disab
 and the `telemetry-marker` skill. Packages can declare `requires`: enabling a package enables what
 it requires, and a required package that is not itself a selected root turns off with it.
 
+`~/.roborepo/enabled-packages.json` records explicit choices in two lists, `packages` (turned on) and
+`disabled` (turned off). A package in neither list has never been chosen either way. `roborepo update`
+runs `reconcileEnabledPackages`, which re-applies what is on and turns nothing new on.
+
 ## Goals
 
-- The user runs `/telemetry-audit` in Claude or Codex and gets the top problems explained in plain
+- The user runs `/telemetry-audit` in Claude, Codex or OpenCode and gets the top problems explained in plain
   words, each with what is wrong, the concept behind it, its size, and its evidence.
 - Every problem the user agrees to act on ends as an in-place fix or a backlog plan, chosen by the
   repo's Plan or No Plan rule.
@@ -151,7 +161,7 @@ it requires, and a required package that is not itself a selected root turns off
 - Each audit ranks whole setups (packages, skills, harness and model) that have enough sessions, and says
   what differs between the best and the worst.
 - Telemetry and the audit switch on and off together the way the user expects (see "Package and
-  Settings").
+  Settings"), and someone who already has telemetry on gets the audit from their next update.
 - The Tokens page is gone, and no route, server function, test or doc is left that only it used.
 
 ## Non-goals
@@ -161,22 +171,33 @@ it requires, and a required package that is not itself a selected root turns off
   derives.
 - Scoping the report to one repo, harness, model, or time range. The audit reads the all-repos
   report.
-- Changing telemetry capture, the Settings switch, or Home's repository figures other than the
-  token warnings, which go with the Token Activity shortcut.
+- Changing telemetry capture, the Settings switch, or anything on Home other than the Token Activity
+  shortcut and its warnings.
 
 ## Proposed design
 
 ### Carrying over the action list
 
-Start from `main` and bring over the branch's 24 command-line, analysis and test files with
-`git checkout telemetry-tokens-ranked-change-list -- <path>`, then reconcile each with what `main`
-changed in it since the branch was cut. Three carried checks import page modules that are not
-carried over: `telemetry-token-report-check.mjs` (`setupRows`, `buildAgentPrompt` and `groupActions`
-from `portal/tokens/report-model.js`), `telemetry-detector-rules-check.mjs` (`spikeExplanation`
-from `portal/tokens/explore-format.js`) and `telemetry-oracle-core-check.mjs`
-(`portal/tokens/conditions-format.js`). Drop their assertions on page-only functions; a function the
-report or the oracle still needs moves under `scripts/cli/`. From the docs, bring over only the sections that describe
-the report and markers, not the page. The branch stays as it is, as the source.
+Start from `main` and apply the branch's changes to the 24 command-line, analysis and test files as a
+patch, so what `main` changed in them since is kept. Checking the files out whole would undo it:
+
+```sh
+git diff main...e192b3b37036c1108835e776d57df6627b40cf46 -- <the 24 paths> | git apply --3way
+```
+
+Expect one conflict, in `telemetry-token-report-check.mjs`. Two carried checks import page modules
+that are not carried over:
+
+| Check | Imports | Do |
+| --- | --- | --- |
+| `telemetry-token-report-check.mjs` | `setupRows`, `buildAgentPrompt` and `groupActions` from `portal/tokens/report-model.js` | Drop those assertions |
+| `telemetry-detector-rules-check.mjs` | `spikeExplanation` from `portal/tokens/explore-format.js` | Drop those assertions |
+
+`telemetry-oracle-core-check.mjs` imports no page module. It only names one in a string, as an example
+of an import the oracle must refuse; point that example at a file that still exists.
+
+From the docs, bring over only the sections that describe the report and markers, not the page. The
+branch stays as it is, as the source.
 
 ### The audit, end to end
 
@@ -240,10 +261,25 @@ evidence, the fix, then where the tokens go.
 
 ### Comparing setups
 
-A new pure function, `buildSetups(sessions, snapshots)`, groups sessions by setup: the sorted
-lists of enabled packages and installed skills from the session's snapshot, plus its harness and
-model. It keys on those lists rather than `snapshot_id`, so an app update or a hook-count change
-does not split one setup into many small groups. For each group it gives:
+A new pure function, `buildSetups`, groups sessions by setup: the sorted lists of enabled packages
+and installed skills from the session's snapshot, plus its harness and model. It takes the normalized
+sessions, the snapshots, the report's `sessions` rows (for the model and the trusted tool-call
+counts), and which sessions each problem kind affected.
+
+The model is the report row's `model`, not the normalized session's. The carried-over code sets it to
+the one model the session's captures name, and ignores captures that name none. The normalized session
+gives up its model when any capture lacks one, and captures early in a session often do. On the
+owner's captures (2026-12-15, 277 sessions) that choice matters:
+
+| Model taken from | Left out for no model | Sessions in a ranked setup |
+| --- | --- | --- |
+| The normalized session | 114 | 86 |
+| The one model its captures name | 76 | 115 |
+
+Five setups reach the minimum either way.
+ 
+It keys on the package and skill lists rather than `snapshot_id`, so an app update or a hook-count
+change does not split one setup into many small groups. For each group it gives:
 
 | Field | Contents |
 | --- | --- |
@@ -255,7 +291,7 @@ does not split one setup into many small groups. For each group it gives:
 
 Only groups with at least 10 sessions, the minimum a change verdict uses, are ranked, by
 `tokens_per_tool_call`; on a tie, the group with more sessions first, then by setup key. A session
-it cannot place (no snapshot, a snapshot whose packages or skills could not be read, or no model) is
+it cannot place (no snapshot, a snapshot whose packages or skills could not be read, or no single model) is
 left out and counted as `unplaced`, beside `too_small`. The output also counts the groups and sessions too small to rank, so the
 audit can say "12 setups had too few sessions". When fewer than two setups can be ranked, the audit
 says so and shows the single-condition comparisons only.
@@ -318,7 +354,8 @@ direction, and falls back to the default kinds only if the user names none.
 A command-line marker is scoped to the repo of the folder it runs in. `mark` gains
 `--scope all|repo` (default `repo`, as today; `repo` is stored as the schema's `repository`): the audit uses `all` for a change that reaches every
 repo, such as a harness setting or a global skill, and `repo` for a change inside one repo, printing
-the command to run from that repo when it is not the current one. The same works outside an audit through the existing `/telemetry-marker` skill.
+the command to run from that repo when it is not the current one. An explicit `--scope repo` outside a
+Git repo is refused, because a marker with no repo can never get a verdict. The same works outside an audit through the existing `/telemetry-marker` skill.
 
 ### From problem to change
 
@@ -351,7 +388,9 @@ roborepo telemetry mark --type change --action-kind long_sessions \
 ```
 
 - Accepted only with `--type change`; the marker schema refuses an unknown kind.
-- Fills `metric` and `watching_kinds` from the action's own definition, unless `--metric` is given.
+- Fills `metric` and `watching_kinds` from the action's own definition. `--metric` beside it is
+  refused: an action's verdict is read only from its own metric, so another one would leave the
+  change without a verdict.
 - The audit passes `--scope all` for a change to the user's global setup, and `--scope repo` for a
   change inside one repo (see "Recording manual changes").
 
@@ -370,7 +409,7 @@ watching_kinds, title }` there rather than repeating the values in the command.
 | `composition`, `startup_context` | Where tokens go, as in the report object |
 | `insights` | Every action, with all its fields, as in the report object |
 | `data_quality_warnings`, `read_warnings` | As in the report object |
-| `since_last_audit` | `audited_at` (null when no audit has run), and the `sessions` and `tokens` after it |
+| `since_last_audit` | `audited_at` (null when no audit has run), `sessions` (those with a capture after it) and `tokens` (the sum of the report's recomputed per-capture increases after it, so a session that spans the audit counts only its later part) |
 | `changes` | Per change marker: `marker_id`, `title`, `action_kind`, `scope`, `effective_at`, `nearby_span`, `overlaps` (setup changes and other in-scope change markers inside that span), and `verdicts`: the metric comparison's status when it has a metric, otherwise one status per watched problem kind |
 | `conditions` | The single-condition comparisons with a non-null `relative_delta` |
 | `setups` | `ranked` (the groups with enough sessions, best first), `too_small` (`setups`, `sessions`), `unplaced` (sessions), and `changes` after `since_last_audit.audited_at` |
@@ -378,7 +417,9 @@ watching_kinds, title }` there rather than repeating the values in the command.
 The shape is a documented contract in `docs/user/reference/telemetry.md`, so the skill does not
 break when the text report changes. `--format text` is the default and prints the text report.
 `--since` and `--group`, which no code reads, are refused with a message naming the supported
-options.
+options. So is `--format json` with `--deep` or `--conditions`, which print other output. With no
+captures, the JSON form still prints a valid document with zero counts, where the text form prints "No
+telemetry events yet."
 
 ### Recording an audit run
 
@@ -392,28 +433,37 @@ roborepo telemetry mark --type note --tag telemetry-audit --title "Telemetry aud
 stored and append-only, the text report lists recent ones, and a future page that tracks periodic
 activity can read them. A `note` marker never takes part in a verdict.
 
+`roborepo telemetry mark` writes under `~/.roborepo/telemetry`, which an agent's command sandbox may
+refuse. The skill then retries through the harness's normal approval, and says a marker was recorded
+only after the command prints its id.
+
 ### Package and Settings
 
 The user's rules, and how each is met:
 
 | Rule | Mechanism |
 | --- | --- |
-| Turning telemetry on turns the audit on; off turns it off | Enabling `telemetry` enables `telemetry-audit`; disabling `telemetry` always cascades |
+| Turning telemetry on turns the audit on; off turns it off | Enabling `telemetry` also selects `telemetry-audit`; disabling `telemetry` also deselects it |
+| Telemetry was already on before the audit existed | `reconcileEnabledPackages`, which `roborepo update` runs, selects `telemetry-audit` when `telemetry` is a selected root and the audit is in neither `packages` nor `disabled`. Someone who turned the audit off is in `disabled`, so it stays off |
 | Turning the audit on turns telemetry on when it is off | The `telemetry-audit` package declares `requires: ["telemetry"]` |
 | With telemetry on, turning the audit off leaves telemetry on | Enabling `telemetry-audit` also selects `telemetry` as a root. With `requires` alone, telemetry would be on only as a dependency and would turn off with the audit |
 | The audit shows under system packages, category Monitoring | `presentation.category: "monitoring"`, ordered after `telemetry` |
 
-Cascade is opt-in today (`--cascade`): without it, disabling telemetry is refused while a selected
-audit requires it; with it, the selected packages that require telemetry turn off too. The three
-special cases (telemetry on enables the audit, telemetry off cascades, the audit on
-selects telemetry as a root) live in `enablePackage` and `disablePackage`, which every path reaches (the
-Settings toggle, the Packages page, `roborepo package`, `roborepo telemetry` and bulk changes), so
-every path follows the same rules. No other package needs this yet, so they stay special cases
-rather than a new manifest field. The `telemetry` manifest's description, "Capture and visualize
-token usage", drops "visualize".
+Today, disabling a selected `telemetry` while a selected audit requires it deselects telemetry but
+leaves it on, "included in telemetry-audit"; only `--cascade` turns both off. So the disable path has
+to add the audit itself. It adds only the audit: if another selected package also requires telemetry,
+telemetry stays on as it does today, and the audit stays on with it.
+
+The special cases live in three functions: `enablePackage` and `disablePackage`, which every path
+reaches (the Settings toggle, the Packages page, `roborepo package`, `roborepo telemetry` and bulk
+changes), and `reconcileEnabledPackages` for existing installs. `--dry-run` reports the paired change
+too. No other package needs this yet, so they stay special cases rather than a new manifest field. The
+`telemetry` manifest's description, "Capture and visualize token usage", and the matching sentence in
+`portal/settings/index.html` drop "visualize".
 
 The new package is `globals/packages/telemetry-audit/`, holding one skill, `telemetry-audit`, with
-`invocation: "manual"` and a `/telemetry-audit` slash-command entrypoint for Claude and Codex.
+`invocation: "manual"` and a `/telemetry-audit` slash-command entrypoint for Claude, Codex and
+OpenCode, the three harnesses telemetry captures.
 
 ### Retiring the Tokens page
 
@@ -428,30 +478,39 @@ Remove:
   with their handlers and the server functions only they call: the
   guide loader, the mock spool loader, the session detail bridge and
   `telemetry-session-findings.mjs`, and the marker, experiment and analysis request handlers.
+- What those leave without a product caller: `compareCohorts` in `telemetry-compare.mjs`, the
+  `excluded_repository_ids` cohort filter, `buildAnalysisPrompt`, and the `heavyTurns` and `title` a
+  provider's transcript `parse` returns, with `extractHeavyTurns` and `transcriptTitle`. The provider
+  contract's `locate` and `parse` stay. A function only a test still calls goes with that test.
 - The "Activity outside listed repos" scope option, which only the page offered:
   `outsideActivityScope` in `portal-server.mjs`, `allowOutside` in `portal-routes-scope.mjs` and
   `modules/repositories/scope.mjs` (and its export from `modules/repositories/index.mjs`), and the
   outside choice in `portal/shared/repository-scope.js`, `repository-scope-choices.js`,
   `repository-scope-selector.js` and `repository-list-change.js`.
 - `portal/shared/doc-guide-modal.js`, and any helper left with no importer after it goes.
-- Home's **Token Activity** shortcut, with its per-repo token-warnings badge and hover panel
-  (`repository-shortcuts.js`, and `notableTokenWarnings` and `tokenWarningsPanel` in
-  `portal/home/domains.js`), its `tpl-token-warnings` and `tpl-token-warnings-panel` templates in
-  `portal/home/index.html`, and the `warningCount`, `warnings`, `recent` and `highestSeverity`
-  fields the repository projection builds for it from spikes, loops and read warnings
-  (`telemetry-repository-overview.mjs`), with their readers in `repository-overview-sources.mjs`
-  and `mock-home.mjs`. The audit covers the same problems
-  in aggregate, as the `oversized_tool_output`, `repeated_commands` and `document_reads` actions,
-  not as a list of single events.
+- Home's **Token Activity** shortcut, with its per-repo token-warnings badge and hover panel:
+  its part of `repository-shortcuts.js` (the Plans and Agents shortcuts stay), all of
+  `portal/home/domains.js`, and the `tpl-token-warnings` and `tpl-token-warnings-panel` templates in `portal/home/index.html`. The audit
+  covers the same problems in aggregate, as the `oversized_tool_output`, `repeated_commands` and
+  `document_reads` actions, not as a list of single events.
+- The `tokens` data behind that badge, which nothing on screen reads once it is gone:
+  - `domains.tokens` in `repository-overview-projections.mjs`, with its readers and loaders in
+    `repository-overview.mjs`, `repository-overview-sources.mjs` and `mock-home.mjs`;
+  - `telemetry-repository-overview.mjs`, and `loadTelemetryRepositoryProjection` and the fixture
+    loader in `telemetry.mjs`, with `local/dev-fixtures/token-warnings-spool.jsonl`;
+  - the cached analysis and its background refresh (`cachedAnalysisEntry`, `startAnalysisRefresh`,
+    `stopAnalysisRefresh`), so the portal stops re-analyzing every capture while it runs;
+  - the Tokens section and nav link of the parked repo detail page (`portal/repositories/`).
 - The harness warning's link to `/tokens`; the warning keeps its text and names `/telemetry-audit`.
 - The "tokens dashboard" URL `portal-server.mjs` prints at startup.
-- `portal/tokens/mock-spool.jsonl` moves to `local/dev-fixtures/telemetry-mock-spool.jsonl`, beside
-  the existing telemetry fixture, for the tests and `capture.mjs --seed-tokens` that still read it.
+- `portal/tokens/mock-spool.jsonl` moves to `local/dev-fixtures/telemetry-mock-spool.jsonl` for
+  `telemetry-oracle-check.mjs`, which still reads it. `capture.mjs` drops `--seed-tokens`, which only
+  fed the page, and its default page becomes `/`.
 - The page's tests (see Validation) and its guide.
 
-Keep the cached analysis and its repository projection, which Home reads; remove only the report
-extras it builds for `/api/data`. Telemetry capture, every `roborepo telemetry` command (including
-`experiment`), and the Settings switch stay.
+Keep `readSpoolEventsCached`, `telemetryReportEvidenceSignature` and `reconcileTelemetryRepositories`:
+the portal still uses them to find repos from captures. Telemetry capture, every `roborepo telemetry`
+command (including `experiment`), and the Settings switch stay.
 
 ### Where the code goes
 
@@ -461,43 +520,51 @@ extras it builds for `/api/data`. Telemetry capture, every `roborepo telemetry` 
 | Skill, concepts reference | `globals/packages/telemetry-audit/skills/telemetry-audit/` |
 | Package manifest | `globals/packages/telemetry-audit/package.config.json` |
 | JSON report, flag parsing, `--action-kind` | `scripts/cli/telemetry.mjs` |
-| Action lookup by kind, `since_last_audit` | `scripts/cli/telemetry-insights.mjs` (pure functions over the report and markers) |
-| `buildSetups` | `scripts/cli/telemetry-setups.mjs`, a pure function called beside `buildConditionsReport` |
-| Coupled enable and disable | `enablePackage` and `disablePackage` in `scripts/cli/packages.mjs` |
-| Page removal | `portal/tokens/`, `portal/home/`, `portal/shared/` (scope selector, harness warning, guide modal), `scripts/cli/portal-server.mjs`, `scripts/cli/portal-routes-telemetry.mjs` (deleted), `scripts/cli/portal-routes-scope.mjs`, `modules/repositories/`, `scripts/cli/telemetry.mjs` |
+| Action lookup by kind | `scripts/cli/telemetry-insights.mjs` |
+| `since_last_audit` | A pure function over the analyzed capture rows and markers, called from `scripts/cli/telemetry-analyze.mjs`, where those rows exist |
+| `buildSetups`, `nearby_span` and `overlaps` | `scripts/cli/telemetry-setups.mjs`, pure functions called after `buildConditionsReport` |
+| Coupled enable, disable and update | `enablePackage`, `disablePackage` and `reconcileEnabledPackages` in `scripts/cli/packages.mjs` |
+| Page removal | `portal/tokens/`, `portal/home/`, `portal/repositories/`, `portal/shared/` (scope selector, harness warning, guide modal), `scripts/cli/portal-server.mjs`, `scripts/cli/portal-routes-telemetry.mjs` (deleted), `scripts/cli/portal-routes-scope.mjs`, `modules/repositories/`, `scripts/cli/repository-overview*.mjs`, `scripts/cli/telemetry.mjs` |
 
 ## Implementation checklist
 
 Carry over:
 
-- [ ] Bring the branch's 24 command-line, analysis and test files over and reconcile them with
-      `main`.
+- [ ] Apply the branch's changes to its 24 command-line, analysis and test files as a patch, and
+      resolve the conflict with `main`.
 - [ ] Bring over the report and marker sections of `docs/user/reference/telemetry.md` and the
       "Action ranking" section of `docs/internal/telemetry-internals.md`.
 
 Retire the page, in the same pull request, because the carried-over fields break it:
 
 - [ ] Remove `portal/tokens/`, its `PAGES` entry, the hard-coded link, and the Tokens mockups.
-- [ ] Remove the page-only routes and the server functions only they call.
+- [ ] Remove the page-only routes, the server functions only they call, and the helpers that leaves
+      without a product caller.
 - [ ] Remove the outside-activity scope option and `doc-guide-modal.js`.
 - [ ] Remove Home's Token Activity shortcut; point the harness warning at `/telemetry-audit`.
+- [ ] Remove the `tokens` data behind it, the cached analysis and its background refresh, and the
+      parked repo detail page's Tokens section.
 - [ ] Delete or edit the page's tests and docs, as listed under Validation and Documentation impact.
 
 Add the audit:
 
 - [ ] Export an action lookup by `kind` from `telemetry-insights.mjs`.
-- [ ] Add `--action-kind` to `roborepo telemetry mark`, filling `metric` and `watching_kinds`.
-- [ ] Add `--format json|text` to `roborepo telemetry report`; refuse `--since` and `--group`.
+- [ ] Add `--action-kind` to `roborepo telemetry mark`, filling `metric` and `watching_kinds` and
+      refusing `--metric` beside it.
+- [ ] Add `--format json|text` to `roborepo telemetry report`, valid with no captures; refuse
+      `--since`, `--group`, and JSON with `--deep` or `--conditions`.
 - [ ] Compute `since_last_audit` from the latest `telemetry-audit` note marker.
 - [ ] Add `buildSetups` (groups, ranking, and setup changes with what was added and removed) and
       the `changes`, `conditions` and `setups` JSON fields.
-- [ ] Add `--scope all|repo` to `roborepo telemetry mark`.
+- [ ] Add `--scope all|repo` to `roborepo telemetry mark`; refuse an explicit `repo` outside one.
 - [ ] Compute each change marker's `nearby_span` and `overlaps`.
 - [ ] Write the skill's setup-change, manual-change and setups steps.
 - [ ] Add the `telemetry-audit` package and its skill, with `references/concepts.md` covering every
       action kind.
 - [ ] Couple the two packages in `enablePackage` and `disablePackage`: telemetry on enables the
-      audit, telemetry off cascades, the audit on selects telemetry as a root.
+      audit, telemetry off turns it off, the audit on selects telemetry as a root.
+- [ ] Turn the audit on during `roborepo update` for installs that already have telemetry on and
+      never chose either way.
 
 ## Validation
 
@@ -505,40 +572,54 @@ Add the audit:
 | --- | --- |
 | The carried-over actions, statuses and verdicts behave as on the branch | The branch's 7 carried-over `scripts/test/telemetry-*-check.mjs` files, run on the feature branch |
 | `report --format json` prints valid JSON with the documented fields, and every action field | Extend `scripts/test/telemetry-token-report-check.mjs` over a fixture spool |
-| `since_last_audit` counts only sessions and tokens after the latest audit marker, and has a null `audited_at` with no marker | Same check, with and without an audit marker in the fixture |
-| `--since` and `--group` are refused; `--format text` prints the text report | Same check |
-| `buildSetups` groups by packages, skills, harness and model, so two snapshots differing only in app version share a group; ranks only groups of 10 or more sessions by pooled tokens per tool call, breaking ties by session count; counts the rest as too small | A new `scripts/test/telemetry-setups-check.mjs` over fixture sessions and snapshots, including a group of 9 and a tie |
-| `setups.changes` names added and removed packages and skills, catches a skill-only change, ignores a model switch, and includes only changes after the last audit; sessions with no snapshot, unreadable packages or skills, or no model count as `unplaced` | Same check |
+| `since_last_audit` counts only sessions and tokens after the latest audit marker, and has a null `audited_at` with no marker; a session spanning the marker adds only its later tokens | Same check, with and without an audit marker in the fixture |
+| `--since`, `--group`, and JSON with `--deep` or `--conditions` are refused; `--format text` prints the text report; an empty spool still prints valid JSON with zero counts | Same check |
+| `buildSetups` groups by packages, skills, harness and model, so two snapshots differing only in app version share a group; ranks only groups of 10 or more sessions by pooled tokens per tool call, breaking ties by session count; counts the rest as too small; a session whose early captures name no model is placed by the one model the others name | A new `scripts/test/telemetry-setups-check.mjs` over fixture sessions and snapshots, including a group of 9 and a tie |
+| `setups.changes` names added and removed packages and skills, catches a skill-only change, ignores a model switch, and includes only changes after the last audit; sessions with no snapshot, unreadable packages or skills, or no single model count as `unplaced` | Same check |
 | A marker's `overlaps` lists a setup change and another in-scope marker within 10 sessions of it; a setup change from before the last audit still counts when inside the span; an older change beyond the 10th session before it and a repo-scoped marker in another repo are not overlaps for a repo-scoped marker; an all-repos marker counts markers of every scope; a marker alone has none | Extend `telemetry-token-report-check.mjs` with fixture markers and package changes near and far |
 | `changes` carries each marker's verdicts, with or without an `action_kind`, one per watched kind when it has no metric | Extend `telemetry-token-report-check.mjs` |
-| `mark --scope all` records an all-repos marker; the default stays the current repo | Extend `telemetry-marker-cli-check.mjs` |
-| `mark --action-kind` records `action_kind`, `metric` and `watching_kinds` from the action's definition; an unknown kind and a non-change type are refused | Extend `scripts/test/telemetry-marker-cli-check.mjs` |
+| `mark --scope all` records an all-repos marker; the default stays the current repo; `--scope repo` outside a Git repo is refused | Extend `telemetry-marker-cli-check.mjs` |
+| `mark --action-kind` records `action_kind`, `metric` and `watching_kinds` from the action's definition; an unknown kind, a non-change type, and `--metric` beside it are refused | Extend `scripts/test/telemetry-marker-cli-check.mjs` |
 | A marker from the command line gives the action a verdict | `telemetry-marker-cli-check` asserting `attachActionStatus` sets `attempt` |
 | Every action kind has a concepts entry | A check that compares `ACTION_KINDS` with the headings in `references/concepts.md` |
-| The package and skill are valid and listed under Monitoring | `package-catalog-check`, `skill-structure-check`, `skill-trigger-fixtures-check` |
-| The four switching rules hold | Extend `scripts/test/package-lifecycle-check.mjs`: enable and disable both packages in each order, through `roborepo package` and through `mutatePackage` |
+| The package and skill are valid, listed under Monitoring, and installed for Claude, Codex and OpenCode | `package-catalog-check`, `package-catalog-harness-check`, `skill-structure-check`, `skill-trigger-fixtures-check` |
+| The switching rules hold | Extend `scripts/test/package-lifecycle-check.mjs`: enable and disable both packages in each order, through `roborepo package` and through `mutatePackage`; disable telemetry while another selected package requires it |
+| An update turns the audit on for an install with telemetry on, once, and leaves it off for someone who turned it off or has telemetry off | Same check, running `reconcileEnabledPackages` over each registry state twice |
 | The Settings toggle turns both on and off | Extend the Settings tests in `scripts/test/portal-ui/portal-ui.spec.mjs` |
 | `/tokens` and the removed routes answer 404, and the navigation has no Tokens entry | `scripts/test/portal-pages-check.mjs`, which also needs another POST route for its cross-origin guard test once the markers route is gone |
-| Home still shows its repository figures, without the Token Activity shortcut or its warnings badge | The Home tests in `portal-ui.spec.mjs` |
-| No code, test or doc still names a removed route, file or function | A search of the repo for each removed name, recorded in the review |
+| Home still shows its repository figures, without the Token Activity shortcut or its warnings badge, and its data has no `tokens` entry | The Home tests in `portal-ui.spec.mjs`, and `repository-overview-check.mjs` |
+| No code, test or doc still names a removed route, file or function | A search of the repo for each removed name, recorded in the review. `developer-runtime-metadata-check.mjs` uses `/tokens` as an invented route of a sample app, and stays |
 
 Tests to delete with the page: `portal-ui/telemetry-conditions.spec.mjs`,
 `portal-ui/telemetry-documentation.spec.mjs`, `tokens-page-state-check.mjs`,
 `telemetry-conditions-presentation-check.mjs`, `telemetry-session-harness-check.mjs`,
-`telemetry-session-findings-check.mjs` and `telemetry-conditions-cache-check.mjs`, with their entries in `scripts/test/test-cli.sh` and the
-check groups.
+`telemetry-session-findings-check.mjs`, `telemetry-conditions-cache-check.mjs` and
+`telemetry-repository-overview-check.mjs`, with their entries in `scripts/test/test-cli.sh` and
+`scripts/test/check-groups.json`.
 
-Tests to edit: `portal-ui.spec.mjs`, `repository-list-change.spec.mjs`, `repository-scope.spec.mjs`,
-`portal-ui/capture.mjs`, `portal-pages-check.mjs`, `repository-scope-check.mjs`,
-`repository-scope-portal-check.mjs` (`repository-scope-check.mjs` also stops importing the
-telemetry routes), `portal-style-scale-check.mjs`, `opencode-lifecycle-check.mjs` (imports
-`loadSessionDetail`), the portal block of `test-cli.sh`, and `telemetry-oracle-check.mjs`, which
-reads the mock spool from its new place, and `repository-overview-check.mjs` and
-`repository-scope-portal-check.mjs` for the projection's dropped warning fields. Remove the
-warning fixture path (`FIXTURE_TOKEN_SPOOL_PATH` in `telemetry.mjs`) if nothing else reads it.
+Tests to edit:
+
+| Test | Change |
+| --- | --- |
+| `portal-ui/portal-ui.spec.mjs`, `portal-ui/repository-list-change.spec.mjs`, `portal-ui/repository-scope.spec.mjs`, `portal-pages-check.mjs`, `portal-style-scale-check.mjs` | Drop the Tokens page and its scope option; move shared scope cases to Plans or Agents rather than deleting them |
+| `portal-ui/capture.mjs` | Drop `--seed-tokens`; default to `/` |
+| `repository-scope-check.mjs`, `repository-scope-portal-check.mjs` | Stop using the telemetry routes, the outside scope and the warnings fixture |
+| `repository-overview-check.mjs` | Drop the `tokens` data cases |
+| `opencode-lifecycle-check.mjs`, `telemetry-compare-check.mjs`, `telemetry-cohort-check.mjs` | Drop the cases for `loadSessionDetail`, `compareCohorts` and `excluded_repository_ids` |
+| `telemetry-oracle-check.mjs` | Read the mock spool from its new place |
+| `test-cli.sh` | Drop the portal block's marker, experiment, analysis and `/api/data` assertions; the command-line ones stay |
+
+The change touches enable, disable and update flows, so CI's full gate must pass on the pull request.
 
 The quality of the audit's explanations is judged by a person; it goes under `## Not tested` during
 implementation if no fixture run settles it.
+
+## Post-merge checks
+
+- [ ] On a machine that had telemetry on before the merge, run `roborepo update`, then
+      `roborepo package status telemetry-audit`, then `/telemetry-audit` in a new session. Expected: the
+      package reads as on without having been enabled by hand, and the audit prints its report from
+      real captures. Needs the merge: `roborepo update` installs the package from the merged base.
 
 ## Documentation impact
 
@@ -550,14 +631,20 @@ implementation if no fixture run settles it.
   and `/api/data`.
 - `docs/internal/telemetry-internals.md`: `since_last_audit` and the action lookup under "Action
   ranking"; remove "Portal Page" and the page's routes under "API".
-- `docs/internal/portal-architecture.md`: remove the Tokens page and the `/api/data` performance
-  notes.
+- `docs/internal/portal-architecture.md`: remove the Tokens page, the outside-activity scope, Home's
+  token data, and the `/api/data` performance notes.
+- `docs/internal/backlog-review.md`, `docs/internal/code-style-audit.md` and
+  `docs/internal/code-style-findings.md`: fix links to removed files, and close finding F15, which is
+  about the page's own markup.
 - `README.md` and `docs/images/tokens.png`, `docs/user/README.md`, `docs/internal/docs-map.md`,
   `docs/user/reference/roborepo-cli.md`, `docs/user/guides/first-time-setup.md`,
   `docs/user/reference/config-control-panel.md`, `docs/user/reference/repositories.md`,
   `docs/internal/cli-internals.md`: drop or redirect each mention of the Tokens page.
 - Comments that name the page: `scripts/cli/telemetry-waste.mjs`,
-  `scripts/cli/telemetry-repository-overview.mjs`, `scripts/test/config-source-harness-check.mjs`,
+  `scripts/cli/telemetry-cohort.mjs`, `scripts/cli/telemetry-compare.mjs`,
+  `scripts/cli/markdown-render.mjs`, `scripts/test/config-source-harness-check.mjs`,
+  `portal/config/templates.js`, `portal/config/onboarding-state.js`, `portal/shared/api.js`,
+  `portal/shared/harness-cohort.js`, `portal/shared/harness-warning.js`,
   `portal/shared/markdown-mermaid.js`, `portal/shared/vendor/README.md`.
 - `scripts/dev/docs-screenshots.mjs`: drop the Tokens screenshot and its copy of
   `portal/tokens/mock-spool.jsonl`.
@@ -568,15 +655,18 @@ implementation if no fixture run settles it.
 - **Removing a route something still calls.** Mitigation: the route table came from a search of
   every `.js`, `.mjs`, `.md` and `.json` file; the final search for removed names repeats it.
 - **The carried-over files conflict with what `main` changed since the branch was cut.**
-  Mitigation: reconcile file by file and run the branch's checks on the result.
+  Mitigation: apply the changes as a three-way patch rather than copying files, and run the branch's
+  checks on the result.
 - **The JSON contract drifts from the report object.** Mitigation: the check asserts every
   documented field, and the JSON is built from the same report object as the text.
 - **A marker recorded too early or too late misjudges the change.** Mitigation: the audit records it
   only when the user confirms the change is in effect, and plans carry it as a post-merge check.
-- **Setups rarely reach 10 sessions.** Each package or skill change and each harness and model mix
+- **Many setups never reach 10 sessions.** On the owner's captures 5 of 23 setups did. Each package or skill change and each harness and model mix
   makes a new group, so many stay small. Keying on packages and skills rather than `snapshot_id`
   keeps app updates and hook counts from splitting groups further. Mitigation: the audit says how many setups were too small, and the single-condition
   comparisons, which pool across setups, still answer per package and skill.
+- **An update turns on something the user did not ask for.** Mitigation: only the audit, only where
+  telemetry is already on, and never after the user turned it off. The skill runs only when invoked.
 - **Explanations sound sure about thin data.** Mitigation: the skill reads `status` and
   `unmeasured_reason` rather than judging size itself, and says "associated with", never "caused
   by", as `telemetry-marker` does.
@@ -610,8 +700,17 @@ implementation if no fixture run settles it.
   adjusted or bounded, because bounding them would leave more verdicts collecting or unjudged.
   (User's choice.) Setup ranking is not split at markers:
   groups already struggle to reach 10 sessions, and the marker's own verdict answers for it.
-- The package coupling is a special case in `enablePackage` and `disablePackage`, not a new manifest
-  field, because no other package needs it.
+- The package coupling is a special case in `enablePackage`, `disablePackage` and
+  `reconcileEnabledPackages`, not a new manifest field, because no other package needs it.
+- An update turns the audit on for installs that already have telemetry on. Without that, they would
+  lose the page and get nothing in its place. The registry already tells "never chosen" from "turned
+  off", so no new state is stored.
+- Home's `tokens` data and the portal's background analysis go with the Token Activity shortcut. The
+  shortcut's warnings were their only visible reader; the repo detail page that also reads them is
+  parked.
+- A session's model is the one model its captures name, as the carried-over report defines it, because
+  requiring every capture to name it left 114 of 277 real sessions out of the ranking.
+- `--action-kind` refuses `--metric`, because an action reads its verdict only from its own metric.
 - The outside-activity scope mechanism is removed, not left dormant, so no code stays that only
   the page used.
 - One pull request carries over the action list, retires the page and adds the audit, so the user
@@ -625,8 +724,11 @@ implementation if no fixture run settles it.
   audit, a Cloudflare security audit, a Claude harness and prompt audit): when each last ran and
   what happened since (for example tokens used). Format undecided: a Home page banner or a
   dedicated page. The `telemetry-audit` note marker is the record such a page would read.
-- **Backlog plans about the page.** [[nl40n9vr]] (scope controls on the Tokens page) and
-  [[u8211thb]] (real data showing on the Tokens page) lose their subject; archive or rescope them.
+- **Backlog plans about the page.** Once this lands, [[nl40n9vr]] (scope controls on the Tokens page)
+  loses its subject: archive it. [[u8211thb]] and [[nt33p9jn]] keep a useful core but need rescoping
+  with `/plan-write`: the first to check capture through the command-line report, the second to keep
+  its repo attribution and reset work without the page's **Clear telemetry** action.
+- **Draft pull request 159.** Close it once this merges; its branch has no other use.
 
 ## Related plans
 
@@ -639,3 +741,9 @@ implementation if no fixture run settles it.
   audit reads.
 - [[f0j4j8y2]] Telemetry Content Fingerprints: makes same-id skill and rule edits visible as setup
   changes, shrinking what must be recorded by hand.
+- [[nt33p9jn]] Unify Repository Attribution and Add Telemetry Reset Controls: adds actions to the page
+  this plan removes; see Possible follow-ups. Neither blocks the other.
+- [[57sy12d1]] Record Permission Requests in Telemetry: adds a capture event and changes no page. Its
+  later action would appear in the audit instead of on the Tokens page.
+- [[rtkmc8kf]] Walk New Users Through Setup from the Home Page: its token-tracking step names the Tokens page as the place captures
+  are read; the audit takes that role.
