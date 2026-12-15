@@ -352,6 +352,9 @@ pull request only through it.
   forge-provider-contract-check, harness-manifest-check, and the prose checks.
 - CI: green at 72f4838c3d891ffb82fe123dd5b0989b8626d7da (check macos-latest, check ubuntu-latest,
   windows-installer).
+- `/plan-review` Validator pass 3 at 7d4d4334 was clean (fresh-context subagent), covering the fix for a
+  repeated `--current-title`; plan-suite-report-check, plan-session-title-check, plan-suite-check,
+  and the prose checks passed locally with it.
 
 ### Result
 - Status: pending
