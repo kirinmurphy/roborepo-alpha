@@ -165,13 +165,13 @@ it. The wrapper returns one value, which replaces the snapshot's `foundChecks` f
 
 | Field of `checks` | Meaning |
 | --- | --- |
-| `workflows` | The workflows that count: the folder's workflow paths plus GitHub's active dynamic workflows (paths starting `dynamic/`, such as CodeQL default setup). With Actions off, the folder's paths alone. `[]` when there are none |
+| `workflows` | The workflows that count: the folder's workflow paths plus code scanning's default setup when active (CodeQL, listed under `dynamic/github-code-scanning/`; see the Decision Log). With Actions off, the folder's paths alone. `[]` when there are none |
 | `jobs` | The job names read from runs, or `null` when no successful run had a passing job |
 | `actionsOff` | `true` when an Actions endpoint answered 404 |
 
 `client.pullRequestCheckJobs` takes the folder's paths, lists the workflow records to find the
-dynamic ones, and reads runs only for active workflows whose `path` is among the folder's paths or
-is dynamic (see the Decision Log). Which run and
+code scanning one, and reads runs only for active workflows whose `path` is among the folder's paths or
+is code scanning's (see the Decision Log). Which run and
 which jobs count is unchanged: each workflow's newest successful pull-request run, and its jobs
 whose conclusion is `success`.
 
@@ -181,7 +181,7 @@ whose conclusion is `success`.
 
 ```mermaid
 flowchart TD
-  W{Workflow files on the default<br/>branch, or dynamic workflows?} -- folder read failed --> U[unavailable<br/>nothing written]
+  W{Workflow files on the default<br/>branch, or code scanning?} -- folder read failed --> U[unavailable<br/>nothing written]
   W -- none --> N1[No status rule<br/>checksSource: none<br/>reason: no-workflows]
   W -- some --> R{A passing job in a newest<br/>successful pull-request run?}
   R -- yes --> P[Their job names<br/>checksSource: pull-requests]
@@ -336,11 +336,13 @@ code produces, so the contents endpoint answered as the design expects.
 - 2026-12-14: Only a 404 from the workflow list means Actions is turned off. A 404 for one workflow's runs or one run's jobs (deleted between reads) means that workflow has no run to read and never changes which workflows count. The 404 handling moved from the `readChecks` wrapper into `client.pullRequestCheckJobs`, the one place that knows which read answered. Raised by CodeRabbit on PR #167: before, a deleted run in a repo with only a dynamic workflow read as Actions off, dropped the dynamic workflow, and could make `protect` remove the status rule.
 - 2026-12-14: The `none` lines for `no-workflows` and `actions-off` end "so the RoboRepo policy requires no CI checks" instead of "so merges are not held for CI", and the `no-workflows` line adds "and no dynamic workflow is active". Under `--check`, or with a hand-made status rule, merges can still be held, so the plan's wording table claimed more than the report knows. Raised by CodeRabbit on PR #167.
 - 2026-12-14: A 404 for any counted workflow's runs or jobs makes the job names unknown (`jobs: null`), so existing checks are kept and nothing is written, rather than requiring a partial list read from the other workflows. Raised by CodeRabbit's follow-up on PR #167. Making the read `unavailable` was the alternative; it would also refuse the unrelated plans and integrity repairs on a passing deletion, while keeping the checks loosens nothing.
+- 2026-12-14, user (in /plan-review): among GitHub's dynamic workflows only code scanning's default setup (`dynamic/github-code-scanning/`) counts, toward the workflows that exist and as a source of check names. This narrows the earlier entry that counted every active dynamic workflow: Pages, Dependabot updates, and Copilot never run on pull requests, so counting them kept a removed CI's checks in any repo that had one, the bug this plan fixes. Counting a dynamic workflow only once it has a pull-request run was the alternative; a quiet code-scanning repo whose runs expired would then drop its status rule. The `no-workflows` line now ends "and code scanning's default setup is off". Still unverified against a live repo with code scanning's default setup.
 
 ## Review
 
 ### Findings
-- [ ] Goal 1 gap: every active dynamic workflow counts toward "the default branch has workflows" (`client.mjs` `pullRequestCheckJobs`), including Pages, Dependabot updates, and Copilot, which never run on pull requests. A repo with one of them and its CI file removed reads `kept`/`no-runs` and keeps the dead checks. Escalated to the human: which dynamic workflows count (review pass 1, actionable escalate)
+- [x] Goal 1 gap: every active dynamic workflow counts toward "the default branch has workflows" (`client.mjs` `pullRequestCheckJobs`), including Pages, Dependabot updates, and Copilot, which never run on pull requests. A repo with one of them and its CI file removed reads `kept`/`no-runs` and keeps the dead checks. Escalated; the user chose code scanning only (Decision Log). Fixed in review (049d8bcd)
+- [x] Test comments and assertion messages still said every dynamic workflow counts (`protect-check.mjs`) — fixed in review (ed336c52)
 
 ### Verification
 - Validation: clean on pass 2 at 91329f6c (fresh-context subagent). Pass 1 at 3666e8af had no blocking or actionable findings; its note on dynamic workflows was acted on in 91329f6c (see the Decision Log). Pass 2's notes (a doc sentence, design prose in this plan, and the contents-404 risk) were addressed in docs and in Risks after the pass.
@@ -350,6 +352,7 @@ code produces, so the contents endpoint answered as the design expects.
 - CI at 47c5f353 (PR #167): check (ubuntu-latest), check (macos-latest), and windows-installer passed. The first macOS attempt was cancelled at 15 minutes with no failed step (main's macOS job takes about 39 minutes and the workflow sets no timeout), so it was rerun once as an infrastructure failure and passed.
 - Review 2026-12-14 at 47c5f353, base aa27cdf4 (`plans sync-base`: up to date). CI on PR #167 green at 47c5f353. Local: `protect-check.mjs`, `doctor-protection-check.mjs`, `github-setup-check.mjs`, `github-identity-status-check.mjs`, `repository-agent-identity-check.mjs` exit 0; portal `branch-protection.spec.mjs` 10/10; `npm run check:prose` 5/5. The doctor check and portal spec pass only with `GH_TOKEN`, `GITHUB_TOKEN`, and `GH_CONFIG_DIR` unset; with them exported the doctor check fails the same way on main (`401: Bad credentials`), so it is not this plan's.
 - Review Validator pass 1 at 47c5f353 (fresh-context subagent): one actionable escalate (Findings), no blocking findings.
+- Review fixes 049d8bcd and ed336c52: locally `protect-check.mjs` exit 0 at ed336c52; `doctor-protection-check.mjs` exit 0, portal `branch-protection.spec.mjs` 10/10, `npm run check:prose` 5/5 at 049d8bcd (ed336c52 changes only test comments, assertion messages, and a local variable name). Review Validator pass 2 at 049d8bcd: one actionable fix (stale test comments), fixed in ed336c52.
 
 ### Result
 - Status: pending
