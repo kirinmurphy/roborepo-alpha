@@ -3,7 +3,7 @@ id: 06w0gvq2
 next_action: Run /plan-promote on this plan to prepare it for implementation; it depends on no other plan
 blocked_by: []
 depends_on: []
-related: ["j5rvawzh", "nl40n9vr", "u8211thb", "k8mngttv"]
+related: ["j5rvawzh", "nl40n9vr", "u8211thb", "k8mngttv", "f0j4j8y2"]
 reviewed_commit:
 worktree:
 ---
@@ -26,7 +26,9 @@ The plan has three parts:
    report's findings into ranked actions, each with a status and a verdict for tried changes. Bring
    that command-line and analysis work to `main`, without its page.
 2. **Add the audit.** A JSON form of the report, a way to mark a change as tried from the command
-   line, a record of each audit run, and the skill itself in its own package.
+   line, a record of each audit run, and the skill itself in its own package. Besides problems, the
+   audit tracks changes in the user's setup (rules, skills, packages, harnesses, models, and
+   changes made by hand) and ranks which whole setups do best and worst.
 3. **Retire the Tokens page.** Remove the page, the server routes and code only it uses, its
    tests, and its user guide.
 
@@ -80,6 +82,20 @@ The rest is the page, its browser tests, its guide and docs, a screenshot and a 
 action fields replace the ones `main`'s Tokens page reads (`portal/tokens/app.js` renders `headline`
 and `severity`), so the action list cannot land while the page stays.
 
+### What setup tracking already exists
+
+| Piece | What it gives | Where |
+| --- | --- | --- |
+| Configuration snapshot | One per session, from its start: the enabled packages, rules, skills, hooks, commands and feature flags, hashed into a `snapshot_id`. The hash leaves out harness and model, which the session records separately | `docs/user/reference/telemetry.md`, "Configuration snapshots" |
+| Single-condition comparison | For each model, repo, harness, package and skill: the share of sessions with a spike, loop or read warning, with the condition and without it. `relative_delta` is null until both groups pass the minimum size in `CONDITIONS_POLICY` | `conditions.comparisons` from `aggregateCondition` in `telemetry-observations.mjs` |
+| Ambient change | A session whose snapshot differs from the previous session's, found with no marker | `conditions.ambient_changes` from `ambientChanges` in `telemetry-boundaries.mjs` |
+| Change marker | A change the user records by hand, judged by its `metric` or `watching_kinds` | `conditions.changes` |
+
+Two gaps remain. Nothing groups sessions by their whole setup (snapshot, harness and model
+together), so "which collection of tools does best" has no answer. And an edit to a skill or rule
+file that keeps its id does not change the snapshot; the backlog plan [[f0j4j8y2]] adds per-file
+content hashes to close that.
+
 ### What the command line does today
 
 | Need | Today | Gap |
@@ -124,6 +140,10 @@ it requires, and a required package that is not itself a selected root turns off
   its verdict.
 - Each audit opens with what changed since the last one (new sessions and tokens) and how each
   tried change is going.
+- Each audit lists setup changes since the last one, asks whether anything was changed by hand,
+  and records each manual change with the user's yes so later audits judge it.
+- Each audit ranks whole setups (snapshot, harness and model) that have enough sessions, and says
+  what differs between the best and the worst.
 - Telemetry and the audit switch on and off together the way the user expects (see "Package and
   Settings").
 - The Tokens page is gone, and no route, server function, test or doc is left that only it used.
@@ -159,8 +179,8 @@ flowchart TD
   A["User runs /telemetry-audit"] -- reads --> B["roborepo telemetry report --format json"]
   B -- checks --> C{Any captures?}
   C -- no: says capture is off or empty --> Z[Stop]
-  C -- yes: reports --> D["Since last audit: sessions, tokens; tried changes and their verdicts"]
-  D -- explains --> E["Top todo actions"]
+  C -- yes: reports --> D["Since last audit: sessions, tokens, setup changes, verdicts; asks about manual changes"]
+  D -- explains --> E["Top todo actions, then setups ranked"]
   E -- asks --> F{User picks one to act on?}
   F -- no: records the run --> R
   F -- yes: applies --> G{Plan or No Plan rule}
@@ -176,10 +196,14 @@ flowchart TD
 
 The skill reads one JSON document and writes a short report in chat:
 
-1. **Since the last audit.** New sessions and tokens since then. Then, for each action whose
-   `attempt` has a final verdict, that verdict in one line and what it means: worked (keep it),
-   no clear change (revert or try something else), got worse (revert), can't judge
-   (why, from the verdict's detail). A verdict repeats across audits until a new attempt replaces it.
+1. **Since the last audit.** New sessions and tokens since then. Then:
+   - **Setup changes:** each ambient change since then, named by what was added or removed.
+   - **Manual changes:** the audit asks whether anything was changed by hand that a snapshot cannot
+     see (see "Recording manual changes").
+   - **Verdicts:** for each change marker with a final verdict, that verdict in one line and what
+     it means: worked (keep it), no clear change (revert or try something else), got worse
+     (revert), can't judge (why, from the verdict's detail). A verdict repeats across audits until
+     a newer change replaces it.
 2. **Top problems.** The `todo` actions, largest `tokens_at_stake` first, at most three. For each:
    - what is wrong: the action's `problem`;
    - why it happens: the concept behind the behavior, from the skill's concepts reference (below);
@@ -190,7 +214,10 @@ The skill reads one JSON document and writes a short report in chat:
 4. **Not measured.** One line per `not_measured` action, with its `unmeasured_reason`.
 5. **Where the tokens go.** One line from `composition` and `startup_context`: the total, the
    largest parts, and the median startup context, as background for the problems above.
-6. **Ask.** Which problem, if any, to act on.
+6. **Setups.** The best and worst ranked setups and what differs between them (see "Comparing
+   setups"), then up to three single conditions with a non-null `relative_delta`, largest first:
+   "sessions with skill X have loops 40% less often".
+7. **Ask.** Which problem, if any, to act on.
 
 The concepts reference, `references/concepts.md` in the skill, explains each action kind once, for
 a reader who has not met it: for example that every model call re-sends the whole context, so a
@@ -201,6 +228,45 @@ action kind without an entry is caught by a check (see Validation).
 The per-problem part keeps the shape of the branch's copied agent prompt (`buildAgentPrompt` in
 `portal/tokens/report-model.js`, which is not carried over): the problem with its size, the
 evidence, the fix, then where the tokens go.
+
+### Comparing setups
+
+A new pure function, `buildSetups(sessions, snapshots)`, groups sessions by setup: `snapshot_id`,
+`harness` and `model` together. For each group it gives:
+
+| Field | Contents |
+| --- | --- |
+| `setup` | `snapshot_id`, `harness`, `model`, and the snapshot's `packages` and `skills` |
+| `sessions` | How many sessions used it |
+| `tokens_per_tool_call` | Pooled over its sessions with a trusted tool-call count, as the `tokens.per_tool_call` metric pools |
+| `problem_rates` | Share of its sessions with a spike, a loop, and a read warning |
+| `first_seen`, `last_seen` | When it was in use |
+
+Only groups with at least 10 sessions, the minimum a change verdict uses, are ranked, by
+`tokens_per_tool_call`. The output also counts the groups and sessions too small to rank, so the
+audit can say "12 setups had too few sessions". When fewer than two setups can be ranked, the audit
+says so and shows the single-condition comparisons only.
+
+The audit describes the best and the worst setup by their differences: the packages and skills one
+has and the other lacks, and any harness or model difference. Like every comparison here, it reports
+an association across different weeks and tasks, never a cause.
+
+### Recording manual changes
+
+Some changes leave no trace in a snapshot: an edit to a skill or rule file that keeps its id (until
+[[f0j4j8y2]] lands), a change to a repo's instruction file, a harness setting telemetry cannot read,
+or a new working habit. Each audit asks once whether anything like that changed since the last
+audit. For each answer, with the user's yes, it records a change marker:
+
+```sh
+roborepo telemetry mark --type change --title "Shorter CLAUDE.md in roborepo" \
+  --metric tokens.per_tool_call --expect decrease
+```
+
+A marker with neither a metric nor an action gets no verdict, so the audit asks what the change was
+meant to improve. When that matches an action, it uses `--action-kind`; otherwise it picks the
+closest registered metric and the expected direction, and records it without a metric only if the
+user names none. The same works outside an audit through the existing `/telemetry-marker` skill.
 
 ### From problem to change
 
@@ -252,6 +318,10 @@ watching_kinds, title }` there rather than repeating the values in the command.
 | `insights` | Every action, with all its fields, as in the report object |
 | `data_quality_warnings`, `read_warnings` | As in the report object |
 | `since_last_audit` | `audited_at` (null when no audit has run), and the `sessions` and `tokens` after it |
+| `changes` | Per change marker: `marker_id`, `title`, `action_kind`, `effective_at`, and its verdict `status`, from the metric comparison when it has a metric, otherwise from its first watched problem kind |
+| `ambient_changes` | Setup changes after `since_last_audit.audited_at`, each with the packages and skills added and removed |
+| `conditions` | The single-condition comparisons with a non-null `relative_delta` |
+| `setups` | `ranked` (the groups with enough sessions, best first) and `too_small` (`setups`, `sessions`) |
 
 The shape is a documented contract in `docs/user/reference/telemetry.md`, so the skill does not
 break when the text report changes. `--format text` is the default and prints the text report.
@@ -340,6 +410,7 @@ extras it builds for `/api/data`. Telemetry capture, every `roborepo telemetry` 
 | Package manifest | `globals/packages/telemetry-audit/package.config.json` |
 | JSON report, flag parsing, `--action-kind` | `scripts/cli/telemetry.mjs` |
 | Action lookup by kind, `since_last_audit` | `scripts/cli/telemetry-insights.mjs` (pure functions over the report and markers) |
+| `buildSetups` | `scripts/cli/telemetry-setups.mjs`, a pure function called beside `buildConditionsReport` |
 | Coupled enable and disable | `enablePackage` and `disablePackage` in `scripts/cli/packages.mjs` |
 | Page removal | `portal/tokens/`, `portal/home/`, `portal/shared/` (scope selector, harness warning, guide modal), `scripts/cli/portal-server.mjs`, `scripts/cli/portal-routes-telemetry.mjs` (deleted), `scripts/cli/portal-routes-scope.mjs`, `modules/repositories/`, `scripts/cli/telemetry.mjs` |
 
@@ -366,6 +437,8 @@ Add the audit:
 - [ ] Add `--action-kind` to `roborepo telemetry mark`, filling `metric` and `watching_kinds`.
 - [ ] Add `--format json|text` to `roborepo telemetry report`; refuse `--since` and `--group`.
 - [ ] Compute `since_last_audit` from the latest `telemetry-audit` note marker.
+- [ ] Add `buildSetups` and the `changes`, `ambient_changes`, `conditions` and `setups` JSON fields.
+- [ ] Write the skill's setup-change, manual-change and setups steps.
 - [ ] Add the `telemetry-audit` package and its skill, with `references/concepts.md` covering every
       action kind.
 - [ ] Couple the two packages in `enablePackage` and `disablePackage`: telemetry on enables the
@@ -379,6 +452,8 @@ Add the audit:
 | `report --format json` prints valid JSON with the documented fields, and every action field | Extend `scripts/test/telemetry-token-report-check.mjs` over a fixture spool |
 | `since_last_audit` counts only sessions and tokens after the latest audit marker, and has a null `audited_at` with no marker | Same check, with and without an audit marker in the fixture |
 | `--since` and `--group` are refused; `--format text` prints the text report | Same check |
+| `buildSetups` groups by snapshot, harness and model; ranks only groups of 10 or more sessions by pooled tokens per tool call; counts the rest as too small | A new `scripts/test/telemetry-setups-check.mjs` over fixture sessions and snapshots, including a group of 9 and a tie |
+| `ambient_changes` lists only setup changes after the last audit; `changes` carries each marker's verdict, with or without an `action_kind` | Extend `telemetry-token-report-check.mjs` |
 | `mark --action-kind` records `action_kind`, `metric` and `watching_kinds` from the action's definition; an unknown kind and a non-change type are refused | Extend `scripts/test/telemetry-marker-cli-check.mjs` |
 | A marker from the command line gives the action a verdict | `telemetry-marker-cli-check` asserting `attachActionStatus` sets `attempt` |
 | Every action kind has a concepts entry | A check that compares `ACTION_KINDS` with the headings in `references/concepts.md` |
@@ -412,8 +487,9 @@ implementation if no fixture run settles it.
 - `docs/user/guides/telemetry.md`: replace the Tokens page guide with a short guide to
   `/telemetry-audit`: what it reports, how a fix gets marked as tried, how verdicts read.
 - `docs/user/reference/telemetry.md`: the JSON report contract under "CLI report", the refused
-  options, `--action-kind` under "Markers", the `telemetry-audit` note marker; remove the "Portal"
-  section and mentions of the Tokens page and `/api/data`.
+  options, `--action-kind` under "Markers", the `telemetry-audit` note marker, and setups under
+  "Cohorts, metrics, and comparisons"; remove the "Portal" section and mentions of the Tokens page
+  and `/api/data`.
 - `docs/internal/telemetry-internals.md`: `since_last_audit` and the action lookup under "Action
   ranking"; remove "Portal Page" and the page's routes under "API".
 - `docs/internal/portal-architecture.md`: remove the Tokens page and the `/api/data` performance
@@ -439,6 +515,9 @@ implementation if no fixture run settles it.
   documented field, and the JSON is built from the same report object as the text.
 - **A marker recorded too early or too late misjudges the change.** Mitigation: the audit records it
   only when the user confirms the change is in effect, and plans carry it as a post-merge check.
+- **Setups rarely reach 10 sessions.** Every config edit makes a new snapshot, so most groups stay
+  small. Mitigation: the audit says how many setups were too small, and the single-condition
+  comparisons, which pool across setups, still answer per package and skill.
 - **Explanations sound sure about thin data.** Mitigation: the skill reads `status` and
   `unmeasured_reason` rather than judging size itself, and says "associated with", never "caused
   by", as `telemetry-marker` does.
@@ -459,6 +538,10 @@ implementation if no fixture run settles it.
 - An audit shows each tried change's current verdict rather than only verdicts new since the last
   audit, so no list of reported changes is stored. (User's choice.)
 - `--since` and `--group` are refused rather than left silently ignored; no caller uses them.
+- Setup tracking and manual changes live in the same audit, not a second skill: they read the same
+  report and record the same markers. (User's choice.)
+- A setup is snapshot, harness and model together, ranked by pooled tokens per tool call, with the
+  same 10-session minimum a change verdict uses.
 - The package coupling is a special case in `enablePackage` and `disablePackage`, not a new manifest
   field, because no other package needs it.
 - The outside-activity scope mechanism is removed, not left dormant, so no code stays that only
@@ -484,4 +567,7 @@ implementation if no fixture run settles it.
 - [[nl40n9vr]] Tokens Report: Scope Controls and Deeper Change Comparison: page-centric; see
   Possible follow-ups.
 - [[u8211thb]] Verify the End-to-End Token Capture Path: page-centric; see Possible follow-ups.
-- [[k8mngttv]] Tokens Conditions Report: built the change verdicts the audit reads.
+- [[k8mngttv]] Tokens Conditions Report: built the change verdicts and condition comparisons the
+  audit reads.
+- [[f0j4j8y2]] Telemetry Content Fingerprints: makes same-id skill and rule edits visible as setup
+  changes, shrinking what must be recorded by hand.
