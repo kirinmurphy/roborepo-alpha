@@ -248,18 +248,15 @@ pull request only through it.
 ## Not tested
 
 - [ ] Live 🐇 on this plan's own pull request (kirinmurphy/roborepo-alpha#168). Once CodeRabbit has
-      submitted a review on the pull request's head commit (or answered `@coderabbitai review`
-      there with "Action performed"), run from the plan's worktree:
-      `node scripts/cli/main.mjs plans report x6hkisto --command plan-execute --harness claude
-      --current-title "/plan-execute: Session Titles Show Whether a Plan Step Is…" --json`.
-      Expected: `sessionTitle` starts with the run's mark followed by `🐇 `; the same command with
-      `--harness codex` returns `null`. Checked so far: at a7a3a93e, with no CodeRabbit review on
-      that commit, it returns `⛔ /plan-execute: Session Titles Show Whether a Plan Step…` (no 🐇, as
-      the rule requires) and `null` for Codex; CodeRabbit reviewed 27677546 and 780d5946 but not the
-      later commits. Blocked: CodeRabbit's check on PR #168 reports `skipping` at a7a3a93e and its
-      summary comment carries a "rate limited by coderabbit.ai" marker, so no review of the head commit
-      exists to show the badge. Unblocks once CodeRabbit's rate limit lifts and it reviews the head
-      commit (`roborepo delivery request-review` asks again).
+      submitted a review on the pull request's head commit, run from the plan's worktree:
+      `./bin/roborepo plans report x6hkisto --command plan-execute --harness claude
+      --current-title="/plan-execute: Session Titles Show Whether a Plan Step Is…" --json`, where
+      `gh` can verify GitHub's certificate (outside an agent sandbox; inside one the lookup fails
+      open and shows no 🐇). Expected: `sessionTitle` starts with the run's mark followed by `🐇 `;
+      the same command with `--harness codex` returns `null`. Checked so far: the real GitHub read
+      and the CodeRabbit check together report a review on 27677546, 780d5946, and 9443122c and none
+      on 19014994 or a7a3a93e. Blocked: CodeRabbit had submitted no review of head 72f4838c when this
+      was written; its check there was in progress.
 
 ## Post-merge checks
 
@@ -336,6 +333,7 @@ pull request only through it.
 ## Review
 
 ### Findings
+- [x] The Not tested entry named the wrong reviewed commits, a rate limit that was no longer there, and a command that fails inside the sandbox — fixed in review (plan text)
 
 ### Verification
 - Validation: clean on pass 1 at 27677546 (fresh-context subagent). Two notes, no blocking or
