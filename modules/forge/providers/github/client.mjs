@@ -224,7 +224,8 @@ export const githubClient = {
   // whose file is among `workflowFiles` (the paths the default branch runs), plus code scanning's
   // default setup when active, which GitHub runs from a repo setting rather than a file and lists
   // under `dynamic/github-code-scanning/`. GitHub's other dynamic workflows (Pages, Dependabot
-  // updates, Copilot) never run on pull requests, so counting them would keep a removed CI's checks. GitHub keeps an `active` record for a
+  // updates, Copilot) are not CI a merge ruleset should wait for, and counting them would keep a
+  // removed CI's checks in any repo that has one turned on. GitHub keeps an `active` record for a
   // workflow file that has left the default branch, so `state` alone cannot exclude a removed
   // workflow. `workflows` is the paths that count: every file in `workflowFiles`, active or not,
   // plus the active code scanning workflow. `jobs` is the successful job names from the newest
@@ -236,8 +237,8 @@ export const githubClient = {
   // crowded out by a busy one.
   //
   // A 404 from the workflow list means Actions is turned off: `actionsOff` is true and only the
-  // workflow files count, since code scanning's default setup does not run then. A 404 for one workflow's runs or one
-  // run's jobs (deleted between reads) leaves the names incomplete: `jobs` is then null, so the
+  // workflow files count, since code scanning's default setup does not run then. A 404 for one
+  // workflow's runs or one run's jobs (deleted between reads) leaves the names incomplete: `jobs` is then null, so the
   // caller keeps the checks it already requires rather than drop that workflow's checks on a partial
   // list. It never changes which workflows count. Any other error is thrown.
   async pullRequestCheckJobs(context, repo, workflowFiles) {

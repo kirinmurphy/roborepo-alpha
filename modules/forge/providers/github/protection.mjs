@@ -231,8 +231,8 @@ export function assessProtection(snapshot) {
 
 // The checks the merge policy requires, where they came from (`checksSource`: `pull-requests`,
 // `kept`, or `none`), and why when they were not read from runs (`checksReason`). With no workflow
-// that counts (no workflow file on the default branch and no code scanning default setup) there is no CI, so
-// nothing is required and an existing managed merge ruleset's checks are dropped (`no-workflows`):
+// that counts (no workflow file on the default branch and no code scanning default setup) there is
+// no CI, so nothing is required and an existing managed merge ruleset's checks are dropped (`no-workflows`):
 // they could never report again. With workflows but no passing job to read names from (runs aged
 // out or all jobs skipped: `no-runs`; Actions turned off: `actions-off`), an existing managed merge
 // ruleset keeps the checks it already requires, so a quiet repo never loses its CI gate on the next
