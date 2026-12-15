@@ -1,0 +1,266 @@
+---
+id: ot4sh2qp
+next_action: Run /plan-promote on this plan to check it against the current code and move it to ready; no decision is waiting on you.
+blocked_by: []
+depends_on: []
+related: [jpts45qf]
+reviewed_commit: aa27cdf4ef509509b0bbf35363b95355239feb08
+worktree:
+---
+
+# Sessions Hand Straightforward Work to Cheaper Models
+
+## Summary
+
+A session on an expensive model does everything at that model's price, including file searches and
+mechanical edits a cheaper model handles well. This plan adds an optional package, off by default,
+whose rule tells a session when to hand work to a subagent and which cheaper model to give it. The
+session's own model never changes, so its prompt cache stays intact.
+
+The rule text reaches every harness. Claude Code gets working model choices now. Codex and OpenCode
+get empty entries: sessions there keep doing the work themselves until someone fills the entries in.
+
+## Context
+
+### Terms
+
+| Term | Meaning here |
+| --- | --- |
+| Harness | An agent program RoboRepo configures: Claude Code, Codex, or OpenCode |
+| Subagent | A separate agent a session starts for one task. It has its own context and returns only a result |
+| Prompt cache | Stored input the provider rereads at a small fraction of the normal price. It belongs to one model and expires when unused |
+| Tier | A level of model named by the work it suits: light, standard, or the session's own model |
+
+### Current state
+
+| Area | Today | Evidence |
+| --- | --- | --- |
+| Guidance on subagent models | None in the shared or per-harness rules | `globals/system/rules/` |
+| Choosing a model for a subagent | Claude Code's Agent tool takes `model` per call, with the aliases `sonnet`, `haiku`, `opus`, and `fable` | The tool's schema in a live session |
+| Rules packages | A `rules` resource with no `harness` renders into every harness that supports rules | `renderContent` in `scripts/cli/rules-render.mjs` |
+| Closest package to copy | One config file and one rules file | `globals/packages/impact-awareness/` |
+| Workflow that fixes its own model | The plan-execute Validator runs "on the session's own model" | `globals/packages/plan-suite/skills/plan-execute/references/validation-loop.md` |
+| Telemetry | Counts tokens, holds no prices, and gives a session that used several models no model at all | `scripts/cli/telemetry-analysis/sessions.mjs` |
+
+### What local sessions show
+
+Measured on 2026-12-15 from token counts in 1,608 Claude Code subagent transcripts on the
+maintainer's machine, dated 2026-10-02 to 2026-12-15.
+
+| Measure | Result | What it means |
+| --- | --- | --- |
+| Model used | Opus 72%, Sonnet 12%, Haiku 11%, Fable 4% | Most subagents already started could have been cheaper candidates; choosing their model matters as much as starting more |
+| Median tool calls in an Opus subagent | 21 | These are substantial jobs, past the break-even below |
+| Median size of a subagent's first request | 62,000–64,000 tokens on every model | Each subagent has a large fixed startup cost |
+| Subagent cache writes | All with the 5-minute lifetime | A subagent's cache is short-lived |
+| First request served from cache, by time since the last subagent on the same model started | Under 5 minutes: median 55%. Longer: median 0% | Starting same-model subagents close together roughly halves startup cost |
+
+### Break-even
+
+Estimated tool calls after which a subagent costs less than an Opus 5.5 session doing the same
+work. "Cold" means no reusable cache; "warm" means 55% of startup is reused.
+
+| Session context | Sonnet, cold | Sonnet, warm | Haiku |
+| --- | --- | --- | --- |
+| 60,000 tokens | 9 | 6 | 2 |
+| 150,000 tokens | 6 | 4 | 2 |
+| 300,000 tokens | 4 | 3 | 2 |
+
+The estimate uses API list prices in dollars per million tokens, cached 2026-11-03:
+
+| Model | Input | Cache read | Output |
+| --- | --- | --- | --- |
+| Opus 5.5 | 4.00 | 0.20 | 20.00 |
+| Sonnet 5.5 | 2.00 | 0.10 | 10.00 |
+| Haiku 5.5 | 0.10 | 0.01 (assumed, at 0.1× input) | 0.50 |
+
+It assumes cache writes at 2× input for the session (1-hour lifetime) and 1.25× for subagents,
+62,000 startup tokens, one tool call per request, 2,000 tokens per tool result, 300 output tokens
+per call, a 500-token brief, and a 1,000-token report. It leaves out two opposing effects: the
+session's time checking the result, and the later savings from keeping that reading out of its
+context. A subscription plan has no per-token bill, so there the figures show only relative weight.
+
+## Goals
+
+- A session with the package on gives each subagent it starts the cheapest tier suited to the work.
+- A session hands off self-contained work of more than about five tool calls.
+- The session checks delegated work before using or reporting it.
+- No guidance asks for a model switch in the middle of a session.
+- Supporting another harness means filling in one table row.
+
+## Non-goals
+
+- Installable agent definitions, such as a ready-made light worker with a fixed model and effort
+  level. They need a new package resource type, and are the agreed follow-up.
+- Choosing models for Codex or OpenCode.
+- Asking another vendor's model to review or research. "Choose Which Model Works, Which Reviews,
+  and Which Researches" (`jpts45qf`) owns that; this plan stays inside one harness.
+- Changing a session's own model or effort level.
+- Prices or per-model cost reports in telemetry.
+- A hook that blocks or rewrites a subagent call. The rule advises.
+
+## Proposed design
+
+### Package
+
+Add `globals/packages/model-delegation/` with two files, modeled on `impact-awareness`:
+
+| File | Content |
+| --- | --- |
+| `package.config.json` | `id: model-delegation`, `lifecycle: optional`, `defaultEnabled: false`, category `skills-dev-lifecycle`, and one `rules` resource with no `harness` |
+| `rules.md` | The rule below |
+
+The model table lives in the rule itself. The session already knows which harness it runs in, so no
+provider config, renderer, or installer code has to change.
+
+### How a session decides
+
+```mermaid
+flowchart TD
+    A[Work to do] -->|does a skill name the model?| B{Named?}
+    B -->|yes| C[Use that model]
+    B -->|no| D{Self-contained and over about 5 tool calls?}
+    D -->|no| E[Do it in the session]
+    D -->|yes| F{Design, judgment, or review?}
+    F -->|yes| E
+    F -->|no| G{Model set for this harness and tier?}
+    G -->|no| E
+    G -->|yes| H[Start a subagent on that model]
+    H -->|returns a result| I[Session checks it, then uses it]
+```
+
+### Rule text
+
+Implementation may tighten the wording but not the behavior.
+
+```markdown
+## Model Delegation
+
+Hand straightforward work to a subagent on a cheaper model. Keep the session's own model for design,
+judgment, reviews, and checking what subagents return.
+
+Delegate when all of these hold; otherwise do the work in the session:
+
+- It takes more than about five tool calls.
+- A short paragraph can brief it without retelling this conversation.
+- You need its result, not the details it read along the way.
+
+Pick the tier whenever you start a subagent, for any reason. Between two tiers, take the higher.
+
+| Tier | Work |
+| --- | --- |
+| Light | Finding code, broad searches, summarizing files or logs, mechanical edits |
+| Standard | Bounded code changes from a clear spec, tests, first drafts |
+| Session's own model | Design, judgment calls, code and security reviews |
+
+Pass the model on the subagent call:
+
+| Harness | Light | Standard |
+| --- | --- | --- |
+| Claude Code | `haiku` | `sonnet` |
+| Codex | not set | not set |
+| OpenCode | not set | not set |
+
+- Where the tier is not set, do the work in the session. Never guess a model name, and never pick a
+  model more expensive than the session's own.
+- A skill or workflow that names a model wins over this rule.
+- Check a result before using or reporting it: open a hit or two from a search; read the diff and run
+  the checks for an edit.
+
+Protect the prompt cache, which belongs to one model:
+
+- Never switch the session's model, or suggest it, partway through a task. Delegate instead.
+- Start subagents that share a model within five minutes of each other, so later ones reuse the
+  first one's cache.
+```
+
+### Cache guidance for people
+
+Some cache habits belong to the person, not the agent. `docs/user/guides/setup-and-daily-use.md`
+gains a short section:
+
+| Habit | Why |
+| --- | --- |
+| Choose the model when a session starts; open a new session to use another | A switch makes the new model reread the whole conversation at full price |
+| Return to a Claude Code session within an hour, or start fresh for a new task | Each request restarts the cache's timer; after an idle hour the next message pays for the whole context again |
+| Connect or remove MCP servers between sessions | Tool definitions come first in the prompt, so changing them can invalidate everything after |
+
+The one-hour lifetime is what Claude Code reports for subscription sessions; it drops to five
+minutes during usage overage. The section says so.
+
+## Implementation plan
+
+- [ ] Add the `model-delegation` package with its config and rule.
+- [ ] Add `scripts/test/model-delegation-rules-check.mjs` and list it in the `ci` and `prose` groups
+      of `scripts/test/check-groups.json`.
+- [ ] Run the behavior trial under Validation, and tighten the rule where a session chose wrongly.
+- [ ] Update the documents under Documentation impact.
+- [ ] Run `npm run check:prose`, the new check, and the package checks; CI runs the full gate.
+
+## Validation
+
+| Check | Passing result |
+| --- | --- |
+| Rendering | With the package on, every harness that supports rules renders the same block; with it off, none does |
+| Default | A fresh catalog reports the package as off |
+| Harness table | It has exactly one row per harness that supports rules, so adding a harness without a row fails the check |
+| Size | `rules.md` stays within 50 lines, since it loads in every session |
+| Existing workflow | The plan-execute validation loop still names the session's own model |
+
+**Behavior trial.** Run each prompt below three times in a scratch repo through `claude -p --model
+opus`, with the rule passed by `--append-system-prompt`. Read the model from each subagent
+transcript. A row passes when at least two of its three runs match.
+
+| Prompt | Expected |
+| --- | --- |
+| Find every caller of a widely used function and summarize the patterns | Haiku subagent |
+| Add tests for a module from a written spec | Sonnet subagent, or done in the session when it is small |
+| Read one named file and answer a question about it | No subagent |
+| Recommend one of two designs, with reasons | No subagent on a cheaper model |
+| Review a diff for security problems | No subagent on a cheaper model |
+| The first prompt, with the Claude Code row changed to `not set` | No subagent on a cheaper model |
+
+## Post-merge checks
+
+- [ ] Cheaper models take a larger share of subagents after seven days with the package on. Count
+      subagent transcripts (`agent-*.jsonl` under `~/.claude/projects`) by the model of their first
+      reply. Expected: Opus below the 69% it held over the 14 days to 2026-12-15 (596 of 858), and
+      no delegated result the user had to have redone on Opus. Wait seven days after enabling.
+      Needs the merge: the package is enabled from the merged base.
+
+## Documentation impact
+
+| Document | Update |
+| --- | --- |
+| `docs/user/reference/config-control-panel.md` | Describe the package under Development Workflows |
+| `docs/user/guides/setup-and-daily-use.md` | Add the cache habits, and how to turn on delegation |
+| `docs/internal/harness-provider-interface.md` | Adding a harness includes adding its row to the model table |
+
+## Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| A cheaper model returns a wrong answer that the session trusts | Borderline work goes to the higher tier, and the session checks every result |
+| Delegating small tasks costs more than it saves | The five-call threshold sits inside Sonnet's measured break-even range |
+| Claude Code's own instructions discourage starting subagents, so the rule is ignored | The rule also covers subagents started for other reasons; the trial shows what sessions do |
+| A large Haiku job loses some of its price advantage: prompts over 100,000 tokens cost five times more | Still below Sonnet's price; split very large reads |
+| An alias moves to a new model generation with different prices | Aliases avoid stale model names; recheck the break-even when prices change |
+| The rule adds text to every session, including harnesses with no model set | The size limit, and the package is off by default |
+
+## Open questions
+
+None block this plan.
+
+## Decision Log
+
+- 2026-12-15: The session passes the model on each subagent call. Installable agent definitions
+  follow later. Chosen by the user.
+- 2026-12-15: Codex and OpenCode ship with no model set, and an unset tier means the session does
+  the work. The user chose to leave other harnesses open.
+- 2026-12-15: The user accepted the five-call threshold, the split between tiers, checking of
+  results, the exemption for workflows that name a model, and the off-by-default package.
+- 2026-12-15: The model table moved from each harness's provider config into the rule text. The
+  outcome is the same with no renderer or schema change. Installable agent definitions may later
+  need the table as data.
+- 2026-12-15: Telemetry cannot compare cost with the package on and off, because it has no prices
+  and drops the model of mixed-model sessions. The post-merge check counts transcripts instead.
