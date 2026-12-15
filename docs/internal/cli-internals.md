@@ -180,7 +180,7 @@ that request was rate-limited, refused, or unanswered for 60 seconds, so the com
 `classifyReply` reads its answer,
 and `requestText` is the fixed comment posted. A provider with a `badge` also has
 `reviewActive(conversation, { head, headCommittedAt })`, true when its review is running or ran on
-the head commit; the read-only `reviewBadges` collects those badges for `roborepo plans report`'s
+the head commit (`headCommittedAt` is null when the host's commit list omits the head); the read-only `reviewBadges` collects those badges for `roborepo plans report`'s
 session title. Adding a reviewer adds one module to the `PROVIDERS`
 list; adding a Git host gives it the two forge methods.
 

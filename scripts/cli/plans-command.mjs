@@ -67,9 +67,11 @@ export function plansCommand(args) {
 }
 
 // Splits `--flag value` options from positionals. Flags in `valued` consume the next argument.
+// `inline` names the valued flags whose value, the last one given, came as `--flag=value`.
 function parseArgs(args, valued = []) {
   const flags = {};
   const positional = [];
+  const inlineFlags = new Set();
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (!arg.startsWith("--")) {
@@ -77,10 +79,13 @@ function parseArgs(args, valued = []) {
       continue;
     }
     const [name, inline] = arg.slice(2).split(/=(.*)/s);
-    if (valued.includes(name)) flags[name] = inline ?? args[(i += 1)];
-    else flags[name] = true;
+    if (valued.includes(name)) {
+      flags[name] = inline ?? args[(i += 1)];
+      if (inline === undefined) inlineFlags.delete(name);
+      else inlineFlags.add(name);
+    } else flags[name] = true;
   }
-  return { flags, positional };
+  return { flags, positional, inline: inlineFlags };
 }
 
 function failDomain(err, json) {
@@ -245,13 +250,12 @@ function plansApprovalCommand(args) {
 // Exit status: 0 whenever the plan resolves, because the status line is information rather than a
 // gate; 1 with only the reason when it does not; 2 on a usage error. Read-only.
 async function plansReportCommand(args) {
-  const { flags, positional } = parseArgs(args, ["command", "outcome", "base", "next", "harness", "current-title"]);
+  const { flags, positional, inline } = parseArgs(args, ["command", "outcome", "base", "next", "harness", "current-title"]);
   // An option given without a value, or followed by another option, is a usage error, never its
   // default. A current title may be empty: a session with no title has none to pass. One given as
   // `--current-title=<title>` may also start with "--", since it cannot be a following option.
-  const inlineTitle = args.some((arg) => arg.startsWith("--current-title="));
   const missingValue = ["command", "outcome", "base", "next", "harness"].some((name) => name in flags && (!flags[name] || flags[name].startsWith("--")))
-    || ("current-title" in flags && (typeof flags["current-title"] !== "string" || (!inlineTitle && flags["current-title"].startsWith("--"))));
+    || ("current-title" in flags && (typeof flags["current-title"] !== "string" || (!inline.has("current-title") && flags["current-title"].startsWith("--"))));
   const outcome = flags.outcome ?? "done";
   const next = flags.next ?? null;
   const harness = flags.harness ?? null;

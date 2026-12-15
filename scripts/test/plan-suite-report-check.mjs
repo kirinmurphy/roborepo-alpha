@@ -265,6 +265,8 @@ try {
     "--current-title followed by another option is a usage error, not a title");
   assert.equal(reportJson("back0001", "plan-promote", "--harness", "claude", "--current-title=--my notes").sessionTitle, null,
     "an inline title that starts with -- is the user's title, not a usage error");
+  assert.equal(roborepo(["plans", "report", "back0001", "--command", "plan-promote", "--harness", "claude", "--current-title=old", "--current-title", "--json"], { cwd: root }).status, 2,
+    "an earlier inline title does not excuse a later one with no value");
 
   // Badges come from the plan's own worktree, even when the report runs in the primary checkout.
   {
