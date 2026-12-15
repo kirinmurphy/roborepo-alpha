@@ -483,9 +483,10 @@ every rule in it:
 The required CI checks are the checks that report on pull requests: for each active workflow whose
 file is on the default branch, the jobs that passed in its newest successful pull-request run,
 combined. GitHub runs only the `.yml` and `.yaml` files directly in `.github/workflows/`, so a
-workflow file deleted or moved elsewhere (into a subfolder, say) no longer counts. GitHub's
-dynamic workflows, such as CodeQL default setup, run from a repo setting rather than a file, and
-count whenever they are active. The checks are read each time the command runs. A workflow that
+workflow file deleted or moved elsewhere (into a subfolder, say) no longer counts. Code
+scanning's default setup (CodeQL) runs from a repo setting rather than a file, and counts whenever
+it is on. GitHub's other built-in workflows, such as Pages and Dependabot updates, never run on pull
+requests and do not count. The checks are read each time the command runs. A workflow that
 never runs on pull requests, such as a release or docs workflow, adds no check.
 
 The report says where the list came from:
@@ -493,8 +494,8 @@ The report says where the list came from:
 | Situation | Required checks |
 | --- | --- |
 | A workflow on the default branch has a successful pull-request run with a passing job | Those job names |
-| The default branch has workflows, but no such run (old runs expired, every job was skipped, or Actions is turned off) | An existing `roborepo-main-merge` keeps the checks it already requires, and the report says they were kept and why. Without one, none yet |
-| The default branch has no workflow files, and no dynamic workflow is active | None. An existing `roborepo-main-merge` that requires checks reads `drifted`, and `roborepo protect` removes its status-check rule |
+| The default branch has workflows, but no such run (old runs expired, every job was skipped, or Actions is turned off) | An existing `roborepo-main-merge` keeps the checks it already requires, and the report says they were kept and why. Without one, none |
+| The default branch has no workflow files, and code scanning's default setup is off | None. An existing `roborepo-main-merge` that requires checks reads `drifted`, and `roborepo protect` removes its status-check rule |
 
 After a CI job is renamed, the state reads `drifted` as soon as a pull request with the new name has
 a successful run, even before it merges. Running `roborepo protect` then requires the new name on

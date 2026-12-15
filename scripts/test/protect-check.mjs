@@ -296,7 +296,7 @@ try {
     assert.match(policy(result.json, "main-merge").detail, /rule required_status_checks is not part of the policy/);
     result = run([]);
     assert.equal(result.status, 0, result.stdout);
-    assert.match(result.stdout, /Required CI checks: none\. The default branch has no workflows in \.github\/workflows and no dynamic workflow is active, so the RoboRepo policy requires no CI checks\./);
+    assert.match(result.stdout, /Required CI checks: none\. The default branch has no workflows in \.github\/workflows and code scanning's default setup is off, so the RoboRepo policy requires no CI checks\./);
     assert.deepEqual(writes().map((call) => [call.method, call.body.name, call.body.rules.map((rule) => rule.type)]), [["PUT", "roborepo-main-merge", ["pull_request"]]], "the merge ruleset is rewritten without the status rule");
     assert.ok(!gh.calls().some((call) => /\/actions\/(workflows\/\d+\/runs|runs\/)/.test(call.endpoint)), "with no workflow files, no run is read");
   }
@@ -311,6 +311,15 @@ try {
   start({ ...guarded, runs: [], workflows: [codeql], workflowFiles: [] });
   result = run(["--check", "--json"]);
   assert.deepEqual([result.json.state, result.json.checksSource, result.json.checksReason], ["protected", "kept", "no-runs"], "a dynamic workflow alone keeps existing checks when it has no run");
+  // GitHub's other dynamic workflows never run on pull requests, so with the CI file gone they do
+  // not keep its checks alive.
+  const pagesAndDependabot = [
+    { id: 8, state: "active", path: "dynamic/pages/pages-build-deployment" },
+    { id: 9, state: "active", path: "dynamic/dependabot/dependabot-updates" },
+  ];
+  start({ ...guarded, runs: [], workflows: pagesAndDependabot, workflowFiles: [] });
+  result = run(["--check", "--json"]);
+  assert.deepEqual([result.json.state, result.json.checksSource, result.json.checksReason], ["drifted", "none", "no-workflows"], "Pages and Dependabot do not count as CI");
   // A run deleted between reads (its jobs answer 404) is a run with nothing to read, not Actions
   // turned off: the dynamic workflow still counts, so its checks are kept rather than dropped.
   start({ ...guarded, runs: analyze, workflows: [codeql], workflowFiles: [], goneRuns: [730] });

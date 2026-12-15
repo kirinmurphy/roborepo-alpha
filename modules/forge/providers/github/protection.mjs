@@ -137,7 +137,7 @@ async function settleAll(promises) {
 }
 
 // What the required checks are chosen from: the workflows that count (`workflows`: those whose
-// file is on the default branch, plus GitHub's dynamic workflows), the job names read from their
+// file is on the default branch, plus code scanning's default setup), the job names read from their
 // pull-request runs (`jobs`, null when none was found), and whether Actions is turned off
 // (`actionsOff`). The folder is read first because only the workflow files still in it count. The
 // client reads a 404 from the workflow list as Actions turned off, which is the same as having no
@@ -231,7 +231,7 @@ export function assessProtection(snapshot) {
 
 // The checks the merge policy requires, where they came from (`checksSource`: `pull-requests`,
 // `kept`, or `none`), and why when they were not read from runs (`checksReason`). With no workflow
-// that counts (no workflow file on the default branch and no dynamic workflow) there is no CI, so
+// that counts (no workflow file on the default branch and no code scanning default setup) there is no CI, so
 // nothing is required and an existing managed merge ruleset's checks are dropped (`no-workflows`):
 // they could never report again. With workflows but no passing job to read names from (runs aged
 // out or all jobs skipped: `no-runs`; Actions turned off: `actions-off`), an existing managed merge

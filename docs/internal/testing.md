@@ -105,7 +105,7 @@ pull request that renames a job is itself held by the old check name, so the own
 the admin bypass and only then runs `roborepo protect` again. `roborepo doctor` reports the drift as a hint.
 Removing a workflow file from `.github/workflows/` drops its checks the same way once the removal
 has merged: a workflow counts only while its file is on the default branch, and a default branch
-with no workflow files and no active dynamic workflow (such as CodeQL default setup) requires no
+with no workflow files and code scanning's default setup off requires no
 checks at all.
 
 `scripts/test/protect-check.mjs`, `scripts/test/doctor-protection-check.mjs`, and
