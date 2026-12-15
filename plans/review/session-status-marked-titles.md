@@ -1,6 +1,6 @@
 ---
 id: x6hkisto
-next_action: The review is done except for the pull request's CI result; rerun /plan-review to confirm CI and approve the work.
+next_action: The review is complete and waits for your approval; rerun /plan-review to approve it, then merge the pull request.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "96r9wbj0", "cl5aiypu"]
@@ -350,8 +350,10 @@ pull request only through it.
 - Plan and affected tests passed locally at 72f4838c: plan-session-title-check,
   plan-suite-report-check, delivery-operations-check, coderabbit-reviewer-check,
   forge-provider-contract-check, harness-manifest-check, and the prose checks.
+- CI: green at 72f4838c3d891ffb82fe123dd5b0989b8626d7da (check macos-latest, check ubuntu-latest,
+  windows-installer).
 
 ### Result
-- Status: pending
+- Status: complete
 - Reviewed implementation commit: 72f4838c3d891ffb82fe123dd5b0989b8626d7da
 - Base commit: aa27cdf4ef509509b0bbf35363b95355239feb08
