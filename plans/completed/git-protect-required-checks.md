@@ -1,6 +1,6 @@
 ---
 id: dgs0q94w
-next_action: Approved. Merge PR #167 on GitHub, then run /plan-close on this plan.
+next_action:
 blocked_by: []
 depends_on: []
 related: [3xh2sq32, m7gjz0p6]
