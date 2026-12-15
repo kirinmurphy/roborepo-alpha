@@ -55,7 +55,7 @@ export function hasStagePrefix(title) {
 
 // Leading emoji tokens, each followed by whitespace: the status mark and any reviewer badges a stage
 // title carries. Any pictograph counts, so a new reviewer's badge needs no change here.
-const LEADING_BADGES = /^(?:[\p{Extended_Pictographic}️‍]+\s+)*/u;
+const LEADING_BADGES = /^(?:[\p{Extended_Pictographic}\u{FE0F}\u{200D}]+\s+)*/u;
 
 // `{ prefix, description }` for a stage title, ignoring its badges; null for any other title.
 function parseStageTitle(title) {
