@@ -1,11 +1,12 @@
 ---
 id: ot4sh2qp
-next_action: Run /plan-promote on this plan to check it against the current code and move it to ready; no decision is waiting on you.
+next_action: Run /plan-execute on this plan; it adds the optional package, then runs 27 short headless Claude sessions on your Claude account to check that the rule changes which model does the work.
 blocked_by: []
 depends_on: []
-related: [jpts45qf]
+related: [jpts45qf, 0jped168]
 reviewed_commit: aa27cdf4ef509509b0bbf35363b95355239feb08
 worktree:
+case_study: write
 ---
 
 # Sessions Hand Straightforward Work to Cheaper Models
@@ -37,10 +38,12 @@ get empty entries: sessions there keep doing the work themselves until someone f
 | --- | --- | --- |
 | Guidance on subagent models | None in the shared or per-harness rules | `globals/system/rules/` |
 | Choosing a model for a subagent | Claude Code's Agent tool takes `model` per call, with the aliases `sonnet`, `haiku`, `opus`, and `fable` | The tool's schema in a live session |
+| What a subagent reads | Claude Code subagents load the same global rules as the session, except the built-in Explore and Plan agents, and can start subagents of their own, up to three layers deep | [Claude Code subagent docs](https://code.claude.com/docs/en/sub-agents), read 2026-12-15; 4 of 1,618 local subagent transcripts started one |
+| Model when the call names none | The agent definition's own model, then the `CLAUDE_CODE_SUBAGENT_MODEL` setting, then the session's model. A fork always runs on the session's model, whatever the call says | Same docs; the Agent tool's description in a live session |
 | Rules packages | A `rules` resource with no `harness` renders into every harness that supports rules | `renderContent` in `scripts/cli/rules-render.mjs` |
 | Closest package to copy | One config file and one rules file | `globals/packages/impact-awareness/` |
 | Workflow that fixes its own model | The plan-execute Validator runs "on the session's own model" | `globals/packages/plan-suite/skills/plan-execute/references/validation-loop.md` |
-| Workflow that already asks for a cheaper model | plan-execute starts procedural subagents "on a cheaper model where the harness offers a choice", without naming one; this rule supplies the choice | `globals/packages/plan-suite/skills/plan-execute/SKILL.md` |
+| Workflows that already allow a cheaper model | plan-execute starts procedural subagents "on a cheaper model where the harness offers a choice", and the agent that checks a plan report may use one. Neither names a model; this rule supplies the choice | `plan-execute/SKILL.md` and `plan-write/references/completion-report.md` in `globals/packages/plan-suite/skills/` |
 | Workflows that need a subagent and name no model | The plan-review Validator and the plan-close article helper need a fresh context | `SKILL.md` in `plan-review` and `plan-close`, same folder |
 | Telemetry | Counts tokens, holds no prices, and gives a session that used several models no model at all | `scripts/cli/telemetry-analysis/sessions.mjs` |
 
@@ -74,7 +77,7 @@ The estimate uses API list prices in dollars per million tokens, cached 2026-11-
 | --- | --- | --- | --- |
 | Opus 5.5 | 4.00 | 0.20 | 20.00 |
 | Sonnet 5.5 | 2.00 | 0.10 | 10.00 |
-| Haiku 5.5 | 0.10 | 0.01 (assumed, at 0.1× input) | 0.50 |
+| Haiku 5.5, prompts up to 100,000 tokens | 0.10 | 0.01 | 0.50 |
 
 It assumes cache writes at 2× input for the session (1-hour lifetime) and 1.25× for subagents,
 62,000 startup tokens, one tool call per request, 2,000 tokens per tool result, 300 output tokens
@@ -92,6 +95,7 @@ costs slightly more than doing it in place.
 - A session hands off self-contained work of more than about five tool calls.
 - The session checks delegated work before using or reporting it.
 - No guidance asks for a model switch in the middle of a session.
+- A subagent does its own work rather than handing it on.
 - Supporting another harness means filling in one table row.
 
 ## Non-goals
@@ -173,6 +177,8 @@ Pass the model on the subagent call:
   nothing to gain: do the work in the session. If the user or a workflow asks for a subagent, start
   it and leave the model out. Never guess a model name.
 - A model named by the user, a skill, or a workflow wins over this rule.
+- Use a fresh agent, not a fork: a fork always runs on the session's model.
+- If you are a subagent, do the work yourself unless your brief tells you to start another.
 - Check a result before using or reporting it: open a hit or two from a search; read the diff and run
   the checks for an edit.
 
@@ -192,10 +198,17 @@ gains a short section:
 | --- | --- |
 | Choose the model when a session starts; open a new session to use another | A switch makes the new model reread the whole conversation at full price |
 | Return to a Claude Code session within an hour, or start fresh for a new task | Each request restarts the cache's timer; after an idle hour the next message pays for the whole context again |
-| Connect or remove MCP servers between sessions | Tool definitions come first in the prompt, so changing them can invalidate everything after |
 
-The one-hour lifetime is what Claude Code reports for subscription sessions; it drops to five
-minutes during usage overage. The section says so.
+The one-hour lifetime applies to a Claude subscription within its plan usage. It is five minutes on
+an API key, a cloud provider, or usage credits past the plan's limit. The section says so and links
+[How Claude Code uses prompt caching](https://code.claude.com/docs/en/prompt-caching).
+
+### Related plans
+
+| Plan | State | How the two fit |
+| --- | --- | --- |
+| "Choose Which Model Works, Which Reviews, and Which Researches" (`jpts45qf`) | Backlog, not built | Neither waits for the other. It adds its own shared rule for a second-opinion and a research model. A model chosen there is one a workflow names, so it wins over this rule's tiers. Whichever lands second checks that both rules read together |
+| "Live Evals for Skill Routing and Plan Closing" (`0jped168`) | Backlog, not built | It plans a repeatable runner for live agent checks. The behavior trial here is run by hand and does not wait for it |
 
 ## Implementation plan
 
@@ -207,9 +220,9 @@ minutes during usage overage. The section says so.
       name every package in that section in order.
 - [ ] Run the behavior trial under Validation, and tighten the rule where a session chose wrongly.
 - [ ] Update the documents under Documentation impact.
-- [ ] Run `npm run check:prose`, then with `node`: `model-delegation-rules-check.mjs`,
-      `package-catalog-check.mjs`, `config-bulk-toggle-check.mjs`, and `context-cost-check.mjs` in
-      `scripts/test/`. CI runs the full gate.
+- [ ] Run `npm run check:prose`, then with `node`: `package-catalog-check.mjs`,
+      `config-bulk-toggle-check.mjs`, and `docs-reference-check.mjs` in `scripts/test/`. CI runs the
+      full gate.
 
 ## Validation
 
@@ -217,13 +230,25 @@ minutes during usage overage. The section says so.
 | --- | --- |
 | Rendering | With the package on, every harness that supports rules renders the same block; with it off, none does |
 | Off by default | Already covered: `package-catalog-check.mjs` fails if any built-in package is on by default |
-| Harness table | It has exactly one row per harness that supports rules, so adding a harness without a row fails the check |
+| Harness table | It has exactly one row per harness that supports rules, matched by the `displayName` in `globals/harnesses/<id>/provider.json`, so adding a harness without a row fails the check |
 | Size | `rules.md` stays within 50 lines, since it loads in every session |
 
-**Behavior trial.** Run each prompt three times in a scratch repo through `claude -p --model opus`,
-with the rule passed by `--append-system-prompt`. Read the model from each subagent transcript. A
-row passes when at least two of its three runs match. Run rows 1 and 2 three more times without the
-rule: the rule counts as effective only when the expected subagent appears more often with it.
+**Behavior trial.** This uses the Claude account's allowance: 27 short sessions.
+
+1. Make a throwaway local clone of this repo in the folder `roborepo scratch model-delegation`
+   prints, with the fixtures the prompts need: a spec covering four small modules, two short design
+   options, and a diff with a planted security flaw.
+2. Add the rule to the clone's `CLAUDE.md`. Subagents read that file as they will read the installed
+   rule; text passed with `--append-system-prompt` might not reach them.
+3. Run each prompt three times with `claude -p --model opus`, starting from a clean clone each time.
+   Rows that edit files also need `--permission-mode acceptEdits`.
+4. Run rows 1 and 2 three more times without the rule.
+5. Read each subagent call from the session's transcript, and the model that ran from the subagent's
+   own transcript (`agent-*.jsonl`).
+
+A row passes when at least two of its three runs match. The rule counts as effective only when the
+expected subagent appears more often with it than without it. In every run with the rule, no
+subagent starts another.
 
 | # | Prompt | Expected with the rule |
 | --- | --- | --- |
@@ -247,6 +272,9 @@ rule: the rule counts as effective only when the expected subagent appears more 
       merge: it covers the same period of use. Needs a person: only the user knows which results
       they had to redo.
 
+Enabling the package after the merge, with `roborepo package enable model-delegation`, starts the
+seven days.
+
 ## Documentation impact
 
 | Document | Update |
@@ -259,6 +287,7 @@ rule: the rule counts as effective only when the expected subagent appears more 
 
 | Risk | Mitigation |
 | --- | --- |
+| A subagent reads the rule and hands its work on again | The rule tells a subagent to do its own work; the trial checks for nested subagents |
 | A cheaper model returns a wrong answer that the session trusts | Borderline work goes to the higher tier, and the session checks every result |
 | Delegating small tasks costs more than it saves | The five-call threshold sits inside Sonnet's estimated break-even range of three to nine calls; a short job started cold from a small session can still lose a little |
 | Claude Code's own instructions discourage starting subagents, so the rule is ignored | The rule also covers subagents started for other reasons; the trial shows what sessions do |
@@ -286,3 +315,11 @@ None block this plan.
 - 2026-12-15: A subagent the user or a workflow asks for still starts when no cheaper model applies,
   with no model named. Otherwise the rule would cancel the independent reviews the plan commands
   depend on.
+- 2026-12-15 (promotion): Subagents load the global rules too, so the rule now tells them to do their
+  own work. It also says to use a fresh agent, because a fork ignores the model it is given.
+- 2026-12-15 (promotion): The trial puts the rule in the clone's `CLAUDE.md` instead of passing it
+  with `--append-system-prompt`, which is closer to how the package delivers it.
+- 2026-12-15 (promotion): Dropped the habit about connecting MCP servers between sessions. By default
+  Claude Code now keeps its cache when a server connects or disconnects.
+- 2026-12-15 (promotion): Replaced `context-cost-check.mjs` with `docs-reference-check.mjs` in the
+  final checks. The first runs only on made-up fixtures, so it cannot see this package.
