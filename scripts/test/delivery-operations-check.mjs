@@ -131,7 +131,8 @@ try {
       }));
     };
     const requestComments = () => calls().filter((call) => call.args[0] === "pr" && call.args[1] === "comment");
-    const prView = ["pr", "view", "42", "--repo", "github.com/example/project", "--json", "comments,commits,createdAt,reviews"];
+    const prView = ["pr", "view", "42", "--repo", "github.com/example/project", "--json", "comments,commits,createdAt,reviews",
+      "--jq", "{comments, commits, createdAt, reviews: [.reviews[]? | {author, commit, submittedAt}]}"];
     conversation();
     let result = runDelivery(["request-review"]);
     assert.equal(passed(result), "CodeRabbit: review started\n");
@@ -207,6 +208,8 @@ try {
       assert.deepEqual(await reviewBadges(checkout), [], "no request or review at the head shows no badge");
       conversation({ reviews: [{ author: "coderabbitai", oid: initial }] });
       assert.deepEqual(await reviewBadges(checkout), ["🐇"], "a review submitted on the head commit shows the badge with no request answered");
+      conversation({ reviews: [{ author: "coderabbitai", oid: initial }], commits: [] });
+      assert.deepEqual(await reviewBadges(checkout), ["🐇"], "a submitted review counts even when the commit list leaves the head out");
       conversation({ reviews: [{ author: "coderabbitai", oid: latest }] });
       assert.deepEqual(await reviewBadges(checkout), [], "a review on another commit shows no badge");
       conversation({ comments: [] });

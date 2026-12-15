@@ -50,7 +50,9 @@ export async function reviewBadges(cwd, { providers = PROVIDERS } = {}) {
   try {
     const { pr, target } = await currentPullRequest(cwd);
     const conversation = await pullRequestsOf(target).readConversation(cwd, target.repo, pr.number);
-    const committedAt = headCommittedAt(conversation, target.head);
+    // Null when the host's commit list leaves the head out (a very long pull request). A review
+    // submitted on the head still counts then; only an accepted request needs the time.
+    const committedAt = conversation.commits.find((entry) => entry.oid === target.head)?.committedAt ?? null;
     return providers
       .filter((provider) => provider.badge && provider.reviewActive?.(conversation, { head: target.head, headCommittedAt: committedAt }))
       .map((provider) => provider.badge);

@@ -56,7 +56,7 @@ plan does not resolve, write the ⛔ status line yourself, with the reason and t
 
 When you have a tool that renames your own session (in the Claude desktop app, `set_session_title`
 with `self`), read your session's current title first (`get_session` with `self`), then add
-`--harness <your harness id> --current-title "<that title>"` to the report command. Its JSON then
+`--harness <your harness id> --current-title="<that title>"` to the report command. Its JSON then
 carries `sessionTitle`: when it is a string, set your session's title to it, without asking; when it
 is null, leave the title alone. The CLI decides: it marks only a stage title, never one the user
 wrote, and puts a reviewer's badge (🐇 for CodeRabbit) after the mark only when that reviewer

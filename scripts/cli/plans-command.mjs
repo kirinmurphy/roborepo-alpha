@@ -247,9 +247,11 @@ function plansApprovalCommand(args) {
 async function plansReportCommand(args) {
   const { flags, positional } = parseArgs(args, ["command", "outcome", "base", "next", "harness", "current-title"]);
   // An option given without a value, or followed by another option, is a usage error, never its
-  // default. A current title may be empty: a session with no title has none to pass.
+  // default. A current title may be empty: a session with no title has none to pass. One given as
+  // `--current-title=<title>` may also start with "--", since it cannot be a following option.
+  const inlineTitle = args.some((arg) => arg.startsWith("--current-title="));
   const missingValue = ["command", "outcome", "base", "next", "harness"].some((name) => name in flags && (!flags[name] || flags[name].startsWith("--")))
-    || ("current-title" in flags && (typeof flags["current-title"] !== "string" || flags["current-title"].startsWith("--")));
+    || ("current-title" in flags && (typeof flags["current-title"] !== "string" || (!inlineTitle && flags["current-title"].startsWith("--"))));
   const outcome = flags.outcome ?? "done";
   const next = flags.next ?? null;
   const harness = flags.harness ?? null;
