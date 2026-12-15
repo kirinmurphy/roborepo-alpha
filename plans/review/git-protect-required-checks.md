@@ -1,6 +1,6 @@
 ---
 id: dgs0q94w
-next_action: Review is complete at 4ded23c9 (PR #167, CI green). Waiting for the human's approval of that commit; run /plan-review to give it.
+next_action: Approved. Merge PR #167 on GitHub, then run /plan-close on this plan.
 blocked_by: []
 depends_on: []
 related: [3xh2sq32, m7gjz0p6]
@@ -356,6 +356,7 @@ code produces, so the contents endpoint answered as the design expects.
 - Review Validator pass 3 at ed336c52: clean (no blocking or actionable findings). Its two notes (three over-long comment lines, and a comment saying Copilot never runs on pull requests, unverified) were fixed in 4ded23c9, comments only; `protect-check.mjs` exit 0 there.
 - CI at 4ded23c9 (PR #167): check (ubuntu-latest), check (macos-latest), and windows-installer passed. Base still aa27cdf4 on 2026-12-15.
 - Live read-only `roborepo protect --check --json` with the code at 4ded23c9, 2026-12-15, run by the agent: `kirinmurphy/research-bots` (`test.yml` on `main`, passing pull-request runs) reports `protected`, `pull-requests`, `test (3.13)` and `test (3.9)`; `kirinmurphy/research_bots` (no workflow folder, GitHub answers 404) reports `protected`, `none`, `no-workflows`, no required checks. Its ruleset had no checks to drop, so this covers the detection but not the drift or the rewrite.
+- Human approval, 2026-12-15, in the /plan-review chat: asked to approve the plan at commit 4ded23c9, the user answered "Yes, approve it".
 
 ### Result
 - Status: complete
