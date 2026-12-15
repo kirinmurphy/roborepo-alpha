@@ -259,8 +259,9 @@ left out and counted as `unplaced`, beside `too_small`. The output also counts t
 audit can say "12 setups had too few sessions". When fewer than two setups can be ranked, the audit
 says so and shows the single-condition comparisons only.
 
-`buildSetups` also returns `changes`: each time a session's setup differs from the previous
-session's packages or skills in the same harness, one entry with its time, the harness, and the
+`buildSetups` also returns `changes`: each time a session's packages or skills differ from the
+previous session's in the same harness (sessions with no model included, since their packages and
+skills are readable), one entry with its time, the harness, and the
 packages and skills added and removed. Model switches are not changes here; the ranking already
 separates models. This replaces reading
 `ambient_changes`, which would miss skill-only changes and name no difference.
