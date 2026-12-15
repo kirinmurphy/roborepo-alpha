@@ -145,7 +145,8 @@ How the title gets set depends on the harness:
 | Claude desktop app | The same hook sets the stage title, as in the Claude Code CLI |
 | Codex | The agent prints a `/rename <title>` line for you to paste when a plan command starts |
 
-A title you set yourself is never replaced, unless it starts with one of the stage prefixes above.
+A title you set yourself is never replaced, unless it starts with one of the stage prefixes above
+(after any leading emoji).
 A copied Plans page prompt for one plan includes a `Session title:` line with the title to use.
 
 ### Outcome marks
@@ -163,8 +164,8 @@ need you:
 A 🐇 after the mark means CodeRabbit reviewed the plan's pull request at its latest commit, or
 accepted a review request there, so a review is running or ran on the current code:
 `✅ 🐇 /plan-execute: <plan title>`. A rate-limited or refused request, a review of an older
-commit, a repo without CodeRabbit, and a plan with no open pull request get no 🐇. A review still
-running with no accepted request shows no 🐇 until CodeRabbit submits it. The next plan command in the session replaces the marked title with its own stage
+commit, a repo without CodeRabbit, and a plan with no open pull request get no 🐇. A review
+still running with no accepted request shows no 🐇 until CodeRabbit submits it. The next plan command in the session replaces the marked title with its own stage
 title, unmarked, because a stage in progress has no outcome yet.
 
 Only stage titles are marked: a title you wrote is never renamed, so the app never asks you to

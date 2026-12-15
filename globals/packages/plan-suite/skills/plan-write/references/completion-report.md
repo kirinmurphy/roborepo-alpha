@@ -59,8 +59,8 @@ with `self`), read your session's current title first (`get_session` with `self`
 `--harness <your harness id> --current-title "<that title>"` to the report command. Its JSON then
 carries `sessionTitle`: when it is a string, set your session's title to it, without asking; when it
 is null, leave the title alone. The CLI decides: it marks only a stage title, never one the user
-wrote, and puts a reviewer's badge (🐇 for CodeRabbit) after the mark only while that reviewer's
-review is running or ran on the pull request's current head commit. Without such a tool, or without
+wrote, and puts a reviewer's badge (🐇 for CodeRabbit) after the mark only when that reviewer
+submitted a review on, or accepted a review request at, the pull request's current head commit. Without such a tool, or without
 a title to read, run the command as above.
 
 ## Shape
