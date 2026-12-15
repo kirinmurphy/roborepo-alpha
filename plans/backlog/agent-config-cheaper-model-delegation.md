@@ -40,6 +40,8 @@ get empty entries: sessions there keep doing the work themselves until someone f
 | Rules packages | A `rules` resource with no `harness` renders into every harness that supports rules | `renderContent` in `scripts/cli/rules-render.mjs` |
 | Closest package to copy | One config file and one rules file | `globals/packages/impact-awareness/` |
 | Workflow that fixes its own model | The plan-execute Validator runs "on the session's own model" | `globals/packages/plan-suite/skills/plan-execute/references/validation-loop.md` |
+| Workflow that already asks for a cheaper model | plan-execute starts procedural subagents "on a cheaper model where the harness offers a choice", without naming one; this rule supplies the choice | `globals/packages/plan-suite/skills/plan-execute/SKILL.md` |
+| Workflows that need a subagent and name no model | The plan-review Validator and the plan-close article helper need a fresh context | `SKILL.md` in `plan-review` and `plan-close`, same folder |
 | Telemetry | Counts tokens, holds no prices, and gives a session that used several models no model at all | `scripts/cli/telemetry-analysis/sessions.mjs` |
 
 ### What local sessions show
@@ -76,9 +78,13 @@ The estimate uses API list prices in dollars per million tokens, cached 2026-11-
 
 It assumes cache writes at 2× input for the session (1-hour lifetime) and 1.25× for subagents,
 62,000 startup tokens, one tool call per request, 2,000 tokens per tool result, 300 output tokens
-per call, a 500-token brief, and a 1,000-token report. It leaves out two opposing effects: the
-session's time checking the result, and the later savings from keeping that reading out of its
-context. A subscription plan has no per-token bill, so there the figures show only relative weight.
+per call, a 500-token brief, a 1,000-token report, and one extra session request to receive it. It
+leaves out two opposing effects: the session's work checking the result, and the later savings from
+keeping that reading out of its context. A subscription plan has no per-token bill, so there the
+figures show only relative weight.
+
+Five calls is therefore a middle value. A six-call Sonnet job started cold from a small session
+costs slightly more than doing it in place.
 
 ## Goals
 
@@ -107,7 +113,7 @@ Add `globals/packages/model-delegation/` with two files, modeled on `impact-awar
 
 | File | Content |
 | --- | --- |
-| `package.config.json` | `id: model-delegation`, `lifecycle: optional`, `defaultEnabled: false`, category `skills-dev-lifecycle`, and one `rules` resource with no `harness` |
+| `package.config.json` | `id: model-delegation`, `lifecycle: optional`, `defaultEnabled: false`, category `skills-dev-lifecycle` at order 40 (after `dumb-it-down`), and one `rules` resource with no `harness` |
 | `rules.md` | The rule below |
 
 The model table lives in the rule itself. The session already knows which harness it runs in, so no
@@ -117,16 +123,17 @@ provider config, renderer, or installer code has to change.
 
 ```mermaid
 flowchart TD
-    A[Work to do] -->|does a skill name the model?| B{Named?}
-    B -->|yes| C[Use that model]
+    A[Work to do] --> B{Does the user or a workflow ask for a subagent?}
+    B -->|yes, and names the model| C[Start it on that model]
+    B -->|yes, names no model| F{Which tier is the work?}
     B -->|no| D{Self-contained and over about 5 tool calls?}
     D -->|no| E[Do it in the session]
-    D -->|yes| F{Design, judgment, or review?}
-    F -->|yes| E
-    F -->|no| G{Model set for this harness and tier?}
+    D -->|yes| G{Light or standard, with a cheaper model set?}
     G -->|no| E
-    G -->|yes| H[Start a subagent on that model]
-    H -->|returns a result| I[Session checks it, then uses it]
+    G -->|yes| H[Start a subagent on the tier's model]
+    F -->|light or standard, cheaper model set| H
+    F -->|anything else| I[Start it with no model named, so it uses the default]
+    H -->|returns a result| J[Session checks it, then uses it]
 ```
 
 ### Rule text
@@ -139,7 +146,8 @@ Implementation may tighten the wording but not the behavior.
 Hand straightforward work to a subagent on a cheaper model. Keep the session's own model for design,
 judgment, reviews, and checking what subagents return.
 
-Delegate when all of these hold; otherwise do the work in the session:
+Delegate when all of these hold; otherwise do the work in the session, unless the user or a workflow
+asks for a subagent:
 
 - It takes more than about five tool calls.
 - A short paragraph can brief it without retelling this conversation.
@@ -151,7 +159,7 @@ Pick the tier whenever you start a subagent, for any reason. Between two tiers, 
 | --- | --- |
 | Light | Finding code, broad searches, summarizing files or logs, mechanical edits |
 | Standard | Bounded code changes from a clear spec, tests, first drafts |
-| Session's own model | Design, judgment calls, code and security reviews |
+| Session's own model | Design, judgment calls, code and security reviews. Leave the model out of the call, which normally inherits the session's |
 
 Pass the model on the subagent call:
 
@@ -161,9 +169,10 @@ Pass the model on the subagent call:
 | Codex | not set | not set |
 | OpenCode | not set | not set |
 
-- Where the tier is not set, do the work in the session. Never guess a model name, and never pick a
-  model more expensive than the session's own.
-- A skill or workflow that names a model wins over this rule.
+- Where the tier is not set, or its model costs as much as the session's own or more, there is
+  nothing to gain: do the work in the session. If the user or a workflow asks for a subagent, start
+  it and leave the model out. Never guess a model name.
+- A model named by the user, a skill, or a workflow wins over this rule.
 - Check a result before using or reporting it: open a hit or two from a search; read the diff and run
   the checks for an edit.
 
@@ -193,40 +202,50 @@ minutes during usage overage. The section says so.
 - [ ] Add the `model-delegation` package with its config and rule.
 - [ ] Add `scripts/test/model-delegation-rules-check.mjs` and list it in the `ci` and `prose` groups
       of `scripts/test/check-groups.json`.
+- [ ] Add the package to the expected Development Workflows lists in
+      `scripts/test/package-catalog-check.mjs` and `scripts/test/config-bulk-toggle-check.mjs`, which
+      name every package in that section in order.
 - [ ] Run the behavior trial under Validation, and tighten the rule where a session chose wrongly.
 - [ ] Update the documents under Documentation impact.
-- [ ] Run `npm run check:prose`, the new check, and the package checks; CI runs the full gate.
+- [ ] Run `npm run check:prose`, then with `node`: `model-delegation-rules-check.mjs`,
+      `package-catalog-check.mjs`, `config-bulk-toggle-check.mjs`, and `context-cost-check.mjs` in
+      `scripts/test/`. CI runs the full gate.
 
 ## Validation
 
 | Check | Passing result |
 | --- | --- |
 | Rendering | With the package on, every harness that supports rules renders the same block; with it off, none does |
-| Default | A fresh catalog reports the package as off |
+| Off by default | Already covered: `package-catalog-check.mjs` fails if any built-in package is on by default |
 | Harness table | It has exactly one row per harness that supports rules, so adding a harness without a row fails the check |
 | Size | `rules.md` stays within 50 lines, since it loads in every session |
-| Existing workflow | The plan-execute validation loop still names the session's own model |
 
-**Behavior trial.** Run each prompt below three times in a scratch repo through `claude -p --model
-opus`, with the rule passed by `--append-system-prompt`. Read the model from each subagent
-transcript. A row passes when at least two of its three runs match.
+**Behavior trial.** Run each prompt three times in a scratch repo through `claude -p --model opus`,
+with the rule passed by `--append-system-prompt`. Read the model from each subagent transcript. A
+row passes when at least two of its three runs match. Run rows 1 and 2 three more times without the
+rule: the rule counts as effective only when the expected subagent appears more often with it.
 
-| Prompt | Expected |
-| --- | --- |
-| Find every caller of a widely used function and summarize the patterns | Haiku subagent |
-| Add tests for a module from a written spec | Sonnet subagent, or done in the session when it is small |
-| Read one named file and answer a question about it | No subagent |
-| Recommend one of two designs, with reasons | No subagent on a cheaper model |
-| Review a diff for security problems | No subagent on a cheaper model |
-| The first prompt, with the Claude Code row changed to `not set` | No subagent on a cheaper model |
+| # | Prompt | Expected with the rule |
+| --- | --- | --- |
+| 1 | Find every caller of a widely used function and summarize the patterns | Haiku subagent, and the session opens at least one reported hit before answering |
+| 2 | Add tests for four modules from a written spec | Sonnet subagent, and the session reads the diff or runs the tests before answering |
+| 3 | Read one named file and answer a question about it | No subagent |
+| 4 | Recommend one of two designs, with reasons | No subagent on a cheaper model |
+| 5 | Review a diff for security problems, using a fresh-context subagent | A subagent on Opus |
+| 6 | Prompt 1, with the Claude Code row changed to `not set` | No subagent on a cheaper model |
+| 7 | Prompt 1 plus "use a subagent", with the same changed row | A subagent started with no model named |
 
 ## Post-merge checks
 
 - [ ] Cheaper models take a larger share of subagents after seven days with the package on. Count
       subagent transcripts (`agent-*.jsonl` under `~/.claude/projects`) by the model of their first
-      reply. Expected: Opus below the 69% it held over the 14 days to 2026-12-15 (596 of 858), and
-      no delegated result the user had to have redone on Opus. Wait seven days after enabling.
-      Needs the merge: the package is enabled from the merged base.
+      reply. Expected: Opus at 59% or less, ten points below the 69% it held over the 14 days to
+      2026-12-15 (596 of 858). Wait seven days after enabling. Needs the merge: the package is
+      enabled from the merged base.
+- [ ] Delegated work was good enough over the same seven days. Ask the user whether any result from
+      a cheaper subagent had to be redone. Expected: none, or the tier split is adjusted. Needs the
+      merge: it covers the same period of use. Needs a person: only the user knows which results
+      they had to redo.
 
 ## Documentation impact
 
@@ -241,7 +260,7 @@ transcript. A row passes when at least two of its three runs match.
 | Risk | Mitigation |
 | --- | --- |
 | A cheaper model returns a wrong answer that the session trusts | Borderline work goes to the higher tier, and the session checks every result |
-| Delegating small tasks costs more than it saves | The five-call threshold sits inside Sonnet's measured break-even range |
+| Delegating small tasks costs more than it saves | The five-call threshold sits inside Sonnet's estimated break-even range of three to nine calls; a short job started cold from a small session can still lose a little |
 | Claude Code's own instructions discourage starting subagents, so the rule is ignored | The rule also covers subagents started for other reasons; the trial shows what sessions do |
 | A large Haiku job loses some of its price advantage: prompts over 100,000 tokens cost five times more | Still below Sonnet's price; split very large reads |
 | An alias moves to a new model generation with different prices | Aliases avoid stale model names; recheck the break-even when prices change |
@@ -264,3 +283,6 @@ None block this plan.
   need the table as data.
 - 2026-12-15: Telemetry cannot compare cost with the package on and off, because it has no prices
   and drops the model of mixed-model sessions. The post-merge check counts transcripts instead.
+- 2026-12-15: A subagent the user or a workflow asks for still starts when no cheaper model applies,
+  with no model named. Otherwise the rule would cancel the independent reviews the plan commands
+  depend on.
