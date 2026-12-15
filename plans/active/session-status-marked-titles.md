@@ -1,7 +1,7 @@
 ---
 id: x6hkisto
 next_action: Answer the open question on what the CodeRabbit 🐇 should count (CodeRabbit reviewed PR #168 itself and never answered a review request), then rerun /plan-execute to finish the last task and submit
-blocked_by: [coderabbit-badge-rule]
+blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "96r9wbj0", "cl5aiypu"]
 reviewed_commit: aa27cdf4ef509509b0bbf35363b95355239feb08
@@ -229,9 +229,9 @@ pull request only through it.
       line in `scripts/cli/plans-command.mjs`.
 - [x] Update `completion-report.md` and the rule text in `rules.md`, regenerate the tracked outputs
       built from rule fragments, and update the docs under Documentation impact.
-- [ ] (Blocked: see Open Questions, coderabbit-badge-rule) Run this plan's own `/plan-execute` handoff report through the worktree's CLI
+- [ ] Run this plan's own `/plan-execute` handoff report through the worktree's CLI
       (`node bin/roborepo plans report …` from the worktree) with `--harness claude` and the
-      session's title, after `roborepo delivery request-review` reports a started review, and
+      session's title, after CodeRabbit has reviewed the head commit or accepted a request there, and
       confirm the returned `sessionTitle` carries 🐇.
 
 ## Validation
@@ -310,30 +310,14 @@ pull request only through it.
   that matters here, that badges are read from the plan's worktree, with no host.
 - `globals/packages/plan-suite/rules.md` is a package fragment rendered into live homes only, not
   into a tracked `generated/` baseline, so the rule change needed no regenerated output.
-
-## Open Questions
-
-- **coderabbit-badge-rule: should the 🐇 also count a review CodeRabbit ran on its own?** On this
-  plan's pull request (kirinmurphy/roborepo-alpha#168), CodeRabbit submitted reviews of the head
-  commit twice (22:38 at 27677546 and 23:34 at 780d5946, as PR reviews with inline comments), but
-  never answered any of the three `@coderabbitai review` requests: no command reply with "Action
-  performed", before or after the pull request left draft. Under the rule the user chose (Decision
-  Log: the rabbit shows only for a review CodeRabbit accepted on a request), the report correctly
-  returns no 🐇, so the last implementation task cannot pass. Verified with the worktree CLI:
-  `node scripts/cli/main.mjs plans report x6hkisto --command plan-execute --harness claude
-  --current-title "/plan-execute: Session Titles Show Whether a Plan Step Is…" --json` →
-  `⛔ /plan-execute: Session Titles Show Whether a Plan Step…`; with `--harness codex` → `null`.
-  Options:
-  - **A. Also count a CodeRabbit review submitted on the head commit.** Pros: matches what
-    CodeRabbit actually does here; the badge means "a review ran on the current code". Cons: the
-    forge provider's conversation read (`comments,commits,createdAt`) does not return reviews yet,
-    so it needs a forge change; a review still in progress shows nothing until it is submitted.
-  - **B. Keep the rule as is.** Pros: no change. Cons: on a repo where CodeRabbit auto-reviews, the
-    rabbit may never show, which defeats the goal.
-  - **C. Count either signal (A or an accepted request).** Pros: covers both behaviors seen so far.
-    Cons: same forge change as A.
-  Recommendation: C. Blocked rather than decided because it changes a rule the user decided.
-  Blocks: the last implementation task, and with it submission to review.
+- The 🐇 also shows when CodeRabbit submitted a review on the pull request's head commit, not only
+  when it answered a `@coderabbitai review` request with "Action performed" (option C). Decided by
+  the user. On this plan's own pull request CodeRabbit reviewed each commit but never answered a
+  request, so the request-only rule showed no rabbit for a review that really ran. Counting a
+  review on the head commit keeps the rule's meaning (a review ran on the current code) and still
+  shows nothing for a rate-limited or refused request. Needs the GitHub provider's conversation read
+  to return reviews with their commit. A review still running shows no rabbit until it is
+  submitted.
 
 ## Review
 
