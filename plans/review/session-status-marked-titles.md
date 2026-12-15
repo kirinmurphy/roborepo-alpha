@@ -1,6 +1,6 @@
 ---
 id: x6hkisto
-next_action: The review is complete and waits for your approval; rerun /plan-review to approve it, then merge the pull request.
+next_action: One small fix landed after the review; rerun /plan-review to confirm its checks and approve the work.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "96r9wbj0", "cl5aiypu"]
@@ -354,6 +354,6 @@ pull request only through it.
   windows-installer).
 
 ### Result
-- Status: complete
-- Reviewed implementation commit: 72f4838c3d891ffb82fe123dd5b0989b8626d7da
+- Status: pending
+- Reviewed implementation commit: 7d4d4334a90d54d435b06c2ec4550f13dc9267d2
 - Base commit: aa27cdf4ef509509b0bbf35363b95355239feb08
