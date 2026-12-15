@@ -301,16 +301,16 @@ try {
     assert.ok(!gh.calls().some((call) => /\/actions\/(workflows\/\d+\/runs|runs\/)/.test(call.endpoint)), "with no workflow files, no run is read");
   }
 
-  // GitHub's dynamic workflows (CodeQL default setup) run from a repo setting, not a file, so they
-  // count without one, as they did before workflow files were checked.
+  // Code scanning's default setup runs from a repo setting, not a file, so it counts without one,
+  // as it did before workflow files were checked.
   const codeql = { id: 7, state: "active", path: "dynamic/github-code-scanning/codeql" };
   const analyze = [{ id: 730, conclusion: "success", workflow: 7, jobs: [{ name: "Analyze (javascript)", conclusion: "success" }] }];
   start({ runs: analyze, workflows: [codeql], workflowFiles: [] });
   result = run(["--check", "--json"]);
-  assert.deepEqual([result.json.requiredChecks, result.json.checksSource, result.json.checksReason], [["Analyze (javascript)"], "pull-requests", null], "a dynamic workflow's pull-request run supplies checks with no workflow file");
+  assert.deepEqual([result.json.requiredChecks, result.json.checksSource, result.json.checksReason], [["Analyze (javascript)"], "pull-requests", null], "code scanning's pull-request run supplies checks with no workflow file");
   start({ ...guarded, runs: [], workflows: [codeql], workflowFiles: [] });
   result = run(["--check", "--json"]);
-  assert.deepEqual([result.json.state, result.json.checksSource, result.json.checksReason], ["protected", "kept", "no-runs"], "a dynamic workflow alone keeps existing checks when it has no run");
+  assert.deepEqual([result.json.state, result.json.checksSource, result.json.checksReason], ["protected", "kept", "no-runs"], "code scanning alone keeps existing checks when it has no run");
   // GitHub's other dynamic workflows never run on pull requests, so with the CI file gone they do
   // not keep its checks alive.
   const pagesAndDependabot = [
@@ -321,7 +321,7 @@ try {
   result = run(["--check", "--json"]);
   assert.deepEqual([result.json.state, result.json.checksSource, result.json.checksReason], ["drifted", "none", "no-workflows"], "Pages and Dependabot do not count as CI");
   // A run deleted between reads (its jobs answer 404) is a run with nothing to read, not Actions
-  // turned off: the dynamic workflow still counts, so its checks are kept rather than dropped.
+  // turned off: code scanning still counts, so its checks are kept rather than dropped.
   start({ ...guarded, runs: analyze, workflows: [codeql], workflowFiles: [], goneRuns: [730] });
   result = run(["--check", "--json"]);
   assert.deepEqual([result.json.state, result.json.checksSource, result.json.checksReason], ["protected", "kept", "no-runs"], "a 404 for one run's jobs never drops the workflows that count");

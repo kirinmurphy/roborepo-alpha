@@ -245,8 +245,8 @@ export const githubClient = {
     const listed = await unlessNotFound(allPages(context, `${repoPath(repo)}/actions/workflows`, (body) => body.workflows));
     if (listed === null) return { workflows: workflowFiles, jobs: null, actionsOff: true };
     const active = listed.filter((workflow) => workflow.state === "active");
-    const dynamic = active.filter((workflow) => String(workflow.path).startsWith(CODE_SCANNING_PATH));
-    const counted = active.filter((workflow) => onDefaultBranch.has(workflow.path)).concat(dynamic);
+    const codeScanning = active.filter((workflow) => String(workflow.path).startsWith(CODE_SCANNING_PATH));
+    const counted = active.filter((workflow) => onDefaultBranch.has(workflow.path)).concat(codeScanning);
     const names = new Set();
     let incomplete = false;
     // One request at a time, so a failed read leaves no other `gh` request running.
@@ -260,7 +260,7 @@ export const githubClient = {
       for (const job of jobs) if (job.conclusion === "success") names.add(job.name);
     }
     return {
-      workflows: [...workflowFiles, ...dynamic.map((workflow) => workflow.path)],
+      workflows: [...workflowFiles, ...codeScanning.map((workflow) => workflow.path)],
       jobs: names.size > 0 && !incomplete ? [...names].sort() : null,
       actionsOff: false,
     };
