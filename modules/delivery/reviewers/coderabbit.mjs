@@ -47,10 +47,13 @@ function classifyReply(comments, requestedAt) {
   return "refused";
 }
 
-// True only when CodeRabbit accepted this identity's newest request since the head commit, so a
-// review is running or ran for the current code. Not `assess`'s `requested` state, which also covers
-// a request still waiting for its reply.
-function reviewActive(comments, headCommittedAt) {
+// True when a CodeRabbit review is running or ran for the current code: it submitted a review on
+// the head commit, or it accepted this identity's newest request since that commit. CodeRabbit can
+// review a commit without answering a request, and answer a request before its review lands, so
+// either signal counts. Not `assess`'s `requested` state, which also covers a request still waiting
+// for its reply; a rate-limited or refused request counts for nothing.
+function reviewActive({ comments, reviews = [] }, { head, headCommittedAt }) {
+  if (reviews.some((review) => review.author === LOGIN && review.commit === head)) return true;
   const { requestedAt } = assess(comments, headCommittedAt);
   return Boolean(requestedAt) && classifyReply(comments, requestedAt) === "started";
 }

@@ -131,7 +131,7 @@ try {
       }));
     };
     const requestComments = () => calls().filter((call) => call.args[0] === "pr" && call.args[1] === "comment");
-    const prView = ["pr", "view", "42", "--repo", "github.com/example/project", "--json", "comments,commits,createdAt"];
+    const prView = ["pr", "view", "42", "--repo", "github.com/example/project", "--json", "comments,commits,createdAt,reviews"];
     conversation();
     let result = runDelivery(["request-review"]);
     assert.equal(passed(result), "CodeRabbit: review started\n");
@@ -194,7 +194,7 @@ try {
       assert.deepEqual(await requestReviews(checkout, { ...fast, providers: [testReviewer] }), ["TestBot: request not completed. Check the pull request"]);
       assert.deepEqual(requestComments().map((call) => call.input), ["@testbot please"]);
 
-      // Title badges: read-only, and only for a review the reviewer accepted at the head commit.
+      // Title badges: read-only, and only for a review of the head commit, submitted or accepted.
       conversation();
       await requestReviews(checkout, fast);
       fs.writeFileSync(gh.log, "");
@@ -204,7 +204,11 @@ try {
       await requestReviews(checkout, fast);
       assert.deepEqual(await reviewBadges(checkout), [], "a rate-limited request shows no badge");
       conversation();
-      assert.deepEqual(await reviewBadges(checkout), [], "no request at the head shows no badge");
+      assert.deepEqual(await reviewBadges(checkout), [], "no request or review at the head shows no badge");
+      conversation({ reviews: [{ author: "coderabbitai", oid: initial }] });
+      assert.deepEqual(await reviewBadges(checkout), ["🐇"], "a review submitted on the head commit shows the badge with no request answered");
+      conversation({ reviews: [{ author: "coderabbitai", oid: latest }] });
+      assert.deepEqual(await reviewBadges(checkout), [], "a review on another commit shows no badge");
       conversation({ comments: [] });
       assert.deepEqual(await reviewBadges(checkout), [], "no reviewer installed shows no badge");
       assert.deepEqual(await reviewBadges(checkout, { providers: [testReviewer] }), [], "a reviewer with no badge adds none");
@@ -217,7 +221,7 @@ try {
       process.env.FAKE_GH_PRS = JSON.stringify([pr]);
       conversation({ failView: true });
       assert.deepEqual(await reviewBadges(checkout), [], "an unreachable host shows no badge");
-      console.log("✓ Review badges show only for an accepted review at the head, and fail open.");
+      console.log("✓ Review badges show only for a review of the head commit, and fail open.");
     } finally {
       for (const [key, value] of Object.entries(savedEnv)) {
         if (value === undefined) delete process.env[key];
@@ -489,7 +493,7 @@ if (args[0] === "pr" && args[1] === "view") {
   }
   writeState(state);
   process.stdout.write(JSON.stringify({
-    createdAt: state.createdAt, commits: state.commits,
+    createdAt: state.createdAt, commits: state.commits, reviews: (state.reviews || []).map(({ author, oid }) => ({ author: { login: author }, commit: { oid }, submittedAt: "2026-01-01T00:05:00Z" })),
     comments: state.comments.map(({ author, ...comment }) => ({ ...comment, author: { login: author } })),
   }));
 }

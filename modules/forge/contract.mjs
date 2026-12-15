@@ -32,8 +32,9 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // gh's field names as the shared shape: { number, headRefName, headRefOid, baseRefName,
   // isCrossRepository, state ("OPEN"), url } and { id, headBranch, headSha, status, conclusion, url }.
   // readConversation(cwd, repo, number) -> { createdAt, commits: [{ oid, committedAt }], comments:
-  // [{ author, body, createdAt, viewerDidAuthor }] }, where `viewerDidAuthor` says the identity the
-  // call ran as wrote the comment. comment(cwd, repo, number, body) posts a conversation comment.
+  // [{ author, body, createdAt, viewerDidAuthor }], reviews: [{ author, commit, submittedAt }] },
+  // where `viewerDidAuthor` says the identity the call ran as wrote the comment and a review's
+  // `commit` is the oid it was submitted on. comment(cwd, repo, number, body) posts a conversation comment.
   // After a merge: findMergedPullRequests(cwd, repo, branch) -> the merged pull requests whose head
   // is `branch`, newest first, each with `mergeCommit: { oid }` and `mergedAt` added to the shape
   // above and `state` "MERGED"; commitCheckRuns(cwd, repo, sha) -> the check runs for one commit,

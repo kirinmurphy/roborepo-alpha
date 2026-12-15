@@ -52,7 +52,7 @@ export async function reviewBadges(cwd, { providers = PROVIDERS } = {}) {
     const conversation = await pullRequestsOf(target).readConversation(cwd, target.repo, pr.number);
     const committedAt = headCommittedAt(conversation, target.head);
     return providers
-      .filter((provider) => provider.badge && provider.reviewActive?.(conversation.comments, committedAt))
+      .filter((provider) => provider.badge && provider.reviewActive?.(conversation, { head: target.head, headCommittedAt: committedAt }))
       .map((provider) => provider.badge);
   } catch {
     return [];
