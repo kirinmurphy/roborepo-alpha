@@ -211,8 +211,8 @@ The skill reads one JSON document and writes a short report in chat:
      for a marker judged by problem kinds, each kind's verdict ("loops: worked; spikes: no clear
      change"). Each verdict reads as: worked (keep it), no clear change (revert or try something
      else), got worse (revert), can't judge (why, from the verdict's detail). A verdict repeats
-     across audits until a newer change replaces it. When another change landed close to the
-     marker, the line says so (see "Overlapping changes").
+     across audits until a newer change replaces it. When another change landed within 10 sessions of
+     the marker, the line says so (see "Overlapping changes").
 2. **Top problems.** The `todo` actions, largest `tokens_at_stake` first, at most three. For each:
    - what is wrong: the action's `problem`;
    - why it happens: the concept behind the behavior, from the skill's concepts reference (below);
@@ -285,9 +285,11 @@ So the warning looks only near the marker. Its `nearby_span` runs from the 10th 
 before the marker to the 10th after it (or to the first or latest session when fewer exist), 10
 being the minimum a verdict needs on each side. In-scope sessions are those the marker's scope
 covers: every repo for an all-repos marker, its own repo otherwise. The report lists as `overlaps`
-every other change inside that span: entries in `setups.changes` (packages and skills added or
-removed) and other change markers whose scope includes the marker's repo. A repo-scoped marker in
-another repo is never an overlap.
+every other change inside that span: setup changes from the full `buildSetups` change list (not
+only the ones after the last audit that the JSON `setups.changes` shows) and other change markers.
+For a repo-scoped marker, another marker counts when it is all-repos or in the same repo; a
+repo-scoped marker in another repo never does. For an all-repos marker, every other change marker
+counts, whatever its scope.
 
 The audit then marks the verdict as mixed, for example "Shorter CLAUDE.md: worked, mixed with
 +package jdocmunch (Dec 3)", and does not call a mixed verdict a reason to keep or revert on its own.
@@ -507,7 +509,7 @@ Add the audit:
 | `--since` and `--group` are refused; `--format text` prints the text report | Same check |
 | `buildSetups` groups by packages, skills, harness and model, so two snapshots differing only in app version share a group; ranks only groups of 10 or more sessions by pooled tokens per tool call, breaking ties by session count; counts the rest as too small | A new `scripts/test/telemetry-setups-check.mjs` over fixture sessions and snapshots, including a group of 9 and a tie |
 | `setups.changes` names added and removed packages and skills, catches a skill-only change, ignores a model switch, and includes only changes after the last audit; sessions with no snapshot, unreadable packages or skills, or no model count as `unplaced` | Same check |
-| A marker's `overlaps` lists a setup change and another in-scope marker within 10 sessions of it; an older change beyond the 10th session before it and a repo-scoped marker in another repo are not overlaps; a marker alone has none | Extend `telemetry-token-report-check.mjs` with fixture markers and package changes near and far |
+| A marker's `overlaps` lists a setup change and another in-scope marker within 10 sessions of it; a setup change from before the last audit still counts when inside the span; an older change beyond the 10th session before it and a repo-scoped marker in another repo are not overlaps for a repo-scoped marker; an all-repos marker counts markers of every scope; a marker alone has none | Extend `telemetry-token-report-check.mjs` with fixture markers and package changes near and far |
 | `changes` carries each marker's verdicts, with or without an `action_kind`, one per watched kind when it has no metric | Extend `telemetry-token-report-check.mjs` |
 | `mark --scope all` records an all-repos marker; the default stays the current repo | Extend `telemetry-marker-cli-check.mjs` |
 | `mark --action-kind` records `action_kind`, `metric` and `watching_kinds` from the action's definition; an unknown kind and a non-change type are refused | Extend `scripts/test/telemetry-marker-cli-check.mjs` |
