@@ -1,6 +1,6 @@
 ---
 id: dgs0q94w
-next_action: Ready for the human review: run /plan-review on PR #167 (CI green at 47c5f353). The one open Not tested entry needs research-bots PR #2 merged first.
+next_action: Review is complete at 4ded23c9 (PR #167, CI green). Waiting for the human's approval of that commit; run /plan-review to give it.
 blocked_by: []
 depends_on: []
 related: [3xh2sq32, m7gjz0p6]
@@ -312,7 +312,7 @@ code produces, so the contents endpoint answered as the design expects.
 
 ## Not tested
 
-- [ ] After `kirinmurphy/research-bots` PR #2 merges (it moves `.github/workflows/test.yml` into `archive/v1/`), run `roborepo protect --check --json` from a checkout of that repo with this branch's code. Expected: `state: drifted`, `checksSource: none`, `checksReason: no-workflows`, and the merge ruleset's detail names `rule required_status_checks is not part of the policy`. Then `roborepo protect` rewrites `roborepo-main-merge` without the status rule. Needs a person: PR #2 is open and blocked in another repo (read 2026-12-14: `open`, `blocked`, `test.yml` still on `main`), and merging it needs that repo's admin bypass, which is outside this plan's scope. The same flow is asserted against the fake `gh` in `scripts/test/protect-check.mjs`, and GitHub's 404 for a missing folder was confirmed live on this repo. Update 2026-12-15: PR #2 merged (c41dcd91), but its final version edits `.github/workflows/test.yml` instead of moving it, so the file is still on `main` and this scenario does not exist there. Still not run live: `drifted` on a ruleset that requires a removed workflow's checks, and `protect` removing the status rule.
+- [x] After `kirinmurphy/research-bots` PR #2 merges (it moves `.github/workflows/test.yml` into `archive/v1/`), run `roborepo protect --check --json` from a checkout of that repo with this branch's code. Expected: `state: drifted`, `checksSource: none`, `checksReason: no-workflows`, and the merge ruleset's detail names `rule required_status_checks is not part of the policy`. Then `roborepo protect` rewrites `roborepo-main-merge` without the status rule. Needs a person: PR #2 is open and blocked in another repo (read 2026-12-14: `open`, `blocked`, `test.yml` still on `main`), and merging it needs that repo's admin bypass, which is outside this plan's scope. The same flow is asserted against the fake `gh` in `scripts/test/protect-check.mjs`, and GitHub's 404 for a missing folder was confirmed live on this repo. Update 2026-12-15: PR #2 merged (c41dcd91), but its final version edits `.github/workflows/test.yml` instead of moving it, so the file is still on `main` and this scenario does not exist there. Still not run live: `drifted` on a ruleset that requires a removed workflow's checks, and `protect` removing the status rule. — Confirmed by the user 2026-12-15: "Yes, accept it", answering whether the simulated test is enough for the removal step. This accepts the gap; the step was not run on real GitHub.
 
 ## Decision Log
 
@@ -358,6 +358,6 @@ code produces, so the contents endpoint answered as the design expects.
 - Live read-only `roborepo protect --check --json` with the code at 4ded23c9, 2026-12-15, run by the agent: `kirinmurphy/research-bots` (`test.yml` on `main`, passing pull-request runs) reports `protected`, `pull-requests`, `test (3.13)` and `test (3.9)`; `kirinmurphy/research_bots` (no workflow folder, GitHub answers 404) reports `protected`, `none`, `no-workflows`, no required checks. Its ruleset had no checks to drop, so this covers the detection but not the drift or the rewrite.
 
 ### Result
-- Status: pending
-- Reviewed implementation commit: 47c5f353ea81838f6ce162caf63877e48af7639a
+- Status: complete
+- Reviewed implementation commit: 4ded23c9b46a6d322020f7f6fd46b659a4869dd1
 - Base commit: aa27cdf4ef509509b0bbf35363b95355239feb08
