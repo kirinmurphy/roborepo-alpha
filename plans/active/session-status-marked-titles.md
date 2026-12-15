@@ -1,6 +1,6 @@
 ---
 id: x6hkisto
-next_action: Once CodeRabbit has reviewed the head commit of PR #168, run the worktree CLI report with --harness claude, confirm sessionTitle carries 🐇, check the last task off, and submit
+next_action: Run /plan-review; its open Not tested entry is the live 🐇 check on PR #168, waiting for CodeRabbit to review the head commit
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "96r9wbj0", "cl5aiypu"]
@@ -232,10 +232,6 @@ pull request only through it.
       line in `scripts/cli/plans-command.mjs`.
 - [x] Update `completion-report.md` and the rule text in `rules.md`, regenerate the tracked outputs
       built from rule fragments, and update the docs under Documentation impact.
-- [ ] Run this plan's own `/plan-execute` handoff report through the worktree's CLI
-      (`node bin/roborepo plans report …` from the worktree) with `--harness claude` and the
-      session's title, after CodeRabbit has reviewed the head commit or accepted a request there, and
-      confirm the returned `sessionTitle` carries 🐇.
 
 ## Validation
 
@@ -248,6 +244,22 @@ pull request only through it.
   worktree's `plans report --harness claude --current-title "/plan-execute: <title>" --json`
   returns `sessionTitle` starting `✅ 🐇 ` (or the run's mark); with `--harness codex` it returns
   null.
+
+## Not tested
+
+- [ ] Live 🐇 on this plan's own pull request (kirinmurphy/roborepo-alpha#168). Once CodeRabbit has
+      submitted a review on the pull request's head commit (or answered `@coderabbitai review`
+      there with "Action performed"), run from the plan's worktree:
+      `node scripts/cli/main.mjs plans report x6hkisto --command plan-execute --harness claude
+      --current-title "/plan-execute: Session Titles Show Whether a Plan Step Is…" --json`.
+      Expected: `sessionTitle` starts with the run's mark followed by `🐇 `; the same command with
+      `--harness codex` returns `null`. Checked so far: at a7a3a93e, with no CodeRabbit review on
+      that commit, it returns `⛔ /plan-execute: Session Titles Show Whether a Plan Step…` (no 🐇, as
+      the rule requires) and `null` for Codex; CodeRabbit reviewed 27677546 and 780d5946 but not the
+      later commits. Blocked: CodeRabbit's check on PR #168 reports `skipping` at a7a3a93e and its
+      summary comment carries a "rate limited by coderabbit.ai" marker, so no review of the head commit
+      exists to show the badge. Unblocks once CodeRabbit's rate limit lifts and it reviews the head
+      commit (`roborepo delivery request-review` asks again).
 
 ## Post-merge checks
 
@@ -335,4 +347,6 @@ pull request only through it.
 - CI: green at 780d5946 (check macos-latest, check ubuntu-latest, windows-installer).
 - After the user's 🐇 decision (option C), the loop restarted: pass 1 at 9443122c found the plan's
   requirement text still stating the request-only rule (fixed in the plan); pass 2 at a7a3a93e found
-  this plan's `next_action` stale (fixed in the plan). Both fresh-context subagents.
+  this plan's `next_action` stale (fixed in the plan); pass 3 at a7a3a93e was clean. All fresh-context
+  subagents.
+- CI: green at a7a3a93e (check macos-latest, check ubuntu-latest, windows-installer).
