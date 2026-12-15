@@ -340,6 +340,7 @@ code produces, so the contents endpoint answered as the design expects.
 ## Review
 
 ### Findings
+- [ ] Goal 1 gap: every active dynamic workflow counts toward "the default branch has workflows" (`client.mjs` `pullRequestCheckJobs`), including Pages, Dependabot updates, and Copilot, which never run on pull requests. A repo with one of them and its CI file removed reads `kept`/`no-runs` and keeps the dead checks. Escalated to the human: which dynamic workflows count (review pass 1, actionable escalate)
 
 ### Verification
 - Validation: clean on pass 2 at 91329f6c (fresh-context subagent). Pass 1 at 3666e8af had no blocking or actionable findings; its note on dynamic workflows was acted on in 91329f6c (see the Decision Log). Pass 2's notes (a doc sentence, design prose in this plan, and the contents-404 risk) were addressed in docs and in Risks after the pass.
@@ -347,3 +348,10 @@ code produces, so the contents endpoint answered as the design expects.
 - Live read-only `roborepo protect --check --json` (worktree code) on kirinmurphy/roborepo-alpha: `protected`, `checksSource: pull-requests`, `checksReason: null`. GitHub answered 404 for a missing contents folder, as the client expects.
 - Pull request feedback (CodeRabbit, 4 comments on PR #167) was fixed in b8648648, ed651d82, and 47c5f353 (its follow-up) after the Validation Loop ended, so those fixes were not revalidated by a Validator pass. Gates at ed651d82: the five fake `gh` checks exit 0, the portal spec 10/10 (one earlier run had the timing-based "a running Protect keeps its button disabled" test fail once, then pass on rerun; that test exercises nothing this plan changed), `npm run check:prose` 5/5.
 - CI at 47c5f353 (PR #167): check (ubuntu-latest), check (macos-latest), and windows-installer passed. The first macOS attempt was cancelled at 15 minutes with no failed step (main's macOS job takes about 39 minutes and the workflow sets no timeout), so it was rerun once as an infrastructure failure and passed.
+- Review 2026-12-14 at 47c5f353, base aa27cdf4 (`plans sync-base`: up to date). CI on PR #167 green at 47c5f353. Local: `protect-check.mjs`, `doctor-protection-check.mjs`, `github-setup-check.mjs`, `github-identity-status-check.mjs`, `repository-agent-identity-check.mjs` exit 0; portal `branch-protection.spec.mjs` 10/10; `npm run check:prose` 5/5. The doctor check and portal spec pass only with `GH_TOKEN`, `GITHUB_TOKEN`, and `GH_CONFIG_DIR` unset; with them exported the doctor check fails the same way on main (`401: Bad credentials`), so it is not this plan's.
+- Review Validator pass 1 at 47c5f353 (fresh-context subagent): one actionable escalate (Findings), no blocking findings.
+
+### Result
+- Status: pending
+- Reviewed implementation commit: 47c5f353ea81838f6ce162caf63877e48af7639a
+- Base commit: aa27cdf4ef509509b0bbf35363b95355239feb08
