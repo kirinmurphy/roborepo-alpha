@@ -75,11 +75,11 @@ function resolveTarget({ repositoryId, cwd = process.cwd(), timeoutMs, env } = {
 async function readSnapshot({ client, context, repo }) {
   const [repository, login] = await settleAll([client.repository(context, repo), client.login(context)]);
   const defaultBranch = repository.default_branch;
-  const [plansRules, mainRules, listed, run, plansClassic] = await settleAll([
+  const [plansRules, mainRules, listed, checks, plansClassic] = await settleAll([
     client.branchRules(context, repo, PLANS_BRANCH),
     client.branchRules(context, repo, defaultBranch),
     client.rulesets(context, repo),
-    pullRequestCheckJobs(client, context, repo),
+    readChecks(client, context, repo, defaultBranch),
     classicProtection(client, context, repo, PLANS_BRANCH),
   ]);
   // Only repository rulesets are read in full; one set by an organization is reported by name.
@@ -88,7 +88,7 @@ async function readSnapshot({ client, context, repo }) {
   )));
   return {
     repo, defaultBranch, login, admin: repository.permissions?.admin === true,
-    plansRules, mainRules, rulesets, foundChecks: run ? run.jobs : null, plansClassic,
+    plansRules, mainRules, rulesets, checks, plansClassic,
   };
 }
 
@@ -136,17 +136,17 @@ async function settleAll(promises) {
   return results.map((result) => result.value);
 }
 
-// A repository with Actions off answers the Actions endpoints with 404; that is the same as having
-// no successful run to read job names from. Any other HTTP error (rate limit, 5xx) makes the whole
-// read `unavailable`: reading it as "no run" would drop the required checks, and a `protect` run
-// would then loosen the merge ruleset.
-async function pullRequestCheckJobs(client, context, repo) {
-  try {
-    return await client.pullRequestCheckJobs(context, repo);
-  } catch (error) {
-    if (error instanceof GitHubError && error.kind === "http" && error.status === 404) return null;
-    throw error;
-  }
+// What the required checks are chosen from: the workflows that count (`workflows`: those whose
+// file is on the default branch, plus code scanning's default setup), the job names read from their
+// pull-request runs (`jobs`, null when none was found), and whether Actions is turned off
+// (`actionsOff`). The folder is read first because only the workflow files still in it count. The
+// client reads a 404 from the workflow list as Actions turned off, which is the same as having no
+// successful run to read job names from. Any other HTTP error (rate limit, 5xx), from either read,
+// makes the whole read `unavailable`: reading it as "no run" or "no workflows" would drop the
+// required checks, and a `protect` run would then loosen the merge ruleset.
+async function readChecks(client, context, repo, defaultBranch) {
+  const workflowFiles = await client.workflowFiles(context, repo, defaultBranch);
+  return client.pullRequestCheckJobs(context, repo, workflowFiles);
 }
 
 const isManaged = (ruleset) => ruleset.source_type === "Repository" && String(ruleset.name).startsWith(MANAGED_PREFIX);
@@ -154,9 +154,9 @@ const isManaged = (ruleset) => ruleset.source_type === "Repository" && String(ru
 // Maps what GitHub returned to a state and the detail behind it. Pure: every input is in
 // `snapshot`, so the mapping is the same for the command, doctor, and the portal.
 export function assessProtection(snapshot) {
-  const { repo, defaultBranch, login, admin, plansRules, mainRules, rulesets, foundChecks } = snapshot;
+  const { repo, defaultBranch, login, admin, plansRules, mainRules, rulesets, checks } = snapshot;
   const managed = new Map(rulesets.filter(isManaged).map((ruleset) => [ruleset.name, ruleset]));
-  const { requiredChecks, checksSource } = chooseRequiredChecks(foundChecks, managed);
+  const { requiredChecks, checksSource, checksReason } = chooseRequiredChecks(checks, managed);
   // GitHub returns bypass lists only to accounts that can manage the ruleset.
   const bypassVisible = rulesets.filter((ruleset) => ruleset.source_type === "Repository").every((ruleset) => Array.isArray(ruleset.bypass_actors));
 
@@ -224,21 +224,27 @@ export function assessProtection(snapshot) {
     // Whether every rule that protects the branches comes from a ruleset whose bypass list was read.
     bypassVerified: bypassVisible && !policies.some((policy) => policy.unreadBypass?.length),
     policies, conflicts,
-    requiredChecks, checksSource,
+    requiredChecks, checksSource, checksReason,
     handMade: handMadeRulesets(rulesets, { defaultBranch, bypassVisible }),
   };
 }
 
-// The checks the merge policy requires. With no successful pull-request run to read them from
-// (runs aged out, or Actions off), an existing managed merge ruleset keeps the checks it already
-// requires, so a quiet repo never loses its CI gate on the next `protect`. `checksSource` says which:
-// `pull-requests`, `kept`, or `none`.
-function chooseRequiredChecks(foundChecks, managed) {
-  if (foundChecks) return { requiredChecks: foundChecks, checksSource: "pull-requests" };
+// The checks the merge policy requires, where they came from (`checksSource`: `pull-requests`,
+// `kept`, or `none`), and why when they were not read from runs (`checksReason`). With no workflow
+// that counts (no workflow file on the default branch and no code scanning default setup) there is
+// no CI, so nothing is required and an existing managed merge ruleset's checks are dropped (`no-workflows`):
+// they could never report again. With workflows but no passing job to read names from (runs aged
+// out or all jobs skipped: `no-runs`; Actions turned off: `actions-off`), an existing managed merge
+// ruleset keeps the checks it already requires, so a quiet repo never loses its CI gate on the next
+// `protect`; without one, nothing is required.
+function chooseRequiredChecks(checks, managed) {
+  if (checks.workflows.length === 0) return { requiredChecks: [], checksSource: "none", checksReason: "no-workflows" };
+  if (checks.jobs) return { requiredChecks: checks.jobs, checksSource: "pull-requests", checksReason: null };
+  const checksReason = checks.actionsOff ? "actions-off" : "no-runs";
   const merge = managed.get(`${MANAGED_PREFIX}main-merge`);
   const statusRule = (merge?.rules || []).find((rule) => rule.type === "required_status_checks");
   const kept = (statusRule?.parameters?.required_status_checks || []).map((check) => check.context);
-  return kept.length > 0 ? { requiredChecks: kept, checksSource: "kept" } : { requiredChecks: [], checksSource: "none" };
+  return { requiredChecks: kept, checksSource: kept.length > 0 ? "kept" : "none", checksReason };
 }
 
 // One sentence per state, shared by the command and the portal panel.

@@ -196,9 +196,14 @@ test.describe("Branch protection", () => {
     await expect(state).toHaveText("protected");
     await expect(dialog).toContainText("protect-main: covered by the managed rulesets; safe to delete");
 
-    await reopen({ rulesets: managed, runs: [] });
+    await reopen({ rulesets: managed, runs: [], workflowFiles: [".github/workflows/1.yml"] });
     await expect(state).toHaveText("protected");
-    await expect(dialog).toContainText("Required CI checks: check (macos-latest), check (ubuntu-latest) (kept from roborepo-main-merge: no workflow has a successful pull-request run to read them from).");
+    await expect(dialog).toContainText("Required CI checks: check (macos-latest), check (ubuntu-latest) (kept from roborepo-main-merge: the default branch still has workflows, but none has a successful pull-request run with a passing job to read job names from).");
+
+    // CI removed from the default branch: the kept checks could never report, so they are dropped.
+    await reopen({ rulesets: managed, workflowFiles: [] });
+    await expect(state).toHaveText("drifted");
+    await expect(dialog).toContainText("Required CI checks: none. The default branch has no workflows in .github/workflows and code scanning's default setup is off, so the RoboRepo policy requires no CI checks.");
 
     const loosened = structuredClone(managed);
     loosened.find((ruleset) => ruleset.name === "roborepo-plans").rules.pop();
