@@ -20,6 +20,15 @@ CI, the kept checks can never report, so every later pull request is stuck. This
 list depend on what the default branch actually runs: a check is required only while the workflow
 that produces it still exists there, and the report says where each list came from.
 
+## Completion summary
+
+Landed 2026-12-15 through pull request #167. `roborepo protect` now requires a CI check only while
+the workflow that produces it still exists on the default branch, or comes from code scanning's
+default setup. When no workflow is left, it drops the old checks instead of keeping ones that can
+never report. The command and the portal panel both say where the list came from and why. A failed
+read of GitHub still changes nothing. The user accepted one gap: dropping the rule from a real
+repo's ruleset was tested only against a fake GitHub (see Not tested).
+
 ## Context
 
 ### Terms
@@ -367,3 +376,14 @@ code produces, so the contents endpoint answered as the design expects.
 - Decision: approved
 - Reviewed implementation commit: 4ded23c9b46a6d322020f7f6fd46b659a4869dd1
 - Confirmed by: human
+
+## Verification
+
+- Absorbing commit: 91609259b810b6d03ac23d5acd3923aa0930af73
+- Approved commit: 4ded23c9b46a6d322020f7f6fd46b659a4869dd1, approval fresh at close. The merged tree is identical to it.
+- CI on the absorbing commit (run 49619276366), 2026-12-15: check (ubuntu-latest), check (macos-latest), and windows-installer passed.
+- Run on merged `main`, 2026-12-15: `scripts/test/protect-check.mjs` and `scripts/test/doctor-protection-check.mjs` exit 0; portal `branch-protection.spec.mjs` 10/10; `npm run check:prose` 5/5.
+- Live read-only `roborepo protect --check --json` on this repo with the merged code: `protected`, `checksSource: pull-requests`, `checksReason: null`, requiring the three CI jobs above.
+- Docs checked against the landed code: `docs/user/reference/roborepo-cli.md`, `docs/internal/testing.md`, `docs/internal/cli-internals.md`. No drift found.
+- Closing review of the landed change against the goals, validation list, and documentation impact: no blocking or actionable findings.
+- Not verified on real GitHub: `drifted` on a ruleset that requires a removed workflow's checks, and `protect` removing that rule (gap accepted by the user, see Not tested); code scanning's default setup (see the Decision Log); and whether a token without Contents read gets a 404 (see Risks).
