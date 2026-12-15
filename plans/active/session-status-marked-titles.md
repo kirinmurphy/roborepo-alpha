@@ -15,8 +15,8 @@ case_study: skip
 When a plan command finishes, put its outcome mark at the front of the session's title: ✅ when the
 plan can move to the next stage, 🟡 when it waits on the user's decision, ⛔ when it is blocked. A
 person running many sessions can then see from the sidebar which ones are ready and which need
-attention, without opening each one. When CodeRabbit, an automated pull request reviewer, accepted
-a review of the plan's pull request at its latest commit, a rabbit (🐇) follows the outcome mark:
+attention, without opening each one. When CodeRabbit, an automated pull request reviewer, reviewed
+the plan's pull request at its latest commit, a rabbit (🐇) follows the outcome mark:
 `✅ 🐇 /plan-execute: <plan title>`. The agent renames its own session right after the completion
 report, from a title the `roborepo` CLI computes. A title the user wrote is never changed, and the
 user is never asked to approve a rename.
@@ -80,9 +80,10 @@ CodeRabbit review is actually running or has run for the current code.
   prompt.
 - When the next plan command starts in the same session, the title hook replaces the marked title
   with the new stage title, without a mark: a stage in progress has no outcome yet.
-- A 🐇 follows the outcome mark only when CodeRabbit accepted a review request for the pull
-  request's current head commit. A repo without CodeRabbit, a rate-limited or refused request, and
-  a plan with no pull request get no rabbit.
+- A 🐇 follows the outcome mark only when CodeRabbit submitted a review on the pull request's
+  current head commit, or accepted a review request there. A repo without CodeRabbit, a
+  rate-limited or refused request, a review of an older commit, and a plan with no pull request get
+  no rabbit.
 - Harness-specific knowledge stays in the harness provider, and reviewer-specific knowledge in the
   reviewer provider (see Proposed design).
 
@@ -105,7 +106,7 @@ sequenceDiagram
     Agent->>App: read own title (get_session self)
     Agent->>CLI: report --harness claude --current-title "<title>" --json
     CLI->>Provider: declares session-title-rename?
-    CLI->>CLI: plan's pull request: reviewer accepted a request for its head? (🐇)
+    CLI->>CLI: plan's pull request: reviewer reviewed its head? (🐇)
     CLI-->>Agent: statusLine, nextSteps, record, sessionTitle
     alt sessionTitle is a string
         Agent->>App: set_session_title(self, sessionTitle)
@@ -172,10 +173,12 @@ The head commit is the newest commit on the pull request's branch. The forge pro
 RoboRepo's code for one Git host (`modules/forge/providers/github/`); delivery code reaches the
 pull request only through it.
 
-- The CodeRabbit reviewer provider gains `badge: "🐇"` and a pure function that is true only when
-  `assess` finds a request newer than the head commit and `classifyReply` for that request returns
-  `started`. It does not use `assess`'s `requested` state, which also covers a request still
-  waiting for a reply. `absent`, `needed`, `rate-limited`, `refused`, and `pending` all mean false.
+- The CodeRabbit reviewer provider gains `badge: "🐇"` and a pure function that is true when
+  CodeRabbit submitted a review on the head commit, or when `assess` finds a request newer than the
+  head commit and `classifyReply` for that request returns `started`. It does not use `assess`'s
+  `requested` state, which also covers a request still waiting for a reply. `absent`, `needed`,
+  `rate-limited`, `refused`, and `pending` with no review on the head commit all mean false. The
+  GitHub provider's conversation read returns reviews with the commit each was submitted on.
 - The delivery module (`modules/delivery/review-requests.mjs`) gains a read-only function that
   takes a checkout path and returns the badges of every reviewer provider whose review is active on
   that checkout's pull request. It finds the pull request with `currentPullRequest`, reads the
@@ -241,7 +244,7 @@ pull request only through it.
 - `node scripts/test/harness-manifest-check.mjs` passes with the new capability.
 - The delivery and CodeRabbit provider tests that cover `requestReviews` pass with the new badge
   cases.
-- On this plan's own pull request, after CodeRabbit answers a request with "Action performed", the
+- On this plan's own pull request, after CodeRabbit reviews the head commit or accepts a request there, the
   worktree's `plans report --harness claude --current-title "/plan-execute: <title>" --json`
   returns `sessionTitle` starting `✅ 🐇 ` (or the run's mark); with `--harness codex` it returns
   null.
@@ -269,11 +272,10 @@ pull request only through it.
 - The desktop app's own rule for "the user set this title" might count a hook-set title as
   user-set. Then every rename would prompt. The post-merge desktop check catches this; if it
   happens, the plan goes back to the user before it closes.
-- The rabbit is decided only from replies to `@coderabbitai review` requests. A review CodeRabbit
-  starts on its own when a commit is pushed, with no request, is not seen. Plan sessions always
-  request one through `roborepo delivery request-review`, so this misses only reviews outside that
-  flow. Whether CodeRabbit answers a request for an already-reviewed commit with "Action performed"
-  is not checked; if it answers otherwise, that commit gets no rabbit.
+- A review CodeRabbit is still running shows no rabbit unless it accepted a request: a review
+  counts only once CodeRabbit submits it. On this plan's own pull request, CodeRabbit reviewed
+  each commit without answering any request, so between a push and its review the title has no
+  rabbit.
 - `assess` counts only requests posted by the identity running `roborepo` (RoboRepo's GitHub bot
   account). A request the user posts by hand from their own account gives no rabbit.
 - The badge lookup adds a host read to reports that compute a title. It fails open (no badge) and
