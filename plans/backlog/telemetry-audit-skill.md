@@ -211,8 +211,8 @@ The skill reads one JSON document and writes a short report in chat:
      for a marker judged by problem kinds, each kind's verdict ("loops: worked; spikes: no clear
      change"). Each verdict reads as: worked (keep it), no clear change (revert or try something
      else), got worse (revert), can't judge (why, from the verdict's detail). A verdict repeats
-     across audits until a newer change replaces it. When other changes fall inside the sessions the
-     verdict compared, the line says so (see "Overlapping changes").
+     across audits until a newer change replaces it. When another change landed close to the
+     marker, the line says so (see "Overlapping changes").
 2. **Top problems.** The `todo` actions, largest `tokens_at_stake` first, at most three. For each:
    - what is wrong: the action's `problem`;
    - why it happens: the concept behind the behavior, from the skill's concepts reference (below);
@@ -273,19 +273,27 @@ an association across different weeks and tasks, never a cause.
 
 ### Overlapping changes
 
-A marker's verdict compares the sessions before it with the sessions after it. Any other change in
-that span is measured along with it: mark a `CLAUDE.md` edit and enable a package the same week, and
-the verdict judges both together. Nothing warns about this today.
+A marker's verdict compares sessions before it with sessions after it. Any other change in that
+span is measured along with it: mark a `CLAUDE.md` edit and enable a package the same week, and the
+verdict judges both together. Nothing warns about this today.
 
-Each comparison already counts its before and after sessions; it gains a `window`, the time of the
-first session it counted before the marker and of the last it counted after. For each change marker,
-the report lists as `overlaps` every other change inside that window: entries in `setups.changes`
-(packages and skills added or removed) and other change markers. The audit then marks the verdict
-as mixed, for example "Shorter CLAUDE.md: worked, mixed with +package jdocmunch (Dec 3)", and does
-not call a mixed verdict a reason to keep or revert on its own.
+The verdict's own span is no guide: a problem-kind comparison counts every in-scope session ever
+recorded before the marker, and a metric comparison trims only its larger side, so nearly every
+span holds some older change. Flagging all of them would mark almost every verdict as mixed.
 
+So the warning looks only near the marker. Its `nearby_span` runs from the 10th in-scope session
+before the marker to the 10th after it (or to the first or latest session when fewer exist), 10
+being the minimum a verdict needs on each side. In-scope sessions are those the marker's scope
+covers: every repo for an all-repos marker, its own repo otherwise. The report lists as `overlaps`
+every other change inside that span: entries in `setups.changes` (packages and skills added or
+removed) and other change markers whose scope includes the marker's repo. A repo-scoped marker in
+another repo is never an overlap.
+
+The audit then marks the verdict as mixed, for example "Shorter CLAUDE.md: worked, mixed with
++package jdocmunch (Dec 3)", and does not call a mixed verdict a reason to keep or revert on its own.
 A verdict with no overlaps reads as before. Overlaps only qualify a verdict; they never change it,
-because the comparison cannot tell the two changes apart.
+and older changes outside the span still blur verdicts without a warning. The comparisons
+themselves are unchanged.
 
 ### Recording manual changes
 
@@ -361,7 +369,7 @@ watching_kinds, title }` there rather than repeating the values in the command.
 | `insights` | Every action, with all its fields, as in the report object |
 | `data_quality_warnings`, `read_warnings` | As in the report object |
 | `since_last_audit` | `audited_at` (null when no audit has run), and the `sessions` and `tokens` after it |
-| `changes` | Per change marker: `marker_id`, `title`, `action_kind`, `scope`, `effective_at`, `window`, `overlaps` (setup changes and other change markers inside the window), and `verdicts`: the metric comparison's status when it has a metric, otherwise one status per watched problem kind |
+| `changes` | Per change marker: `marker_id`, `title`, `action_kind`, `scope`, `effective_at`, `nearby_span`, `overlaps` (setup changes and other in-scope change markers inside that span), and `verdicts`: the metric comparison's status when it has a metric, otherwise one status per watched problem kind |
 | `conditions` | The single-condition comparisons with a non-null `relative_delta` |
 | `setups` | `ranked` (the groups with enough sessions, best first), `too_small` (`setups`, `sessions`), `unplaced` (sessions), and `changes` after `since_last_audit.audited_at` |
 
@@ -482,7 +490,7 @@ Add the audit:
 - [ ] Add `buildSetups` (groups, ranking, and setup changes with what was added and removed) and
       the `changes`, `conditions` and `setups` JSON fields.
 - [ ] Add `--scope all|repo` to `roborepo telemetry mark`.
-- [ ] Return a `window` from the marker comparisons, and list each change marker's `overlaps`.
+- [ ] Compute each change marker's `nearby_span` and `overlaps`.
 - [ ] Write the skill's setup-change, manual-change and setups steps.
 - [ ] Add the `telemetry-audit` package and its skill, with `references/concepts.md` covering every
       action kind.
@@ -499,7 +507,7 @@ Add the audit:
 | `--since` and `--group` are refused; `--format text` prints the text report | Same check |
 | `buildSetups` groups by packages, skills, harness and model, so two snapshots differing only in app version share a group; ranks only groups of 10 or more sessions by pooled tokens per tool call, breaking ties by session count; counts the rest as too small | A new `scripts/test/telemetry-setups-check.mjs` over fixture sessions and snapshots, including a group of 9 and a tie |
 | `setups.changes` names added and removed packages and skills, catches a skill-only change, ignores a model switch, and includes only changes after the last audit; sessions with no snapshot, unreadable packages or skills, or no model count as `unplaced` | Same check |
-| A marker's `overlaps` lists a setup change and another marker inside its window, and nothing outside it; a marker alone in its window has none | Extend `telemetry-token-report-check.mjs` with two markers and a package change in one week |
+| A marker's `overlaps` lists a setup change and another in-scope marker within 10 sessions of it; an older change beyond the 10th session before it and a repo-scoped marker in another repo are not overlaps; a marker alone has none | Extend `telemetry-token-report-check.mjs` with fixture markers and package changes near and far |
 | `changes` carries each marker's verdicts, with or without an `action_kind`, one per watched kind when it has no metric | Extend `telemetry-token-report-check.mjs` |
 | `mark --scope all` records an all-repos marker; the default stays the current repo | Extend `telemetry-marker-cli-check.mjs` |
 | `mark --action-kind` records `action_kind`, `metric` and `watching_kinds` from the action's definition; an unknown kind and a non-change type are refused | Extend `scripts/test/telemetry-marker-cli-check.mjs` |
@@ -596,8 +604,9 @@ implementation if no fixture run settles it.
 - Setup changes come from `buildSetups`, not from `ambientChanges`, which misses skill-only changes
   and names no difference.
 - Rule changes are recorded by hand until [[f0j4j8y2]] adds rule file hashes to the snapshot.
-- A verdict with other changes in its window is flagged as mixed rather than adjusted, because the
-  before and after comparison cannot separate two changes. Setup ranking is not split at markers:
+- Only changes within 10 sessions of a marker flag its verdict as mixed. Verdicts are flagged, not
+  adjusted or bounded, because bounding them would leave more verdicts collecting or unjudged.
+  (User's choice.) Setup ranking is not split at markers:
   groups already struggle to reach 10 sessions, and the marker's own verdict answers for it.
 - The package coupling is a special case in `enablePackage` and `disablePackage`, not a new manifest
   field, because no other package needs it.
