@@ -136,6 +136,19 @@ async function allPages(context, endpoint, pick = (body) => body) {
   return items;
 }
 
+// Where GitHub lists code scanning's default setup, the one dynamic workflow that runs on pull requests.
+const CODE_SCANNING_PATH = "dynamic/github-code-scanning/";
+
+// The answer of a read, or null when GitHub answered 404.
+async function unlessNotFound(pending) {
+  try {
+    return await pending;
+  } catch (error) {
+    if (error instanceof GitHubError && error.kind === "http" && error.status === 404) return null;
+    throw error;
+  }
+}
+
 // `context` is `{ cwd, timeoutMs }`; `repo` is `owner/name`.
 export const githubClient = {
   host: "github.com",
@@ -196,27 +209,61 @@ export const githubClient = {
   createRuleset: (context, repo, body) => api(context, `${repoPath(repo)}/rulesets`, { method: "POST", body }),
   updateRuleset: (context, repo, id, body) => api(context, `${repoPath(repo)}/rulesets/${id}`, { method: "PUT", body }),
 
-  // The checks that report on pull requests: the successful job names from the newest successful
-  // pull-request run of each active workflow, combined. A workflow that never runs on pull requests
-  // (release, docs) contributes nothing, so it never adds a check a pull request cannot satisfy.
-  // Null when no active workflow has a successful pull-request run with a passing job, so the
-  // caller can keep the checks it already requires. Asking GitHub for `status=success` passes over
-  // cancelled and failed runs. Each workflow is asked for its own newest run, so a quiet workflow
-  // is never crowded out by a busy one.
-  async pullRequestCheckJobs(context, repo) {
-    const workflows = await allPages(context, `${repoPath(repo)}/actions/workflows`, (body) => body.workflows);
-    const active = workflows.filter((workflow) => workflow.state === "active");
-    const runIds = [];
+  // The workflow files GitHub runs from `ref`: the `.yml` and `.yaml` files directly in
+  // `.github/workflows/`, as repo paths. GitHub ignores files in subfolders, so they are left out.
+  // A 404 means the branch has no workflow folder, read as `[]`. This is the contents endpoint, not
+  // an Actions one, so it still answers when Actions is turned off.
+  async workflowFiles(context, repo, ref) {
+    const entries = await unlessNotFound(api(context, `${repoPath(repo)}/contents/.github/workflows?ref=${encodeURIComponent(ref)}`));
+    // A 404 is null here. A file at that path, rather than a folder, answers with one object.
+    if (!Array.isArray(entries)) return [];
+    return entries.filter((entry) => entry.type === "file" && /\.ya?ml$/i.test(entry.name)).map((entry) => entry.path).sort();
+  },
+
+  // The checks that report on pull requests, from the workflows that count: each active workflow
+  // whose file is among `workflowFiles` (the paths the default branch runs), plus code scanning's
+  // default setup when active, which GitHub runs from a repo setting rather than a file and lists
+  // under `dynamic/github-code-scanning/`. GitHub's other dynamic workflows (Pages, Dependabot
+  // updates, Copilot) are not CI a merge ruleset should wait for, and counting them would keep a
+  // removed CI's checks in any repo that has one turned on. GitHub keeps an `active` record for a
+  // workflow file that has left the default branch, so `state` alone cannot exclude a removed
+  // workflow. `workflows` is the paths that count: every file in `workflowFiles`, active or not,
+  // plus the active code scanning workflow. `jobs` is the successful job names from the newest
+  // successful pull-request run of each active one, combined, or null when none has
+  // such a run with a passing job, so the caller can keep the checks it already requires. A
+  // workflow that never runs on pull requests (release, docs) contributes nothing, so it never adds
+  // a check a pull request cannot satisfy. Asking GitHub for `status=success` passes over cancelled
+  // and failed runs. Each workflow is asked for its own newest run, so a quiet workflow is never
+  // crowded out by a busy one.
+  //
+  // A 404 from the workflow list means Actions is turned off: `actionsOff` is true and only the
+  // workflow files count, since code scanning's default setup does not run then. A 404 for one
+  // workflow's runs or one run's jobs (deleted between reads) leaves the names incomplete: `jobs` is then null, so the
+  // caller keeps the checks it already requires rather than drop that workflow's checks on a partial
+  // list. It never changes which workflows count. Any other error is thrown.
+  async pullRequestCheckJobs(context, repo, workflowFiles) {
+    const onDefaultBranch = new Set(workflowFiles);
+    const listed = await unlessNotFound(allPages(context, `${repoPath(repo)}/actions/workflows`, (body) => body.workflows));
+    if (listed === null) return { workflows: workflowFiles, jobs: null, actionsOff: true };
+    const active = listed.filter((workflow) => workflow.state === "active");
+    const codeScanning = active.filter((workflow) => String(workflow.path).startsWith(CODE_SCANNING_PATH));
+    const counted = active.filter((workflow) => onDefaultBranch.has(workflow.path)).concat(codeScanning);
     const names = new Set();
+    let incomplete = false;
     // One request at a time, so a failed read leaves no other `gh` request running.
-    for (const workflow of active) {
-      const runs = await api(context, `${repoPath(repo)}/actions/workflows/${workflow.id}/runs?event=pull_request&status=success&per_page=1`);
+    for (const workflow of counted) {
+      const runs = await unlessNotFound(api(context, `${repoPath(repo)}/actions/workflows/${workflow.id}/runs?event=pull_request&status=success&per_page=1`));
+      if (runs === null) { incomplete = true; continue; }
       const run = runs.workflow_runs?.[0];
       if (!run) continue;
-      runIds.push(run.id);
-      const jobs = await allPages(context, `${repoPath(repo)}/actions/runs/${run.id}/jobs`, (body) => body.jobs);
+      const jobs = await unlessNotFound(allPages(context, `${repoPath(repo)}/actions/runs/${run.id}/jobs`, (body) => body.jobs));
+      if (jobs === null) { incomplete = true; continue; }
       for (const job of jobs) if (job.conclusion === "success") names.add(job.name);
     }
-    return names.size > 0 ? { runIds, jobs: [...names].sort() } : null;
+    return {
+      workflows: [...workflowFiles, ...codeScanning.map((workflow) => workflow.path)],
+      jobs: names.size > 0 && !incomplete ? [...names].sort() : null,
+      actionsOff: false,
+    };
   },
 };

@@ -256,34 +256,107 @@ try {
   result = run([]);
   assert.equal(result.status, 0);
   assert.deepEqual(writes()[2].body.rules.map((rule) => rule.type), ["pull_request"], "no successful run leaves the status-check rule out");
-  assert.match(result.stdout, /Required CI checks: none\. No workflow has a successful pull-request run/);
+  assert.equal(run(["--check", "--json"]).json.checksReason, "no-runs");
+  assert.match(result.stdout, /Required CI checks: none yet\. No workflow has a successful pull-request run with a passing job to read job names from; run roborepo protect again after the first one\./);
 
-  // With a managed merge ruleset already requiring checks, finding no run keeps them: nothing drifts
-  // and nothing is written, whether the runs aged out or Actions was turned off (404).
+  // With a managed merge ruleset already requiring checks and workflow files still on the default
+  // branch, finding no passing job keeps them: nothing drifts and nothing is written, whether the
+  // runs aged out, every job was skipped, or Actions was turned off (404).
   start();
   assert.equal(run([]).status, 0);
   const guarded = gh.readState();
+  const ciFile = [".github/workflows/1.yml"];
   const allSkipped = [{ id: 900, conclusion: "success", jobs: [{ name: "check (ubuntu-latest)", conclusion: "skipped" }] }];
-  for (const overrides of [{ runs: [] }, { failure: "actions-off" }, { runs: allSkipped }]) {
+  const quiet = "the default branch still has workflows, but none has a successful pull-request run with a passing job to read job names from";
+  const actionsOff = "the default branch still has workflows, but GitHub Actions is turned off for this repo";
+  for (const [overrides, reason, why] of [
+    [{ runs: [], workflowFiles: ciFile }, "no-runs", quiet],
+    [{ runs: allSkipped }, "no-runs", quiet],
+    [{ failure: "actions-off" }, "actions-off", actionsOff],
+  ]) {
     start({ ...guarded, ...overrides });
     result = run(["--check", "--json"]);
-    assert.deepEqual([result.json.state, result.json.checksSource, result.json.requiredChecks], ["protected", "kept", ["check (macos-latest)", "check (ubuntu-latest)"]]);
+    assert.deepEqual([result.json.state, result.json.checksSource, result.json.checksReason, result.json.requiredChecks], ["protected", "kept", reason, CHECKS]);
     result = run([]);
     assert.equal(result.status, 0);
-    assert.match(result.stdout, /Required CI checks: check \(macos-latest\), check \(ubuntu-latest\) \(kept from roborepo-main-merge/);
+    assert.ok(result.stdout.includes(`Required CI checks: ${CHECKS.join(", ")} (kept from roborepo-main-merge: ${why}).`), result.stdout);
     assert.deepEqual(writes(), [], "protect never removes required checks it cannot read again");
   }
   start({ failure: "actions-off" });
   result = run(["--check", "--json"]);
-  assert.deepEqual([result.json.state, result.json.requiredChecks, result.json.checksSource], ["missing", [], "none"], "Actions off with no managed ruleset has nothing to keep");
+  assert.deepEqual([result.json.state, result.json.requiredChecks, result.json.checksSource, result.json.checksReason], ["missing", [], "none", "actions-off"], "Actions off with no managed ruleset has nothing to keep");
+  assert.match(run(["--check"]).stdout, /Required CI checks: none\. GitHub Actions is turned off for this repo, so the RoboRepo policy requires no CI checks\./);
 
-  // Any other runs error must not be read as "no run": protect would drop the required checks.
-  start({ ...guarded, failure: "runs-error" });
-  result = run([]);
-  assert.equal(result.status, 1);
-  assert.equal(run(["--check", "--json"]).json.state, "unavailable");
-  assert.deepEqual(writes(), [], "a failed runs read writes nothing");
-  console.log("✓ Required checks combine each workflow's newest pull-request run, existing checks are kept when none is found, and a failed runs read is unavailable.");
+  // Workflows removed from the default branch drop the checks they produced, even from an existing
+  // managed merge ruleset (a repo whose CI moved to a folder GitHub does not run).
+  for (const workflowFiles of [[], [".github/workflows/README.md"], [".github/workflows/archive/test.yml"]]) {
+    start({ ...guarded, workflowFiles });
+    result = run(["--check", "--json"]);
+    assert.deepEqual([result.json.state, result.json.checksSource, result.json.checksReason, result.json.requiredChecks], ["drifted", "none", "no-workflows", []], JSON.stringify(workflowFiles));
+    assert.match(policy(result.json, "main-merge").detail, /rule required_status_checks is not part of the policy/);
+    result = run([]);
+    assert.equal(result.status, 0, result.stdout);
+    assert.match(result.stdout, /Required CI checks: none\. The default branch has no workflows in \.github\/workflows and code scanning's default setup is off, so the RoboRepo policy requires no CI checks\./);
+    assert.deepEqual(writes().map((call) => [call.method, call.body.name, call.body.rules.map((rule) => rule.type)]), [["PUT", "roborepo-main-merge", ["pull_request"]]], "the merge ruleset is rewritten without the status rule");
+    assert.ok(!gh.calls().some((call) => /\/actions\/(workflows\/\d+\/runs|runs\/)/.test(call.endpoint)), "with no workflow files, no run is read");
+  }
+
+  // Code scanning's default setup runs from a repo setting, not a file, so it counts without one,
+  // as it did before workflow files were checked.
+  const codeql = { id: 7, state: "active", path: "dynamic/github-code-scanning/codeql" };
+  const analyze = [{ id: 730, conclusion: "success", workflow: 7, jobs: [{ name: "Analyze (javascript)", conclusion: "success" }] }];
+  start({ runs: analyze, workflows: [codeql], workflowFiles: [] });
+  result = run(["--check", "--json"]);
+  assert.deepEqual([result.json.requiredChecks, result.json.checksSource, result.json.checksReason], [["Analyze (javascript)"], "pull-requests", null], "code scanning's pull-request run supplies checks with no workflow file");
+  start({ ...guarded, runs: [], workflows: [codeql], workflowFiles: [] });
+  result = run(["--check", "--json"]);
+  assert.deepEqual([result.json.state, result.json.checksSource, result.json.checksReason], ["protected", "kept", "no-runs"], "code scanning alone keeps existing checks when it has no run");
+  // GitHub's other dynamic workflows never run on pull requests, so with the CI file gone they do
+  // not keep its checks alive.
+  const pagesAndDependabot = [
+    { id: 8, state: "active", path: "dynamic/pages/pages-build-deployment" },
+    { id: 9, state: "active", path: "dynamic/dependabot/dependabot-updates" },
+  ];
+  start({ ...guarded, runs: [], workflows: pagesAndDependabot, workflowFiles: [] });
+  result = run(["--check", "--json"]);
+  assert.deepEqual([result.json.state, result.json.checksSource, result.json.checksReason], ["drifted", "none", "no-workflows"], "Pages and Dependabot do not count as CI");
+  // A run deleted between reads (its jobs answer 404) is a run with nothing to read, not Actions
+  // turned off: code scanning still counts, so its checks are kept rather than dropped.
+  start({ ...guarded, runs: analyze, workflows: [codeql], workflowFiles: [], goneRuns: [730] });
+  result = run(["--check", "--json"]);
+  assert.deepEqual([result.json.state, result.json.checksSource, result.json.checksReason], ["protected", "kept", "no-runs"], "a 404 for one run's jobs never drops the workflows that count");
+  // The same with another workflow that passes: a partial list would drop the deleted run's checks,
+  // so the existing checks are kept and nothing is written.
+  start({ ...guarded, runs: [...analyze, { id: 731, conclusion: "success", workflow: 1, jobs: [{ name: "build", conclusion: "success" }] }], workflows: [{ id: 1, state: "active" }, codeql], goneRuns: [730] });
+  result = run(["--check", "--json"]);
+  assert.deepEqual([result.json.state, result.json.checksSource, result.json.requiredChecks], ["protected", "kept", CHECKS], "an incomplete read keeps the existing checks rather than a partial list");
+  assert.equal(run([]).status, 0);
+  assert.deepEqual(writes(), [], "an incomplete read writes nothing");
+
+  // A workflow GitHub still lists as active but whose file is gone from the default branch adds no
+  // check, even with a successful pull-request run.
+  start({
+    runs: [
+      { id: 720, conclusion: "success", workflow: 2, jobs: [{ name: "probe", conclusion: "success" }] },
+      { id: 719, conclusion: "success", workflow: 1, jobs: [{ name: "build", conclusion: "success" }] },
+    ],
+    workflowFiles: [".github/workflows/1.yml"],
+  });
+  result = run(["--check", "--json"]);
+  assert.deepEqual([result.json.requiredChecks, result.json.checksSource, result.json.checksReason], [["build"], "pull-requests", null]);
+  assert.ok(!gh.calls().some((call) => /actions\/workflows\/2\/runs/.test(call.endpoint)), "a workflow off the default branch is never asked for runs");
+  assert.ok(gh.calls().some((call) => call.endpoint === "repos/example/project/contents/.github/workflows?ref=main"), "the folder is read at the default branch");
+
+  // Any other runs or workflow folder error must not be read as "no run" or "no workflows":
+  // protect would drop the required checks.
+  for (const failure of ["runs-error", "workflows-rate-limited", "workflows-error"]) {
+    start({ ...guarded, failure });
+    result = run([]);
+    assert.equal(result.status, 1, failure);
+    assert.equal(run(["--check", "--json"]).json.state, "unavailable", failure);
+    assert.deepEqual(writes(), [], `a failed read (${failure}) writes nothing`);
+  }
+  console.log("✓ Required checks combine the pull-request runs of the workflows on the default branch, are kept while workflows remain but none can be read, are dropped once no workflow remains, and a failed read is unavailable.");
 
   // Not an admin: every state is reported, nothing is written, and the account is named.
   start({ admin: false, login: "octo-reader" });
