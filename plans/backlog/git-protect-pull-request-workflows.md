@@ -1,11 +1,12 @@
 ---
 id: lpe7b2m7
-next_action: Prepare this plan with /plan-promote; it makes roborepo protect ignore workflows that do not use the pull_request event, so a removed CI's checks stop blocking merges.
+next_action: Start this plan with /plan-execute; it makes roborepo protect ignore workflows that do not use the pull_request event, so a removed CI's checks stop blocking merges.
 blocked_by: []
 depends_on: []
 related: [dgs0q94w]
 reviewed_commit: 91609259b810b6d03ac23d5acd3923aa0930af73
 worktree:
+case_study: skip
 ---
 
 # Required CI Checks Come Only from Workflows That Use the Pull Request Event
@@ -141,7 +142,14 @@ turned off, because that path uses the same list.
 ### Cost
 
 Each workflow file costs one small read, one at a time like the run reads. A file that does not count
-saves the run read it costs today. This repo has one workflow file, so it gains one request.
+saves the run read it costs today. This repo has one workflow file, so it gains one request per read
+of the protection status.
+
+The status has three readers, and none needs a code change: `roborepo protect` (which reads it again
+after writing), the portal panel, and the check that the agent's GitHub bot cannot merge unreviewed
+work (`readRepoAgentAccess` in `modules/forge/agent-identity.mjs`). Doctor runs the first and the
+last, so it pays the cost twice. For a repo this rule newly catches, the first two report `drifted` and
+the bot check reports a problem, until someone runs `roborepo protect`.
 
 ### Report wording
 
@@ -207,8 +215,10 @@ Then run:
 
 | Command | Why |
 | --- | --- |
+| `node scripts/test/protect-check.mjs` | The cases above |
 | `node scripts/test/portal-ui/run.mjs branch-protection.spec.mjs` | Asserts the new wording in the portal |
 | `node scripts/test/doctor-protection-check.mjs` | Doctor reads the same report |
+| `node scripts/test/repository-agent-identity-check.mjs` and `node scripts/test/github-identity-status-check.mjs` | The bot check reads the same report through the same fake `gh` |
 | `npm run check:prose` | The docs change |
 | `bash scripts/doctor.sh --quiet` | The repo's health check. Run it from the worktree: the installed `roborepo` may point at another checkout |
 
@@ -220,7 +230,7 @@ requests.
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/reference/roborepo-cli.md#branch-protection` | In the paragraph starting "The required CI checks are", say that a workflow file counts only when it names `pull_request`. In the table, change "The default branch has workflows, but no such run" and "The default branch has no workflow files" to speak of workflows that count |
+| `docs/user/reference/roborepo-cli.md#branch-protection` | In the paragraph starting "The required CI checks are", say that a workflow file counts only when it names `pull_request`, and that a check from CI that runs only on `push` or `pull_request_target` belongs in a hand-made ruleset, because `roborepo protect` drops it from `roborepo-main-merge`. In the table, change "The default branch has workflows, but no such run" and "The default branch has no workflow files" to speak of workflows that count |
 | `docs/internal/testing.md` (branch protection checks) | Correct "a workflow counts only while its file is on the default branch" and "with no workflow files" to the new rule. Add the fake's `workflowTexts` state and `workflow-text-error` failure |
 | `docs/internal/cli-internals.md` (GitHub provider row) | Mention the workflow text read in `client.mjs` |
 
@@ -231,9 +241,11 @@ requests.
   workflow still counts, so its old checks stay, as they do today. Removing the leftover mention
   fixes it.
 - **CI that runs only on `push` or `pull_request_target`.** Both can report checks on a pull request.
-  If such a workflow's names were required from an earlier time when it used `pull_request`,
-  `protect` now drops them. This matches how names are read today: only `pull_request` runs supply
-  them. Someone who wants that gate adds it in a hand-made ruleset, which `protect` never edits.
+  If `roborepo-main-merge` requires such a workflow's names, because it once used `pull_request` or
+  because someone added them to that ruleset by hand, `protect` keeps them today and will now drop
+  them. The status reads `drifted` first, so the change shows before anyone applies it. This matches
+  how names are read today: only `pull_request` runs supply them. Someone who wants that gate adds it
+  in a hand-made ruleset, which `protect` never edits.
 - **More requests in doctor.** Doctor allows 8 seconds for each GitHub call, not for the whole read,
   so a repo with many workflow files makes it slower. The reads are small, and
   `doctor-protection-check.mjs` does not measure this.
