@@ -197,6 +197,7 @@ gains a short section:
 | Habit | Why |
 | --- | --- |
 | Choose the model when a session starts; open a new session to use another | A switch makes the new model reread the whole conversation at full price |
+| Run `/compact` before a long break from a session you will continue | It replaces the conversation with a short summary, cheaply while the cache is live, so the first message back rereads far less. Some detail is lost |
 | Return to a Claude Code session within an hour, or start fresh for a new task | Each request restarts the cache's timer; after an idle hour the next message pays for the whole context again |
 
 The one-hour lifetime applies to a Claude subscription within its plan usage. It is five minutes on
@@ -323,3 +324,4 @@ None block this plan.
   Claude Code now keeps its cache when a server connects or disconnects.
 - 2026-12-15 (promotion): Replaced `context-cost-check.mjs` with `docs-reference-check.mjs` in the
   final checks. The first runs only on made-up fixtures, so it cannot see this package.
+- 2026-12-16: Added the habit of running `/compact` before a long break. Chosen by the user.
