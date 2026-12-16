@@ -1,6 +1,6 @@
 ---
 id: x6hkisto
-next_action: One small fix landed after the review; rerun /plan-review to confirm its checks and approve the work.
+next_action: The latest main was merged in after the review; rerun /plan-review once the pull request's checks pass, to approve the work.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "96r9wbj0", "cl5aiypu"]
@@ -355,8 +355,13 @@ pull request only through it.
 - `/plan-review` Validator pass 3 at 7d4d4334 was clean (fresh-context subagent), covering the fix for a
   repeated `--current-title`; plan-suite-report-check, plan-session-title-check, plan-suite-check,
   and the prose checks passed locally with it.
+- CI: green at 7d4d4334a90d54d435b06c2ec4550f13dc9267d2 (check macos-latest, check ubuntu-latest,
+  windows-installer).
+- Base sync: main at 91609259 merged cleanly into the branch as
+  ee362bfba4e3ed6b30a2470849d065781fda8bef; the plan's tests and the delivery, forge, harness
+  manifest, and prose checks passed there.
 
 ### Result
 - Status: pending
-- Reviewed implementation commit: 7d4d4334a90d54d435b06c2ec4550f13dc9267d2
-- Base commit: aa27cdf4ef509509b0bbf35363b95355239feb08
+- Reviewed implementation commit: ee362bfba4e3ed6b30a2470849d065781fda8bef
+- Base commit: 91609259b810b6d03ac23d5acd3923aa0930af73
