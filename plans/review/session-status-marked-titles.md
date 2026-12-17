@@ -1,6 +1,6 @@
 ---
 id: x6hkisto
-next_action: The review is complete and waits for your approval; rerun /plan-review to approve it, then merge the pull request.
+next_action: Approved; merge pull request #168 on GitHub, then run /plan-close on this plan.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "96r9wbj0", "cl5aiypu"]
@@ -364,6 +364,7 @@ pull request only through it.
   docs/internal/cli-internals.md, the one file both sides changed.
 - CI: green at ee362bfba4e3ed6b30a2470849d065781fda8bef (check macos-latest, check ubuntu-latest,
   windows-installer).
+- Approval answer, given by the user in the review session on 2026-12-17: "Approve ee362bfb".
 
 ### Result
 - Status: complete
