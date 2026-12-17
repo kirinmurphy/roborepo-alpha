@@ -1,6 +1,6 @@
 ---
 id: x6hkisto
-next_action: Merged to main and every check is settled; run /plan-close on this plan once CI on the merged commit is green.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "96r9wbj0", "cl5aiypu"]
