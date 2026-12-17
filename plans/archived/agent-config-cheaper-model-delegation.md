@@ -1,6 +1,6 @@
 ---
 id: ot4sh2qp
-next_action: Run /plan-execute on this plan; it adds the optional package, then runs 27 short headless Claude sessions on your Claude account to check that the rule changes which model does the work.
+next_action:
 blocked_by: []
 depends_on: []
 related: [jpts45qf, 0jped168]
@@ -325,3 +325,7 @@ None block this plan.
 - 2026-12-15 (promotion): Replaced `context-cost-check.mjs` with `docs-reference-check.mjs` in the
   final checks. The first runs only on made-up fixtures, so it cannot see this package.
 - 2026-12-16: Added the habit of running `/compact` before a long break. Chosen by the user.
+
+## Archived
+
+2026-12-17: Abandoned before any implementation. The user decided not to pursue model delegation at all. Work on prompt cache management continues separately, without handing work to cheaper models.
