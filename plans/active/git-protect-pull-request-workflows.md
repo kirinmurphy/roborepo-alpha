@@ -284,6 +284,6 @@ None known.
 
 ### Verification
 
-- Validation: clean on pass 2 at 8cc4377b (fresh-context subagent)
+- Validation: clean on pass 2 at 8cc4377b, and again on pass 3 at 40ec3e68 after later changes (fresh-context subagents)
 - The plan's Validation commands all pass, both with a dummy `gh` token exported and with none.
 - Live read of this repo, after the switch to reading files by hash: `protected`, `checksSource: pull-requests`
