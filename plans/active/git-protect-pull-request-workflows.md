@@ -1,6 +1,6 @@
 ---
 id: lpe7b2m7
-next_action: Start this plan with /plan-execute; it makes roborepo protect ignore workflows that do not use the pull_request event, so a removed CI's checks stop blocking merges.
+next_action: The workflow check is built and its tests pass; run /plan-execute on this plan to finish validating it and hand its pull request to review.
 blocked_by: []
 depends_on: []
 related: [dgs0q94w]
@@ -176,20 +176,20 @@ identical:
 
 ## Implementation plan
 
-- [ ] Add `workflowText` to `githubClient` in `client.mjs`.
-- [ ] Add `namesPullRequestEvent` to `protection.mjs` and filter the listed files with it in
+- [x] Add `workflowText` to `githubClient` in `client.mjs`.
+- [x] Add `namesPullRequestEvent` to `protection.mjs` and filter the listed files with it in
       `readChecks`.
-- [ ] Update the comments on `readChecks`, `chooseRequiredChecks`, and `pullRequestCheckJobs` to say
+- [x] Update the comments on `readChecks`, `chooseRequiredChecks`, and `pullRequestCheckJobs` to say
       that a workflow file counts only when it names `pull_request`.
-- [ ] Change the two report lines in `requiredChecksLine` and `requiredChecksText`.
-- [ ] Extend `scripts/test/lib/fake-gh.mjs`: serve `contents/.github/workflows/<file>` from a new
+- [x] Change the two report lines in `requiredChecksLine` and `requiredChecksText`.
+- [x] Extend `scripts/test/lib/fake-gh.mjs`: serve `contents/.github/workflows/<file>` from a new
       optional `workflowTexts` state, decoding the requested path. The state maps a path to its text
       (default `on: pull_request`); `null` answers 404 and an empty string answers with empty
       `content`. Add a `workflow-text-error` failure that answers 502. Document both in its header
       comment.
-- [ ] Add the tests under Validation, and update the existing assertions on the old wording in
+- [x] Add the tests under Validation, and update the existing assertions on the old wording in
       `protect-check.mjs` and `branch-protection.spec.mjs`.
-- [ ] Update the docs under Documentation impact.
+- [x] Update the docs under Documentation impact.
 
 ## Validation
 
@@ -253,3 +253,13 @@ requests.
 ## Open questions
 
 None.
+
+## Decision Log
+
+- **Split lines on a lone carriage return too.** Alternatives: split on `\n` only. The YAML spec
+  treats a lone carriage return as a line break, so splitting on `\n` alone could read a whole file
+  as one comment line and drop live checks. Splitting on both errs toward keeping them.
+
+## Not tested
+
+None known.
