@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: ["j5rvawzh", "nl40n9vr", "u8211thb", "k8mngttv", "f0j4j8y2", "nt33p9jn", "57sy12d1", "rtkmc8kf"]
 reviewed_commit: aa27cdf4ef509509b0bbf35363b95355239feb08
-worktree:
+worktree: telemetry-audit-skill
 case_study: write
 ---
 
