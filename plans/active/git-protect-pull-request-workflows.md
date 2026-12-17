@@ -1,6 +1,6 @@
 ---
 id: lpe7b2m7
-next_action: Built and validated; once CI passes on the pull request, rerun /plan-execute on this plan to handle review comments and move it to review.
+next_action: Implementation is done, validated, and CI is green; review it with /plan-review on this plan.
 blocked_by: []
 depends_on: []
 related: [dgs0q94w]
