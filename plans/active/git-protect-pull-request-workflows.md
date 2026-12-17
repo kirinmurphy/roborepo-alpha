@@ -263,3 +263,9 @@ None.
 ## Not tested
 
 None known.
+
+## Review
+
+### Findings
+
+- [x] Three comments said dropped checks could never report again, untrue for CI that runs only on `push` or `pull_request_target` — fixed (8cc4377b)
