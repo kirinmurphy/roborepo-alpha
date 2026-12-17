@@ -269,3 +269,9 @@ None known.
 ### Findings
 
 - [x] Three comments said dropped checks could never report again, untrue for CI that runs only on `push` or `pull_request_target` — fixed (8cc4377b)
+
+### Verification
+
+- Validation: clean on pass 2 at 8cc4377b (fresh-context subagent)
+- The plan's Validation commands all pass. `doctor-protection-check.mjs` and the portal spec need the shell's `GH_TOKEN`, `GITHUB_TOKEN`, and `GH_CONFIG_DIR` unset: the fake `gh` honors them. Unmodified main gives the same `doctor-protection-check.mjs` failure with them set.
+- Live read of this repo at 1e72716d: `protected`, `checksSource: pull-requests`
