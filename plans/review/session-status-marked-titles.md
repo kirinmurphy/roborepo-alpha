@@ -268,9 +268,26 @@ pull request only through it.
       given it with a `/plan-close` prompt, printed nothing. — Confirmed by the user 2026-12-17: no
       prompt when the title gained ⛔, and the hand-written title stayed unchanged with no prompt.
 
+## Completion summary
+
+Completed 2026-12-17. In the Claude desktop app, a plan command's report now puts its outcome mark on
+the session title, followed by 🐇 when CodeRabbit reviewed, or accepted a review request at, the pull
+request's head commit. Titles the user wrote are left alone. Landed through
+kirinmurphy/roborepo-alpha#168.
+
 ## Verification
 
 - Absorbing commit: bc83a225c5fcd4a102a814ce6a4ca337cd36eda8
+- Approved commit: ee362bfba4e3ed6b30a2470849d065781fda8bef, approval fresh at close; the absorbing
+  commit has the same tree.
+- CI: green at bc83a225c5fcd4a102a814ce6a4ca337cd36eda8 (check macos-latest, check ubuntu-latest,
+  windows-installer).
+- Passed locally at bc83a225: plan-session-title-check, plan-suite-report-check,
+  harness-manifest-check, coderabbit-reviewer-check, delivery-operations-check, and
+  forge-provider-contract-check.
+- Docs checked against the landed code: the four under Documentation impact, and
+  docs/internal/cli-internals.md. No drift found.
+- The landed change was reviewed against the requirements, with no blocking or actionable findings.
 
 ## Documentation impact
 
