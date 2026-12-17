@@ -1,6 +1,6 @@
 ---
 id: x6hkisto
-next_action: Approved; merge pull request #168 on GitHub, then run /plan-close on this plan.
+next_action: Merged to main; confirm in the Claude desktop app that title marking shows no approval prompt and leaves a hand-written title alone, then rerun /plan-close on this plan.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "96r9wbj0", "cl5aiypu"]
@@ -262,6 +262,10 @@ pull request only through it.
       untouched, no prompt in either. Needs the merge: the `roborepo` CLI runs from the primary
       checkout and the completion-report instructions install through `roborepo update` from the
       merged base. Only the user can see whether the app shows an approval prompt.
+
+## Verification
+
+- Absorbing commit: bc83a225c5fcd4a102a814ce6a4ca337cd36eda8
 
 ## Documentation impact
 
