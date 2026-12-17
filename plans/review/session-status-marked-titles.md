@@ -1,6 +1,6 @@
 ---
 id: x6hkisto
-next_action: Merged to main; confirm that a Claude desktop session renamed by hand keeps its title, with no approval prompt, after /plan-close runs in it, then finish /plan-close on this plan.
+next_action: Merged to main and every check is settled; run /plan-close on this plan once CI on the merged commit is green.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "96r9wbj0", "cl5aiypu"]
@@ -256,15 +256,17 @@ pull request only through it.
 
 ## Post-merge checks
 
-- [ ] In the Claude desktop app, run `/plan-write` on a scratch plan, then confirm the session title
+- [x] In the Claude desktop app, run `/plan-write` on a scratch plan, then confirm the session title
       gains ✅ with no approval prompt; rename a second session by hand, run a plan command in it,
       and confirm its title is unchanged and no prompt appears. Expected: marked title, user title
       untouched, no prompt in either. Needs the merge: the `roborepo` CLI runs from the primary
       checkout and the completion-report instructions install through `roborepo update` from the
       merged base. Only the user can see whether the app shows an approval prompt.
-      First half passed 2026-12-17 at bc83a225: `/plan-close` set ⛔ on its own stage title in the
-      desktop app, in place of the scratch `/plan-write` run, and the user reported no prompt. Still
-      open: a title renamed by hand stays unchanged, with no prompt, after a plan command.
+      Run in one `/plan-close` session at bc83a225, in place of a scratch `/plan-write` and a second
+      session. The session gained ⛔ on its stage title. The user then renamed it by hand to "this is a
+      rename"; `roborepo plans report` returned a null `sessionTitle` for that title, and the title hook,
+      given it with a `/plan-close` prompt, printed nothing. — Confirmed by the user 2026-12-17: no
+      prompt when the title gained ⛔, and the hand-written title stayed unchanged with no prompt.
 
 ## Verification
 
