@@ -75,6 +75,13 @@ export function createFakeGh(root) {
   return fake;
 }
 
+// `env` without the caller's own gh sign-in. Agent shells export one, and the fake honors it ahead of
+// the fixture's account, as gh does.
+export function withoutGhSignIn(env) {
+  const { GH_CONFIG_DIR, GH_TOKEN, GITHUB_TOKEN, ...rest } = env;
+  return rest;
+}
+
 // The state and log helpers for a fake created elsewhere, located by the `env` it was given. A
 // browser spec uses this to drive the fake its portal server was started with.
 export function fakeGhControls(env) {
