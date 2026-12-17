@@ -110,7 +110,10 @@ export const githubPullRequests = {
   markReady: (cwd, repo, number) => runGh(cwd, ["pr", "ready", String(number), "--repo", repo]),
   rerunFailedChecks: (cwd, repo, id) => runGh(cwd, ["run", "rerun", id, "--repo", repo, "--failed"]),
   async readConversation(cwd, repo, number) {
-    const view = await json(cwd, ["pr", "view", String(number), "--repo", repo, "--json", "comments,commits,createdAt"]);
+    // The projection drops review bodies, which nothing reads and which could take a much-reviewed
+    // pull request past runGh's output limit.
+    const view = await json(cwd, ["pr", "view", String(number), "--repo", repo, "--json", "comments,commits,createdAt,reviews",
+      "--jq", "{comments, commits, createdAt, reviews: [.reviews[]? | {author, commit, submittedAt}]}"]);
     return {
       createdAt: view.createdAt,
       commits: (view.commits || []).map((commit) => ({ oid: commit.oid, committedAt: commit.committedDate })),
@@ -120,6 +123,11 @@ export const githubPullRequests = {
         body: comment.body ?? "",
         createdAt: comment.createdAt,
         viewerDidAuthor: comment.viewerDidAuthor === true,
+      })),
+      reviews: (view.reviews || []).map((review) => ({
+        author: review.author?.login ?? null,
+        commit: review.commit?.oid ?? null,
+        submittedAt: review.submittedAt ?? null,
       })),
     };
   },

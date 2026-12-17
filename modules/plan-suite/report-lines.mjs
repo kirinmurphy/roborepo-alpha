@@ -8,8 +8,8 @@ import { planLanding } from "./landing-gate.mjs";
 import { approvalFreshness } from "./review-gates.mjs";
 import { providerForRepositoryId } from "../forge/registry.mjs";
 import { RESERVED_PLANS_BRANCH } from "../repositories/worktree-inventory.mjs";
-
-const MARKS = { done: "✅", waiting: "🟡", failed: "⛔" };
+import { reviewBadges as readReviewBadges } from "../delivery/review-requests.mjs";
+import { STATUS_MARKS, hasStagePrefix, markedSessionTitle } from "./session-title.mjs";
 
 // Each plan command's goal and the words for reaching it or not. `stays` adds the folder the plan
 // is actually in to the failure wording.
@@ -32,11 +32,17 @@ export const REPORT_NEXT = ["plan-archive"];
 // `primary` is the code repository's main checkout, `record` the plan's snapshot record, and
 // `snapshot` the repository snapshot it came from (for the plans that depend on it).
 // `repositoryName` is the name the Plans page shows for the repo, so prompts match its copies.
-export async function reportLines({ primary, snapshot, record, repositoryName, command, outcome = "done", base = "main", next = null }) {
+// `session`, given only when the caller named a harness, asks for the session's marked title too:
+// `{ renames, currentTitle }`, where `renames` says the harness lets the agent rename its session.
+// `reviewBadges` reads a checkout's reviewer badges; tests pass their own.
+export async function reportLines({
+  primary, snapshot, record, repositoryName, command, outcome = "done", base = "main", next = null,
+  session = null, reviewBadges = readReviewBadges,
+}) {
   const { plan } = record;
   const needsApproval = command === "plan-review" || plan.lifecycle === "review";
   const approval = needsApproval ? approvalFreshness({ primary, record, base }) : null;
-  const statusLine = statusFor({ plan, command, outcome, approval });
+  const status = statusFor({ plan, command, outcome, approval });
   const { steps: nextSteps, waiting } = next
     ? { steps: requestedSteps(record, next, repositoryName), waiting: [] }
     : await nextStepsFor({ primary, snapshot, record, approval, base, repositoryName, command, outcome });
@@ -49,11 +55,23 @@ export async function reportLines({ primary, snapshot, record, repositoryName, c
   // The reserved plans worktree never implements a plan, so a plan naming it has no branch to show.
   const worktree = linkedWorktreeNamed(primary, plan.worktree);
   if (worktree?.branch && !worktree.reserved) recordLines.push(`Branch: ${worktree.branch}`);
-  return {
-    statusLine,
+  const result = {
+    statusLine: status.text,
     nextSteps: nextSteps.map(({ label, prompt }) => ({ label, prompt })),
     record: [...recordLines, ...waiting],
   };
+  if (session) result.sessionTitle = await sessionTitleFor({ session, mark: status.mark, worktree, reviewBadges });
+  return result;
+}
+
+// The session title carrying this report's mark, then the badges of reviewers active on the plan's
+// open pull request; null when the harness cannot rename the session or the current title is not a
+// stage title (one the user wrote, or none). Badges are read from the plan's worktree, never from
+// the directory the report runs in, which is usually the primary checkout.
+async function sessionTitleFor({ session, mark, worktree, reviewBadges }) {
+  if (!session.renames || !hasStagePrefix(session.currentTitle)) return null;
+  const badges = worktree && !worktree.reserved ? await reviewBadges(worktree.path) : [];
+  return markedSessionTitle(session.currentTitle, mark, badges);
 }
 
 function statusFor({ plan, command, outcome, approval }) {
@@ -61,7 +79,10 @@ function statusFor({ plan, command, outcome, approval }) {
   const name = `"${plan.title}"${plan.id ? ` (${plan.id})` : ""}`;
   // The status line stops at the plan's name; the folder goes on its own line under it, where the
   // report adds the needs-you count. The blank line keeps them apart when rendered as Markdown.
-  const line = (mark, words, folder) => `**${MARKS[mark]} ${words}: ${name}**${folder ? `\n\nStays in ${folder}` : ""}`;
+  const line = (mark, words, folder) => ({
+    mark: STATUS_MARKS[mark],
+    text: `**${STATUS_MARKS[mark]} ${words}: ${name}**${folder ? `\n\nStays in ${folder}` : ""}`,
+  });
   const failed = () => line("failed", spec.failed, spec.stays ? folderName(plan.lifecycle) : null);
   // --outcome not-done can only lower a status: every case below that is not already a failure
   // becomes the command's failure wording.

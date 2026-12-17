@@ -170,14 +170,18 @@ and the error mapping live in one place per provider.
 `modules/delivery/operations.mjs` finds the remote's provider with `repository.parseRemote` and
 calls its `pull-requests` methods. Two of those methods exist for review requests:
 `readConversation` returns a pull request's opened time, its commits with their commit times, and
-its conversation comments (author, body, time, and whether the calling identity wrote it), and
+its conversation comments (author, body, time, and whether the calling identity wrote it), its
+submitted reviews (author, the commit each was submitted on, and time), and
 `comment` posts a conversation comment. `modules/delivery/review-requests.mjs`
 (`roborepo delivery request-review`) calls both and hands the comments to each reviewer provider
 under `modules/delivery/reviewers/` (CodeRabbit today). A reviewer provider is pure: `assess(comments, headCommittedAt, now)` says
 whether its reviewer is installed and has been asked since the head commit, returning `retry` when
 that request was rate-limited, refused, or unanswered for 60 seconds, so the command asks again;
 `classifyReply` reads its answer,
-and `requestText` is the fixed comment posted. Adding a reviewer adds one module to the `PROVIDERS`
+and `requestText` is the fixed comment posted. A provider with a `badge` also has
+`reviewActive(conversation, { head, headCommittedAt })`, true when its review is running or ran on
+the head commit (`headCommittedAt` is null when the host's commit list omits the head); the read-only `reviewBadges` collects those badges for `roborepo plans report`'s
+session title. Adding a reviewer adds one module to the `PROVIDERS`
 list; adding a Git host gives it the two forge methods.
 
 `branchStatuses` serves the portal's Home rows: one query per repo returns each worktree branch's pull

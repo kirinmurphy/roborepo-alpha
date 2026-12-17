@@ -192,6 +192,21 @@ assertThrows(
   assert(!getHarnessProvider("codex").manifest.capabilities.includes("session-title"), "codex does not declare session-title");
 }
 
+// session-title-rename: only Claude's desktop app gives the agent a tool that renames its own
+// session, so only the Claude provider declares it. It needs no adapter method of its own, but it
+// requires the sessionTitle group: a harness that cannot set any title cannot declare it.
+{
+  const { getHarnessProvider } = await import("../harnesses/registry.mjs");
+  assert(getHarnessProvider("claude").manifest.capabilities.includes("session-title-rename"), "Claude declares session-title-rename");
+  for (const id of ["codex", "opencode"]) {
+    assert(!getHarnessProvider(id).manifest.capabilities.includes("session-title-rename"), `${id} does not declare session-title-rename`);
+  }
+  const rename = CAPABILITY_REQUIRED_METHODS["session-title-rename"];
+  assert(rename?.group === "sessionTitle" && rename.methods.length === 0, "session-title-rename requires the sessionTitle group and no methods");
+  assertThrows(() => validateCapabilityAdapters(["session-title-rename"], {}), "requires adapters.sessionTitle",
+    "session-title-rename without a sessionTitle adapter group");
+}
+
 // paired-skill-gate: both harnesses declare it with complete adapters. Their behavior against
 // fixture hook input and transcripts is checked in plans-skill-gate-check.mjs.
 {

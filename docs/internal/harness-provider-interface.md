@@ -156,6 +156,7 @@ Each capability maps to a required adapter group and method set, defined in
 | `session-launch` | `session` | `launch` |
 | `session-resume` | `session` | `resume` |
 | `session-title` | `sessionTitle` | `readHookInput(text)` returns `{ prompt, title }` from a prompt hook's input (`title` null when the session has no custom title); `hookOutput({ title })` returns the text a hook prints to set that title |
+| `session-title-rename` | `sessionTitle` | No methods: the agent renames its own session with its own tool, from the `sessionTitle` that `roborepo plans report --harness <id>` returns. Requiring the `sessionTitle` group keeps a harness that cannot set any title from declaring it. A per-provider upper bound: Claude declares it for the desktop app, though Claude Code in a terminal has no rename tool, and the agent's own tool list is the last gate |
 | `paired-skill-gate` | `pairedSkillGate` | `readHookInput(text)` returns `{ command, ... }` from a pre-tool hook's input (`command` empty for a tool that runs no shell command); `loadedSkills(hookInput)` returns the skills the session has loaded, read from its transcript; `denyOutput({ reason })` returns the text a hook prints to refuse the tool call. Both read methods throw on input they cannot read, and the caller fails open. The platform side, `roborepo plans skill-gate` in `scripts/cli/plans-skill-gate.mjs` and `modules/plan-suite/skill-gate.mjs`, decides which commands are held and which skills are required |
 
 ### Optional groups: project inventory, agent shell, and safeguards

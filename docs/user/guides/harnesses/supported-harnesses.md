@@ -58,6 +58,7 @@ missing or broken.
 | `telemetry-transcripts` | Reading past session transcripts | ✅ | ✅ | ✅ |
 | `session-launch` | Reserved for starting a session from RoboRepo; adapter pending | ⚠️ | ⚠️ | — |
 | `session-title` | A prompt hook that titles the session after its plan stage (plan-suite) | ✅ | — | ✅ |
+| `session-title-rename` | The agent renames its own session to put a plan report's outcome mark on its title (plan-suite; Claude desktop app only) | ✅ | — | — |
 | `paired-skill-gate` | A shell hook that holds a plan-store write until the plan command's always-required skills are loaded (plan-suite) | ✅ | ✅ | — |
 
 Only Codex reports rate-limit windows. OpenCode keeps no Claude-style transcript of loaded skills,

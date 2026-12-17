@@ -19,6 +19,7 @@ import { repairPlansMissingFrontmatter } from "../../modules/plan-suite/repair.m
 import { plansSessionTitleCommand } from "./plans-session-title.mjs";
 import { plansSkillGateCommand } from "./plans-skill-gate.mjs";
 import { identifyRepositoryRoot } from "./repository-source-refresh.mjs";
+import { getHarnessProvider, hasHarnessProvider } from "../harnesses/registry.mjs";
 
 const PLANS_USAGE = [
   "usage: roborepo plans init [--worktree-root <path>] [--repo-name <name>] [--json]",
@@ -31,7 +32,7 @@ const PLANS_USAGE = [
   "       roborepo plans start <plan> --worktree <name> [--base <branch>] [--json]",
   "       roborepo plans archive <plan> --reason <text> [--base <branch>] [--json]",
   "       roborepo plans preflight|approval|landed <plan> [--base <branch>] [--json]",
-  "       roborepo plans report <plan> --command <plan-command> [--outcome done|not-done] [--next plan-archive] [--base <branch>] [--json]",
+  "       roborepo plans report <plan> --command <plan-command> [--outcome done|not-done] [--next plan-archive] [--base <branch>] [--harness <id> [--current-title <title>]] [--json]",
   "       roborepo plans sync-base [--continue] [--base <branch>] [--json]",
   "       roborepo plans stop-servers <plan> [--dry-run] [--json]",
   "       roborepo plans session-title --harness <id>   (hook: reads the hook input on stdin)",
@@ -66,9 +67,11 @@ export function plansCommand(args) {
 }
 
 // Splits `--flag value` options from positionals. Flags in `valued` consume the next argument.
+// `inline` names the valued flags whose value, the last one given, came as `--flag=value`.
 function parseArgs(args, valued = []) {
   const flags = {};
   const positional = [];
+  const inlineFlags = new Set();
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (!arg.startsWith("--")) {
@@ -76,10 +79,13 @@ function parseArgs(args, valued = []) {
       continue;
     }
     const [name, inline] = arg.slice(2).split(/=(.*)/s);
-    if (valued.includes(name)) flags[name] = inline ?? args[(i += 1)];
-    else flags[name] = true;
+    if (valued.includes(name)) {
+      flags[name] = inline ?? args[(i += 1)];
+      if (inline === undefined) inlineFlags.delete(name);
+      else inlineFlags.add(name);
+    } else flags[name] = true;
   }
-  return { flags, positional };
+  return { flags, positional, inline: inlineFlags };
 }
 
 function failDomain(err, json) {
@@ -244,15 +250,25 @@ function plansApprovalCommand(args) {
 // Exit status: 0 whenever the plan resolves, because the status line is information rather than a
 // gate; 1 with only the reason when it does not; 2 on a usage error. Read-only.
 async function plansReportCommand(args) {
-  const { flags, positional } = parseArgs(args, ["command", "outcome", "base", "next"]);
-  // An option given without a value, or followed by another option, is a usage error, never its default.
-  const missingValue = ["command", "outcome", "base", "next"].some((name) => name in flags && (!flags[name] || flags[name].startsWith("--")));
+  const { flags, positional, inline } = parseArgs(args, ["command", "outcome", "base", "next", "harness", "current-title"]);
+  // An option given without a value, or followed by another option, is a usage error, never its
+  // default. A current title may be empty: a session with no title has none to pass. One given as
+  // `--current-title=<title>` may also start with "--", since it cannot be a following option.
+  const missingValue = ["command", "outcome", "base", "next", "harness"].some((name) => name in flags && (!flags[name] || flags[name].startsWith("--")))
+    || ("current-title" in flags && (typeof flags["current-title"] !== "string" || (!inline.has("current-title") && flags["current-title"].startsWith("--"))));
   const outcome = flags.outcome ?? "done";
   const next = flags.next ?? null;
-  if (missingValue || !positional[0] || !REPORT_COMMANDS.includes(flags.command) || !REPORT_OUTCOMES.includes(outcome) || (next !== null && !REPORT_NEXT.includes(next))) {
+  const harness = flags.harness ?? null;
+  // A current title means nothing without the harness that would rename the session.
+  const badHarness = harness !== null ? !hasHarnessProvider(harness) : "current-title" in flags;
+  if (missingValue || badHarness || !positional[0] || !REPORT_COMMANDS.includes(flags.command) || !REPORT_OUTCOMES.includes(outcome) || (next !== null && !REPORT_NEXT.includes(next))) {
     console.error(PLANS_USAGE);
     process.exit(2);
   }
+  const session = harness === null ? null : {
+    renames: getHarnessProvider(harness).manifest.capabilities.includes("session-title-rename"),
+    currentTitle: flags["current-title"] ?? null,
+  };
   // A path stops naming the plan once it moves, so a retry reselects it by its id.
   let selector = positional[0];
   const report = async () => {
@@ -262,7 +278,7 @@ async function plansReportCommand(args) {
     selector = record.plan.id || selector;
     // The Plans page names a repo by its registry display name, so the report's prompts do too.
     const repositoryName = identifyRepositoryRoot(primary)?.displayName || snapshot.repository.name;
-    return await reportLines({ primary, snapshot, record, repositoryName, command: flags.command, outcome, next, base: flags.base || "main" });
+    return await reportLines({ primary, snapshot, record, repositoryName, command: flags.command, outcome, next, base: flags.base || "main", session });
   };
   let result;
   // Another session can move a plan while it is read: between the snapshot and a later read of its

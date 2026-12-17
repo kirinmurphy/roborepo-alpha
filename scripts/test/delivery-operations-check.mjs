@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { readBodyFile, scratchRoots as scratchBodyRoots } from "../cli/guarded-file.mjs";
-import { requestReviews } from "../../modules/delivery/review-requests.mjs";
+import { requestReviews, reviewBadges } from "../../modules/delivery/review-requests.mjs";
 
 // These fixtures use a local bare repository as their remote, which RoboRepo's own Git transfers
 // refuse outside a check.
@@ -131,7 +131,8 @@ try {
       }));
     };
     const requestComments = () => calls().filter((call) => call.args[0] === "pr" && call.args[1] === "comment");
-    const prView = ["pr", "view", "42", "--repo", "github.com/example/project", "--json", "comments,commits,createdAt"];
+    const prView = ["pr", "view", "42", "--repo", "github.com/example/project", "--json", "comments,commits,createdAt,reviews",
+      "--jq", "{comments, commits, createdAt, reviews: [.reviews[]? | {author, commit, submittedAt}]}"];
     conversation();
     let result = runDelivery(["request-review"]);
     assert.equal(passed(result), "CodeRabbit: review started\n");
@@ -193,6 +194,37 @@ try {
       conversation();
       assert.deepEqual(await requestReviews(checkout, { ...fast, providers: [testReviewer] }), ["TestBot: request not completed. Check the pull request"]);
       assert.deepEqual(requestComments().map((call) => call.input), ["@testbot please"]);
+
+      // Title badges: read-only, and only for a review of the head commit, submitted or accepted.
+      conversation();
+      await requestReviews(checkout, fast);
+      fs.writeFileSync(gh.log, "");
+      assert.deepEqual(await reviewBadges(checkout), ["🐇"], "an accepted request at the head shows the badge");
+      assert.deepEqual(requestComments(), [], "reading badges posts nothing");
+      conversation({ reply: "rate-limited" });
+      await requestReviews(checkout, fast);
+      assert.deepEqual(await reviewBadges(checkout), [], "a rate-limited request shows no badge");
+      conversation();
+      assert.deepEqual(await reviewBadges(checkout), [], "no request or review at the head shows no badge");
+      conversation({ reviews: [{ author: "coderabbitai", oid: initial }] });
+      assert.deepEqual(await reviewBadges(checkout), ["🐇"], "a review submitted on the head commit shows the badge with no request answered");
+      conversation({ reviews: [{ author: "coderabbitai", oid: initial }], commits: [] });
+      assert.deepEqual(await reviewBadges(checkout), ["🐇"], "a submitted review counts even when the commit list leaves the head out");
+      conversation({ reviews: [{ author: "coderabbitai", oid: latest }] });
+      assert.deepEqual(await reviewBadges(checkout), [], "a review on another commit shows no badge");
+      conversation({ comments: [] });
+      assert.deepEqual(await reviewBadges(checkout), [], "no reviewer installed shows no badge");
+      assert.deepEqual(await reviewBadges(checkout, { providers: [testReviewer] }), [], "a reviewer with no badge adds none");
+      conversation();
+      await requestReviews(checkout, fast);
+      process.env.FAKE_GH_PRS = JSON.stringify([{ ...pr, headRefOid: latest }]);
+      assert.deepEqual(await reviewBadges(checkout), [], "a pull request currentPullRequest refuses shows no badge, without failing");
+      process.env.FAKE_GH_PRS = JSON.stringify([]);
+      assert.deepEqual(await reviewBadges(checkout), [], "no open pull request shows no badge");
+      process.env.FAKE_GH_PRS = JSON.stringify([pr]);
+      conversation({ failView: true });
+      assert.deepEqual(await reviewBadges(checkout), [], "an unreachable host shows no badge");
+      console.log("✓ Review badges show only for a review of the head commit, and fail open.");
     } finally {
       for (const [key, value] of Object.entries(savedEnv)) {
         if (value === undefined) delete process.env[key];
@@ -464,7 +496,7 @@ if (args[0] === "pr" && args[1] === "view") {
   }
   writeState(state);
   process.stdout.write(JSON.stringify({
-    createdAt: state.createdAt, commits: state.commits,
+    createdAt: state.createdAt, commits: state.commits, reviews: (state.reviews || []).map(({ author, oid }) => ({ author: { login: author }, commit: { oid }, submittedAt: "2026-01-01T00:05:00Z" })),
     comments: state.comments.map(({ author, ...comment }) => ({ ...comment, author: { login: author } })),
   }));
 }
