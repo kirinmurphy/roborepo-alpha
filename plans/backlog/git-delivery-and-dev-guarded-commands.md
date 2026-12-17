@@ -1,9 +1,9 @@
 ---
 id: w4n8tq2d
-next_action: Run /plan-promote on this plan once Move Repeated Agent Steps into Commands (1byrqfpb) has merged, to re-measure with its prompt counter and confirm the command list.
+next_action: Run /plan-promote on this plan once Agents Watch and Fix Their Own Pull Requests on Any Harness (f0jwe76j) has merged, since that plan now builds the CI command; then re-measure prompts and confirm the command list.
 blocked_by: []
-depends_on: [1byrqfpb]
-related: [h7c3pz5k, qkbk9i19, kqgr1d65, f0jwe76j, developer-runtime-remote-branch-status]
+depends_on: [1byrqfpb, f0jwe76j]
+related: [h7c3pz5k, qkbk9i19, kqgr1d65, developer-runtime-remote-branch-status]
 reviewed_commit: b183dd3e8f3375e42eb8e6c26b56b8c488c76000
 worktree:
 ---
@@ -13,7 +13,7 @@ worktree:
 ## Summary
 
 Agents hand-write the same Git and `gh` procedures in almost every delivery session: reading and
-answering PR review threads, waiting for CI and reading its failures, opening a draft PR, moving
+answering PR review threads, opening a draft PR, moving
 their own edits into a worktree, building throwaway Git fixtures, and starting and stopping a
 portal. Each is a loose shell command that the push guard cannot read and no allow rule matches, so
 it prompts, is refused, or is rewritten by hand each time.
@@ -69,7 +69,7 @@ From the 2026-11-29 to 2026-12-07 research pass recorded in [[1byrqfpb]]:
 
 ## Goals
 
-- Review threads, CI status, draft PR creation, edit moves, Git fixtures, starting and stopping the
+- Review threads, draft PR creation, edit moves, Git fixtures, starting and stopping the
   installed portal, and sandbox-home runs each have one allow-listed `roborepo` command.
 - Each command refuses the unsafe inputs in its row below.
 - Deliver Finished Work and plan-execute's PR feedback steps call the commands instead of describing
@@ -86,9 +86,9 @@ From the 2026-11-29 to 2026-12-07 research pass recorded in [[1byrqfpb]]:
 | Plan | Lifecycle | How this plan sequences against it |
 | --- | --- | --- |
 | Move Repeated Agent Steps into Commands (1byrqfpb) | ready | Depends on it: its counter measures this plan, and its split of the `dev` ask lets `dev` helpers be allowed |
-| Plan-Store Commands for Lighter Plan Skills (h7c3pz5k) | backlog | Its `plans handoff` calls this plan's `delivery pr-open` and `delivery ci --wait` |
-| One Command Wraps Up Every Merged Pull Request (qkbk9i19) | completed | Landed; `delivery ci` reuses its `commitCheckRuns` |
-| GitHub Integration Part 02 (f0jwe76j) | backlog | Its Auto-fix skill reads checks and threads with raw `gh`; it should call `delivery ci` and `delivery review-threads` once this lands |
+| Plan-Store Commands for Lighter Plan Skills (h7c3pz5k) | backlog | Its `plans handoff` calls this plan's `delivery pr-open` and [[f0jwe76j]]'s `delivery ci --wait` |
+| One Command Wraps Up Every Merged Pull Request (qkbk9i19) | completed | Landed |
+| GitHub Integration Part 02 (f0jwe76j) | ready | Depends on it: it builds `delivery ci`, which this plan first listed. Its `pr-followup` skill reads threads with raw `gh api`; this plan switches it to `delivery review-threads` |
 | GitHub Integration Part 03 (developer-runtime-remote-branch-status) | backlog | Its PR and CI lookup is a forge read like `delivery ci`. Both belong in `modules/forge/providers/github/pull-requests.mjs` (that plan still names `modules/forge/github.mjs`, which no longer exists); whichever lands first adds the method |
 | A current server is running whenever a plan is ready to review (kqgr1d65) | backlog | Its `plans serve` can call the `web --detach` and `web stop` this plan allow-lists |
 
@@ -99,7 +99,6 @@ From the 2026-11-29 to 2026-12-07 research pass recorded in [[1byrqfpb]]:
 | `roborepo delivery review-threads list [--unresolved] [--json]` | Lists the current branch's PR review threads with ids, paths, lines, and bodies | No PR for the branch on the configured remote |
 | `roborepo delivery review-threads reply <comment-id> --body-file <file>` | Replies in the thread | A comment not on this PR; a body file outside a temp directory or the scratch folder (the rule `delivery pr-body` uses) |
 | `roborepo delivery review-threads resolve <thread-id>` | Resolves the thread | A thread not on this PR |
-| `roborepo delivery ci [--wait] [--timeout <s>] [--commit <sha>] [--json]` | Reports `{head, headMatches, state, failing[{check, runId, failsOnBase, logExcerpt}]}`; `--wait` polls until done or timeout | A commit not on the branch |
 | `roborepo delivery pr-open [--body-file <f>] [--title <t>]` | After a plain `git push`, confirms the remote head equals local, then opens a draft PR. Body updates stay with `delivery pr-body` | Remote head differs from local; a PR already open for the branch; base mismatch; a protected branch |
 | `roborepo delivery move-edits --to <worktree> -- <paths…>` | Stashes only the named paths, applies them in the target worktree, drops the stash only after a clean apply; a failed apply leaves the stash and reports its name | A named path with no changes; a target that is not a linked worktree of this repo; a target with uncommitted edits to a named path |
 | `roborepo dev git-fixture <name> [--bare-remote] [--default-branch X] [--branch Y] [--commits N]` | Creates a throwaway repo (and bare remote) under scratch and prints its path | Any path inside a real checkout |
@@ -116,14 +115,13 @@ already says.
 ## Implementation plan
 
 - [ ] `delivery review-threads list|reply|resolve` with forge methods and contract entries
-- [ ] `delivery ci`, built on `commitCheckRuns`
 - [ ] `delivery pr-open`
 - [ ] `delivery move-edits`; `09-deliver-finished-work.md` names it and `delivery pr-open` in place
       of the manual steps
 - [ ] `dev git-fixture` and `dev sandbox-home run`
 - [ ] Allow-list `roborepo web --detach` and `roborepo web stop`
 - [ ] Command definitions, allow entries, and sandbox exclusions for each; re-render permissions
-- [ ] Update plan-execute's PR feedback text to call `delivery review-threads` and `delivery ci`.
+- [ ] Update plan-execute's PR feedback text and the `pr-followup` skill to call `delivery review-threads`.
       `handoff.md` is left to [[h7c3pz5k]], which replaces it with `plans handoff`
 
 ## Validation
@@ -154,6 +152,8 @@ days.
 - 2026-12-07: No new `dev portal` command; the existing `roborepo web --detach` and `web stop`
   already record and stop by pid, so this plan only allow-lists them.
 - 2026-12-08: Split from 1byrqfpb so each plan is one pull request. Owner's choice.
+- 2026-12-17: `delivery ci` moved to [[f0jwe76j]], so sessions can act on a CI result without waiting for
+  this plan. Owner's decision.
 
 ## Documentation impact
 
