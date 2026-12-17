@@ -1,6 +1,6 @@
 ---
 id: x6hkisto
-next_action: Merged to main; confirm in the Claude desktop app that title marking shows no approval prompt and leaves a hand-written title alone, then rerun /plan-close on this plan.
+next_action: Merged to main; confirm that a Claude desktop session renamed by hand keeps its title, with no approval prompt, after /plan-close runs in it, then finish /plan-close on this plan.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "96r9wbj0", "cl5aiypu"]
@@ -262,6 +262,9 @@ pull request only through it.
       untouched, no prompt in either. Needs the merge: the `roborepo` CLI runs from the primary
       checkout and the completion-report instructions install through `roborepo update` from the
       merged base. Only the user can see whether the app shows an approval prompt.
+      First half passed 2026-12-17 at bc83a225: `/plan-close` set ⛔ on its own stage title in the
+      desktop app, in place of the scratch `/plan-write` run, and the user reported no prompt. Still
+      open: a title renamed by hand stays unchanged, with no prompt, after a plan command.
 
 ## Verification
 
