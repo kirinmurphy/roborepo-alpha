@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: [dgs0q94w]
 reviewed_commit: 91609259b810b6d03ac23d5acd3923aa0930af73
-worktree:
+worktree: git-protect-pull-request-workflows
 case_study: skip
 ---
 
