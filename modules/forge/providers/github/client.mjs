@@ -210,23 +210,24 @@ export const githubClient = {
   updateRuleset: (context, repo, id, body) => api(context, `${repoPath(repo)}/rulesets/${id}`, { method: "PUT", body }),
 
   // The workflow files GitHub runs from `ref`: the `.yml` and `.yaml` files directly in
-  // `.github/workflows/`, as repo paths. GitHub ignores files in subfolders, so they are left out.
-  // A 404 means the branch has no workflow folder, read as `[]`. This is the contents endpoint, not
-  // an Actions one, so it still answers when Actions is turned off.
+  // `.github/workflows/`, each as its repo `path` and the `sha` of its content. GitHub ignores
+  // files in subfolders, so they are left out. A 404 means the branch has no workflow folder, read
+  // as `[]`. This is the contents endpoint, not an Actions one, so it still answers when Actions is
+  // turned off.
   async workflowFiles(context, repo, ref) {
     const entries = await unlessNotFound(api(context, `${repoPath(repo)}/contents/.github/workflows?ref=${encodeURIComponent(ref)}`));
     // A 404 is null here. A file at that path, rather than a folder, answers with one object.
     if (!Array.isArray(entries)) return [];
-    return entries.filter((entry) => entry.type === "file" && /\.ya?ml$/i.test(entry.name)).map((entry) => entry.path).sort();
+    return entries.filter((entry) => entry.type === "file" && /\.ya?ml$/i.test(entry.name))
+      .map(({ path, sha }) => ({ path, sha })).sort((a, b) => (a.path < b.path ? -1 : 1));
   },
 
-  // The text of one file at `ref`, or null when there is none to read: GitHub answered 404 (deleted
-  // between reads) or sent no content (a file too large for this endpoint). Each path segment is
-  // encoded, because a raw `?` or `#` in a file name would end the path early and read another one.
-  async workflowText(context, repo, ref, path) {
-    const encodedPath = path.split("/").map(encodeURIComponent).join("/");
-    const file = await unlessNotFound(api(context, `${repoPath(repo)}/contents/${encodedPath}?ref=${encodeURIComponent(ref)}`));
-    return file?.content ? Buffer.from(file.content, "base64").toString("utf8") : null;
+  // The text of a file `workflowFiles` listed, by its `sha`, or null when GitHub answered 404 or sent
+  // no content. Reading by content hash rather than branch name keeps every file at the commit that
+  // was listed, even when the branch moves between reads.
+  async workflowText(context, repo, sha) {
+    const blob = await unlessNotFound(api(context, `${repoPath(repo)}/git/blobs/${sha}`));
+    return blob?.content ? Buffer.from(blob.content, "base64").toString("utf8") : null;
   },
 
   // The checks that report on pull requests, from the workflows that count: each active workflow

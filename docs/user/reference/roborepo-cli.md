@@ -516,10 +516,11 @@ ruleset turned off.
 The command writes only rulesets named `roborepo-*`. It never edits or deletes a ruleset you made by
 hand. Managed and hand-made rulesets stack, so adding the managed ones never loosens protection.
 The report lists each hand-made ruleset and marks it **covered** when the managed rulesets apply
-every one of its rules at least as strictly, on the same branches, with no wider bypass. A covered
-ruleset is safe to delete in GitHub; the command leaves that to you. GitHub shows bypass lists only
-to accounts that can manage rulesets, so for anyone else no ruleset is marked covered, and a
-hand-made rule counts toward the policy without its bypass list being compared.
+every one of its rules at least as strictly, on the same branches, with no wider bypass, and still
+will after the next `roborepo protect`. A covered ruleset is safe to delete in GitHub; the command
+leaves that to you. GitHub shows bypass lists only to accounts that can manage rulesets, so for
+anyone else no ruleset is marked covered, and a hand-made rule counts toward the policy without its
+bypass list being compared.
 
 Only the merge rules can be skipped. The plans and integrity rulesets have no opt-out.
 

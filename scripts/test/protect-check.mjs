@@ -405,11 +405,31 @@ try {
     assert.deepEqual(writes(), [], label);
   }
 
-  // The path is encoded: a raw `?` would end it early, and the 404 that answers would count.
-  const oddName = workflowFile("ci?1.yml");
-  start({ ...guarded, runs: [], workflowFiles: [oddName], workflowTexts: { [oddName]: onPush } });
-  assert.deepEqual(checksOf(run(["--check", "--json"]).json), dropped, "a file name that needs encoding is read");
-  assert.ok(gh.calls().some((call) => call.endpoint === "repos/example/project/contents/.github/workflows/ci%3F1.yml?ref=main"), "each file is read at the default branch");
+  // Each file is read by the content hash the one folder listing gave it, never by branch name: a
+  // merge between two reads could otherwise move the trigger from a file not yet read to one already
+  // read, and drop checks that were live throughout.
+  start({ ...guarded, runs: [], workflowFiles: [...ciFile, ...release.workflowFiles] });
+  run(["--check"]);
+  const fileReads = gh.calls().map((call) => call.endpoint).filter((endpoint) => /\/(contents|git)\//.test(endpoint));
+  assert.deepEqual(fileReads, [
+    "repos/example/project/contents/.github/workflows?ref=main",
+    ...[...ciFile, ...release.workflowFiles].map((file) => `repos/example/project/git/blobs/${Buffer.from(file).toString("hex")}`),
+  ], "one listing of the default branch, then each file by its hash");
+
+  // A hand-made ruleset is safe to delete only if the managed ones still cover it after the next
+  // `protect`. Here the managed merge ruleset requires the same checks now but is about to drop them.
+  const keepChecks = handMade(41, "keep-ci", MAIN, [statusChecks(CHECKS)], { bypass_actors: ADMIN_BYPASS });
+  const keepNote = () => {
+    const entry = run(["--check", "--json"]).json.handMade.find((ruleset) => ruleset.id === keepChecks.id);
+    return [entry.covered, entry.note];
+  };
+  const withKeepChecks = { ...guarded, rulesets: [...guarded.rulesets, keepChecks] };
+  start(withKeepChecks);
+  assert.deepEqual(keepNote(), [true, "covered by the managed rulesets; safe to delete"], "checks the managed ruleset keeps are covered");
+  start({ ...withKeepChecks, runs: [], ...release });
+  assert.deepEqual(keepNote(), [false, "still needed for: required_status_checks"], "before protect drops the checks");
+  assert.equal(run([]).status, 0);
+  assert.deepEqual(keepNote(), [false, "still needed for: required_status_checks"], "after protect dropped the checks");
 
   // Any other runs, workflow folder, or workflow file error must not be read as "no run" or "no workflows":
   // protect would drop the required checks.

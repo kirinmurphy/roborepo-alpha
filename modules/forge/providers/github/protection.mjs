@@ -149,9 +149,9 @@ async function readChecks(client, context, repo, defaultBranch) {
   const workflowFiles = await client.workflowFiles(context, repo, defaultBranch);
   const counted = [];
   // One request at a time, so a failed read leaves no other `gh` request running.
-  for (const file of workflowFiles) {
-    const text = await client.workflowText(context, repo, defaultBranch, file);
-    if (text === null || namesPullRequestEvent(text)) counted.push(file);
+  for (const { path, sha } of workflowFiles) {
+    const text = await client.workflowText(context, repo, sha);
+    if (text === null || namesPullRequestEvent(text)) counted.push(path);
   }
   return client.pullRequestCheckJobs(context, repo, counted);
 }
@@ -186,7 +186,8 @@ export function assessProtection(snapshot) {
     return bypassNoWider(supplier.bypass_actors, policy.bypass_actors);
   };
 
-  const policies = managedRulesets({ requiredChecks }).map((policy) => {
+  const managedPolicies = managedRulesets({ requiredChecks });
+  const policies = managedPolicies.map((policy) => {
     const ruleset = managed.get(policy.name);
     const base = {
       key: policy.key, name: policy.name, branch: policy.branch === "plans" ? PLANS_BRANCH : defaultBranch,
@@ -220,6 +221,10 @@ export function assessProtection(snapshot) {
     return describedPolicy({ ...base, status: "absent", missingRules, widerBypass, unreadBypass, drift: [] });
   });
 
+  // What the next `protect` would write over each drifted managed ruleset, by name.
+  const drifted = new Set(policies.filter((policy) => policy.status === "drifted").map((policy) => policy.name));
+  const pendingBodies = new Map(managedPolicies.filter((policy) => drifted.has(policy.name)).map((policy) => [policy.name, rulesetBody(policy, "active")]));
+
   const names = new Map(rulesets.map((ruleset) => [ruleset.id, ruleset.name]));
   const conflicts = plansRules.filter((rule) => !PLANS_SAFE_RULE_TYPES.has(rule.type)).map((rule) => {
     const ruleset = names.get(rule.ruleset_id) || rule.ruleset_source || "an unnamed ruleset";
@@ -241,7 +246,7 @@ export function assessProtection(snapshot) {
     bypassVerified: bypassVisible && !policies.some((policy) => policy.unreadBypass?.length),
     policies, conflicts,
     requiredChecks, checksSource, checksReason,
-    handMade: handMadeRulesets(rulesets, { defaultBranch, bypassVisible }),
+    handMade: handMadeRulesets(rulesets, { defaultBranch, bypassVisible, pendingBodies }),
   };
 }
 
@@ -289,18 +294,23 @@ function describedPolicy(policy) {
 // Each ruleset RoboRepo does not manage, and whether the active managed rulesets make it
 // redundant: exactly the same branches (includes and excludes on both sides), every one of its
 // rules applied at least as strictly, and no one able to bypass the managed rule who could not
-// bypass this one. Only then is deleting it safe. GitHub hides bypass lists from accounts that
-// cannot manage rulesets, and a hidden list proves nothing, so no ruleset is called covered then.
-function handMadeRulesets(rulesets, { defaultBranch, bypassVisible }) {
+// bypass this one. Only then is deleting it safe. A managed ruleset has to cover a rule both as it is
+// and as the next `protect` will leave it (`pendingBodies`), or following the advice and then running
+// `protect` would leave neither ruleset applying the rule. GitHub hides bypass lists from accounts
+// that cannot manage rulesets, and a hidden list proves nothing, so no ruleset is called covered then.
+function handMadeRulesets(rulesets, { defaultBranch, bypassVisible, pendingBodies }) {
   const activeManaged = rulesets.filter((ruleset) => isManaged(ruleset) && ruleset.enforcement === "active");
   return rulesets.filter((ruleset) => !isManaged(ruleset)).map((ruleset) => {
     const base = { id: ruleset.id, name: ruleset.name };
     if (ruleset.source_type !== "Repository") return { ...base, source: "organization", covered: false, note: "set by the organization" };
     if (ruleset.enforcement !== "active") return { ...base, source: "repository", covered: false, note: `not enforced (${ruleset.enforcement})` };
-    const peers = activeManaged.filter((peer) => sameTarget(ruleset, peer.conditions?.ref_name?.include, defaultBranch)
+    const covers = (peer, rule) => sameTarget(ruleset, peer.conditions?.ref_name?.include, defaultBranch)
       && sameTarget(peer, ruleset.conditions?.ref_name?.include, defaultBranch)
-      && (!bypassVisible || bypassNoWider(peer.bypass_actors, ruleset.bypass_actors)));
-    const uncovered = (ruleset.rules || []).filter((rule) => !peers.some((peer) => (peer.rules || []).some((managedRule) => ruleAtLeastAsStrict(managedRule, rule))));
+      && (!bypassVisible || bypassNoWider(peer.bypass_actors, ruleset.bypass_actors))
+      && (peer.rules || []).some((managedRule) => ruleAtLeastAsStrict(managedRule, rule));
+    const uncovered = (ruleset.rules || []).filter((rule) => !activeManaged.some((peer) => (
+      covers(peer, rule) && covers(pendingBodies.get(peer.name) || peer, rule)
+    )));
     if (uncovered.length > 0) {
       return { ...base, source: "repository", covered: false, note: `still needed for: ${[...new Set(uncovered.map((rule) => rule.type))].join(", ")}` };
     }
