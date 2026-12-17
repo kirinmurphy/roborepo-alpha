@@ -1,6 +1,6 @@
 ---
 id: x6hkisto
-next_action: The latest main was merged in after the review; rerun /plan-review once the pull request's checks pass, to approve the work.
+next_action: The review is complete and waits for your approval; rerun /plan-review to approve it, then merge the pull request.
 blocked_by: []
 depends_on: []
 related: ["gcfw77cq", "96r9wbj0", "cl5aiypu"]
@@ -360,8 +360,12 @@ pull request only through it.
 - Base sync: main at 91609259 merged cleanly into the branch as
   ee362bfba4e3ed6b30a2470849d065781fda8bef; the plan's tests and the delivery, forge, harness
   manifest, and prose checks passed there.
+- `/plan-review` Validator pass on the merge at ee362bfb was clean (fresh-context subagent), covering
+  docs/internal/cli-internals.md, the one file both sides changed.
+- CI: green at ee362bfba4e3ed6b30a2470849d065781fda8bef (check macos-latest, check ubuntu-latest,
+  windows-installer).
 
 ### Result
-- Status: pending
+- Status: complete
 - Reviewed implementation commit: ee362bfba4e3ed6b30a2470849d065781fda8bef
 - Base commit: 91609259b810b6d03ac23d5acd3923aa0930af73
