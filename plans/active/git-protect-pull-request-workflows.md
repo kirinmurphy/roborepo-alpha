@@ -1,6 +1,6 @@
 ---
 id: lpe7b2m7
-next_action: The workflow check is built and its tests pass; run /plan-execute on this plan to finish validating it and hand its pull request to review.
+next_action: Built and validated; once CI passes on the pull request, rerun /plan-execute on this plan to handle review comments and move it to review.
 blocked_by: []
 depends_on: []
 related: [dgs0q94w]
