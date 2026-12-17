@@ -1,6 +1,6 @@
 ---
 id: 06w0gvq2
-next_action: Run /plan-execute on this plan to replace the Tokens page with the /telemetry-audit skill; start by carrying the ranked action list over from the unmerged branch
+next_action: Finish updating the browser tests that still expect the Tokens page, then commit, push a draft pull request, and run the Validation Loop
 blocked_by: []
 depends_on: []
 related: ["j5rvawzh", "nl40n9vr", "u8211thb", "k8mngttv", "f0j4j8y2", "nt33p9jn", "57sy12d1", "rtkmc8kf"]
@@ -365,7 +365,14 @@ skills, hooks, test commands) against the evidence and proposes one concrete cha
 | The change | The audit does |
 | --- | --- |
 | Passes the repo's Plan or No Plan rule as "no plan" | Makes the fix after the user's yes, delivered as a quick change |
-| Needs a plan by that rule | Runs `/plan-write` after the user's yes. The plan gets a `## Post-merge checks` entry to run the mark command below once the change lands |
+| Needs a plan by that rule | Runs `/plan-write` after the user's yes. The plan gets a `## Not tested
+
+- [ ] The audit's explanations read well. In a new session with telemetry on, run `/telemetry-audit`.
+      Expected: each top problem says in plain words what is wrong, why it costs tokens, how big it is
+      and what to change, and no line claims one thing caused another. Needs a person: judging whether
+      an explanation is clear is a matter of taste.
+
+## Post-merge checks` entry to run the mark command below once the change lands |
 
 The audit changes nothing without asking. It reads data and reports freely; each fix, plan, and
 tried marker waits for the user's yes on that item. The one write it makes on its own is the record
@@ -530,40 +537,40 @@ command (including `experiment`), and the Settings switch stay.
 
 Carry over:
 
-- [ ] Apply the branch's changes to its 24 command-line, analysis and test files as a patch, and
+- [x] Apply the branch's changes to its 24 command-line, analysis and test files as a patch, and
       resolve the conflict with `main`.
-- [ ] Bring over the report and marker sections of `docs/user/reference/telemetry.md` and the
+- [x] Bring over the report and marker sections of `docs/user/reference/telemetry.md` and the
       "Action ranking" section of `docs/internal/telemetry-internals.md`.
 
 Retire the page, in the same pull request, because the carried-over fields break it:
 
-- [ ] Remove `portal/tokens/`, its `PAGES` entry, the hard-coded link, and the Tokens mockups.
-- [ ] Remove the page-only routes, the server functions only they call, and the helpers that leaves
+- [x] Remove `portal/tokens/`, its `PAGES` entry, the hard-coded link, and the Tokens mockups.
+- [x] Remove the page-only routes, the server functions only they call, and the helpers that leaves
       without a product caller.
-- [ ] Remove the outside-activity scope option and `doc-guide-modal.js`.
-- [ ] Remove Home's Token Activity shortcut; point the harness warning at `/telemetry-audit`.
-- [ ] Remove the `tokens` data behind it, the cached analysis and its background refresh, and the
+- [x] Remove the outside-activity scope option and `doc-guide-modal.js`.
+- [x] Remove Home's Token Activity shortcut; point the harness warning at `/telemetry-audit`.
+- [x] Remove the `tokens` data behind it, the cached analysis and its background refresh, and the
       parked repo detail page's Tokens section.
 - [ ] Delete or edit the page's tests and docs, as listed under Validation and Documentation impact.
 
 Add the audit:
 
-- [ ] Export an action lookup by `kind` from `telemetry-insights.mjs`.
-- [ ] Add `--action-kind` to `roborepo telemetry mark`, filling `metric` and `watching_kinds` and
+- [x] Export an action lookup by `kind` from `telemetry-insights.mjs`.
+- [x] Add `--action-kind` to `roborepo telemetry mark`, filling `metric` and `watching_kinds` and
       refusing `--metric` beside it.
-- [ ] Add `--format json|text` to `roborepo telemetry report`, valid with no captures; refuse
+- [x] Add `--format json|text` to `roborepo telemetry report`, valid with no captures; refuse
       `--since`, `--group`, and JSON with `--deep` or `--conditions`.
-- [ ] Compute `since_last_audit` from the latest `telemetry-audit` note marker.
-- [ ] Add `buildSetups` (groups, ranking, and setup changes with what was added and removed) and
+- [x] Compute `since_last_audit` from the latest `telemetry-audit` note marker.
+- [x] Add `buildSetups` (groups, ranking, and setup changes with what was added and removed) and
       the `changes`, `conditions` and `setups` JSON fields.
-- [ ] Add `--scope all|repo` to `roborepo telemetry mark`; refuse an explicit `repo` outside one.
-- [ ] Compute each change marker's `nearby_span` and `overlaps`.
-- [ ] Write the skill's setup-change, manual-change and setups steps.
-- [ ] Add the `telemetry-audit` package and its skill, with `references/concepts.md` covering every
+- [x] Add `--scope all|repo` to `roborepo telemetry mark`; refuse an explicit `repo` outside one.
+- [x] Compute each change marker's `nearby_span` and `overlaps`.
+- [x] Write the skill's setup-change, manual-change and setups steps.
+- [x] Add the `telemetry-audit` package and its skill, with `references/concepts.md` covering every
       action kind.
-- [ ] Couple the two packages in `enablePackage` and `disablePackage`: telemetry on enables the
+- [x] Couple the two packages in `enablePackage` and `disablePackage`: telemetry on enables the
       audit, telemetry off turns it off, the audit on selects telemetry as a root.
-- [ ] Turn the audit on during `roborepo update` for installs that already have telemetry on and
+- [x] Turn the audit on during `roborepo update` for installs that already have telemetry on and
       never chose either way.
 
 ## Validation
@@ -717,6 +724,19 @@ implementation if no fixture run settles it.
   is never left without either the page or the audit.
 - The marker, experiment and analysis HTTP routes go with the page: the command line writes markers
   directly, and the experiment and analysis routes have no product caller.
+
+- `analyzeTelemetry` keeps its internal cohort and marker options although the page was their main
+  product caller: the comparison tests and the demo data still exercise the marker comparison through them.
+- A setup change made only of packages or skills the marker itself names is that change, not an overlap.
+  Counting it would flag every package trial as mixed with itself.
+- Turning telemetry on when it is already on does not bring back an audit the user turned off; turning it
+  off and on again does.
+- A setup with no session whose tool-call count can be trusted ranks last, with no figure, rather than
+  being dropped.
+- `telemetry export` refuses unknown options, like `report`, instead of ignoring them.
+- The harness notice's "token tracking" link now opens Settings, where tracking is turned on.
+- The README's Home picture is removed: it showed an older Home with a Tokens card, and the screenshot
+  script could no longer retake it.
 
 ## Possible follow-ups
 
