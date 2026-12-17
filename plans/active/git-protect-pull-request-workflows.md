@@ -132,7 +132,7 @@ flowchart TD
 
 | Place | Change |
 | --- | --- |
-| `client.mjs` | New method `workflowText(context, repo, ref, path)`: reads `repos/<repo>/contents/<path>?ref=<ref>`, with each path segment and the ref passed through `encodeURIComponent`, and decodes its base64 `content`. Returns `null` on a 404 or when GitHub sends no content. Any other failure throws `GitHubError` |
+| `client.mjs` | `workflowFiles` returns each file's `path` and content `sha`. New method `workflowText(context, repo, sha)`: reads `repos/<repo>/git/blobs/<sha>` and decodes its base64 `content`. Returns `null` on a 404 or when GitHub sends no content. Any other failure throws `GitHubError` |
 | `protection.mjs` | `readChecks` lists the files, reads each one in turn, and passes on only those that count. A small pure function, `namesPullRequestEvent(text)`, beside it holds the rule. A file with no text (`null`) counts without calling it |
 | `pullRequestCheckJobs`, `chooseRequiredChecks` | Logic unchanged. They receive a shorter list. Their comments are updated to say which workflows count |
 
@@ -182,8 +182,8 @@ identical:
 - [x] Update the comments on `readChecks`, `chooseRequiredChecks`, and `pullRequestCheckJobs` to say
       that a workflow file counts only when it names `pull_request`.
 - [x] Change the two report lines in `requiredChecksLine` and `requiredChecksText`.
-- [x] Extend `scripts/test/lib/fake-gh.mjs`: serve `contents/.github/workflows/<file>` from a new
-      optional `workflowTexts` state, decoding the requested path. The state maps a path to its text
+- [x] Extend `scripts/test/lib/fake-gh.mjs`: serve `git/blobs/<sha>` from a new
+      optional `workflowTexts` state. The state maps a path to its text
       (default `on: pull_request`); `null` answers 404 and an empty string answers with empty
       `content`. Add a `workflow-text-error` failure that answers 502. Document both in its header
       comment.
@@ -205,8 +205,9 @@ checks unless stated:
 - A push-only workflow beside a quiet pull-request workflow: `kept`, `no-runs`, nothing written.
 - Actions turned off with only a push-only workflow: `none`, `no-workflows`.
 - Each row of the rule's table gives the stated answer, including all three `on` forms.
-- A push-only workflow file named `ci?1.yml` does not count. An unencoded `?` would read a different
-  path and get a 404, which counts, so this fails if the path is not encoded.
+- One listing of the default branch is read, then each file by the content hash that listing gave.
+- A hand-made ruleset whose checks the managed merge ruleset is about to drop is not called safe to
+  delete, before or after `protect` drops them.
 - A file that answers 404 or has no content counts, so the checks are kept and nothing is written.
 - A file read that answers 502: `unavailable`, nothing written.
 - Code scanning's default setup with only a push-only workflow file still counts.
@@ -259,6 +260,17 @@ None.
 - **Split lines on a lone carriage return too.** Alternatives: split on `\n` only. The YAML spec
   treats a lone carriage return as a line break, so splitting on `\n` alone could read a whole file
   as one comment line and drop live checks. Splitting on both errs toward keeping them.
+- **Read each file by its content hash, not by branch name.** Alternatives: `contents/<path>?ref=main`
+  for each file, as first designed, or pinning those reads to a commit. A merge between two reads by
+  branch name could move the trigger from a file not yet read to one already read, and drop live
+  checks. The folder listing already carries each hash, so this costs no request, and no path needs
+  encoding.
+- **"Safe to delete" also looks at what `protect` is about to write.** Alternative: leave it judged
+  against the current managed ruleset only. The docs send push-only CI to a hand-made ruleset, and the
+  old advice called that ruleset safe to delete just before `protect` dropped the managed copy.
+- **User decision: the protection tests ignore the shell's `gh` sign-in, in this branch.** The fake
+  `gh` honors an exported token, so the doctor and portal protection tests failed in agent shells.
+  Alternative: a separate branch. Tests only; no shipped code changes.
 
 ## Not tested
 
@@ -273,5 +285,5 @@ None known.
 ### Verification
 
 - Validation: clean on pass 2 at 8cc4377b (fresh-context subagent)
-- The plan's Validation commands all pass. `doctor-protection-check.mjs` and the portal spec need the shell's `GH_TOKEN`, `GITHUB_TOKEN`, and `GH_CONFIG_DIR` unset: the fake `gh` honors them. Unmodified main gives the same `doctor-protection-check.mjs` failure with them set.
-- Live read of this repo at 1e72716d: `protected`, `checksSource: pull-requests`
+- The plan's Validation commands all pass, both with a dummy `gh` token exported and with none.
+- Live read of this repo, after the switch to reading files by hash: `protected`, `checksSource: pull-requests`
