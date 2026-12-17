@@ -152,10 +152,10 @@ function requiredChecksText(report) {
   const actionsOff = report.checksReason === "actions-off";
   if (report.checksSource === "kept") {
     const why = actionsOff ? "GitHub Actions is turned off for this repo" : "none has a successful pull-request run with a passing job to read job names from";
-    return `Required CI checks: ${names} (kept from roborepo-main-merge: the default branch still has workflows, but ${why}).`;
+    return `Required CI checks: ${names} (kept from roborepo-main-merge: pull-request workflows or code scanning remain, but ${why}).`;
   }
   if (report.requiredChecks.length > 0) return `Required CI checks: ${names}`;
-  if (report.checksReason === "no-workflows") return "Required CI checks: none. The default branch has no workflows in .github/workflows and code scanning's default setup is off, so the RoboRepo policy requires no CI checks.";
+  if (report.checksReason === "no-workflows") return "Required CI checks: none. No workflow on the default branch uses the pull_request event and code scanning's default setup is off, so the RoboRepo policy requires no CI checks.";
   if (actionsOff) return "Required CI checks: none. GitHub Actions is turned off for this repo, so the RoboRepo policy requires no CI checks.";
   return "Required CI checks: none yet. No workflow has a successful pull-request run with a passing job to read job names from; run roborepo protect again after the first one.";
 }

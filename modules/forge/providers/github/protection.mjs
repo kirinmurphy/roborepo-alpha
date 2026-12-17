@@ -136,17 +136,33 @@ async function settleAll(promises) {
   return results.map((result) => result.value);
 }
 
-// What the required checks are chosen from: the workflows that count (`workflows`: those whose
-// file is on the default branch, plus code scanning's default setup), the job names read from their
-// pull-request runs (`jobs`, null when none was found), and whether Actions is turned off
-// (`actionsOff`). The folder is read first because only the workflow files still in it count. The
-// client reads a 404 from the workflow list as Actions turned off, which is the same as having no
-// successful run to read job names from. Any other HTTP error (rate limit, 5xx), from either read,
-// makes the whole read `unavailable`: reading it as "no run" or "no workflows" would drop the
-// required checks, and a `protect` run would then loosen the merge ruleset.
+// What the required checks are chosen from: the workflows that count (`workflows`: those whose file
+// on the default branch names the `pull_request` event, plus code scanning's default setup), the
+// job names read from their pull-request runs (`jobs`, null when none was found), and whether
+// Actions is turned off (`actionsOff`). The files are read first because only those can count; one
+// whose text is missing counts, since that is no evidence its CI is gone. The client reads a 404
+// from the workflow list as Actions turned off, which is the same as having no successful run to
+// read job names from. Any other HTTP error (rate limit, 5xx), from any read, makes the whole read
+// `unavailable`: reading it as "no run" or "no workflows" would drop the required checks, and a
+// `protect` run would then loosen the merge ruleset.
 async function readChecks(client, context, repo, defaultBranch) {
   const workflowFiles = await client.workflowFiles(context, repo, defaultBranch);
-  return client.pullRequestCheckJobs(context, repo, workflowFiles);
+  const counted = [];
+  // One request at a time, so a failed read leaves no other `gh` request running.
+  for (const file of workflowFiles) {
+    const text = await client.workflowText(context, repo, defaultBranch, file);
+    if (text === null || namesPullRequestEvent(text)) counted.push(file);
+  }
+  return client.pullRequestCheckJobs(context, repo, counted);
+}
+
+// Whether a workflow's text has the whole word `pull_request` outside comment lines. GitHub starts a
+// workflow only for events its file names, so one without the word never runs on a pull request. The
+// word can also appear only in a job condition; that file counts too, which keeps its checks rather
+// than drop live ones. `pull_request_target` is another event and does not match: job names are read
+// only from `pull_request` runs.
+function namesPullRequestEvent(text) {
+  return text.split(/[\r\n]+/).some((line) => !line.trimStart().startsWith("#") && /\bpull_request\b/.test(line));
 }
 
 const isManaged = (ruleset) => ruleset.source_type === "Repository" && String(ruleset.name).startsWith(MANAGED_PREFIX);
@@ -231,12 +247,13 @@ export function assessProtection(snapshot) {
 
 // The checks the merge policy requires, where they came from (`checksSource`: `pull-requests`,
 // `kept`, or `none`), and why when they were not read from runs (`checksReason`). With no workflow
-// that counts (no workflow file on the default branch and no code scanning default setup) there is
-// no CI, so nothing is required and an existing managed merge ruleset's checks are dropped (`no-workflows`):
-// they could never report again. With workflows but no passing job to read names from (runs aged
-// out or all jobs skipped: `no-runs`; Actions turned off: `actions-off`), an existing managed merge
-// ruleset keeps the checks it already requires, so a quiet repo never loses its CI gate on the next
-// `protect`; without one, nothing is required.
+// that counts (no workflow file on the default branch names the `pull_request` event, and no code
+// scanning default setup) there is no pull-request CI, so nothing is required and an existing
+// managed merge ruleset's checks are dropped (`no-workflows`): they could never report again. With
+// workflows that count but no passing job to read names from (runs aged out or all jobs skipped:
+// `no-runs`; Actions turned off: `actions-off`), an existing managed merge ruleset keeps the checks
+// it already requires, so a quiet repo never loses its CI gate on the next `protect`; without one,
+// nothing is required.
 function chooseRequiredChecks(checks, managed) {
   if (checks.workflows.length === 0) return { requiredChecks: [], checksSource: "none", checksReason: "no-workflows" };
   if (checks.jobs) return { requiredChecks: checks.jobs, checksSource: "pull-requests", checksReason: null };

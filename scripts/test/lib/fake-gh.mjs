@@ -7,6 +7,7 @@
 //             | "actions-off" (runs endpoint answers 404) | "runs-error" (runs endpoint answers 502)
 //             | "workflows-rate-limited" (the workflow folder read answers 403 for a rate limit)
 //             | "workflows-error" (the workflow folder read answers 502)
+//             | "workflow-text-error" (reading one workflow file answers 502; the folder still lists)
 //             | "classic-refused" (classic protection answers 403 with the upgrade message)
 //             | "classic-rate-limited" (classic protection answers 403 for a rate limit)
 //             | "user-unauthorized" (calls as the user, without GH_CONFIG_DIR, answer 401)
@@ -38,6 +39,9 @@
 //   workflowFiles  optional repo paths in the default branch's `.github/workflows/` folder, served by
 //             the contents endpoint (default: every workflow's path). A path in a subfolder lists as
 //             that folder; an empty list answers 404, as GitHub does for a missing folder
+//   workflowTexts  optional { [workflow path]: its text }, served base64-encoded by the contents
+//             endpoint (default for a listed file: "on: pull_request"). null answers 404, as for a
+//             file deleted between reads; "" answers with empty content, as for one too large to send
 import fs from "node:fs";
 import path from "node:path";
 
@@ -261,18 +265,27 @@ const workflowOf = (run) => run.workflow ?? 1;
 const workflowsFolder = ".github/workflows";
 const workflowList = () => (state.workflows || [...new Set(state.runs.map(workflowOf))].map((id) => ({ id, state: "active" })))
   .map((workflow) => ({ path: workflowsFolder + "/" + workflow.id + ".yml", ...workflow }));
+const workflowPaths = () => state.workflowFiles || workflowList().map((workflow) => workflow.path);
 // The contents endpoint lists a folder's direct children, with a subfolder as one "dir" entry.
 if (route === "contents/" + workflowsFolder && method === "GET") {
   if (state.failure === "workflows-rate-limited") httpError(403, "API rate limit exceeded for user ID 1.");
   if (state.failure === "workflows-error") httpError(502, "Server Error");
-  const files = state.workflowFiles || workflowList().map((workflow) => workflow.path);
   const entries = new Map();
-  for (const file of files.filter((file) => file.startsWith(workflowsFolder + "/"))) {
+  for (const file of workflowPaths().filter((file) => file.startsWith(workflowsFolder + "/"))) {
     const [name, ...rest] = file.slice(workflowsFolder.length + 1).split("/");
     entries.set(name, { name, path: workflowsFolder + "/" + name, type: rest.length ? "dir" : "file" });
   }
   if (entries.size === 0) httpError(404, "Not Found");
   reply([...entries.values()]);
+}
+if (route.startsWith("contents/" + workflowsFolder + "/") && method === "GET") {
+  if (state.failure === "workflow-text-error") httpError(502, "Server Error");
+  const file = decodeURIComponent(route.slice("contents/".length));
+  const text = (state.workflowTexts || {})[file];
+  if (text === null || !workflowPaths().includes(file)) httpError(404, "Not Found");
+  // GitHub wraps the base64 text in lines of 60 characters.
+  const encoded = Buffer.from(text ?? "on: pull_request", "utf8").toString("base64").replace(/(.{60})/g, "$1\\n");
+  reply({ type: "file", path: file, encoding: encoded ? "base64" : "none", content: encoded });
 }
 
 const actionsRoute = /^actions\\//.test(route);
