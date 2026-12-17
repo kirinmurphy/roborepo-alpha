@@ -349,7 +349,7 @@ try {
 
   // Only a workflow whose file names the pull_request event counts. CI removed while a push-only
   // release workflow stays, and CI that stopped running on pull requests (with an older run still
-  // listed, or none left), both drop the checks nothing will report again.
+  // listed, or none left), both drop the checks no pull_request run can supply any more.
   const workflowFile = (name) => `.github/workflows/${name}`;
   const checksOf = (report) => [report.state, report.checksSource, report.checksReason, report.requiredChecks];
   const dropped = ["drifted", "none", "no-workflows", []];
