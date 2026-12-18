@@ -1,6 +1,6 @@
 ---
 id: 06w0gvq2
-next_action: Finish updating the browser tests that still expect the Tokens page, then commit, push a draft pull request, and run the Validation Loop
+next_action: Run the Validation Loop on draft pull request 171, fix what it finds, then hand off with CI green
 blocked_by: []
 depends_on: []
 related: ["j5rvawzh", "nl40n9vr", "u8211thb", "k8mngttv", "f0j4j8y2", "nt33p9jn", "57sy12d1", "rtkmc8kf"]
@@ -551,7 +551,7 @@ Retire the page, in the same pull request, because the carried-over fields break
 - [x] Remove Home's Token Activity shortcut; point the harness warning at `/telemetry-audit`.
 - [x] Remove the `tokens` data behind it, the cached analysis and its background refresh, and the
       parked repo detail page's Tokens section.
-- [ ] Delete or edit the page's tests and docs, as listed under Validation and Documentation impact.
+- [x] Delete or edit the page's tests and docs, as listed under Validation and Documentation impact.
 
 Add the audit:
 
