@@ -88,7 +88,7 @@ From the 2026-11-29 to 2026-12-07 research pass recorded in [[1byrqfpb]]:
 | Move Repeated Agent Steps into Commands (1byrqfpb) | ready | Depends on it: its counter measures this plan, and its split of the `dev` ask lets `dev` helpers be allowed |
 | Plan-Store Commands for Lighter Plan Skills (h7c3pz5k) | backlog | Its `plans handoff` calls this plan's `delivery pr-open` and [[f0jwe76j]]'s `delivery ci --wait` |
 | One Command Wraps Up Every Merged Pull Request (qkbk9i19) | completed | Landed |
-| GitHub Integration Part 02 (f0jwe76j) | ready | Depends on it: it builds `delivery ci`, which this plan first listed. Its `pr-followup` skill reads threads with raw `gh api`; this plan switches it to `delivery review-threads` |
+| GitHub Integration Part 02 (f0jwe76j) | ready | Depends on it: it builds `delivery ci`, which this plan first listed. It also builds `delivery review-threads list`. Its `pr-followup` skill answers threads with raw `gh api`; this plan adds `reply` and `resolve` and switches it to them |
 | GitHub Integration Part 03 (developer-runtime-remote-branch-status) | backlog | Its PR and CI lookup is a forge read like `delivery ci`. Both belong in `modules/forge/providers/github/pull-requests.mjs` (that plan still names `modules/forge/github.mjs`, which no longer exists); whichever lands first adds the method |
 | A current server is running whenever a plan is ready to review (kqgr1d65) | backlog | Its `plans serve` can call the `web --detach` and `web stop` this plan allow-lists |
 
@@ -96,7 +96,7 @@ From the 2026-11-29 to 2026-12-07 research pass recorded in [[1byrqfpb]]:
 
 | Command | Does | Refuses |
 | --- | --- | --- |
-| `roborepo delivery review-threads list [--unresolved] [--json]` | Lists the current branch's PR review threads with ids, paths, lines, and bodies | No PR for the branch on the configured remote |
+| `roborepo delivery review-threads list [--unresolved] [--json]` | Built by f0jwe76j, not here. Lists the current branch's PR review threads with ids, paths, lines, and the bodies of trusted comments | No PR for the branch on the configured remote |
 | `roborepo delivery review-threads reply <comment-id> --body-file <file>` | Replies in the thread | A comment not on this PR; a body file outside a temp directory or the scratch folder (the rule `delivery pr-body` uses) |
 | `roborepo delivery review-threads resolve <thread-id>` | Resolves the thread | A thread not on this PR |
 | `roborepo delivery pr-open [--body-file <f>] [--title <t>]` | After a plain `git push`, confirms the remote head equals local, then opens a draft PR. Body updates stay with `delivery pr-body` | Remote head differs from local; a PR already open for the branch; base mismatch; a protected branch |
@@ -114,7 +114,7 @@ already says.
 
 ## Implementation plan
 
-- [ ] `delivery review-threads list|reply|resolve` with forge methods and contract entries
+- [ ] `delivery review-threads reply|resolve` with forge methods and contract entries. `list` comes from f0jwe76j
 - [ ] `delivery pr-open`
 - [ ] `delivery move-edits`; `09-deliver-finished-work.md` names it and `delivery pr-open` in place
       of the manual steps
