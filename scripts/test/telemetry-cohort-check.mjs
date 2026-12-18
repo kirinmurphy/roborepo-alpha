@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import {
-  emptyCohortFilter, normalizeCohortFilter, applyCohortFilter, describeCohortFilter,
-  activeFilterCount, filterSessionsByTaskCategory,
+  emptyCohortFilter, normalizeCohortFilter, applyCohortFilter,
+  filterSessionsByTaskCategory,
 } from "../cli/telemetry-cohort.mjs";
 import { repositoryRefForEvent } from "../cli/telemetry-repository.mjs";
 
-// The normalized cohort filter object shared by the CLI and portal, so all panels receive the same
-// globally filtered event set. Pure module over already-loaded capture/marker arrays; no fs.
+// The normalized cohort filter object, so every part of a report receives the same filtered event set. Pure module over already-loaded capture/marker arrays; no fs.
 
 testNormalizeFillsDefaults();
 testNormalizeIgnoresGarbage();
@@ -18,8 +17,6 @@ testApplyFilterByOutcomeIgnoredWithoutMarkers();
 testApplyFilterByTaskCategory();
 testApplyFilterByTaskCategoryIgnoredWithoutMarkers();
 testFilterSessionsByTaskCategory();
-testDescribeCohortFilter();
-testActiveFilterCount();
 testCanonicalRepositoryScope();
 testReadTimeRepositoryResolution();
 testLegacyRepoLabelDimensionIsGone();
@@ -125,9 +122,8 @@ function testApplyFilterByOutcomeIgnoredWithoutMarkers() {
 }
 
 function testApplyFilterByTaskCategory() {
-  // task_categories must be a real per-capture filter through applyCohortFilter() (used by the
-  // portal's cohort-vs-cohort analysis path), not only through the separate
-  // filterSessionsByTaskCategory() helper experimentStatus() calls.
+  // task_categories must be a real per-capture filter through applyCohortFilter(), not only
+  // through the separate filterSessionsByTaskCategory() helper experimentStatus() calls.
   const events = [event({ session_id: "s1" }), event({ session_id: "s2" })];
   const markers = [
     { type: "outcome", session_id: "s1", task_category: "bug-fix", ts: "2026-01-01T00:00:01Z" },
@@ -156,16 +152,4 @@ function testFilterSessionsByTaskCategory() {
 
   const unfiltered = filterSessionsByTaskCategory(events, [], markers);
   assert.equal(unfiltered.length, 2, "empty task_categories filter must not restrict anything");
-}
-
-function testDescribeCohortFilter() {
-  assert.equal(describeCohortFilter(emptyCohortFilter()), "all data");
-  const described = describeCohortFilter(normalizeCohortFilter({ harnesses: ["claude"], repository_ids: ["git:github.com/o/roborepo"] }));
-  assert.match(described, /claude/);
-  assert.match(described, /roborepo/);
-}
-
-function testActiveFilterCount() {
-  assert.equal(activeFilterCount(emptyCohortFilter()), 0);
-  assert.equal(activeFilterCount(normalizeCohortFilter({ harnesses: ["claude"], models: ["sonnet"] })), 2);
 }

@@ -365,7 +365,8 @@ The panel renders these sections:
   `/case-study` row asks for a folder when it turns on; see [Case study folder](#case-study-folder).
 - **Integrations** — optional connections between RoboRepo and supported tools.
 - **Monitoring** — the last package section: packages that observe agent activity and usage,
-  **Usage Statusline**. Manage Telemetry from **Settings**.
+  **Usage Statusline** and **`/telemetry-audit`**. Turning the audit on also turns on token tracking,
+  which you otherwise manage from **Settings**.
 - **Permissions** — its own tab, after the three package tabs: flat behavior and command
   buckets. Named behaviors and arbitrary commands can be set to `allow`, `ask`, `deny`, or reset to
   the manifest default. They render as one merged list split by authorship rather than by kind:

@@ -1,14 +1,12 @@
 import { resultGroupOf } from "./results.mjs";
 import { createWasteLedger } from "../telemetry-waste.mjs";
 import { isFullSuite, repeatedFailingFullSuiteRuns } from "../telemetry-metrics.mjs";
-import { describeCohortFilter, activeFilterCount } from "../telemetry-cohort.mjs";
-import { compareAcrossMarker, describeMarkerComparison } from "../telemetry-compare.mjs";
 import { deriveInsights } from "../telemetry-insights.mjs";
-import { hasTokens, sessionKeyOf } from "./captures.mjs";
+import { sessionKeyOf } from "./captures.mjs";
 import { indexScopedEvents, indexCaptures, rankedTop, usageWindows } from "./capture-index.mjs";
 import { rollupSessions, computeCumulativeConcern, tokenComposition, startupContextSummary } from "./sessions.mjs";
 import { deltaSpikeThreshold, spikeRow, rollupCauses, compareSpikeVsNormal, spikeAnatomy } from "./spikes.mjs";
-import { toolCost, groupCost, packageCost } from "./costs.mjs";
+import { toolCost, groupCost } from "./costs.mjs";
 import { regression } from "./regression.mjs";
 import { detectLoops } from "./loops.mjs";
 import { dataQualityWarnings } from "./data-quality.mjs";
@@ -16,7 +14,7 @@ import { readWarnings } from "./read-warnings.mjs";
 import { testingEfficiencySummary } from "./testing.mjs";
 // Assemble the report from focused production calculations; raw evidence stays with the caller.
 // `rows` carry deltas already recomputed by withCounterDeltas, never the stored ones.
-export function analyzeRows(rows, scopedEvents, events, normalizedFilter, { markers = [], markerId = null, compareMetric = "tokens.total" }) {
+export function analyzeRows(rows, scopedEvents) {
   const scopedIndex = indexScopedEvents(rows);
   const captures = scopedIndex.captures;
   const groupOf = resultGroupOf(rows);
@@ -46,7 +44,6 @@ export function analyzeRows(rows, scopedEvents, events, normalizedFilter, { mark
     }
   }
   const report = {
-    version: `${scopedEvents.length}:${scopedEvents[scopedEvents.length - 1]?.ts ?? "0"}`,
     event_count: scopedEvents.length,
     capture_count: captures.length,
     sessions,
@@ -70,7 +67,6 @@ export function analyzeRows(rows, scopedEvents, events, normalizedFilter, { mark
     tool_cost: toolCost(captures, groupOf),
     group_cost: groupCost(captures, groupOf),
     spike_anatomy: spikeAnatomy(captures, spikeCaptures, groupOf),
-    package_cost: packageCost(captures),
     regression: { ...regression(captures, groupOf), exploratory: true, label: "midpoint (exploratory — not tied to any specific change)" },
     loops: detectLoops(captures, sessionsById, wasteLedger),
     data_quality_warnings: dataQualityWarnings(scopedEvents),
@@ -78,19 +74,8 @@ export function analyzeRows(rows, scopedEvents, events, normalizedFilter, { mark
     testing_efficiency: testingEfficiencySummary(captures),
     action_evidence: actionEvidence(captures, repeatedFailures),
     waste: null,
-    cohort: normalizedFilter
-      ? { filter: normalizedFilter, summary: describeCohortFilter(normalizedFilter), active_filter_count: activeFilterCount(normalizedFilter) }
-      : null,
   };
   report.waste = wasteLedger.summarize(captureIndex.latestTs);
-  // The marker owns its cohort boundary, so use the full pre-filter event set.
-  const marker = markerId ? markers.find((m) => m.marker_id === markerId) : null;
-  if (marker) {
-    const comparison = compareAcrossMarker(events.filter(hasTokens), marker, compareMetric, { markers });
-    report.marker_comparison = describeMarkerComparison(comparison, marker);
-  } else {
-    report.marker_comparison = null;
-  }
   report.insights = deriveInsights(report);
   return report;
 }

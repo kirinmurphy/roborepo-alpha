@@ -1,6 +1,5 @@
-import { mcpServerOf } from "../../harnesses/transcript-parse.mjs";
 import { approxTokens, resultToolLabel, toolGroup, resultCaptures } from "./results.mjs";
-import { sessionKeyOf, minStr, maxStr } from "./captures.mjs";
+import { sessionKeyOf } from "./captures.mjs";
 // Cost rollups use attributed result sizes, not token deltas from whichever hook fired.
 export function toolCost(captures, groupOf) {
   const byTool = new Map();
@@ -49,21 +48,5 @@ export function groupCost(captures, groupOf) {
       const total = all.reduce((s, g) => s + g.total_tokens, 0);
       return { ...row, total_tokens: row.total_tokens, share_of_tokens: total > 0 ? row.total_tokens / total : 0 };
     })
-    .sort((a, b) => b.total_tokens - a.total_tokens);
-}
-
-export function packageCost(captures) {
-  const byPkg = new Map();
-  for (const event of resultCaptures(captures)) {
-    const pkg = mcpServerOf(event.last_result.tool) || "native";
-    const cur = byPkg.get(pkg) ?? { package: pkg, calls: 0, total_chars: 0, first_seen: event.ts, last_seen: event.ts };
-    cur.calls += 1;
-    cur.total_chars += event.last_result.chars;
-    cur.first_seen = minStr(cur.first_seen, event.ts);
-    cur.last_seen = maxStr(cur.last_seen, event.ts);
-    byPkg.set(pkg, cur);
-  }
-  return [...byPkg.values()]
-    .map((r) => ({ package: r.package, calls: r.calls, avg_tokens: approxTokens(r.total_chars / r.calls), total_tokens: approxTokens(r.total_chars), first_seen: r.first_seen, last_seen: r.last_seen }))
     .sort((a, b) => b.total_tokens - a.total_tokens);
 }

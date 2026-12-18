@@ -186,19 +186,11 @@ and a confidence label:
 - **data-quality warning** — one session dominates a cohort (>40% of its captures), or sessions were
   excluded for spanning the marker.
 
-When no marker is selected, an earlier-vs-later **midpoint regression** is shown instead, labeled
+The report also shows an earlier-vs-later **midpoint regression**, which needs no marker, labeled
 *exploratory* because it is not tied to any specific change.
 
-Every comparative finding has the same parts:
-
-- **Observation** — what changed
-- **Evidence** — cohort sizes and effect size
-- **Interpretation** — labeled as inference
-- **Next action**, **confidence**, and any **data-quality issues**
-- The exact cohort and metric, so it can be reproduced
-
-No finding claims a package, skill, or rule *caused* a result; the wording stays at "exposed to" or
-"correlates with."
+No comparison claims a package, skill, or rule *caused* a result; the wording stays at "associated
+with" or "since".
 
 **Setups** compare whole configurations. A setup is a session's enabled packages and installed
 skills, its harness and its model. Snapshots that differ only in app version or hooks count as one setup.

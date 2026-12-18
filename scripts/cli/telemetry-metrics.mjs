@@ -1,7 +1,6 @@
 // Declarative metrics registry. One place that names every
-// metric usable by an alert, an experiment's primary_metric/guardrails, the CLI report, and the
-// portal's Analysis explorer, so none of those four surfaces can independently invent a formula,
-// unit, or directionality. Pure module: every formula takes an already-filtered array of capture
+// metric usable by an alert, an experiment's primary_metric/guardrails, a change marker, and the
+// report, so none of them can independently invent a formula, unit, or directionality. Pure module: every formula takes an already-filtered array of capture
 // events (the cohort) and returns a plain number or null (null = not computable for this cohort,
 // never a guessed zero).
 //

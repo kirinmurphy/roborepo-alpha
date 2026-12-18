@@ -2,6 +2,7 @@ import { hasTokens, hasRateLimitsCapability } from "./captures.mjs";
 import { spikeCause } from "./spikes.mjs";
 import { toolGroup } from "./results.mjs";
 // One capture traversal supplies rankings, timeline, and provider limits. Usage windows are local estimates.
+// The timeline is each capture's corrected delta, which the checks read to prove every total built on it.
 export function indexScopedEvents(scopedEvents) {
   const harnesses = new Set();
   const captures = [];
@@ -51,8 +52,7 @@ export function indexCaptures(captures, groupOf) {
       result_chars: event.last_result?.chars ?? null,
       prompt: event.prompt?.preview ?? null,
       cause: spikeCause(event).cause,
-      // Functional group, computed server-side (with bare-MCP-name resolution) so the
-      // cumulative-by-group chart doesn't re-derive it client-side and diverge.
+      // Functional group, with bare MCP names resolved.
       group: event.last_result?.tool ? groupOf(event) : toolGroup(event.tool?.name ?? null),
     });
   }

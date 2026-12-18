@@ -35,7 +35,7 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 
 | Invariant | Held by | Enforced by |
 | --- | --- | --- |
-| Correlation only, never causal wording | `buildFinding`, `changeStatus` | `telemetry-compare-check`, `telemetry-token-report-check` |
+| Correlation only, never causal wording | `changeStatus` | `telemetry-token-report-check` |
 | Unknown condition data is not absence; known presence is compared only with known absence | `aggregateCondition` cohorts; `unknown_condition` on change comparisons | `telemetry-conditions-matrix-check`, `telemetry-comparison-integrity-check` |
 | Thin evidence never yields a percentage or a direction (minimum cohort, minimum events, 20% display band) | `CONDITIONS_POLICY` in `telemetry-observations.mjs`; `changeStatus` | matrix check, `telemetry-token-report-check` (band and below-floor cases) |
 | Mirrored rows never double-count | `canonicalFlowRows` | `telemetry-conditions-check` (duplicate flows) |
@@ -268,8 +268,8 @@ flowchart LR
 
 An oracle pass establishes agreement on harness-scoped session and token-session counts, operation
 deduplication, affected-session condition rates, marker cohorts and exclusions, evidence gating,
-per-call regression, and harness-local loops. Unrelated dashboard totals, insight prose, marker
-persistence, approximate waste attribution, and browser rendering retain their focused checks.
+per-call regression, and harness-local loops. Other report totals, insight prose, marker
+persistence, and approximate waste attribution retain their focused checks.
 
 `compareTelemetryOracle()` reports one of four comparison statuses:
 

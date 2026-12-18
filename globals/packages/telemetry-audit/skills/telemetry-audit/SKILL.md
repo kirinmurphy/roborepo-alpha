@@ -15,6 +15,8 @@ picks. The report holds the numbers and judgments; never re-derive a size, a sta
 
 ## Paired Skills
 
+Load these as the Load when column says; do not wait to be asked for them by name.
+
 | Skill | Relationship | Load when | Contributes |
 | --- | --- | --- | --- |
 | `telemetry-marker` | requires | The user wants an experiment, or a marker beyond the ones in steps 5 and 6 | The other marker types and the experiment commands |

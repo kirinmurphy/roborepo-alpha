@@ -165,38 +165,3 @@ export function filterSessionsByTaskCategory(captures, taskCategories, markers) 
   const bySession = taskCategoryStatusBySession(markers);
   return captures.filter((event) => taskCategories.includes(bySession.get(event.session_id)));
 }
-
-// Human-readable one-line cohort summary. Never invents wording beyond the filter's own
-// fields; omits every dimension left unrestricted.
-export function describeCohortFilter(filter) {
-  const f = filter || emptyCohortFilter();
-  const parts = [];
-  if (f.time?.range_ms) parts.push(`last ${Math.round(f.time.range_ms / 3_600_000)}h`);
-  if (f.harnesses.length) parts.push(f.harnesses.join("/"));
-  if (f.models.length) parts.push(f.models.join("/"));
-  if (f.repository_ids.length) parts.push("repos: " + f.repository_ids.join("/"));
-  if (f.packages.length) parts.push("packages: " + f.packages.map((p) => p.id).join(","));
-  if (f.skills.length) parts.push("skills: " + f.skills.map((s) => s.id).join(","));
-  if (f.operations.length) parts.push("ops: " + f.operations.join(","));
-  if (f.phases.length) parts.push("phases: " + f.phases.join(","));
-  if (f.outcomes.length) parts.push("outcomes: " + f.outcomes.join(","));
-  if (f.task_categories.length) parts.push("tasks: " + f.task_categories.join(","));
-  return parts.length ? parts.join(" · ") : "all data";
-}
-
-export function activeFilterCount(filter) {
-  const f = filter || emptyCohortFilter();
-  let count = 0;
-  if (f.time?.range_ms) count += 1;
-  count += f.harnesses.length > 0 ? 1 : 0;
-  count += f.models.length > 0 ? 1 : 0;
-  count += f.repository_ids.length > 0 ? 1 : 0;
-  count += f.packages.length > 0 ? 1 : 0;
-  count += f.skills.length > 0 ? 1 : 0;
-  count += f.operations.length > 0 ? 1 : 0;
-  count += f.phases.length > 0 ? 1 : 0;
-  count += f.outcomes.length > 0 ? 1 : 0;
-  count += f.task_categories.length > 0 ? 1 : 0;
-  count += f.snapshot_ids.length > 0 ? 1 : 0;
-  return count;
-}

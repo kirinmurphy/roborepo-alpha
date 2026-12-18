@@ -177,7 +177,7 @@ repo and harness context (hashed, not raw conversation text) and, from the
 transcript, cumulative + per-capture token usage, tool/MCP attribution, tool-result
 sizes (for spike attribution — sizes only, never content), and session counts —
 enough to analyze token spikes and what caused them over time. See the
-[Telemetry reference](../user/reference/telemetry.md) for the record schema and the dashboard.
+[Telemetry reference](../user/reference/telemetry.md) for the record schema and the report.
 Package-owned: authored at `globals/packages/telemetry/hooks-claude.json` and
 composed into the live Claude hook config only when telemetry is enabled —
 disabling telemetry removes these hooks.
@@ -294,7 +294,7 @@ repo and harness context (hashed, not raw conversation text) and, from the
 transcript, cumulative + per-capture token usage, tool/MCP attribution, tool-result
 sizes (for spike attribution — sizes only, never content), and session counts —
 enough to analyze token spikes and what caused them over time. See the
-[Telemetry reference](../user/reference/telemetry.md) for the record schema and the dashboard.
+[Telemetry reference](../user/reference/telemetry.md) for the record schema and the report.
 Package-owned: authored at `globals/packages/telemetry/hooks-codex.json` and
 composed into the live Codex hook config only when telemetry is enabled —
 disabling telemetry removes these hooks.

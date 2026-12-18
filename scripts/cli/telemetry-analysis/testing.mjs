@@ -1,5 +1,5 @@
 import { computeMetric } from "../telemetry-metrics.mjs";
-// Testing efficiency uses the same metric registry as the CLI and portal.
+// Testing efficiency uses the same metric registry as markers and experiments.
 export function testingEfficiencySummary(captures) {
   const metricIds = [
     "test.full_suite_calls_per_session",

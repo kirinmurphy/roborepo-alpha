@@ -374,7 +374,6 @@ function telemetryInstall(args) {
   }
   console.log("telemetry-only install complete.");
   console.log("capture is enabled.");
-  console.log("open the portal:       roborepo web");
   console.log("view reports:          roborepo telemetry report");
   console.log("upgrade to full suite: re-run the roborepo install script");
 }
@@ -444,7 +443,7 @@ async function telemetryDisable(args) {
 // Programmatic capture-state toggle, shared by the CLI verbs and the config controls. Only flips the
 // service's own enabled flag (and, on disable, drops a recorded telemetry bundle) — hook install/removal is a separate `hooks` component
 // on the telemetry package, handled by the generic enable/disable switch in packages.mjs. Does not
-// start/stop the portal server — the dashboard toggle is about capture, not the server. Returns
+// start/stop the portal server: the toggle is about capture, not the server. Returns
 // { ok, message }.
 export function setTelemetryEnabled(enabled) {
   try {

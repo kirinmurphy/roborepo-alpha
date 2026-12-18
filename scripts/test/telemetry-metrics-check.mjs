@@ -4,8 +4,8 @@ import {
   listMetrics, getMetric, isKnownMetric, computeMetric, trimmedMean, percentile,
 } from "../cli/telemetry-metrics.mjs";
 
-// The declarative metrics registry shared by the CLI report, the portal, alerts, and experiments,
-// so UI components never define formulas independently. Pure module — every
+// The declarative metrics registry shared by the report, change markers, alerts, and experiments,
+// so none of them defines a formula of its own. Pure module — every
 // compute(captures) formula operates over already-filtered capture arrays, no fs/config imports.
 
 testRegistryHasRequiredGroups();

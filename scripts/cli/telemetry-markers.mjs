@@ -15,9 +15,8 @@ import {
 import { compareAcrossMarker } from "./telemetry-compare.mjs";
 import { filterSessionsByTaskCategory } from "./telemetry-cohort.mjs";
 
-// Shared marker/experiment domain functions, used by both the CLI (telemetry.mjs) and — in later
-// phases — the portal's marker/experiment endpoints. Keeps repo/branch/sha resolution, snapshot
-// creation, and validation in one place so CLI and portal never disagree on what a marker looks like.
+// Marker and experiment domain functions behind the `roborepo telemetry` commands. Keeps
+// repo/branch/sha resolution, snapshot creation, and validation in one place.
 
 function git(cwd, args) {
   const result = spawnSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -206,7 +205,7 @@ function readSpoolEventsForStatus() {
 }
 
 // Cohort sizing/readiness: resolves the experiment's start marker, splits sessions into
-// before/after cohorts via the same marker-relative comparison engine the portal and CLI report use
+// before/after cohorts via the same marker-relative comparison engine the report uses
 // (telemetry-compare.mjs), and reports whether the eligibility threshold is met — not merely a
 // lifecycle summary. `ready` means: primary_metric is computable for both cohorts, both cohorts meet
 // eligibility.minimum_sessions_per_cohort, and no serious data-quality issue was flagged. This never

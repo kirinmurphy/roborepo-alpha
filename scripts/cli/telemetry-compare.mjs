@@ -1,18 +1,15 @@
-// Marker-relative comparisons, confidence/data-quality gates, and the actionable finding contract.
+// Marker-relative comparisons and their confidence and data-quality gates.
 // Pure module: takes captures + markers already loaded by the caller (the CLI
 // report) and returns structured evidence.
 //
-// This replaces telemetry-analyze.mjs's midpoint-only regression() as the PREFERRED comparison path
-// when a change marker is selected. regression() itself is untouched and still runs unconditionally
-// as the labeled exploratory fallback when no marker is selected.
+// This is the preferred comparison. The report's midpoint regression() still runs every time, labeled
+// exploratory, because it needs no marker.
 
 import { normalizeObservations, canonicalFlowRows } from "./telemetry-observations.mjs";
 import { splitObservationBoundary } from "./telemetry-boundaries.mjs";
 import { getMetric, isKnownMetric, computeMetric } from "./telemetry-metrics.mjs";
 import { applyCohortFilter, normalizeCohortFilter } from "./telemetry-cohort.mjs";
 import { withCounterDeltas } from "./telemetry-analysis/counters.mjs";
-
-export const CONFIDENCE_LABELS = ["strong signal", "emerging pattern", "insufficient evidence", "data-quality warning"];
 
 // Minimum sessions per cohort before a comparison is even attempted (eligibility.minimum_
 // sessions_per_cohort defaults to 10 for experiments; marker-relative comparisons without an
@@ -206,77 +203,4 @@ function confidenceLabel({ beforeSessions, afterSessions, minimumSessionsPerCoho
   if (hasSeriousDataQualityIssue) return "data-quality warning";
   if (beforeSessions >= STRONG_SIGNAL_MIN_SESSIONS && afterSessions >= STRONG_SIGNAL_MIN_SESSIONS) return "strong signal";
   return "emerging pattern";
-}
-
-// Wraps a raw comparison (compareAcrossMarker's output) into the four-layer actionable finding contract. Every field
-// a comparative finding exposes is present, even when null. `interpretation` and
-// `nextAction` are plain strings supplied by the caller (deterministic templates, not free LLM text)
-// — this function's job is only to assemble the contract shape consistently, never to originate
-// causal language itself.
-export function buildFinding({ observation, comparison, interpretation, nextAction, correlationOnly = true }) {
-  return {
-    observation,
-    evidence: {
-      before: comparison.before,
-      after: comparison.after,
-      effect_size: comparison.effect_size,
-      relative_change: comparison.relative_change,
-      window_mode: comparison.window_mode,
-      window_value: comparison.window_value,
-      excluded_sessions: comparison.excluded_sessions,
-    },
-    cohort: {
-      metric: comparison.metric,
-      marker: comparison.marker ?? null,
-    },
-    sample_size: { before: comparison.before.sessions, after: comparison.after.sessions },
-    confidence: comparison.confidence,
-    data_quality_issues: comparison.data_quality_issues,
-    interpretation: interpretation ? { text: interpretation, labeled_as: "inference" } : null,
-    next_action: nextAction ?? null,
-    correlation_only: correlationOnly,
-    // Names the metric and marker that reproduce this comparison.
-    analysis_filter_state: {
-      metric: comparison.metric,
-      marker_id: comparison.marker?.marker_id ?? null,
-    },
-  };
-}
-
-// Deterministic template for the marker-relative finding's headline + interpretation + next action,
-// following the shape ("Observation: ... Evidence: ... Interpretation: ...
-// Next action: ..."). Never claims causation — always "correlates with" / "may" wording, and only
-// when a marker names packages/skills does the interpretation mention them (still correlation-only).
-export function describeMarkerComparison(comparison, marker) {
-  const metricLabel = comparison.metric_label;
-  const beforeVal = formatMetricValue(comparison.before.value, comparison.unit);
-  const afterVal = formatMetricValue(comparison.after.value, comparison.unit);
-  const observation = comparison.before.value == null || comparison.after.value == null
-    ? `${metricLabel} could not be computed for both cohorts around "${marker.title}".`
-    : `${metricLabel} changed from ${beforeVal} to ${afterVal} after "${marker.title}".`;
-
-  const exposureSubjects = [...(marker.packages || []), ...(marker.skills || [])];
-  const interpretation = exposureSubjects.length
-    ? `Sessions after this marker were exposed to ${exposureSubjects.join(", ")}; this is a correlation, not a proven cause.`
-    : null;
-
-  const worseningDirection = comparison.direction_good === "lower" ? comparison.effect_size > 0
-    : comparison.direction_good === "higher" ? comparison.effect_size < 0
-    : null;
-  const nextAction = comparison.confidence === "insufficient evidence"
-    ? `Collect more comparable sessions before drawing a conclusion (need at least the configured minimum per cohort).`
-    : comparison.confidence !== "strong signal"
-      ? `Early signal only: keep collecting comparable sessions before acting on ${metricLabel.toLowerCase()} moving ${worseningDirection ? "the wrong way" : "this way"}.`
-    : worseningDirection
-      ? `Investigate why ${metricLabel.toLowerCase()} moved the wrong way and consider a follow-up change or experiment.`
-      : `Continue monitoring ${metricLabel.toLowerCase()} across the next eligible sessions.`;
-
-  return buildFinding({ observation, comparison, interpretation, nextAction });
-}
-
-function formatMetricValue(value, unit) {
-  if (value == null) return "unknown";
-  if (unit === "percent") return `${value}%`;
-  if (unit === "ms") return `${Math.round(value)}ms`;
-  return String(Math.round(value * 100) / 100);
 }

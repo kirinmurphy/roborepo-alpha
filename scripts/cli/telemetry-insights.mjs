@@ -134,7 +134,7 @@ function longSessions(report) {
 function startupContext(report) {
   const base = {
     kind: "startup_context", problem: "Startup context is re-read on every call", name: "startup context", lever: LEVERS.startup, title: "Trim what loads every call",
-    change: "Shorten rules and turn off packages, skills and MCP servers you do not use; the evidence lists the largest.",
+    change: "Shorten rules and turn off packages, skills and MCP servers you do not use. The Agents page shows what each package adds.",
     steps: [
       "Turn off packages and skills you rarely use (Agents page).",
       "Disconnect MCP servers most sessions don't need.",

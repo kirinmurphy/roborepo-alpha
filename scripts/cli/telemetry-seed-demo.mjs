@@ -176,7 +176,7 @@ function demoRecords() {
   );
 
   // 3. MCP-heavy exploration — large code-search/doc-search MCP deltas that trip the spike threshold and
-  //    fill the "token by MCP server" panel and the spike-vs-normal MCP rate.
+  //    fill the "token by MCP server" table and the spike-vs-normal MCP rate.
   records.push(
     ...session({
       harness: "claude",
