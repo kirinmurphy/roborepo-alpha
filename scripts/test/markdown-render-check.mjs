@@ -2,11 +2,10 @@
 import assert from "node:assert/strict";
 import { renderMarkdown } from "../cli/markdown-render.mjs";
 
-// Regression coverage for the heading-slug, table, and mermaid-fallback extensions added for the
-// Telemetry page's "view docs" popup (docs/user/guides/telemetry.md deep-linking needs stable heading
-// ids; the guide itself leans on tables/mermaid instead of dense prose). These extensions are
-// shared by every renderMarkdown() consumer (Config's skill-source popup, the new Telemetry guide
-// route), so a regression here would silently break more than one page.
+// Regression coverage for the heading-slug, table, and mermaid-fallback extensions (deep-linking
+// into a doc needs stable heading ids; guides lean on tables/mermaid instead of dense prose).
+// These extensions are shared by every renderMarkdown() consumer (the Agents skill-source popup,
+// the Plans drawer), so a regression here would silently break more than one page.
 
 testHeadingIdsAndDedup();
 testHeadingIdSlugifiesPunctuation();
@@ -59,7 +58,7 @@ function testMermaidFallback() {
   assert.match(html, /class="md-mermaid"/);
   assert.match(html, /<pre class="mermaid" data-mermaid-source="/);
   // Diagram source stays present and legible (escaped) in both the rendered element's textContent
-  // and the data attribute doc-guide-modal.js reads from if mermaid.run() fails.
+  // and the data attribute the browser reads from if mermaid.run() fails.
   assert.match(html, /flowchart LR/);
   assert.match(html, /A --&gt; B/);
 }

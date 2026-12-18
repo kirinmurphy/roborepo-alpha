@@ -82,16 +82,15 @@ export function emptyStats() {
   };
 }
 
-// { stats, heavyTurns, title } in the shape the other providers' parse returns. Heavy turns are not
-// derived for OpenCode; the session's own title comes from session_v2. Tools are counted under the
-// names captures use, which needs the configured MCP servers' names.
+// { stats } in the shape the other providers' parse returns. Tools are counted under the names captures
+// use, which needs the configured MCP servers' names.
 export function parseOpencodeSession(dbPath, { sessionId, mcpServers = [] } = {}) {
   const stats = emptyStats();
   const db = openReadOnly(dbPath);
-  if (!db || !sessionId) return { stats, heavyTurns: null, title: null };
+  if (!db || !sessionId) return { stats };
   try {
-    const session = db.prepare("SELECT model, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, title FROM session_v2 WHERE id = ?").get(sessionId);
-    if (!session) return { stats, heavyTurns: null, title: null };
+    const session = db.prepare("SELECT model, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write FROM session_v2 WHERE id = ?").get(sessionId);
+    if (!session) return { stats };
     const reasoning = Number(session.tokens_reasoning) || 0;
     stats.tokens = {
       input: Number(session.tokens_input) || 0,
@@ -106,9 +105,9 @@ export function parseOpencodeSession(dbPath, { sessionId, mcpServers = [] } = {}
     const messages = db.prepare("SELECT data FROM session_message WHERE session_id = ? AND type = 'assistant' ORDER BY rowid").all(sessionId).map((row) => parsed(row.data))
     for (const message of messages) countAssistantMessage(stats, message)
     for (const name of toolNames(db, sessionId, messages)) countTool(stats, claudeToolName(name, mcpServers))
-    return { stats, heavyTurns: null, title: typeof session.title === "string" && session.title ? session.title : null };
+    return { stats };
   } catch {
-    return { stats: emptyStats(), heavyTurns: null, title: null };
+    return { stats: emptyStats() };
   } finally {
     db.close();
   }

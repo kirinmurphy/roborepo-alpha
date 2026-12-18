@@ -21,7 +21,7 @@ import { addCodexMcpBlock, removeCodexMcpBlock, codexHasMcp, listCodexMcpServers
 import { transcriptStats, privacySafeRateLimits } from "../transcript-parse.mjs";
 import { tomlConfigEdit } from "../config-edit/toml.mjs";
 import { codexProjectInventory } from "./project-inventory.mjs";
-import { locateTranscriptIn, extractHeavyTurns, transcriptTitle } from "../transcript-locate.mjs";
+import { locateTranscriptIn } from "../transcript-locate.mjs";
 import { codexPairedSkillGate } from "./paired-skill-gate.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -106,14 +106,8 @@ function locate(sessionId) {
 
 // Shares the same format-tolerant parser as Claude's provider — see the longer note in
 // scripts/harnesses/claude/index.mjs's parse().
-function parse(transcriptPath, { sessionId, collectorDir, includeHeavyTurns = false } = {}) {
-  const stats = transcriptStats(transcriptPath, { sessionId, collectorDir });
-  if (!includeHeavyTurns) return { stats, heavyTurns: null, title: null };
-  return {
-    stats,
-    heavyTurns: extractHeavyTurns(transcriptPath, { limit: 8 }),
-    title: transcriptTitle(transcriptPath),
-  };
+function parse(transcriptPath, { sessionId, collectorDir } = {}) {
+  return { stats: transcriptStats(transcriptPath, { sessionId, collectorDir }) };
 }
 
 // Single-server add/remove: unlike Claude, Codex has a real config file to write into directly —

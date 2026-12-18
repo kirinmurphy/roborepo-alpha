@@ -1,16 +1,13 @@
-// Normalized cohort filter object shared by CLI and portal analysis.
-// A cohort filter never touches fs — it is applied to an already-loaded array of capture events (the
-// same array analyzeTelemetry() already receives), so both the CLI report and the portal's /api/data
-// and /api/telemetry/analysis handlers can build one filter object and get identical results.
+// Normalized cohort filter object shared by every telemetry analysis.
+// A cohort filter never touches fs: it is applied to an already-loaded array of capture events, the
+// same array analyzeTelemetry() receives.
 //
 // Shape (all fields optional; omitted/empty means "no restriction on this dimension"):
 // {
-//   time: { range_ms, end },      // same semantics as telemetry.mjs's filterByWindow window
+//   time: { range_ms, end },      // a trailing range and its right edge, both epoch ms; callers apply it
 //   harnesses: string[],
 //   models: string[],
 //   repository_ids: string[],     // canonical repository ids the event must belong to
-//   excluded_repository_ids: string[], // ids the event must NOT belong to; an event with no
-//                                 //   repository always passes (Activity outside listed repos)
 //   packages: [{ id, state }],    // state: "active" — matched against config_snapshot's packages
 //   skills: [{ id, state }],      // state: "active" — matched against config_snapshot's skills
 //   operations: string[],         // operation.category values
@@ -29,7 +26,6 @@ export function emptyCohortFilter() {
     harnesses: [],
     models: [],
     repository_ids: [],
-    excluded_repository_ids: [],
     packages: [],
     skills: [],
     operations: [],
@@ -40,8 +36,8 @@ export function emptyCohortFilter() {
   };
 }
 
-// Merge a partial filter (as received from a query string or POST body) over the empty defaults, so
-// every caller works with a fully-shaped object even when the request only sets one field.
+// Merge a partial filter over the empty defaults, so
+// every caller works with a fully-shaped object even when it only sets one field.
 export function normalizeCohortFilter(partial) {
   const base = emptyCohortFilter();
   if (!partial || typeof partial !== "object") return base;
@@ -50,7 +46,6 @@ export function normalizeCohortFilter(partial) {
     harnesses: stringArray(partial.harnesses),
     models: stringArray(partial.models),
     repository_ids: stringArray(partial.repository_ids),
-    excluded_repository_ids: stringArray(partial.excluded_repository_ids),
     packages: packageStateArray(partial.packages),
     skills: packageStateArray(partial.skills),
     operations: stringArray(partial.operations),
@@ -78,8 +73,8 @@ function packageStateArray(value) {
 }
 
 // Snapshot cache so repeated exposure checks against the same cohort don't re-read the same
-// snapshot file per capture. Keyed by snapshot_id; cleared implicitly per-process (short-lived CLI
-// invocations and per-request portal calls both make a fresh cache naturally acceptable here).
+// snapshot file per capture. Keyed by snapshot_id; cleared implicitly per-process (a CLI
+// invocation is short-lived).
 function snapshotLookup() {
   const cache = new Map();
   return (snapshotId) => {
@@ -109,12 +104,8 @@ export function applyCohortFilter(captures, filter, { markers = [] } = {}) {
     if (f.harnesses.length && !f.harnesses.includes(event.harness)) return false;
     if (f.models.length && !f.models.includes(event.session?.model)) return false;
     // Canonical repository scope: an event belongs to the repository its own repository_id names.
-    // One without an id never matches a specific repository, and always passes an exclusion.
-    if (f.repository_ids.length || f.excluded_repository_ids.length) {
-      const { repositoryId } = repositoryRefForEvent(event);
-      if (f.repository_ids.length && !f.repository_ids.includes(repositoryId)) return false;
-      if (repositoryId && f.excluded_repository_ids.includes(repositoryId)) return false;
-    }
+    // One without an id never matches a specific repository.
+    if (f.repository_ids.length && !f.repository_ids.includes(repositoryRefForEvent(event).repositoryId)) return false;
     if (f.operations.length && !f.operations.includes(event.operation?.category)) return false;
     if (f.phases.length && !f.phases.includes(event.phase?.name)) return false;
     if (f.snapshot_ids.length && !f.snapshot_ids.includes(event.config_snapshot_id)) return false;
@@ -175,8 +166,7 @@ export function filterSessionsByTaskCategory(captures, taskCategories, markers) 
   return captures.filter((event) => taskCategories.includes(bySession.get(event.session_id)));
 }
 
-// Human-readable one-line cohort summary for the portal's "readable cohort summary" requirement and
-// the Analysis explorer's "what was compared" section. Never invents wording beyond the filter's own
+// Human-readable one-line cohort summary. Never invents wording beyond the filter's own
 // fields; omits every dimension left unrestricted.
 export function describeCohortFilter(filter) {
   const f = filter || emptyCohortFilter();
@@ -185,7 +175,6 @@ export function describeCohortFilter(filter) {
   if (f.harnesses.length) parts.push(f.harnesses.join("/"));
   if (f.models.length) parts.push(f.models.join("/"));
   if (f.repository_ids.length) parts.push("repos: " + f.repository_ids.join("/"));
-  if (f.excluded_repository_ids.length) parts.push("outside listed repos");
   if (f.packages.length) parts.push("packages: " + f.packages.map((p) => p.id).join(","));
   if (f.skills.length) parts.push("skills: " + f.skills.map((s) => s.id).join(","));
   if (f.operations.length) parts.push("ops: " + f.operations.join(","));
@@ -202,7 +191,6 @@ export function activeFilterCount(filter) {
   count += f.harnesses.length > 0 ? 1 : 0;
   count += f.models.length > 0 ? 1 : 0;
   count += f.repository_ids.length > 0 ? 1 : 0;
-  count += f.excluded_repository_ids.length > 0 ? 1 : 0;
   count += f.packages.length > 0 ? 1 : 0;
   count += f.skills.length > 0 ? 1 : 0;
   count += f.operations.length > 0 ? 1 : 0;

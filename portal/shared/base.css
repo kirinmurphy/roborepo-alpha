@@ -410,8 +410,8 @@ samp {
   padding-right: var(--space-lg);
   box-sizing: border-box;
 }
-/* Agents, Plans, Runtime, and Settings read better in a narrower column. Home, repo pages, and Tokens
- * lay out wide rows and charts and keep the full one, as do the header and footer on every page. The
+/* Agents, Plans, Runtime, and Settings read better in a narrower column. Home and repo pages
+ * lay out wide rows and keep the full one, as do the header and footer on every page. The
  * repo filter's band lines up with the page's own column, so it narrows with it. */
 .inner.inner-narrow,
 body:has(main.inner-narrow) .repository-scope-bar > .inner {
@@ -1432,36 +1432,6 @@ portal-menu-button {
 .page-splash-actions { margin-top: var(--space-lg); }
 .page-splash-actions:empty { display: none; }
 
-/* Shared intro banner: the one "do this first" prompt a page shows before it has anything to report
- * (Plans' "Add your first Project Folder", Tokens' "Telemetry setup required"). Title, optional
- * body, then an optional action row; callers fill the slots and never restyle spacing themselves. */
-.intro-banner {
-  display: grid;
-  gap: var(--space-sm);
-  padding: 1rem 1.5rem;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
-}
-.intro-banner-title {
-  margin: 0;
-  font-size: var(--text-md);
-  font-weight: 600;
-  color: var(--ink);
-}
-.intro-banner-body {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--dim);
-}
-.intro-banner-actions {
-  display: flex;
-  justify-content: flex-end;
-  align-items: flex-start;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-.intro-banner-actions > button,
 .onboarding-actions > button {
   display: inline-block;
   width: auto;
@@ -1521,7 +1491,6 @@ portal-menu-button {
 .auto-discovery-prompt > [data-notice-icon] { align-self: flex-start; }
 
 @media (max-width: 700px) {
-  .intro-banner-actions,
   .onboarding-actions { align-items: flex-start; }
   .portal-banner-content,
   .harness-notice-content { grid-template-columns: 1fr; }

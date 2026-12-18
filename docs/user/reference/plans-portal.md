@@ -132,7 +132,7 @@ The page shows one call to action at a time:
 ### Repository scope
 
 The repo selector (labeled **Viewing**), in its own row in the pinned portal header, narrows Plans to one repo; the choice is the
-URL's `?repo=` parameter and carries over to Tokens and Agents. Scoped, the header count and
+URL's `?repo=` parameter and carries over to Agents. Scoped, the header count and
 the onboarding steps above describe that repository alone, and a repository Plans has never read
 shows as not scanned. Search and the other filters stay as they are when the scope
 changes. A link that names a repository RoboRepo no longer lists shows **Repo unavailable**

@@ -4,9 +4,9 @@
 
 ## Summary
 
-- Shared skills: 22
-- Package skill resources: 22
-- Static findings: 6
+- Shared skills: 23
+- Package skill resources: 23
+- Static findings: 7
 - Unknown manifest entries: none
 
 ## Compatibility Result
@@ -31,6 +31,7 @@ Keep shared `SKILL.md` frontmatter portable; use package-backed checks before ad
 | `supabase-integration-testing` | auto | medium | false | none | Keep trigger narrow; add near-miss tests. |
 | `tighten` | auto | medium | true | names a paired skill in prose but declares no Paired Skills table | Keep trigger narrow; add near-miss tests. |
 | `telemetry-marker` | manual | low | true | none | Keep manual-only or command-gated. |
+| `telemetry-audit` | manual | low | true | Paired Skills table does not instruct the load | Keep manual-only or command-gated. |
 | `implementation-review` | auto | medium | false | none | Keep trigger narrow; add near-miss tests. |
 | `plan-suite-init` | manual | medium | true | none | Keep manual-only or command-gated. |
 | `plan-write` | manual | medium | true | none | Keep manual-only or command-gated. |

@@ -17,6 +17,7 @@ export function indexCaptures(captures, groupOf) {
     latestTs: captures[0]?.ts ?? new Date().toISOString(),
     latestCodexRateLimits: null,
     latestCodexRateLimitsTs: null,
+    latestRateLimitsHarness: null,
     timeline: [],
     topRepos: new Map(),
     topTools: new Map(),
@@ -30,6 +31,7 @@ export function indexCaptures(captures, groupOf) {
       && (index.latestCodexRateLimitsTs == null || String(event.ts) >= index.latestCodexRateLimitsTs)) {
       index.latestCodexRateLimits = event.details.codex_rate_limits;
       index.latestCodexRateLimitsTs = String(event.ts);
+      index.latestRateLimitsHarness = event.harness ?? null;
     }
     countTop(index.topRepos, event.repo?.label ?? "unknown", event.delta_tokens || 0);
     countTop(index.topTools, event.tool?.name ?? event.event ?? "unknown", event.delta_tokens || 0);

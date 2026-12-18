@@ -67,6 +67,10 @@ export function assertSupersedable(targetId, markers) {
 export function createMarker(fields, { cwd = process.cwd() } = {}) {
   if (fields.supersedes != null) assertSupersedable(fields.supersedes, readMarkers());
   const identity = resolveGitIdentity(cwd);
+  // A repo-scoped marker with no repo could never get a verdict.
+  if (fields.scope === "repository" && !identity.repository_id) {
+    throw new Error("--scope repo needs a Git repo: run this inside the repo, or use --scope all");
+  }
   const marker = {
     schema: 2,
     marker_id: generateMarkerId(),
@@ -76,6 +80,8 @@ export function createMarker(fields, { cwd = process.cwd() } = {}) {
     repository_id: fields.scope === "all" ? null : fields.repository_id ?? identity.repository_id,
     watching_kinds: fields.watching_kinds ?? ["spike", "loop", "read-warning"],
     finding_id: fields.finding_id ?? null,
+    // Only set when the change was recorded from an action; older markers carry no such field.
+    ...(fields.action_kind != null ? { action_kind: fields.action_kind } : {}),
     type: fields.type,
     title: fields.title,
     description: fields.description ?? null,

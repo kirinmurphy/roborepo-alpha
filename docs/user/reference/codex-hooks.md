@@ -20,7 +20,7 @@ hooks in package status, the API, and explicit `roborepo doctor --installed` dia
 When the desktop app is detected, RoboRepo provides approval guidance after package changes,
 core hook installation, or updates:
 
-- Home, Settings, and Tokens update their normal notice. Agents shows one inline card per pending
+- Home and Settings update their normal notice. Agents shows one inline card per pending
   hook set; **Later** closes it. A page with a normal notice shows that notice alone.
 - Follow the ordered desktop steps. **Set up via CLI** provides the terminal alternative in a
   tooltip. RoboRepo commands also print the review next step when hooks await approval.
@@ -48,7 +48,7 @@ the hooks after them at the same event, and Codex asks you to review those again
 
 ## Checking Hook Readiness
 
-Settings, Tokens, and Home show a notice for RoboRepo hooks that need attention, one per kind of
+Settings and Home show a notice for RoboRepo hooks that need attention, one per kind of
 problem, each with its own remedy. CLI-only pending approval is handled by Codex startup; missing,
 disabled, and unknown hooks still produce portal notices. `roborepo doctor --installed` prints findings as
 `hint:` lines. Neither changes Codex's trust decisions.

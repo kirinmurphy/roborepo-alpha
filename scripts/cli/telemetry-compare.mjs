@@ -1,6 +1,6 @@
 // Marker-relative comparisons, confidence/data-quality gates, and the actionable finding contract.
-// Pure module: takes captures + markers already loaded by the caller (telemetry.mjs's
-// CLI report or the portal's /api/telemetry/analysis handler) and returns structured evidence.
+// Pure module: takes captures + markers already loaded by the caller (the CLI
+// report) and returns structured evidence.
 //
 // This replaces telemetry-analyze.mjs's midpoint-only regression() as the PREFERRED comparison path
 // when a change marker is selected. regression() itself is untouched and still runs unconditionally
@@ -114,17 +114,6 @@ function trimToSessionCount(captures, count, edge) {
   return captures.filter((event) => keep.has(event.session_id || "unknown"));
 }
 
-// Two independently filtered cohorts, with no marker and so no before/after split. Reads the same rows
-// as the report: one per operation, its delta recomputed before the cohorts are cut.
-export function compareCohorts(captures, metricId, { cohortA, cohortB, markers = [] }) {
-  const operations = withCounterDeltas(canonicalFlowRows(normalizeObservations(captures)), captures);
-  const measure = (filter) => {
-    const cohort = applyCohortFilter(operations, normalizeCohortFilter(filter), { markers });
-    return { sessions: sessionIdsOf(cohort).size, value: computeMetric(metricId, cohort, { markers }) };
-  };
-  return { metric: metricId, cohort_a: measure(cohortA), cohort_b: measure(cohortB), correlation_only: true };
-}
-
 // Core marker-relative comparison. Returns a structured result even when data is insufficient — the
 // caller decides whether to surface it, and insufficient data never produces a false
 // conclusion; this function never throws for thin data, only for a genuinely unknown
@@ -148,6 +137,10 @@ export function compareAcrossMarker(allCaptures, marker, metricId, {
   const recomputedOf = new Map(operations.map((row, index) => [row, recomputed[index]]));
   const withDeltas = (rows) => rows.map((row) => recomputedOf.get(row)).filter(Boolean);
   const before = withDeltas(split.before), after = withDeltas(split.after), excluded = split.excluded;
+  // Trimming below hides how many sessions each side had; a status needs both counts. A metric that
+  // only some sessions can measure counts those, so a median of one measurement is not judged.
+  const counted = getMetric(metricId)?.measuredSessions ?? ((rows) => sessionIdsOf(rows).size);
+  const eligible = { before: counted(before), after: counted(after) };
   const { before: eqBefore, after: eqAfter, window_mode, window_value } = equalizeCohorts(before, after, { mode: equalize });
 
   const beforeSessions = sessionIdsOf(eqBefore).size;
@@ -193,6 +186,8 @@ export function compareAcrossMarker(allCaptures, marker, metricId, {
     marker: { marker_id: marker.marker_id, ts: marker.ts, title: marker.title },
     window_mode,
     window_value,
+    minimum_sessions: minimumSessionsPerCohort,
+    eligible,
     before: { sessions: beforeSessions, value: beforeValue },
     after: { sessions: afterSessions, value: afterValue },
     effect_size: effectSize,
@@ -213,8 +208,7 @@ function confidenceLabel({ beforeSessions, afterSessions, minimumSessionsPerCoho
   return "emerging pattern";
 }
 
-// Wraps a raw comparison (compareAcrossMarker's output, or a simple cohort-A-vs-cohort-B comparison)
-// into the four-layer actionable finding contract. Every field
+// Wraps a raw comparison (compareAcrossMarker's output) into the four-layer actionable finding contract. Every field
 // a comparative finding exposes is present, even when null. `interpretation` and
 // `nextAction` are plain strings supplied by the caller (deterministic templates, not free LLM text)
 // — this function's job is only to assemble the contract shape consistently, never to originate
@@ -241,7 +235,7 @@ export function buildFinding({ observation, comparison, interpretation, nextActi
     interpretation: interpretation ? { text: interpretation, labeled_as: "inference" } : null,
     next_action: nextAction ?? null,
     correlation_only: correlationOnly,
-    // Ready-to-apply Analysis filter state: reproduces this exact comparison from the portal explorer.
+    // Names the metric and marker that reproduce this comparison.
     analysis_filter_state: {
       metric: comparison.metric,
       marker_id: comparison.marker?.marker_id ?? null,

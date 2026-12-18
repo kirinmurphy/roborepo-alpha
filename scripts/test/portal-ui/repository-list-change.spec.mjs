@@ -140,27 +140,3 @@ test("ignoring another repo keeps Agents on the selected repo and re-reads its c
   await expect(page).toHaveURL(new RegExp(`/agents\\?repo=${names.alpha}$`));
   await expect(page.getByRole("heading", { name: `Token Use for ${names.alpha}` })).toBeVisible();
 });
-
-// Ignoring a repo can move its sessions out of the report without changing the report's version, so
-// Tokens must refetch rather than wait for a version change. The report does not repaint under an
-// open dialog, so the new numbers show once Manage Repos closes.
-test("Tokens re-reads its report after a repo change, even when the report version is unchanged", async ({ page }) => {
-  const demo = await (await page.request.get("/api/tokens/mock")).json();
-  const claude = { id: "claude", displayName: "Claude Code", confidence: "confirmed" };
-  await page.route("**/api/settings", (route) => route.fulfill({ json: {
-    telemetry: { enabled: true, captureAvailable: true },
-    harnesses: { supported: [claude], detected: [claude], active: [claude] },
-  } }));
-  let changed = false;
-  await page.route((url) => url.pathname === "/api/data", (route) => route.fulfill({
-    json: { ...demo, version: "fixed", capture_count: 1, event_count: changed ? 222 : 111 },
-  }));
-  await page.goto("/tokens");
-  await expect(page.locator("#tokensmeta")).toContainText("111 events recorded");
-
-  await openManageRepos(page);
-  changed = true;
-  await ignoreInDialog(page, names.beta);
-  await page.keyboard.press("Escape");
-  await expect(page.locator("#tokensmeta")).toContainText("222 events recorded", { timeout: 2000 });
-});

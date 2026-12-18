@@ -1,0 +1,27 @@
+{
+  "tests": [
+    {
+      "skill": "telemetry-audit",
+      "match": [
+        "/telemetry-audit",
+        "audit my token usage",
+        "where do my tokens go and what should I change"
+      ],
+      "nearMiss": [
+        "mark this change in telemetry",
+        "turn on token tracking",
+        "run a security audit"
+      ],
+      "triggerPhrases": [
+        "/telemetry-audit",
+        "audit my token usage",
+        "where do my tokens go"
+      ],
+      "skipPhrases": [
+        "recording one marker",
+        "turning capture on or off",
+        "security or code audits"
+      ]
+    }
+  ]
+}

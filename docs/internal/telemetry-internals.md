@@ -8,13 +8,16 @@ How telemetry is built, for people changing it. User-facing behavior is in
 | Module | Owns |
 | --- | --- |
 | `scripts/cli/telemetry-capture.mjs` | The hot hook path, `roborepo telemetry capture`. A minimal-import module so every hook invocation does not pay to load the portal/config/analysis dependency graph — a `node` cold-start just to append one JSONL line. |
-| `scripts/cli/telemetry-metrics.mjs` | The metrics registry: every formula, unit, and direction. UI components never define their own formulas. |
-| `scripts/cli/telemetry-cohort.mjs` | The normalized cohort filter shared by the CLI and portal. |
+| `scripts/cli/telemetry-metrics.mjs` | The metrics registry: every formula, unit, and direction. |
+| `scripts/cli/telemetry-cohort.mjs` | The normalized cohort filter. |
 | `scripts/cli/telemetry-compare.mjs` | Marker-relative comparison. |
 | `scripts/cli/telemetry-analyze.mjs` | Public analysis entry point: cohort filtering, normalization, conditions, and report version. |
 | `scripts/cli/telemetry-analysis/` | Production report assembly (`rows.mjs`), capture indexing, sessions, costs, findings, regression, data-quality warnings, and testing metrics in focused modules. |
+| `scripts/cli/telemetry-insights.mjs` | The ranked actions, their definitions by kind, and the one verdict vocabulary. |
+| `scripts/cli/telemetry-setups.mjs` | Setup comparison, setup changes, and each change marker's nearby span, overlaps and verdicts. |
+| `scripts/cli/telemetry-audit-window.mjs` | What was captured since the last audit marker. |
 | `scripts/cli/telemetry-policy.mjs` | Package telemetry policy validation and evaluation. |
-| `scripts/cli/telemetry-markers.mjs` | `createMarker()`, shared by the CLI and the portal's marker dialog. |
+| `scripts/cli/telemetry-markers.mjs` | `createMarker()` and the experiment functions behind the CLI. |
 | `scripts/cli/telemetry-task-infer.mjs` | An analysis-time task inference path with no live caller; outcome categories are always explicit. |
 
 ## Analytics Correctness
@@ -32,9 +35,9 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 
 | Invariant | Held by | Enforced by |
 | --- | --- | --- |
-| Correlation only, never causal wording | `buildFinding`, `comparisonPresentation`, `changePresentation` | `telemetry-compare-check`, `telemetry-conditions-presentation-check` |
+| Correlation only, never causal wording | `buildFinding`, `changeStatus` | `telemetry-compare-check`, `telemetry-token-report-check` |
 | Unknown condition data is not absence; known presence is compared only with known absence | `aggregateCondition` cohorts; `unknown_condition` on change comparisons | `telemetry-conditions-matrix-check`, `telemetry-comparison-integrity-check` |
-| Thin evidence never yields a percentage or a direction (minimum cohort, minimum events, 20% display band) | `CONDITIONS_POLICY` in `telemetry-observations.mjs`; both presentation functions | matrix check, presentation check (equal, near-equal and below-floor cases) |
+| Thin evidence never yields a percentage or a direction (minimum cohort, minimum events, 20% display band) | `CONDITIONS_POLICY` in `telemetry-observations.mjs`; `changeStatus` | matrix check, `telemetry-token-report-check` (band and below-floor cases) |
 | Mirrored rows never double-count | `canonicalFlowRows` | `telemetry-conditions-check` (duplicate flows) |
 | One session id under two harnesses stays two sessions; loops never cross harnesses | `sessionKeyOf` in `telemetry-analysis/captures.mjs` | `telemetry-conditions-check` (collision, alternating-harness loop) |
 | Midpoint per-call regression never divides equal timestamps; without a distinct time boundary it is unavailable | `regression` in `telemetry-analysis/regression.mjs` | `telemetry-oracle-check` (fixed tie regressions) |
@@ -42,19 +45,18 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 | An unknown-scope marker is "can't compare fairly", not "too little data" | `compareObservationBoundary`, `compareAcrossMarker` | `telemetry-comparison-integrity-check` |
 | Ledger ties break on persisted order | ledger sort in `telemetry-conditions.mjs`, `ambientChanges` | `telemetry-comparison-integrity-check` |
 | A supersede names a real, active change marker | `assertSupersedable` in `telemetry-markers.mjs` | `telemetry-comparison-integrity-check` |
-| Marker corrections keep packages, skills and tags, and never move the boundary silently | `conditions-change-form.js` | portal UI spec "mark change records backdated scope" |
 | Findings that cannot be tied to a session are counted, not silently dropped | `data_quality.findings_lost_to_fallback` | `telemetry-comparison-integrity-check` |
 | Shell results group by the command behind them, never by shell tool name; only shell tools are classified | `linkShellResultCategories` in `telemetry-analyze.mjs`; `SHELL_TOOL_NAMES`/`shellOperation` in `telemetry-classify.mjs` | `telemetry-shell-groups-check`, `telemetry-classify-check` |
 | `edit_since_last_test` compares with the previous test run, not the previous capture; a run's Pre and Post agree | `editSinceLastTestRun` in `telemetry-capture.mjs` | `telemetry-capture-signals-check` (edit between passing runs, Codex `apply_patch`, shell edit on a clean tree) |
-| The demo must not confound the intervention with repo or model | `telemetry-conditions-demo.mjs` | `telemetry-conditions-presentation-check` |
 | A delta never subtracts one counter's total from another's | `withCounterDeltas` in `telemetry-analysis/counters.mjs`; capture cursors keyed by session and transcript | `telemetry-detector-rules-check` (interleaved counters), `telemetry-capture-v3-check` (alternating transcripts, a transcript that moves) |
-| A filter never moves usage from a dropped capture to a kept one | `analyzeTelemetry`, `tokenComposition`, `compareAcrossMarker`, `compareCohorts` | `telemetry-detector-rules-check`, `telemetry-token-report-check`, `telemetry-compare-check` (each filtered mid-session) |
+| A filter never moves usage from a dropped capture to a kept one | `analyzeTelemetry`, `tokenComposition`, `compareAcrossMarker` | `telemetry-detector-rules-check`, `telemetry-token-report-check`, `telemetry-compare-check` (each filtered mid-session) |
 | A model call is counted only for a real response: not for a notice Claude Code writes itself, nor a Codex usage event that repeats the last total | `countModelResponse`, `applyCodexEntry` in `scripts/harnesses/transcript-parse.mjs` | `telemetry-correctness-check` |
 | A model response counts once, however many transcript entries repeat its usage | `transcriptStats` in `scripts/harnesses/transcript-parse.mjs` | `telemetry-capture-v3-check`, `telemetry-correctness-check` (a response split across captures) |
 | A loop repeats one shell command or one file read; any other call never extends a run | `detectLoops` in `telemetry-analysis/loops.mjs`, `REPEATABLE_FILE_TOOLS` in `policy.mjs` | `telemetry-detector-rules-check` |
 | Startup context is a figure captured at the start of a counter, never a mid-session context size | `trackCounter` in `telemetry-analysis/sessions.mjs`, `STARTUP_MAX_MODEL_CALLS` | `telemetry-token-report-check` |
 | A spike cause is named only from a measured size, of the tool result or of the prompt | `spikeCause` in `telemetry-analysis/spikes.mjs` | `telemetry-detector-rules-check` |
 | A capture's split is taken within its own counter and never exceeds its delta | `splitDelta` in `telemetry-analysis/counters.mjs` | `telemetry-token-report-check` |
+| The text and JSON reports show one ranked action list | `deriveInsights` in `telemetry-insights.mjs` | `telemetry-token-report-check` |
 
 ### Counters and recomputed deltas
 
@@ -66,9 +68,8 @@ Capture keeps its transcript cursor and its delta cursor per session and transcr
 record with `counter`, a hash of the transcript's file name. The folder is left out on purpose: Claude
 Code moves a session's transcripts when the session enters a worktree, and the moved file has to
 continue its counter. Records written before that carry no label, and
-their stored deltas subtract across counters, so the report and every comparison
-(`compareAcrossMarker`, `compareCohorts`) recompute deltas before reading one. All three do
-it on one row per operation and before any model, repo or cohort filter: recomputing after a filter
+their stored deltas subtract across counters, so the report and `compareAcrossMarker` recompute deltas
+before reading one. Both do it on one row per operation and before any model, repo or cohort filter: recomputing after a filter
 would hand the usage of the dropped rows to the next kept one. For each
 session, in timestamp order with spool position breaking ties, `withCounterDeltas` places every
 token-bearing row:
@@ -137,6 +138,65 @@ and token split are sums over its counters, and its startup context is the first
 size on the counter that appeared first, or unknown when a filter leaves that counter out. `tokenComposition` adds up each row's own growth instead,
 because a peak also holds the usage of rows that a filter or time window left out.
 
+### Action ranking
+
+`deriveInsights` (`telemetry-insights.mjs`) builds one action per rule, every time: a rule without
+the data it needs returns its action as unmeasured, with a reason, instead of dropping it. Whether a
+rule has data is read from `report.action_evidence`, counts `analyzeRows` takes from the captures.
+`sizeActions` gives each action its `share` of the report's tokens and a first status: `todo` at or
+above `ACTION_MIN_SHARE` (`telemetry-analysis/policy.mjs`), otherwise `checked`, or `not_measured`.
+The list is sorted by `tokens_at_stake` and not capped.
+
+How each action is sized:
+
+| Action | Tokens at stake |
+| --- | --- |
+| `long_sessions` | Over sessions with a trusted `tokens_per_tool_call`: for each above the median per-call cost, `total_tokens - tool_calls × median` |
+| `startup_context` | `startup_context × model_calls`, summed over sessions that measured both |
+| `oversized_tool_output` | `total_delta` of the spike causes in `OVERSIZED_RESULT_CAUSES` |
+| `document_reads`, `redundant_test_runs`, `repeated_failing_runs` | The waste ledger's `reads`, `testing` and `failing_reruns` categories |
+| `repeated_commands` | `wasted_tokens` summed over the loops |
+
+Status needs the change verdicts, which the conditions report builds after `analyzeRows`, so
+`analyzeTelemetry` calls `attachActionStatus(report)` last. It takes the latest change marker whose
+`action_kind` is the action's kind, and reads that marker's verdict: the `metric_comparison` when the
+action has a `metric`, otherwise the comparison for one of its `watching_kinds`. A collecting
+verdict makes the action `trying`; any other verdict leaves a `note`, and "worked" turns `checked`
+into `done`. A `todo` action stays `todo`, with its note.
+
+`changeStatus` is the one status vocabulary for both kinds of verdict. The conditions report calls it
+for every change comparison and metric comparison it builds, so `printInsights` and the JSON report read `status.label` instead of mapping states themselves. For a metric it checks, in
+order: unknown scope, empty scope, fewer than `minimum_sessions` eligible before, no value before,
+fewer than the minimum after (collecting), no value after; then the relative change against the
+display band. A problem comparison follows the same order on observations, and is "can't judge"
+when `relative_delta` is null. The oracle's comparator never imports it, so the independent check
+stays independent (`telemetry-oracle-core-check`).
+
+`ACTION_DEFINITIONS` maps each kind to its `metric`, `watching_kinds` and `title`. It is read off the
+rules run with no data, so `roborepo telemetry mark --action-kind` cannot drift from what judges the
+action.
+
+### The audit's fields
+
+`analyzeTelemetry` adds three fields after the statuses, and `reportDocument` in `telemetry.mjs` prints
+them in the JSON report with a documented subset of the rest:
+
+| Field | Built by | From |
+| --- | --- | --- |
+| `setups` | `buildSetups` | The normalized sessions, the snapshots, and the report's `sessions`, `spikes`, `loops` and `read_warnings` rows |
+| `changes` | `describeChanges` | The conditions report's `changes` and the full setup change list, which the JSON later cuts at the last audit |
+| `since_last_audit` | `sinceLastAudit` | The analyzed rows, whose deltas are recomputed, and the latest `note` marker tagged `telemetry-audit` |
+
+A setup's model comes from the report's session row, the one model its captures name. The normalized
+session is stricter: it gives its model up when any capture lacks one, as early captures often do.
+`ambient_changes` is not used for setup changes, because it misses a change of skills alone and does
+not say what differs.
+
+`telemetry-audit` is its own package, which requires `telemetry`. `enablePackage`, `disablePackage` and
+`reconcileEnabledPackages` in `packages.mjs` tie the two together: see `pairedSelection` and
+`selectAuditForExistingTelemetry`. `telemetry-audit-concepts-check` fails when an action kind has no entry
+in the skill's concepts reference.
+
 ### Scenario matrix
 
 `telemetry-conditions-matrix-check.mjs` enumerates 2,850 deterministic scenarios. It is exhaustive
@@ -155,10 +215,12 @@ for these small input spaces, not for all telemetry records or browser states:
 
 Known limits, so they are not mistaken for bugs:
 
-- The waste card counts each turn once (`telemetry-waste.mjs`): loops, redundant reads, spike excess
-  and testing each nominate turns with a token amount, and the largest nomination wins, so category
-  totals add up to the headline. The families still use different measurement bases (hook deltas vs.
-  characters/4 for reads), and over-testing counts only full-suite reruns with no edit since the previous test run.
+- The waste ledger counts each turn once (`telemetry-waste.mjs`): loops, redundant reads, spike excess,
+  testing and failing reruns each nominate turns with a token amount, and the largest nomination
+  wins (ties go to the earlier category), so category totals add up. The families still use
+  different measurement bases (hook deltas vs. characters/4 for reads); testing counts only
+  full-suite reruns with no edit since the previous test run, and failing reruns only full-suite runs
+  that failed with the same signature as the failing run before.
 - Token tables skip captures with no token data; the session count includes them.
 - A shell result is linked to its command by session order, because a PreToolUse row carries the
   previous call's result. Parallel calls can misattribute, and a Codex `exec` that ran several kinds
@@ -239,7 +301,7 @@ flowchart TD
 | `telemetry-oracle-evidence.mjs` | `readEvidenceSnapshot()`: reads spool JSONL files, the marker file, snapshot JSON files, and the raw repository registry from explicit paths. Parsed evidence keeps non-enumerable spool provenance; malformed JSON adds to per-store skipped counts. It avoids the production readers, which normalize or discard evidence the oracle must account for. |
 | `telemetry-oracle-command.mjs` | Argument parsing, store paths from `state-paths.mjs`, timing, output formatting, and the status-to-exit-code mapping. Read failures produce `unavailable` with `evidence_read_error`. |
 | `telemetry-schemas/oracle-result-schema.mjs` | Result schema version `1`: the four statuses, aggregate counts, coverage, checked time, duration, fixed summaries, and allowlisted error categories (`comparison_error`, `evidence_read_error`). A comparison that breaks its own shape rules projects to `unavailable` with `comparison_error`, and an `unavailable` result with zero events projects `comparable` and `complete` as `false`. |
-| `telemetry.mjs` | Dispatches `telemetry oracle` with a lazy import, so other subcommands and the portal never load the oracle. |
+| `telemetry.mjs` | Dispatches `telemetry oracle` with a lazy import, so other subcommands never load the oracle. |
 
 Exit code 2 means inconclusive: the check neither passed nor found a disagreement. Earlier
 measurements of the same read plus both calculations took about 0.2 seconds for a 4 MiB spool
@@ -257,9 +319,8 @@ volume, plus sessions × condition cardinality and sessions × watched markers.
 | Result contract | `telemetry-oracle-result-check` | The four statuses project through an explicit allowlist; malformed output and unknown error categories cannot claim agreement. |
 | Evidence reading | `telemetry-oracle-evidence-check` | The reader counts skipped records per store and preserves raw evidence for support checks; unresolved legacy repository identity keeps the result `partial`, never `passed`; I/O failure reports `unavailable`. |
 | Command | `telemetry-oracle-command-check` | The real command exits 0 on a supported spool and 2 on an empty one, maps all four statuses to exit codes, and prints `--json` without raw fields, prompt text, or paths. |
-| Report cache freshness | `telemetry-report-signature-check` | All consumed stores participate in a metadata-only report signature, including replacements and same-size edits; an unreadable entry degrades instead of throwing. |
-| Presentation rules | conditions presentation checks | Thin evidence, neutral bands, and correlation-only language are presented honestly. |
-| Browser integration | portal UI suite | The report reaches the Tokens page and its interactions render correctly. |
+| Evidence signature | `telemetry-report-signature-check` | All consumed stores participate in a metadata-only signature, including replacements and same-size edits; an unreadable entry degrades instead of throwing. |
+| Verdict and setup rules | `telemetry-token-report-check`, `telemetry-setups-check` | Thin evidence gives no verdict, and the JSON report carries its documented fields. |
 
 Run `npm run test:telemetry-oracle` for the deterministic comparison summary. Run
 `node scripts/test/telemetry-oracle-core-check.mjs` and
@@ -309,66 +370,3 @@ input. The command wraps that result in the versioned result schema.
 The snapshot builder is dynamic-imported only on `SessionStart`, to keep the hot capture path's
 import graph small. `readConfigSnapshot()` has documented gaps (no full hook command strings, no MCP
 server registration detail, no parsed Codex `config.toml`), recorded as `unavailable` dimensions.
-
-## Portal Page
-
-The `/tokens` page (`portal/tokens/`) is a frameworkless, dependency-free page polling `/api/data`
-every 5 seconds. See `docs/internal/portal-architecture.md` for the shared portal architecture
-(loopback bind, mutation-token contract, route dispatch). Telemetry-specific pieces:
-
-- **Session detail** — model history, the session's configuration snapshot (id +
-  packages/skills), a phase timeline, semantic operation totals, its explicit outcome/task category
-  (marked `source: "explicit"`), markers within a 15-minute
-  window of the session, and data-quality flags — alongside the "surface chat context" /
-  copy-prompt / transcript-open actions.
-- **Marker creation** — the conditions section's "+ Mark a change" dialog posts through
-  the same validation/persistence path as the CLI (`createMarker` in `telemetry-markers.mjs`); no
-  browser-side duplication of marker rules.
-
-## API
-
-- `GET /api/data?range=&end=&harness=&model=&repo=&marker_id=` — the full analysis report,
-  cohort-scoped. `repository` is the shared Portal scope: a `urlKey`, or `_other` for activity no
-  listed repository claims; an unresolvable value answers `404 REPOSITORY_SCOPE_UNAVAILABLE`.
-  Response includes `available_harnesses`/`available_models`/`available_metrics`, window-scoped
-  `markers`, `experiments`, `testing_efficiency`, `composition` and `startup_context` (where tokens
-  go), `cohort` (present when a model or repository scope
-  is active), and `marker_comparison` (present when `marker_id` resolves).
-- `GET /api/session?id=&harness=&finding=` — bridges a flagged event to its transcript, plus
-  `spool_context` (model history, config snapshot, phase timeline, operation totals, outcome, nearby
-  markers, data-quality flags) derived from the spool alone, present even when the transcript itself
-  is not found on disk.
-- `GET/POST /api/telemetry/markers` — list or create a marker. POST reuses `createMarker()`.
-- `GET/POST /api/telemetry/experiments`, `POST /api/telemetry/experiments/:id/end` — list, start, or
-  end an experiment. Reuse `startExperiment()`/`endExperiment()`.
-- `POST /api/telemetry/analysis` — `{ metric, marker_id }` for a marker-relative comparison, or
-  `{ metric, cohort_a, cohort_b }` for a direct two-cohort comparison (no before/after language — no
-  shared timestamp to split sessions around). Validates the metric id against the registry and
-  returns `400` for an unknown one along with the full known-metric list.
-- `GET /api/telemetry/guide` — server-rendered `docs/user/guides/telemetry.md`, backing the page's
-  "view docs" popup (`portal/shared/doc-guide-modal.js`) so the popup and the on-disk guide are
-  the same content, never a second copy. `renderMarkdown()` (`scripts/cli/markdown-render.mjs`)
-  gives every heading a stable slug `id`; a panel's info icon names its heading, and the popup
-  shows only that section. Guide headings mirror the page's section titles, and
-  `telemetry-documentation.spec.mjs` fails when an icon names a heading the guide lacks; fenced ` ```mermaid ` blocks render as diagrams through the locally vendored mermaid
-  runtime (`portal/shared/markdown-mermaid.js`), loaded lazily on first use.
-
-All mutating routes are POST-only and use the portal's standard loopback-origin + mutation-token
-guard (see `docs/internal/portal-architecture.md`).
-
-See [Portal Architecture](portal-architecture.md) for the shared server, route, and mutation-token
-architecture.
-
-## Optional headless synthesis
-
-`telemetry.mjs` selects enabled providers in registry order, skipping missing or malformed
-`extensions.app.headlessPromptArgs` and unavailable executables. `selectedHarnessExecutable`
-resolves a validated PATH runtime before a desktop runtime. The resolved path is spawned directly;
-`deepread_cli` and result `cli` retain the manifest's command name. Exactly one `{prompt}` argument
-is replaced by `DEEP_READ_PROMPT + insightsSummary(report)`. The 60-second timeout, nonzero exit,
-empty-output, and process-error paths return best-effort failures.
-
-The synthetic-provider check asserts literal argument transport (including quotes, newlines,
-leading dashes, and shell metacharacters), eligibility, registry order, and failure behavior.
-Desktop discovery fixtures separately prove PATH preference and desktop fallback. Local help
-confirmed Claude's `-p` and Codex's `exec` syntax; these checks do not claim native model synthesis.

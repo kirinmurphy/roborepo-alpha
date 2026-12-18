@@ -30,7 +30,6 @@ pass that resolves it records the change in the log.
 | F12 | Runtime Git collection mixes filesystem observations with subprocess reads | Boundary |
 | F13 | Plans CLI combines dispatch, argument handling, output, and domain calls | Boundary |
 | F14 | Plans browser modules span independent controllers | Boundary |
-| F15 | Tokens page builds multi-element markup in JavaScript | Markup |
 | F16 | Browser suites use structural selectors for named controls | Tests |
 | F17 | Portal checks launch the server by hand instead of through the hermetic helper | Tests |
 
@@ -205,16 +204,7 @@ pass that resolves it records the change in the log.
 - **Why discuss:** the drawer is shared with Home, status elements rely on record replacement to clear
   loading, and navigation/mutation races need browser regressions first.
 
-## Markup and tests
-
-### F15 — Tokens page builds multi-element markup in JavaScript
-
-- **Evidence:** `portal/tokens/app.js` uses `innerHTML` for session findings, turns, waste cards,
-  investigation sections, and raw tables.
-- **Next step:** move each rendered unit into HTML templates and split rendering from page
-  orchestration, following the framework-less markup convention.
-- **Why discuss:** spans many interactive views and needs browser coverage. Moving strings into
-  template variables would not satisfy the convention.
+## Tests
 
 ### F16 — Browser suites use structural selectors for named controls
 
@@ -231,11 +221,9 @@ pass that resolves it records the change in the log.
 - **Evidence:** `startHermeticPortal` in `scripts/test/lib/portal-cleanup.mjs` starts a test portal,
   stops it on exit and on SIGINT/SIGTERM, and runs a watchdog (`kill-when-orphaned.sh`) that stops
   it if the check is killed with SIGKILL. `config-bulk-toggle-check.mjs` and `portal-ui/capture.mjs`
-  use it. `portal-dev-fixtures-startup-check.mjs`, `repository-scope-portal-check.mjs`, and
-  `telemetry-conditions-cache-check.mjs` instead spawn `web`, poll the ready file, and send SIGTERM
-  themselves, so a SIGKILL leaves their portal running. The newest of the three, added in
-  `1b31ff07`, copied the hand-written loop.
-- **Next step:** move the three checks onto `startHermeticPortal`, passing `logFile` so a startup
+  use it. `portal-dev-fixtures-startup-check.mjs` and `repository-scope-portal-check.mjs` instead spawn `web`, poll the ready file, and send SIGTERM
+  themselves, so a SIGKILL leaves their portal running. 
+- **Next step:** move both checks onto `startHermeticPortal`, passing `logFile` so a startup
   failure still reports the server's output.
-- **Why discuss:** small, but it rewrites three passing checks, and their failure messages change
+- **Why discuss:** small, but it rewrites two passing checks, and their failure messages change
   from captured stdout to a log tail.

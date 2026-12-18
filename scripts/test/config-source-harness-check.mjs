@@ -7,8 +7,7 @@ import { fakeResponse } from "./lib/fake-response.mjs";
 
 // /api/config/source must reject a
 // missing or unrecognized harness id for harness-scoped kinds (live-rules, harness-hooks,
-// globals-rules, command, command-skill) instead of silently defaulting to Claude — same fix
-// telemetry's /api/session got. Kinds that resolve the harness from `id` itself
+// globals-rules, command, command-skill) instead of silently defaulting to Claude. Kinds that resolve the harness from `id` itself
 // (config-file, skill) must keep working with no harness param at all.
 
 testMissingHarnessRejectedForScopedKind();

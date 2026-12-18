@@ -64,7 +64,7 @@ function appendJobSummary(body) {
 }
 
 function main() {
-  const records = fs.readFileSync(new URL("../../portal/tokens/mock-spool.jsonl", import.meta.url), "utf8").trim().split("\n").map(JSON.parse);
+  const records = fs.readFileSync(new URL("../../local/dev-fixtures/telemetry-mock-spool.jsonl", import.meta.url), "utf8").trim().split("\n").map(JSON.parse);
   const demo = conditionDemoEvidence(records);
   const demoCase = { ...demo, markers: [marker("demo-boundary", "2026-06-12T00:00:00.000Z")] };
   const demoStates = new Set(runTelemetryOracle(demoCase.events, demoCase).conditions.map((row) => row.presentation_state));

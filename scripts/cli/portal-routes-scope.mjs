@@ -5,11 +5,10 @@ import { send } from "./portal-routes-http.mjs";
 
 export const REPOSITORY_SCOPE_UNAVAILABLE = "REPOSITORY_SCOPE_UNAVAILABLE";
 
-// Returns the resolved scope ({ kind: "all" | "repository" | "outside" }), or null after answering
-// 404 for an unavailable one. `allowOutside` is set only by routes whose page offers
-// Activity outside listed repos.
-export function readRepositoryScope(params, res, handlers, { allowOutside = false } = {}) {
-  const scope = handlers.resolveRepositoryScope(params.get("repo"), { allowOutside });
+// Returns the resolved scope ({ kind: "all" | "repository" }), or null after answering 404 for an
+// unavailable one.
+export function readRepositoryScope(params, res, handlers) {
+  const scope = handlers.resolveRepositoryScope(params.get("repo"));
   if (scope.kind !== "unavailable") return scope;
   send(res, 404, "application/json", JSON.stringify({
     error: { code: REPOSITORY_SCOPE_UNAVAILABLE, message: "This repo is not available." },

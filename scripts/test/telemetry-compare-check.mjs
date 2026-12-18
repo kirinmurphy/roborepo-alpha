@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import {
-  splitCohortsByMarker, equalizeCohorts, compareAcrossMarker, compareCohorts, buildFinding, describeMarkerComparison,
+  splitCohortsByMarker, equalizeCohorts, compareAcrossMarker, buildFinding, describeMarkerComparison,
   CONFIDENCE_LABELS,
 } from "../cli/telemetry-compare.mjs";
 
@@ -140,10 +140,6 @@ function testCohortFilterKeepsEachCallsOwnDelta() {
   const before = manySessions("before", 12, -1000, switching), after = manySessions("after", 12, 10, switching);
   const across = compareAcrossMarker([...before, ...after], marker(), "tokens.delta_per_call", { cohortFilter: { models: ["model-a"] } });
   assert.deepEqual([across.before.value, across.after.value], [1000, 1000]);
-
-  const cohorts = compareCohorts(after, "tokens.delta_per_call", { cohortA: { models: ["model-a"] }, cohortB: { models: ["model-b"] } });
-  assert.deepEqual(cohorts.cohort_a, { sessions: 12, value: 1000 });
-  assert.deepEqual(cohorts.cohort_b, { sessions: 12, value: 50_000 });
 }
 
 function testCompareAcrossMarkerDominantSessionFlag() {

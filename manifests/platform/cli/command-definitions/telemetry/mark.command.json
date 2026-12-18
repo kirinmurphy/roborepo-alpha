@@ -6,6 +6,6 @@
   "advanced": true,
   "order": 100,
   "menuSection": "Advanced",
-  "usage": "roborepo telemetry mark --type <type> --title <title> [...]",
+  "usage": "roborepo telemetry mark --type <type> --title <title> [--scope all|repo] [--action-kind <kind>] [...]",
   "execution": { "adapter": "module", "module": "scripts/cli/telemetry.mjs", "export": "telemetryCommand", "prependArgs": ["mark"] }
 }

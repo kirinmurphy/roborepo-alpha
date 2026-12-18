@@ -68,7 +68,7 @@ fs.writeFileSync(
     "    // Its own transcript root and filename rule, supplied without touching shared code.",
     "    transcripts: {",
     "      locate: (id) => locateTranscriptIn(id, { root: path.join(os.homedir(), '.acme', 'logs'), matches: (name, sid) => name === `session-${sid}.log`, maxDepth: 3 }),",
-    "      parse: () => ({ stats: null, heavyTurns: null, title: null }),",
+    "      parse: () => ({ stats: null }),",
     "    },",
     "  },",
     "});",

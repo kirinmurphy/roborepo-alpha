@@ -298,7 +298,7 @@ export function standardSection(section, { onInspectClick, onToggle, onBulkToggl
 }
 
 // The "install a supported harness" warning banner — rendered from the SHARED module
-// (harness-warning.js + tpl-harness-notice) so /agents and /tokens can never drift. Null when
+// (harness-warning.js + tpl-harness-notice) so Agents and Home can never drift. Null when
 // the machine has at least one active harness.
 export function harnessWarning(snap, options) {
   return harnessWarningElement(snap, options);

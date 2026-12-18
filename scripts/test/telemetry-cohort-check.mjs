@@ -21,7 +21,6 @@ testFilterSessionsByTaskCategory();
 testDescribeCohortFilter();
 testActiveFilterCount();
 testCanonicalRepositoryScope();
-testOutsideListedRepositories();
 testReadTimeRepositoryResolution();
 testLegacyRepoLabelDimensionIsGone();
 console.log("telemetry cohort checks passed");
@@ -38,27 +37,6 @@ function testCanonicalRepositoryScope() {
   // or an old fingerprint hash never matches a repository scope.
   const unattributed = event({ repo: { label: "roborepo", normalized_remote_hash: "0123456789abcdef01234567" } });
   assert.equal(applyCohortFilter([unattributed], filter).length, 0, "an event with no repository_id matches no repository scope");
-}
-
-// Activity outside listed repos: excluded_repository_ids keeps every event not attributed to a
-// listed repository, including one with no repository at all, and together with each listed
-// repository's own scope it partitions the whole set.
-function testOutsideListedRepositories() {
-  const listed = ["git:github.com/o/listed-a", "git:github.com/o/listed-b"];
-  const events = [
-    event({ session_id: "a", repo: { label: "a", repository_id: listed[0] } }),
-    event({ session_id: "b", repo: { label: "b", repository_id: listed[1] } }),
-    event({ session_id: "unknown", repo: { label: "unknown", repository_id: "git:github.com/o/not-registered" } }),
-    event({ session_id: "ignored", repo: { label: "ignored", repository_id: "local:ignored0000" } }),
-    event({ session_id: "none", repo: { label: "scratch" } }),
-    event({ session_id: "no-repo", repo: undefined }),
-  ];
-  const outside = applyCohortFilter(events, normalizeCohortFilter({ excluded_repository_ids: listed }));
-  assert.deepEqual(outside.map((e) => e.session_id), ["unknown", "ignored", "none", "no-repo"]);
-  const perRepository = listed.map((id) => applyCohortFilter(events, normalizeCohortFilter({ repository_ids: [id] })).length);
-  assert.equal(perRepository.reduce((sum, n) => sum + n, 0) + outside.length, events.length, "listed scopes plus outside equal all");
-  assert.match(describeCohortFilter(normalizeCohortFilter({ excluded_repository_ids: listed })), /outside listed repos/);
-  assert.equal(activeFilterCount(normalizeCohortFilter({ excluded_repository_ids: listed })), 1);
 }
 
 function testReadTimeRepositoryResolution() {
