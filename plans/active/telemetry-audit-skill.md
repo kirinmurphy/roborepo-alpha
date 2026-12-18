@@ -705,6 +705,11 @@ implementation if no fixture run settles it.
 - [x] The marker skill omits `--scope` and `--action-kind`, so an action tried outside an audit is judged on one repo and never shows as tried — fixed (0d8877aa)
 - [x] A sentence in the CLI reference broke when a link was removed — fixed (0d8877aa)
 - [x] The support skill still says the portal shows telemetry — fixed (0d8877aa)
+- [x] Action status filters changes by a repo filter no report sets, with a test that builds its own and a doc line promising it — fixed (57e4902b)
+- [x] Starting the portal with telemetry off still says it is serving captured telemetry — fixed (57e4902b)
+- [x] The report does not label the midpoint regression exploratory, as the reference says — fixed (57e4902b)
+- [x] Session title, activity and other fields only the Tokens page read remain, and a read warning carries part of the session's opening prompt into the JSON report — fixed (57e4902b)
+- [x] An edited paragraph in the code style findings is unwrapped — fixed (57e4902b)
 
 ### Verification
 
