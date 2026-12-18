@@ -697,14 +697,14 @@ implementation if no fixture run settles it.
 - [x] Control panel doc omits the audit from Monitoring and its link to token tracking — fixed (f4b1a7a5)
 - [x] The audit skill's paired-skills table lacks the instruction to load them — fixed (f4b1a7a5)
 - [x] More comments and internal docs describe a dashboard or portal endpoints that are gone — fixed (f4b1a7a5)
-- [ ] Every finding in the report still gets a copy of its session's conditions that nothing reads
-- [ ] Marker creation still accepts a timestamp, repo and finding id from its caller
-- [ ] The metric list function has only a test as caller
-- [ ] The marker comparison still takes a cohort filter only a test passes
-- [ ] Report fields only the Tokens page read: token share, normal share, worst delta, session start and end, relative change
-- [ ] The marker skill omits `--scope` and `--action-kind`, so an action tried outside an audit is judged on one repo and never shows as tried
-- [ ] A sentence in the CLI reference broke when a link was removed
-- [ ] The support skill still says the portal shows telemetry
+- [x] Every finding in the report still gets a copy of its session's conditions that nothing reads — fixed (0d8877aa)
+- [x] Marker creation still accepts a timestamp, repo and finding id from its caller — fixed (0d8877aa)
+- [x] The metric list function has only a test as caller — fixed (0d8877aa)
+- [x] The marker comparison still takes a cohort filter only a test passes — fixed (0d8877aa)
+- [x] Report fields only the Tokens page read: token share, normal share, worst delta, session start and end, relative change — fixed (0d8877aa)
+- [x] The marker skill omits `--scope` and `--action-kind`, so an action tried outside an audit is judged on one repo and never shows as tried — fixed (0d8877aa)
+- [x] A sentence in the CLI reference broke when a link was removed — fixed (0d8877aa)
+- [x] The support skill still says the portal shows telemetry — fixed (0d8877aa)
 
 ### Verification
 
