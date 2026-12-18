@@ -1,6 +1,6 @@
 ---
 id: lpe7b2m7
-next_action: Implementation is done, validated, and CI is green; review it with /plan-review on this plan.
+next_action: The review is complete and CI is green; approve the reviewed commit through /plan-review, then merge the pull request.
 blocked_by: []
 depends_on: []
 related: [dgs0q94w]
@@ -287,3 +287,10 @@ None known.
 - Validation: clean on pass 2 at 8cc4377b, and again on pass 3 at 40ec3e68 after later changes (fresh-context subagents)
 - The plan's Validation commands all pass, both with a dummy `gh` token exported and with none.
 - Live read of this repo, after the switch to reading files by hash: `protected`, `checksSource: pull-requests`
+- Review: a fresh-context Validator pass at 40ec3e68 found no blocking or actionable findings.
+- Merged main (b622a863) without conflicts as 0c747094e76a196272889ab1c0e3031c4bfd2599; no files overlap. The plan's Validation commands pass there, and so does CI: ubuntu, macos, and windows-installer.
+
+### Result
+- Status: complete
+- Reviewed implementation commit: 0c747094e76a196272889ab1c0e3031c4bfd2599
+- Base commit: b622a8630f7075de30f8a183f079ff8ab190673a
