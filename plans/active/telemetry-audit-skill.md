@@ -697,6 +697,14 @@ implementation if no fixture run settles it.
 - [x] Control panel doc omits the audit from Monitoring and its link to token tracking — fixed (f4b1a7a5)
 - [x] The audit skill's paired-skills table lacks the instruction to load them — fixed (f4b1a7a5)
 - [x] More comments and internal docs describe a dashboard or portal endpoints that are gone — fixed (f4b1a7a5)
+- [ ] Every finding in the report still gets a copy of its session's conditions that nothing reads
+- [ ] Marker creation still accepts a timestamp, repo and finding id from its caller
+- [ ] The metric list function has only a test as caller
+- [ ] The marker comparison still takes a cohort filter only a test passes
+- [ ] Report fields only the Tokens page read: token share, normal share, worst delta, session start and end, relative change
+- [ ] The marker skill omits `--scope` and `--action-kind`, so an action tried outside an audit is judged on one repo and never shows as tried
+- [ ] A sentence in the CLI reference broke when a link was removed
+- [ ] The support skill still says the portal shows telemetry
 
 ### Verification
 
@@ -756,6 +764,8 @@ implementation if no fixture run settles it.
 - `analyzeTelemetry` keeps its internal cohort option and the per-capture timeline, although the page
   was their only product caller: the checks use both to prove that deltas and filters are computed
   correctly. Its marker option, the per-package cost table and the finding text they fed are removed.
+- The conditions report keeps its evidence list, ambient changes and coverage counts, although the page
+  read them too: `telemetry report --conditions`, an existing option, prints the whole conditions report.
 - A setup change made only of packages or skills the marker itself names is that change, not an overlap.
   Counting it would flag every package trial as mixed with itself.
 - Turning telemetry on when it is already on does not bring back an audit the user turned off; turning it
