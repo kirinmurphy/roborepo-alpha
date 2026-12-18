@@ -19,6 +19,14 @@ releases. A repo that removes its CI but keeps such a workflow therefore stays s
 for checks that nothing reports, and rerunning the command keeps them. This plan counts a workflow
 only when its file names the `pull_request` event.
 
+## Completion summary
+
+Landed 2026-12-18 through pull request #169. `roborepo protect` now counts a workflow file only when it
+names the `pull_request` event, so a leftover release workflow no longer keeps the checks of CI that
+was removed. A quiet CI keeps its checks, and a failed read of GitHub still changes nothing. Files are
+read by content hash, so a merge during the read cannot hide a live check. A hand-made ruleset is
+called safe to delete only if it stays redundant after the next `roborepo protect`.
+
 ## Context
 
 ### Terms
@@ -300,3 +308,14 @@ None known.
 - Decision: approved
 - Reviewed implementation commit: 0c747094e76a196272889ab1c0e3031c4bfd2599
 - Confirmed by: human
+
+## Verification
+
+- Absorbing commit: 7033bbf3b732ba29e83809bf4ee87d265c107bbf
+- Approved commit: 0c747094e76a196272889ab1c0e3031c4bfd2599, approval fresh at close. The merged tree is identical to it.
+- CI on the absorbing commit (run 50366293191), 2026-12-18: check (ubuntu-latest), check (macos-latest), and windows-installer passed.
+- Run on merged `main`, 2026-12-18: `protect-check.mjs`, `doctor-protection-check.mjs`, `repository-agent-identity-check.mjs`, and `github-identity-status-check.mjs` exit 0; portal `branch-protection.spec.mjs` 10/10; `npm run check:prose` 5/5; `bash scripts/doctor.sh --quiet` 105 checks.
+- Live read-only `protect --check --json` on this repo with the merged code: `protected`, `checksSource: pull-requests`, requiring the three CI jobs above.
+- Docs checked against the landed code: `docs/user/reference/roborepo-cli.md`, `docs/internal/testing.md`, `docs/internal/cli-internals.md`. No drift found.
+- Closing review of the landed change against the goals, validation list, and documentation impact: no blocking or actionable findings.
+- Tested only against the fake `gh`, not a real GitHub repo: `protect` dropping the checks of a repo left with no pull-request workflow.
