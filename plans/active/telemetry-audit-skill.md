@@ -692,6 +692,11 @@ implementation if no fixture run settles it.
 - [x] Comments still describe the Tokens page, and the theme-change event has no listener left — fixed (9b1a453b)
 - [x] The Not tested entry was saved inside a table cell in this plan — fixed in the plan
 - [x] Nine of the ten failing branch-protection browser tests were not compared with the base — compared; all ten fail on the base too
+- [x] The startup-context action promises a list its evidence does not show — fixed (f4b1a7a5)
+- [x] Marker comparison, package cost and other report parts only the page read are still computed — fixed (f4b1a7a5)
+- [x] Control panel doc omits the audit from Monitoring and its link to token tracking — fixed (f4b1a7a5)
+- [x] The audit skill's paired-skills table lacks the instruction to load them — fixed (f4b1a7a5)
+- [x] More comments and internal docs describe a dashboard or portal endpoints that are gone — fixed (f4b1a7a5)
 
 ### Verification
 
@@ -748,8 +753,9 @@ implementation if no fixture run settles it.
 - The marker, experiment and analysis HTTP routes go with the page: the command line writes markers
   directly, and the experiment and analysis routes have no product caller.
 
-- `analyzeTelemetry` keeps its internal cohort and marker options although the page was their main
-  product caller: the comparison tests and the demo data still exercise the marker comparison through them.
+- `analyzeTelemetry` keeps its internal cohort option and the per-capture timeline, although the page
+  was their only product caller: the checks use both to prove that deltas and filters are computed
+  correctly. Its marker option, the per-package cost table and the finding text they fed are removed.
 - A setup change made only of packages or skills the marker itself names is that change, not an overlap.
   Counting it would flag every package trial as mixed with itself.
 - Turning telemetry on when it is already on does not bring back an audit the user turned off; turning it
