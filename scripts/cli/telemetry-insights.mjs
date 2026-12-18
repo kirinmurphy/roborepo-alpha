@@ -429,7 +429,7 @@ export function actionLine(item) {
   return `${item.title}: ~${formatCount(item.tokens_at_stake)} tokens at stake (${shareLabel(item.share)} of all tokens)`;
 }
 
-// The status as the page words it: the attempt's own label while it is collecting, the reason when
+// The status in words: the attempt's own label while it is collecting, the reason when
 // the action is not measured, and the last verdict's note otherwise.
 export function actionStatusLabel(item) {
   if (item.status === "trying") return item.attempt?.status?.label ?? STATUS_LABELS.trying;

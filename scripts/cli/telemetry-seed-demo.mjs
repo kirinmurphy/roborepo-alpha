@@ -5,10 +5,10 @@ import path from "node:path";
 import { privacyHash } from "./telemetry-schemas/hash.mjs";
 import { telemetrySpoolDir } from "./state-paths.mjs";
 
-// Seeds the telemetry spool with synthetic demo sessions so `roborepo web` shows the
-// full range of dashboard outputs (quiet sessions, Bash/MCP-heavy sessions, token spikes, multiple
+// Seeds the telemetry spool with synthetic demo sessions so `roborepo telemetry report` shows the
+// full range of outputs (quiet sessions, Bash/MCP-heavy sessions, token spikes, multiple
 // repos and models) without needing real conversations. Records are schema v3 and match the shape
-// telemetryCapture() writes, so the analyze/dashboard path treats them exactly like real captures.
+// telemetryCapture() writes, so the analyzer treats them exactly like real captures.
 //
 // All demo records land in a dedicated DEMO_FILE inside the spool dir. readSpoolEvents() globs every
 // *.jsonl in that dir, so the file is picked up automatically and can be removed in one delete to
@@ -17,7 +17,7 @@ import { telemetrySpoolDir } from "./state-paths.mjs";
 const SCHEMA_VERSION = 3;
 const DEMO_FILE = "demo.jsonl";
 
-// Demo records must hash identically to real captures, or the dashboard treats them as a separate
+// Demo records must hash identically to real captures, or the report treats them as a separate
 // repository — hence the shared helper rather than a local copy.
 const hash = privacyHash;
 
@@ -49,7 +49,7 @@ function tool(name, { command = null } = {}) {
 }
 
 // One capture record. `session` carries the running session-level rollup; `delta` is the marginal
-// token cost the dashboard plots and uses to classify spikes.
+// token cost the analyzer uses to classify spikes.
 function capture({ minutesAgo, harness, event, sessionId, repoLabel, model, tokensTotal, delta, toolName, toolCalls, mcpCalls, modelCalls, contextTokens, command, resultChars, biggestResult }) {
   const lastResult = toolName ? { tool: toolName, chars: resultChars ?? 0, is_error: false } : null;
   return {
@@ -81,7 +81,7 @@ function capture({ minutesAgo, harness, event, sessionId, repoLabel, model, toke
       mcp_calls: mcpCalls,
       max_output_tokens: 4096,
     },
-    // Drives the spike-cause classifier: a heavy last_result is what the dashboard attributes the
+    // Drives the spike-cause classifier: a heavy last_result is what the report attributes the
     // delta to. ~4 chars/token, so result chars track the step's delta.
     last_result: lastResult,
     biggest_result: biggestResult ?? lastResult,
@@ -133,7 +133,7 @@ function session({ harness, sessionId, repoLabel, model, startMinutesAgo, steps 
   return records;
 }
 
-// Five sessions chosen to populate every dashboard panel with contrasting shapes.
+// Five sessions chosen to give every report section contrasting shapes.
 function demoRecords() {
   const records = [];
 
@@ -253,7 +253,7 @@ function main() {
   fs.writeFileSync(target, body);
   const sessionCount = new Set(records.map((record) => JSON.stringify([record.harness, record.session_id]))).size;
   console.log(`seeded ${records.length} demo captures across ${sessionCount} sessions (including a synthetic baseline/focused comparison cohort) -> ${target}`);
-  console.log("run `roborepo web` to view; rerun with --clear to remove.");
+  console.log("run `roborepo telemetry report` to view; rerun with --clear to remove.");
 }
 
 main();

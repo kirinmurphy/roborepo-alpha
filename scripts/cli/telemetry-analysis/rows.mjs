@@ -66,8 +66,6 @@ export function analyzeRows(rows, scopedEvents, events, normalizedFilter, { mark
     spike_causes: rollupCauses(spikeCaptures),
     usage_windows: usageWindows(captures, captureIndex.latestTs),
     codex_provider_rate_limits: captureIndex.latestCodexRateLimits,
-    // The harness whose captures reported the rate limit, so the page can name its provider.
-    rate_limits_harness: captureIndex.latestRateLimitsHarness,
     timeline: captureIndex.timeline,
     tool_cost: toolCost(captures, groupOf),
     group_cost: groupCost(captures, groupOf),

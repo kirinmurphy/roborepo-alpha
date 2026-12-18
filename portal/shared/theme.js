@@ -107,8 +107,6 @@ const PORTAL_PAGES = window.PORTAL_MANIFEST.pages;
 
 // Theme toggle: sun glyph in dark mode (click -> light), moon in light mode. Choice persists in
 // localStorage (key shared with the head init script) and is applied across all portal pages.
-// On change we dispatch "portal:themechange" on <html> so a page can react (e.g. the telemetry
-// dashboard redraws its canvas, whose colors are resolved from CSS vars at draw time).
 (function themeToggle() {
   const btn = document.getElementById("theme-toggle");
   if (!btn) return;
@@ -125,9 +123,6 @@ const PORTAL_PAGES = window.PORTAL_MANIFEST.pages;
       localStorage.setItem("portal-theme", next);
     } catch (e) {}
     render();
-    document.documentElement.dispatchEvent(
-      new CustomEvent("portal:themechange", { detail: { theme: next } }),
-    );
   });
   render();
 })();

@@ -292,7 +292,6 @@ The report object behind the command carries these fields for where tokens go an
 | `action_evidence` | Counts that decide whether each rule has data: `tool_calls`, `sized_results`, `full_suite_runs`, `failing_full_suite_reruns`, `unchanged_failing_full_suite_runs` |
 | `waste.all.categories` | Flagged tokens per category: `loops`, `reads`, `spikes`, `testing`, `failing_reruns`. A turn counts once, under its largest category. `waste.all.sessions` lists, per category, the sessions those tokens came from |
 | `conditions.changes[]` | One entry per change marker: `marker`, `comparisons` (one per watched problem kind) and `metric_comparison` (when the marker names a metric). Each comparison carries `status`: `{ state, label, detail }`, where `state` is `collecting`, `worked`, `no_change`, `worse` or `cant_judge` |
-| `rate_limits_harness` | The harness whose captures reported the latest provider rate limit, so the report can name the provider |
 
 ### Rules behind the figures
 

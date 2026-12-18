@@ -237,7 +237,7 @@ function clearSyncRefresh() {
 await Promise.all([refresh(), renderHarnessBanner()]);
 setInterval(refresh, POLL_MS);
 
-// The "install a supported harness" condition Agents and Tokens warn about, shown here as an info
+// The "install a supported harness" condition Agents warns about, shown here as an info
 // prompt (Home does not need a harness to work), plus the Codex telemetry hook warning Settings
 // shows. Harness installation is a rare, out-of-band change, so it is not re-read on Home's poll;
 // the banner itself watches setup state only while it is waiting on the user.

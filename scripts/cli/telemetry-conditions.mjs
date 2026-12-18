@@ -8,12 +8,12 @@ import { changeStatus } from "./telemetry-insights.mjs";
 // report-wide testing warnings have no supported session denominator and stay outside.
 export const FINDING_UNITS = Object.freeze({ spike: "session", loop: "session", "read-warning": "session" });
 
-// `metricEvents` are the captures a marker's metric is compared over: every capture, because a
-// marker owns its cohort boundary whatever filter scopes the rest of the report.
 function withStatus(comparison, displayBand) {
   return { ...comparison, status: changeStatus(comparison, { displayBand }) };
 }
 
+// `metricEvents` are the captures a marker's metric is compared over: every capture, because a
+// marker owns its cohort boundary whatever filter scopes the rest of the report.
 export function buildConditionsReport(events, report, options = {}, normalized = normalizeObservations(events), metricEvents = events) {
   const snapshots = options.snapshots ?? [];
   const snapshotIndex = new Map(snapshots.map((snapshot) => [snapshot.snapshot_id, snapshot]));

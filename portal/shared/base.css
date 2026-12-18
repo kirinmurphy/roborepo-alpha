@@ -56,9 +56,6 @@
   --info-bg: #141a22;
   --success-line: #1f5c2e;
   --success-bg: #0e2113;
-  /* "next action" text on the tokens insight rows — a lightened accent, pushed toward white in
-   * dark mode (and toward dark in light mode below) so it reads as a soft emphasis, not a link. */
-  --next-ink: #c7dbff;
   --code-bg: #010409;
   --code-ink: #d2a8ff;
   /* GitHub's merged-pull-request purple, for a worktree whose branch has merged. */
@@ -67,12 +64,6 @@
   --overlay: rgba(13, 17, 23, 0.7);
   /* Every floating panel: dropdowns, menus, popovers, tooltips. See the shared rules below. */
   --popover-bg: #010409;
-  --row-hover: #1c2230;
-  /* Surface-relative row hover, for clickable rows that sit on --panel or any other raised surface
-   * rather than on the page background. --row-hover is an absolute color tuned against --bg: on a
-   * --panel card it lands 1.5 luminance away from its own background and is effectively invisible.
-   * This tints whatever surface it is used on, so one token works at every depth. */
-  --row-hover-overlay: rgba(255, 255, 255, 0.07);
   --modal-shadow: rgba(0, 0, 0, 0.6);
   /* Nested surface layers, for content that stacks deeper than page > panel: a band of rows inside
    * a card, a list opened from one of those rows, and units inside that list. Explicit per-theme
@@ -188,17 +179,12 @@
   --info-bg: #f2f4f7;
   --success-line: #aceebb;
   --success-bg: #e6f6eb;
-  --next-ink: #0a3977;
   --code-bg: #f6f8fa;
   --code-ink: #8250df;
   --merged: #8250df;
   --code-inline-bg: rgba(27, 31, 36, 0.05);
   --overlay: rgba(255, 255, 255, 0.7);
   --popover-bg: #e7eaee;
-  --row-hover: #eaeef2;
-  /* Darkens rather than lightens: light surfaces are at or near white, so a white tint has nowhere
-   * to go. Same token, inverted direction — see the dark theme's definition for why it exists. */
-  --row-hover-overlay: rgba(31, 35, 40, 0.06);
   --modal-shadow: rgba(31, 35, 40, 0.15);
   /* Nested surface layers — see the dark-theme block. Light theme steps the other way from the
    * white panel (band a touch grey, sunken greyer), and the inset layer returns to white so a
@@ -764,7 +750,7 @@ main {
  * the sticky header/footer stay visible while the unhydrated shell underneath is fully hidden —
  * opaque, not a translucent scrim, so nothing pre-hydration is visible through it.
  *
- * The overlay covers ALL of <main>, which on a data-heavy page (telemetry) is several screens
+ * The overlay covers ALL of <main>, which on a data-heavy page is several screens
  * tall. Centering the spinner in that tall box would push it below the fold, so the centering
  * wrapper is `position: sticky` and one viewport tall: it rides the viewport and keeps the spinner
  * in the visible band no matter how tall <main> is. */
@@ -786,8 +772,8 @@ main {
 .page-loading.hidden {
   display: none;
 }
-/* Shared spinner shape for every page's inline/loading indicators (page-loading overlay, plans'
- * root-add button, telemetry's chart load overlay). Pages set width/height to size it. */
+/* Shared spinner shape for every page's inline/loading indicators (page-loading overlay, refresh
+ * buttons, Agents' toggles). Pages set width/height to size it. */
 .spinner {
   display: inline-block;
   width: 14px;
@@ -824,7 +810,7 @@ main {
   animation: portal-spin 0.7s linear infinite;
 }
 /* Ordinary in-page status/meta line, scoped near the content it describes (NOT a persistent
- * top bar) — used by /agents, /plans, /telemetry for their own load-scoped status text. */
+ * top bar) — for a page's own load-scoped status text. */
 .page-meta {
   padding: var(--space-sm) var(--space-lg);
   color: var(--dim);
@@ -838,8 +824,7 @@ main {
 .item-err:empty {
   display: none;
 }
-/* Shared chrome-panel shape used by /agents and /telemetry (byte-identical subset of what each
- * page's own .panel rule had). Page-specific extras (e.g. config's .panel.wide) stay in that
+/* Shared chrome-panel shape. Page-specific extras (e.g. config's .panel.wide) stay in that
  * page's own styles.css. */
 .panel {
   background: var(--panel);
@@ -901,8 +886,7 @@ main {
   font-size: var(--text-xs);
   max-width: 72ch;
 }
-/* Shared key/value grid — used by /plans' drawer (dtdd via tpl-dtdd-row) and /telemetry's detail
- * modal (#modalbody, same template). .dtdd-row is `display: contents` so it's invisible to the
+/* Shared key/value grid — used by /plans' drawer (dtdd via tpl-dtdd-row). .dtdd-row is `display: contents` so it's invisible to the
  * dl's own grid layout — its dt/dd children lay out as direct grid items. */
 dl {
   display: grid;
@@ -1404,9 +1388,8 @@ portal-menu-button {
 }
 
 /* Shared splash for a page (or a page's scope) that has nothing to show yet: a centered, narrow
- * column with a large title, a dim lead, and an optional action. Tokens' "No token data yet" is
- * the model; Agents' repository view and Tokens' empty repository reuse it, and any page that needs
- * an empty state "to be continued" should too (portal/shared/page-splash.js builds the markup). */
+ * column with a large title, a dim lead, and an optional action. Agents'
+ * repository view uses it, and any page that needs an empty state "to be continued" should too (portal/shared/page-splash.js builds the markup). */
 .page-splash {
   min-height: calc(80vh - 260px);
   padding: 0 0 96px;

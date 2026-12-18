@@ -84,9 +84,11 @@ function testMarkerScope() {
   } finally {
     fs.rmSync(outside, { recursive: true, force: true });
   }
-  const unknown = run(["telemetry", "mark", "--type", "change", "--title", "x", "--scope", "repository"]);
-  assert.equal(unknown.status, 2);
-  assert.match(unknown.stderr, /--scope must be one of: all, repo/);
+  for (const scope of ["repository", "toString"]) {
+    const unknown = run(["telemetry", "mark", "--type", "change", "--title", "x", "--scope", scope]);
+    assert.equal(unknown.status, 2);
+    assert.match(unknown.stderr, /--scope must be one of: all, repo/);
+  }
 }
 
 function testActionKind() {

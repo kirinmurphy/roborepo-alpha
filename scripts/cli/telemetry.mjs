@@ -172,7 +172,7 @@ function telemetryMark(args) {
     process.exit(2);
   }
   if (options.scope != null) {
-    if (!MARK_SCOPES[options.scope]) refuseMark(`--scope must be one of: ${Object.keys(MARK_SCOPES).join(", ")}`);
+    if (!Object.hasOwn(MARK_SCOPES, options.scope)) refuseMark(`--scope must be one of: ${Object.keys(MARK_SCOPES).join(", ")}`);
     options.scope = MARK_SCOPES[options.scope];
   }
   if (options.action_kind != null) Object.assign(options, actionFields(options));

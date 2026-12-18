@@ -706,7 +706,7 @@ function packageItemBase(item, contextCost) {
     resources: item.resources || item.components || [],
     note: item.status === "external" ? externalNote(externalComponentLabels(item.componentStatus)) : null,
     contextCost,
-    hint: item.id === "telemetry" && (item.enabled || item.status === "configured") ? "roborepo web" : null,
+    hint: item.id === "telemetry" && (item.enabled || item.status === "configured") ? "roborepo telemetry report" : null,
     // The value the package asked for when it turned on, which the row shows with a Change action.
     setup: item.setup ? packageSetupView(item) : null,
   };
