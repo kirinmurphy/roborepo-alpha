@@ -130,7 +130,7 @@ A background command only helps if its end wakes the session.
 | OpenCode | Not documented | OpenCode docs read 2026-12-17 |
 
 The design therefore does not rely on waking. Waiting inside the turn is the default, and the
-background wait is used only where it is known to work.
+background wait is used only on a harness whose provider declares that it wakes.
 
 ### The guardrails a fixer runs under
 
@@ -280,8 +280,8 @@ The delivery rule's "follow CI at the pushed head" becomes a short procedure. It
 reaches a pull request without a plan:
 
 1. After each push to a pull request, run `roborepo delivery ci --wait`.
-2. Wait in the background when the harness wakes the session as the command ends. Otherwise wait in
-   the turn: pass a `--timeout` below the harness's own command limit but at least 300 seconds, so the
+2. Wait in the turn, unless a later rule says this harness wakes the session when a background
+   command ends (see Which way a harness waits). In the turn, pass a `--timeout` below the harness's own command limit but at least 300 seconds, so the
    command's 2-minute checks can finish, and run it again while it returns `pending`. Never end the turn with CI unread. After 3 hours at one commit, stop and report
    that CI is still running.
 3. Act on the state, as the table below says.
@@ -306,9 +306,35 @@ in, without asking. The Branch Safety rule asks before a merge, and today only p
 exception. The agent refreshes the base with `roborepo delivery fetch <remote>`, because Codex's rules
 forbid a raw `git fetch`. Merging the feature branch into the base stays forbidden.
 
-The Claude rules file (`globals/system/rules/claude/90-claude-specific.md`) says to use the
-background wait. The Codex file (`globals/system/rules/codex/90-codex-specific.md`) says to wait in
-the turn. OpenCode has no file of its own and follows the shared default.
+### Which way a harness waits
+
+Whether a background command wakes the session is the only difference between harnesses here, so the
+harness's provider declares it. A new capability, `background-wake`, means "an idle session resumes
+when a background command it started ends". Claude's `provider.json` declares it. Codex and OpenCode do
+not, until someone has seen it work there.
+
+| Provider | Rules it gets | How it waits |
+| --- | --- | --- |
+| Does not declare `background-wake` | The shared delivery rule | In the turn |
+| Declares it | The shared rule, then `globals/system/rules/capabilities/background-wake/` | In the background |
+
+- **The contract.** The capability needs the `rules` adapter group and no methods, because the agent
+  starts the wait with its own shell tool. `session-title-rename` is the existing example of a
+  capability with no methods.
+- **The renderer.** `ruleDirsFor` in `scripts/cli/rules-render.mjs` returns the shared folder, then
+  `globals/system/rules/capabilities/<capability>/` for each capability the provider declares that has
+  such a folder, then the harness's own folder. Today it returns only the first and last. The startup
+  cost estimate already reads this function. The portal's per-harness rules preview reads only the
+  harness's own folder, so it must include the capability folders too.
+- **The tracked snapshots.** `scripts/build/render-rules.sh` takes its folders from
+  `manifests/platform/rule-targets.tsv`. Claude's row gains the new folder, and a test fails when a row
+  differs from what `ruleDirsFor` returns.
+
+The Claude and Codex rules files say nothing about waiting. **A new harness therefore needs no code for
+this plan's behavior:** it waits in the turn from its first install, and one line in its
+`provider.json` switches it to the background once waking has been confirmed.
+
+### Auto-fix and plan commands
 
 **With Auto-fix on,** one failure can reach the session twice, from the app and from the command.
 Whichever arrives first starts the fix. The other is dropped when it describes the same head or an
@@ -380,6 +406,7 @@ matters because the agent's account usually opened the pull request.
 | Let the output guard allow `gh pr checks --watch` | It returns at once when no check has started, cannot tell which commit it describes, and treats a lone skipped check as finished. Each gap would go back into prose |
 | Have the agent poll on a timer | Every read spends tokens, and the app's instructions forbid it |
 | Wait for "Guarded Delivery and Dev Commands" to add `delivery ci` | It holds a daily annoyance behind a larger plan. The owner chose to build it here |
+| Write the background or in-turn wait by hand in each harness's own rules file | Nothing would prompt whoever adds a harness to decide it, and no test could compare the text with what the harness does |
 | A `pr-followup` capability on each harness provider | Nothing would call it. Whether a native feature works depends on GitHub App installs and cloud plans that RoboRepo cannot see |
 | A RoboRepo watcher that starts sessions | It needs session launching, a fail-closed unattended mode on every harness, and locks. See Deferred |
 
@@ -443,7 +470,13 @@ rule enforced in code before any comment reaches a model.
 - [ ] Replace "follow CI at the pushed head" in the delivery rule with the procedure, the state table,
       the Auto-fix line, the base-merge authorization, and the After green behavior for work with no plan.
       Name that exception in `globals/system/rules/shared/06-branch-safety.md`.
-- [ ] Add the background-wait line to the Claude rules file and the in-turn line to the Codex one.
+- [ ] Add `background-wake` to `scripts/harnesses/contract.mjs` and
+      `scripts/harnesses/provider-manifest.schema.json`, and declare it in
+      `globals/harnesses/claude/provider.json`. Cover it in `harness-manifest-check.mjs`.
+- [ ] Make `ruleDirsFor` and the portal's per-harness rules preview include the folders of declared
+      capabilities. The folder choice takes a provider manifest, so a test can pass a synthetic one.
+- [ ] Add the background-wait rule under `globals/system/rules/capabilities/background-wake/`, and that
+      folder to Claude's row in `manifests/platform/rule-targets.tsv`.
 - [ ] Update Watch CI and the sections of `handoff.md` that cite it, `plan-execute/SKILL.md`,
       `plan-review/SKILL.md`, and `plan-review/references/base-moved.md` to use the command, continue after green, and wait even with Auto-fix on.
 - [ ] Render the rules with `scripts/build/render-rules.sh`, which updates the files under `generated/`.
@@ -498,7 +531,10 @@ Then run:
 | `node scripts/test/delivery-ci-check.mjs` | The cases above |
 | `node scripts/test/delivery-operations-check.mjs` and `node scripts/test/forge-provider-contract-check.mjs` | Existing delivery commands and the provider contract still hold |
 | `node scripts/test/minimize-bash-output-check.mjs` and `node scripts/test/opencode-plugin-check.mjs` | `--watch` is still refused, and the `gh` case names the new command |
-| `node scripts/test/agent-workflow-rules-check.mjs` | Every harness's rendered rules carry the wait, the green and red actions, the 3-commit limit, and the Auto-fix line. Claude's says background; Codex's says in the turn |
+| `node scripts/test/agent-workflow-rules-check.mjs` | Every harness's rendered rules carry the wait, the green and red actions, the 3-commit limit, and the Auto-fix line. For every registered provider and a synthetic one of each kind, the background-wait text is present exactly when `background-wake` is declared. Each `rule-targets.tsv` row matches `ruleDirsFor` |
+| `node scripts/test/harness-manifest-check.mjs` | The capability is in the contract and the schema, needs the `rules` group, and is declared by Claude only |
+| `node scripts/test/rules-render-characterization-check.mjs` and `node scripts/test/context-cost-check.mjs` | Rendering and the startup cost estimate still hold with the extra folder |
+| `bash scripts/build/render-rules.sh --check` | The tracked rule snapshots are current |
 | `node scripts/test/plan-suite-skills-check.mjs` | Plan skills use the command, and none tells an agent to run `gh pr checks --watch` |
 | `node scripts/test/pr-followup-skill-check.mjs`, `node scripts/test/skill-trigger-fixtures-check.mjs`, and `node scripts/test/skill-structure-check.mjs` | The skill keeps its limits and triggers on the right requests |
 | `node scripts/test/run-checks.mjs --filter agent-permission` and `--filter codex-command-permission`, `--filter agent-run-coverage`, `--filter cli-command-catalog` | The new command is allowed on each harness, classified, and listed |
@@ -534,13 +570,14 @@ CI on the pull request is the full gate.
 | `docs/user/reference/roborepo-cli.md` | `delivery ci`: options, states, and exit codes, in the delivery commands table and the text below it |
 | `docs/user/reference/config-control-panel.md` | `delivery ci` in the `guarded-delivery` row, and the new package |
 | `docs/user/reference/claude-hooks.md` and `docs/user/reference/codex-hooks.md` | The output guard names the CI command |
-| `docs/user/guides/harnesses/supported-harnesses.md` | A "Pull request follow-up" section: what every harness gets, the vendor table, and that cloud and Actions runs sit outside local guardrails |
+| `docs/user/guides/harnesses/supported-harnesses.md` | `background-wake` in the capability table, and a "Pull request follow-up" section: what every harness gets, the vendor table, and that cloud and Actions runs sit outside local guardrails |
 | `docs/user/guides/plan/lifecycle/plan-suite.md` | Plan commands carry on by themselves after green, and where they stop |
 | `docs/user/reference/roborepo-skills.md` | The `pr-followup` skill |
 | `README.md`, `docs/internal/skills-and-commands.md`, and `docs/internal/skill-invocation-audit.md` | The `pr-followup` skill in their skill lists |
 | `docs/internal/cli-internals.md` | `ci-status.mjs` and the new forge methods |
 | `docs/internal/hooks-internals.md` | The output guard's CI message |
-| `docs/internal/rules-parity-and-layering.md` | "Delivering finished work": the wait, and continuing after green |
+| `docs/internal/rules-parity-and-layering.md` | "Delivering finished work": the wait, and continuing after green. The source layout: rule folders chosen by capability |
+| `docs/internal/harness-provider-interface.md` | `background-wake` in the capability table. In "Adding a New Provider": leave it out until a background command has been seen to wake an idle session, then declare it |
 
 ## Risks
 
@@ -569,6 +606,8 @@ None.
 - 2026-12-17: Waiting in the turn is the default, and the background wait is the exception for
   harnesses known to wake. This settles the earlier question about Codex without depending on
   undocumented behavior.
+- 2026-12-18: Whether a harness waits in the background is a capability its provider declares, not text
+  in its rules file. Owner's decision, so that a later harness needs only its provider entry.
 - 2026-12-17: The wait runs even with Auto-fix on. The earlier draft skipped it there, which would
   have kept the gap this plan exists to close.
 - 2026-12-17: `pr-followup` is an optional package, so people who rely on native auto-fix can leave it
