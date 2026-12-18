@@ -2,8 +2,8 @@ import { resultGroupOf } from "./results.mjs";
 import { createWasteLedger } from "../telemetry-waste.mjs";
 import { isFullSuite, repeatedFailingFullSuiteRuns } from "../telemetry-metrics.mjs";
 import { deriveInsights } from "../telemetry-insights.mjs";
-import { sessionKeyOf } from "./captures.mjs";
-import { indexScopedEvents, indexCaptures, rankedTop, usageWindows } from "./capture-index.mjs";
+import { hasTokens, sessionKeyOf } from "./captures.mjs";
+import { indexCaptures, rankedTop, usageWindows } from "./capture-index.mjs";
 import { rollupSessions, computeCumulativeConcern, tokenComposition, startupContextSummary } from "./sessions.mjs";
 import { deltaSpikeThreshold, spikeRow, rollupCauses, compareSpikeVsNormal, spikeAnatomy } from "./spikes.mjs";
 import { toolCost, groupCost } from "./costs.mjs";
@@ -15,10 +15,9 @@ import { testingEfficiencySummary } from "./testing.mjs";
 // Assemble the report from focused production calculations; raw evidence stays with the caller.
 // `rows` carry deltas already recomputed by withCounterDeltas, never the stored ones.
 export function analyzeRows(rows, scopedEvents) {
-  const scopedIndex = indexScopedEvents(rows);
-  const captures = scopedIndex.captures;
+  const captures = rows.filter(hasTokens);
   const groupOf = resultGroupOf(rows);
-  const captureIndex = indexCaptures(captures, groupOf);
+  const captureIndex = indexCaptures(captures);
   const sessions = rollupSessions(captures);
   const spikeThreshold = deltaSpikeThreshold(captures);
   const spikeCaptures = captures.filter((event) => (event.delta_tokens || 0) >= spikeThreshold && spikeThreshold > 0);
@@ -30,7 +29,6 @@ export function analyzeRows(rows, scopedEvents) {
     if (isFullSuite(event) && event.intervening?.edit_since_last_test === false) wasteLedger.add(event, "testing", event.delta_tokens || 0);
     if (repeatedFailures.has(event)) wasteLedger.add(event, "failing_reruns", event.delta_tokens || 0);
   }
-  const sessionsById = new Map(sessions.map((s) => [sessionKeyOf(s), s]));
   const spikeCountBySess = new Map();
   for (const event of spikeCaptures) {
     const id = sessionKeyOf(event);
@@ -51,9 +49,8 @@ export function analyzeRows(rows, scopedEvents) {
     startup_context: startupContextSummary(sessions),
     spike_threshold: spikeThreshold,
     spikes: [...bestSpikeBySess.values()]
-      .map((event) => ({ ...spikeRow(event, sessionsById), spike_count: spikeCountBySess.get(sessionKeyOf(event)) || 1 }))
+      .map((event) => ({ ...spikeRow(event), spike_count: spikeCountBySess.get(sessionKeyOf(event)) || 1 }))
       .sort((a, b) => b.delta_tokens - a.delta_tokens),
-    harnesses: scopedIndex.harnesses,
     cumulative_concern: computeCumulativeConcern(sessions),
     top_repos: rankedTop(captureIndex.topRepos),
     top_tools: rankedTop(captureIndex.topTools),
@@ -67,15 +64,15 @@ export function analyzeRows(rows, scopedEvents) {
     tool_cost: toolCost(captures, groupOf),
     group_cost: groupCost(captures, groupOf),
     spike_anatomy: spikeAnatomy(captures, spikeCaptures, groupOf),
-    regression: { ...regression(captures, groupOf), exploratory: true, label: "midpoint (exploratory — not tied to any specific change)" },
-    loops: detectLoops(captures, sessionsById, wasteLedger),
+    regression: regression(captures, groupOf),
+    loops: detectLoops(captures, wasteLedger),
     data_quality_warnings: dataQualityWarnings(scopedEvents),
-    read_warnings: readWarnings(rows, sessionsById, wasteLedger),
+    read_warnings: readWarnings(rows, wasteLedger),
     testing_efficiency: testingEfficiencySummary(captures),
     action_evidence: actionEvidence(captures, repeatedFailures),
     waste: null,
   };
-  report.waste = wasteLedger.summarize(captureIndex.latestTs);
+  report.waste = wasteLedger.summarize();
   report.insights = deriveInsights(report);
   return report;
 }

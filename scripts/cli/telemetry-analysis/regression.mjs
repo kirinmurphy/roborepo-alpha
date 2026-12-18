@@ -30,13 +30,6 @@ export function regression(captures, groupOf) {
   const halfTotal = (slice) => slice.reduce((s, e) => s + (e.last_result.chars || 0), 0);
   const totalBefore = halfTotal(rows.slice(0, mid));
   const totalAfter = halfTotal(rows.slice(mid));
-  // This-week share: same formula, trailing-7-day window — the third column the table shows,
-  // aligned with the waste cards' week window.
-  const latestTs = rows[rows.length - 1].ts;
-  const weekCutoff = new Date(Date.parse(latestTs) - 7 * 86400000).toISOString();
-  const weekRows = rows.filter((e) => e.ts >= weekCutoff);
-  const weekAgg = avgByGroup(weekRows);
-  const totalWeek = halfTotal(weekRows);
   const groups = [];
   for (const g of new Set([...before.keys(), ...after.keys()])) {
     const b = before.get(g), a = after.get(g);
@@ -52,10 +45,9 @@ export function regression(captures, groupOf) {
       before_calls: b?.calls ?? 0,
       after_calls: a?.calls ?? 0,
       // Share of all tool tokens (result chars) in each window, as 0..1 fractions. A group absent
-      // from a window has share 0 there. These feed the % primary display and the trend framing.
+      // from a window has share 0 there. The groups are ordered by how much theirs moved.
       before_share: totalBefore > 0 ? bChars / totalBefore : 0,
       after_share: totalAfter > 0 ? aChars / totalAfter : 0,
-      week_share: totalWeek > 0 ? (weekAgg.get(g)?.chars ?? 0) / totalWeek : 0,
     });
   }
   groups.sort((a, b) => Math.abs(b.after_share - b.before_share) - Math.abs(a.after_share - a.before_share));

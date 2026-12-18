@@ -221,8 +221,9 @@ pass that resolves it records the change in the log.
 - **Evidence:** `startHermeticPortal` in `scripts/test/lib/portal-cleanup.mjs` starts a test portal,
   stops it on exit and on SIGINT/SIGTERM, and runs a watchdog (`kill-when-orphaned.sh`) that stops
   it if the check is killed with SIGKILL. `config-bulk-toggle-check.mjs` and `portal-ui/capture.mjs`
-  use it. `portal-dev-fixtures-startup-check.mjs` and `repository-scope-portal-check.mjs` instead spawn `web`, poll the ready file, and send SIGTERM
-  themselves, so a SIGKILL leaves their portal running. 
+  use it. `portal-dev-fixtures-startup-check.mjs` and `repository-scope-portal-check.mjs` instead
+  spawn `web`, poll the ready file, and send SIGTERM themselves, so a SIGKILL leaves their portal
+  running.
 - **Next step:** move both checks onto `startHermeticPortal`, passing `logFile` so a startup
   failure still reports the server's output.
 - **Why discuss:** small, but it rewrites two passing checks, and their failure messages change

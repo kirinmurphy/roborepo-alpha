@@ -1,19 +1,7 @@
-import { hasTokens, hasRateLimitsCapability } from "./captures.mjs";
-import { spikeCause } from "./spikes.mjs";
-import { toolGroup } from "./results.mjs";
+import { hasRateLimitsCapability } from "./captures.mjs";
 // One capture traversal supplies rankings, timeline, and provider limits. Usage windows are local estimates.
 // The timeline is each capture's corrected delta, which the checks read to prove every total built on it.
-export function indexScopedEvents(scopedEvents) {
-  const harnesses = new Set();
-  const captures = [];
-  for (const event of scopedEvents) {
-    if (event.harness) harnesses.add(event.harness);
-    if (hasTokens(event)) captures.push(event);
-  }
-  return { captures, harnesses: [...harnesses].sort() };
-}
-
-export function indexCaptures(captures, groupOf) {
+export function indexCaptures(captures) {
   const index = {
     latestTs: captures[0]?.ts ?? new Date().toISOString(),
     latestCodexRateLimits: null,
@@ -42,18 +30,7 @@ export function indexCaptures(captures, groupOf) {
       delta: event.delta_tokens ?? 0,
       parts: event.delta_parts ?? null,
       calls: event.delta_calls ?? null,
-      event: event.event ?? null,
-      tool: event.tool?.name ?? null,
-      mcp_tool: event.tool?.mcp_tool ?? null,
-      file_ext: event.tool?.file_ext ?? null,
-      duration_ms: event.duration_ms ?? null,
-      repo: event.repo?.label ?? "unknown",
       session_id: event.session_id ?? null,
-      result_chars: event.last_result?.chars ?? null,
-      prompt: event.prompt?.preview ?? null,
-      cause: spikeCause(event).cause,
-      // Functional group, with bare MCP names resolved.
-      group: event.last_result?.tool ? groupOf(event) : toolGroup(event.tool?.name ?? null),
     });
   }
   index.timeline.sort((a, b) => a.ts.localeCompare(b.ts));

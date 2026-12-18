@@ -1,4 +1,3 @@
-import { sessionContext } from "./sessions.mjs";
 import { resultCaptures, toolGroup, approxTokens } from "./results.mjs";
 import { SPIKE_SIGMA, MIN_SPIKE_THRESHOLD, HEAVY_RESULT_CHARS } from "./policy.mjs";
 // Causes whose spike is explained by a measured oversized tool result.
@@ -66,7 +65,7 @@ export function compareSpikeVsNormal(captures, threshold) {
   };
 }
 
-export function spikeRow(event, sessionsById) {
+export function spikeRow(event) {
   const { cause, hint } = spikeCause(event);
   return {
     ts: event.ts,
@@ -85,7 +84,6 @@ export function spikeRow(event, sessionsById) {
     harness: event.harness ?? null,
     cause,
     hint,
-    context: sessionContext(event, sessionsById),
   };
 }
 

@@ -70,13 +70,14 @@ testWorkedActionIsDoneBelowTheFloor();
 testRetiredInsightsAreNotActions();
 testCommandLineReportPrintsTheSameActions();
 testJsonReportCarriesTheDocumentedFields();
+testJsonReportLeavesPromptTextOut();
 testJsonReportWithNoCaptures();
 testReportRefusesOptionsItCannotHonor();
 testSinceLastAuditCountsOnlyWhatCameAfter();
 testOneFailingRunLeavesFailingRerunsNotMeasured();
 testActionsListTheSessionsBehindThem();
 testSmallMetricValuesKeepTheirDecimals();
-testAttemptsComeFromThisReportsRepoAndTheLatestRecord();
+testTheLatestRecordedAttemptCounts();
 testNeutralMetricsNeedAnExpectedDirection();
 testStartupVerdictCountsMeasuredSessions();
 console.log("telemetry token report checks passed");
@@ -370,22 +371,19 @@ function testRepeatedFailingRunsCountEachRerunOnce() {
 }
 
 // A change made for another repo, or replaced at the same boundary, is not this report's attempt.
-function testAttemptsComeFromThisReportsRepoAndTheLatestRecord() {
+function testTheLatestRecordedAttemptCounts() {
   const collecting = { state: "collecting", label: "Collecting: 2 of 10 sessions since the change" };
   const change = (id, repository_id, ts) => ({ marker: { marker_id: id, title: id, action_kind: "long_sessions", scope: repository_id ? "repository" : "all",
     repository_id, effective_at: MARK_AT, ts }, comparisons: [], metric_comparison: { metric: "tokens.per_tool_call", status: collecting } });
-  const statusFor = (changes, cohort) => {
-    const report = { cohort, conditions: { changes }, insights: [{ kind: "long_sessions", metric: "tokens.per_tool_call", watching_kinds: [], status: "todo" }] };
+  const statusFor = (changes) => {
+    const report = { conditions: { changes }, insights: [{ kind: "long_sessions", metric: "tokens.per_tool_call", watching_kinds: [], status: "todo" }] };
     attachActionStatus(report);
     return report.insights[0];
   };
-  const inB = [change("mark_b", "git:example/b", MARK_AT)];
-  assert.equal(statusFor(inB, { filter: { repository_ids: ["git:example/a"] } }).status, "todo", "repo B's change leaves repo A's action alone");
-  assert.equal(statusFor(inB, { filter: { repository_ids: ["git:example/b"] } }).status, "trying");
-  assert.equal(statusFor(inB, null).status, "trying", "the all-repos report sees every change");
+  assert.equal(statusFor([change("mark_b", "git:example/b", MARK_AT)]).status, "trying", "a change made in one repo counts");
   const later = new Date(Date.parse(MARK_AT) + 60_000).toISOString();
-  assert.equal(statusFor([change("older", null, MARK_AT), change("newer", null, later)], null).attempt.marker_id, "newer");
-  assert.equal(statusFor([change("newer", null, later), change("older", null, MARK_AT)], null).attempt.marker_id, "newer");
+  assert.equal(statusFor([change("older", null, MARK_AT), change("newer", null, later)]).attempt.marker_id, "newer");
+  assert.equal(statusFor([change("newer", null, later), change("older", null, MARK_AT)]).attempt.marker_id, "newer");
 }
 
 // A metric with no better direction is judged only by the direction the change expected.
@@ -588,6 +586,15 @@ function testJsonReportCarriesTheDocumentedFields() {
   assert.deepEqual(reportDocument(report, { captureEnabled: true }).setups.changes, [changes[1]]);
   report.since_last_audit.audited_at = null;
   assert.deepEqual(reportDocument(report, { captureEnabled: true }).setups.changes, changes, "a first audit lists them all");
+}
+
+// Captures hold the start of each prompt. What reads the report has no use for it.
+function testJsonReportLeavesPromptTextOut() {
+  const read = capture("reader", { input: 5_000 }, { prompt: { chars: 30, preview: "private words from a prompt" },
+    tool: { name: "Read", file_ext: ".md", file_path_hash: "doc" }, last_result: { tool: "Read", chars: 60_000 } });
+  const result = runReport([read], ["--format", "json"]);
+  assert.equal(JSON.parse(result.stdout).read_warnings.length, 1, "the read is reported");
+  assert.doesNotMatch(result.stdout, /private words/);
 }
 
 function testJsonReportWithNoCaptures() {

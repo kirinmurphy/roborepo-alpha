@@ -273,7 +273,7 @@ function repeatedFailingRuns(report, evidence) {
 // still collecting is Trying; then Not measured; then To do at the floor; then Done when the
 // attempt worked; otherwise Checked. Any other verdict, "can't judge" included, ends the attempt.
 export function attachActionStatus(report) {
-  const changes = (report.conditions?.changes ?? []).filter((change) => appliesToReport(change.marker, report.cohort?.filter));
+  const changes = report.conditions?.changes ?? [];
   const boundary = (change) => String(change.marker.effective_at ?? change.marker.ts);
   for (const item of report.insights ?? []) {
     // Latest boundary first; two changes at the same boundary go to the one recorded later.
@@ -290,13 +290,6 @@ export function attachActionStatus(report) {
     if (item.status === "checked" && verdict.state === "worked") item.status = "done";
   }
   return report.insights;
-}
-
-// A change made in one repo says nothing about another repo's sessions: a repo-scoped report reads
-// only changes made for all repos or for a repo it includes.
-function appliesToReport(marker, filter) {
-  if (marker.scope === "all" || !marker.repository_id) return true;
-  return !filter?.repository_ids?.length || filter.repository_ids.includes(marker.repository_id);
 }
 
 function actionVerdict(item, change) {

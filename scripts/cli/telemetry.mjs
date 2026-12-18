@@ -713,7 +713,7 @@ function printSpikeAnatomy(anatomy) {
 // "did my recent change make context heavier" signal.
 function printRegression(regression) {
   if (!regression || regression.groups.length === 0) return;
-  console.log(`\nregression (earlier vs later half, split @ ${regression.split_ts?.slice(0, 19)}):`);
+  console.log(`\nexploratory regression (earlier vs later half, not tied to a change, split @ ${regression.split_ts?.slice(0, 19)}):`);
   for (const g of regression.groups.slice(0, 6)) {
     const arrow = g.delta_tokens > 0 ? "↑" : g.delta_tokens < 0 ? "↓" : "·";
     console.log(`  ${g.group.padEnd(14)} ${formatCount(g.before_avg_tokens).padStart(6)} → ${formatCount(g.after_avg_tokens).padStart(6)} tok/call  ${arrow}${formatCount(Math.abs(g.delta_tokens))}`);
@@ -839,9 +839,6 @@ export async function serveCommand(args, { allowPortFallback = false, openPath =
   const portalUrl = (port) => `http://127.0.0.1:${port}`;
   // Clean up the PID file when the server exits cleanly (SIGTERM from stop or OS shutdown).
   process.on("SIGTERM", () => { clearPid(resolved.port); process.exit(0); });
-  if (readTelemetryState().enabled !== true) {
-    console.log("telemetry is disabled; serving whatever is already in the spool.");
-  }
   // Finding repos in the spool is deliberately NOT done here. It parses the whole spool, so its cost
   // grows with the spool, and the process has not called listen() yet. It runs from onListening below,
   // so the socket is accepting before any of that work begins.
