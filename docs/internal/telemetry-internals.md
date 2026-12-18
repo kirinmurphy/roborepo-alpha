@@ -11,7 +11,7 @@ How telemetry is built, for people changing it. User-facing behavior is in
 | `scripts/cli/telemetry-metrics.mjs` | The metrics registry: every formula, unit, and direction. |
 | `scripts/cli/telemetry-cohort.mjs` | The normalized cohort filter. |
 | `scripts/cli/telemetry-compare.mjs` | Marker-relative comparison. |
-| `scripts/cli/telemetry-analyze.mjs` | Public analysis entry point: cohort filtering, normalization, conditions, and report version. |
+| `scripts/cli/telemetry-analyze.mjs` | Public analysis entry point: cohort filtering, normalization, conditions, setups, and the audit window. |
 | `scripts/cli/telemetry-analysis/` | Production report assembly (`rows.mjs`), capture indexing, sessions, costs, findings, regression, data-quality warnings, and testing metrics in focused modules. |
 | `scripts/cli/telemetry-insights.mjs` | The ranked actions, their definitions by kind, and the one verdict vocabulary. |
 | `scripts/cli/telemetry-setups.mjs` | Setup comparison, setup changes, and each change marker's nearby span, overlaps and verdicts. |
@@ -211,7 +211,7 @@ for these small input spaces, not for all telemetry records or browser states:
 | 16 | Snapshot evaluability, including missing snapshots and v2 unavailable evidence |
 | 10 | Rate, sample, and event-floor golden cases |
 | 10 | Marker boundaries, including sequence ties and unrelated sequence domains |
-| 1 | `scripts/test/fixtures/telemetry-conditions-documentation.mjs`: independently specified cohort counts and rates (the 3/12 vs 9/12 example in the user guide) |
+| 1 | `scripts/test/fixtures/telemetry-conditions-documentation.mjs`: independently specified cohort counts and rates (3 of 12 against 9 of 12) |
 
 Known limits, so they are not mistaken for bugs:
 

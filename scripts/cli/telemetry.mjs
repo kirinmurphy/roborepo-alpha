@@ -550,8 +550,7 @@ export function reportDocument(report, { captureEnabled, generatedAt = new Date(
     startup_context: report.startup_context,
     insights: report.insights,
     data_quality_warnings: report.data_quality_warnings,
-    // Each warning's context repeats every condition of its session; `conditions` has the comparisons.
-    read_warnings: report.read_warnings.map(({ condition_context, ...warning }) => warning),
+    read_warnings: report.read_warnings,
     since_last_audit: report.since_last_audit,
     changes: report.changes,
     conditions: report.conditions.comparisons.filter((comparison) => comparison.relative_delta != null)

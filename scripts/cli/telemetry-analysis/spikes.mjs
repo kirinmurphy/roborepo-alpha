@@ -45,7 +45,7 @@ export function rollupCauses(spikeCaptures) {
     byCause.set(cause, current);
   }
   return [...byCause.values()]
-    .map((row) => ({ ...row, avg_delta: Math.round(row.total_delta / row.spikes) }))
+    .map(({ worst_delta, ...row }) => ({ ...row, avg_delta: Math.round(row.total_delta / row.spikes) }))
     .sort((a, b) => b.total_delta - a.total_delta);
 }
 
@@ -109,7 +109,6 @@ export function spikeAnatomy(captures, spikeCaptures, groupOf) {
     groups.push({
       group,
       spike_share: Number(sFrac.toFixed(3)),
-      normal_share: Number(nFrac.toFixed(3)),
       lift: nFrac > 0 ? Number((sFrac / nFrac).toFixed(2)) : null, // null = appears in spikes but never normally
       avg_tokens: approxTokens(avgChars),
     });

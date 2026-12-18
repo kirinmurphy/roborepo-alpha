@@ -8,7 +8,6 @@
 import { normalizeObservations, canonicalFlowRows } from "./telemetry-observations.mjs";
 import { splitObservationBoundary } from "./telemetry-boundaries.mjs";
 import { getMetric, isKnownMetric, computeMetric } from "./telemetry-metrics.mjs";
-import { applyCohortFilter, normalizeCohortFilter } from "./telemetry-cohort.mjs";
 import { withCounterDeltas } from "./telemetry-analysis/counters.mjs";
 
 // Minimum sessions per cohort before a comparison is even attempted (eligibility.minimum_
@@ -119,14 +118,12 @@ export function compareAcrossMarker(allCaptures, marker, metricId, {
   markers = [],
   minimumSessionsPerCohort = DEFAULT_MIN_SESSIONS_PER_COHORT,
   equalize = "equal-session-count",
-  cohortFilter = null,
 } = {}) {
   if (!marker) throw new Error("compareAcrossMarker requires a marker");
   if (!isKnownMetric(metricId)) throw new Error(`unknown metric: ${metricId}`);
 
-  const scoped = cohortFilter ? applyCohortFilter(allCaptures, normalizeCohortFilter(cohortFilter), { markers }) : allCaptures;
   // The split reads every capture, because a session's first and last one place it around the marker.
-  const split = splitCohortsByMarker(scoped, marker);
+  const split = splitCohortsByMarker(allCaptures, marker);
   // Metrics read the same rows as the report: one per operation, its delta recomputed before any
   // cohort is cut. A stored delta can subtract across a session's counters.
   const operations = canonicalFlowRows(normalizeObservations(allCaptures));
@@ -163,7 +160,6 @@ export function compareAcrossMarker(allCaptures, marker, metricId, {
   if (excluded.length) dataQualityIssues.push(`${excluded.length} session(s) excluded (spanned the marker timestamp)`);
 
   const effectSize = beforeValue != null && afterValue != null ? afterValue - beforeValue : null;
-  const relativeChange = beforeValue ? effectSize / beforeValue : null;
 
   const confidence = confidenceLabel({
     beforeSessions,
@@ -188,7 +184,6 @@ export function compareAcrossMarker(allCaptures, marker, metricId, {
     before: { sessions: beforeSessions, value: beforeValue },
     after: { sessions: afterSessions, value: afterValue },
     effect_size: effectSize,
-    relative_change: relativeChange,
     excluded_sessions: excluded,
     data_quality_issues: dataQualityIssues,
     confidence,

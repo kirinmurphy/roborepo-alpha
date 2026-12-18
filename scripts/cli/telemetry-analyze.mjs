@@ -26,8 +26,5 @@ export function analyzeTelemetry(events, options = {}) {
   report.setups = buildSetups(observations.sessions, options.snapshots ?? [], report);
   report.changes = describeChanges(report.conditions.changes, observations.sessions, report.setups.changes);
   report.since_last_audit = sinceLastAudit(rows, markers);
-  for (const [key, kind] of [["spikes", "spike"], ["loops", "loop"], ["read_warnings", "read-warning"]]) {
-    for (const finding of report[key]) finding.condition_context = report.conditions.ledger.find((row) => row.kind === kind && row.session_id === finding.session_id && row.harness === finding.harness)?.context ?? null;
-  }
   return report;
 }

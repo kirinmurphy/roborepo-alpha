@@ -70,15 +70,16 @@ export function createMarker(fields, { cwd = process.cwd() } = {}) {
   if (fields.scope === "repository" && !identity.repository_id) {
     throw new Error("--scope repo needs a Git repo: run this inside the repo, or use --scope all");
   }
-  const marker = {
+  const ts = new Date().toISOString();
+  return appendMarker({
     schema: 2,
     marker_id: generateMarkerId(),
-    ts: new Date().toISOString(),
-    effective_at: fields.effective_at ?? new Date().toISOString(),
+    ts,
+    effective_at: ts,
     scope: fields.scope ?? (identity.repository_id ? "repository" : "unknown"),
-    repository_id: fields.scope === "all" ? null : fields.repository_id ?? identity.repository_id,
+    repository_id: fields.scope === "all" ? null : identity.repository_id,
     watching_kinds: fields.watching_kinds ?? ["spike", "loop", "read-warning"],
-    finding_id: fields.finding_id ?? null,
+    finding_id: null,
     // Only set when the change was recorded from an action; older markers carry no such field.
     ...(fields.action_kind != null ? { action_kind: fields.action_kind } : {}),
     type: fields.type,
@@ -98,9 +99,7 @@ export function createMarker(fields, { cwd = process.cwd() } = {}) {
     phase: fields.phase ?? null,
     status: fields.status ?? null,
     ...taskFields(fields),
-  };
-  if (fields.effective_at == null) marker.effective_at = marker.ts;
-  return appendMarker(marker);
+  });
 }
 
 // Task category/scale are explicit-only when set through the CLI (see telemetry.mjs's

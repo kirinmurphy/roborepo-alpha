@@ -1,4 +1,4 @@
-import { sessionKeyOf, minStr, maxStr } from "./captures.mjs";
+import { sessionKeyOf } from "./captures.mjs";
 import { PLACEHOLDER_MODEL } from "../../harnesses/transcript-parse.mjs";
 import { LONG_SESSION_COUNT, STARTUP_MAX_MODEL_CALLS } from "./policy.mjs";
 // Session identity, activity summaries, and context shared by every finding.
@@ -13,8 +13,6 @@ export function rollupSessions(captures) {
       models: new Set(),
       branch: event.repo?.branch ?? null,
       sha: event.repo?.sha ?? null,
-      first_ts: event.ts,
-      last_ts: event.ts,
       captures: 0,
       // Human-readable identity: the session's opening prompt (preview), plus a tool-use tally and
       // the file types touched, so a session reads as "what it was about" not just a UUID.
@@ -24,8 +22,6 @@ export function rollupSessions(captures) {
       ext_counts: {},
       counterStates: new Map(),
     };
-    current.first_ts = minStr(current.first_ts, event.ts);
-    current.last_ts = maxStr(current.last_ts, event.ts);
     // Branch/sha can change mid-session (checkout); keep the most recent non-null.
     if (event.repo?.branch) current.branch = event.repo.branch;
     if (event.repo?.sha) current.sha = event.repo.sha;

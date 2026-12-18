@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import {
-  listMetrics, getMetric, isKnownMetric, computeMetric, trimmedMean, percentile,
+  REGISTRY, getMetric, isKnownMetric, computeMetric, trimmedMean, percentile,
 } from "../cli/telemetry-metrics.mjs";
 
 // The declarative metrics registry shared by the report, change markers, alerts, and experiments,
@@ -23,7 +23,7 @@ testReliabilityCaptureCoverage();
 console.log("telemetry metrics registry checks passed");
 
 function testRegistryHasRequiredGroups() {
-  const ids = listMetrics().map((m) => m.id);
+  const ids = [...REGISTRY.keys()];
   const groups = ["tokens.", "time.", "calls.", "test.", "outcome.", "reliability."];
   for (const group of groups) {
     assert.ok(ids.some((id) => id.startsWith(group)), `expected at least one metric in group ${group}`);
@@ -31,7 +31,7 @@ function testRegistryHasRequiredGroups() {
 }
 
 function testEveryMetricHasRequiredFields() {
-  for (const metric of listMetrics()) {
+  for (const metric of REGISTRY.values()) {
     assert.equal(typeof metric.id, "string");
     assert.equal(typeof metric.label, "string");
     assert.ok(["count", "ratio", "percent", "tokens", "ms", "tokens_per_task"].includes(metric.unit), `${metric.id} has unexpected unit ${metric.unit}`);

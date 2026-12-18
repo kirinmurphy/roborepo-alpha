@@ -42,11 +42,6 @@ export function groupCost(captures, groupOf) {
         calls_per_session: Math.round(r.calls / sessions),
       };
     })
-    // Attach each group's SHARE of all attributed tool tokens, then sort by share (not avg) —
-    // share answers "where does my context budget go", avg-per-call is the secondary detail.
-    .map((row, _i, all) => {
-      const total = all.reduce((s, g) => s + g.total_tokens, 0);
-      return { ...row, total_tokens: row.total_tokens, share_of_tokens: total > 0 ? row.total_tokens / total : 0 };
-    })
+    // By total, not average: the total answers "where does my context budget go".
     .sort((a, b) => b.total_tokens - a.total_tokens);
 }

@@ -214,8 +214,8 @@ includes it, and turns off with the last one.
 If a portal is already running on the port, `roborepo web` reuses it when it runs current code and
 restarts it when the code has changed since it started.
 
-See [Plan Suite Walkthrough](../guides/plan/lifecycle/plan-suite.md),
-and [Runtime](runtime.md) for the pages.
+See [Plan Suite Walkthrough](../guides/plan/lifecycle/plan-suite.md) and
+[Runtime](runtime.md) for the pages.
 
 The `roborepo plans` commands the plan suite runs are listed in the
 [Plans page reference](plans-portal.md#cli). Two of them are hooks rather than commands you type.

@@ -121,7 +121,7 @@ export function percentile(values, p) {
 // minimum_sample (below this many contributing sessions/calls the value is still returned but
 // callers should treat it as low-confidence — enforced by telemetry-compare.mjs, not here),
 // compute(captures) -> number|null.
-const REGISTRY = new Map();
+export const REGISTRY = new Map();
 
 function register(metric) {
   REGISTRY.set(metric.id, metric);
@@ -627,10 +627,6 @@ register({
 });
 
 // --- Public API ------------------------------------------------------------------------------
-
-export function listMetrics() {
-  return [...REGISTRY.values()].map(({ compute, ...rest }) => rest);
-}
 
 export function getMetric(id) {
   return REGISTRY.get(id) ?? null;
