@@ -1,6 +1,6 @@
 ---
 id: lpe7b2m7
-next_action: The review is complete and CI is green; approve the reviewed commit through /plan-review, then merge the pull request.
+next_action: Approved; merge the pull request, then run /plan-close on this plan.
 blocked_by: []
 depends_on: []
 related: [dgs0q94w]
@@ -289,6 +289,7 @@ None known.
 - Live read of this repo, after the switch to reading files by hash: `protected`, `checksSource: pull-requests`
 - Review: a fresh-context Validator pass at 40ec3e68 found no blocking or actionable findings.
 - Merged main (b622a863) without conflicts as 0c747094e76a196272889ab1c0e3031c4bfd2599; no files overlap. The plan's Validation commands pass there, and so does CI: ubuntu, macos, and windows-installer.
+- The user approved on 2026-12-18 in the /plan-review session: "Approve 0c747094"
 
 ### Result
 - Status: complete
