@@ -210,31 +210,40 @@ export const githubClient = {
   updateRuleset: (context, repo, id, body) => api(context, `${repoPath(repo)}/rulesets/${id}`, { method: "PUT", body }),
 
   // The workflow files GitHub runs from `ref`: the `.yml` and `.yaml` files directly in
-  // `.github/workflows/`, as repo paths. GitHub ignores files in subfolders, so they are left out.
-  // A 404 means the branch has no workflow folder, read as `[]`. This is the contents endpoint, not
-  // an Actions one, so it still answers when Actions is turned off.
+  // `.github/workflows/`, each as its repo `path` and the `sha` of its content. GitHub ignores
+  // files in subfolders, so they are left out. A 404 means the branch has no workflow folder, read
+  // as `[]`. This is the contents endpoint, not an Actions one, so it still answers when Actions is
+  // turned off.
   async workflowFiles(context, repo, ref) {
     const entries = await unlessNotFound(api(context, `${repoPath(repo)}/contents/.github/workflows?ref=${encodeURIComponent(ref)}`));
     // A 404 is null here. A file at that path, rather than a folder, answers with one object.
     if (!Array.isArray(entries)) return [];
-    return entries.filter((entry) => entry.type === "file" && /\.ya?ml$/i.test(entry.name)).map((entry) => entry.path).sort();
+    return entries.filter((entry) => entry.type === "file" && /\.ya?ml$/i.test(entry.name))
+      .map(({ path, sha }) => ({ path, sha })).sort((a, b) => (a.path < b.path ? -1 : 1));
+  },
+
+  // The text of a file `workflowFiles` listed, by its `sha`, or null when GitHub answered 404 or sent
+  // no content. Reading by content hash rather than branch name keeps every file at the commit that
+  // was listed, even when the branch moves between reads.
+  async workflowText(context, repo, sha) {
+    const blob = await unlessNotFound(api(context, `${repoPath(repo)}/git/blobs/${sha}`));
+    return blob?.content ? Buffer.from(blob.content, "base64").toString("utf8") : null;
   },
 
   // The checks that report on pull requests, from the workflows that count: each active workflow
-  // whose file is among `workflowFiles` (the paths the default branch runs), plus code scanning's
-  // default setup when active, which GitHub runs from a repo setting rather than a file and lists
-  // under `dynamic/github-code-scanning/`. GitHub's other dynamic workflows (Pages, Dependabot
-  // updates, Copilot) are not CI a merge ruleset should wait for, and counting them would keep a
-  // removed CI's checks in any repo that has one turned on. GitHub keeps an `active` record for a
-  // workflow file that has left the default branch, so `state` alone cannot exclude a removed
-  // workflow. `workflows` is the paths that count: every file in `workflowFiles`, active or not,
-  // plus the active code scanning workflow. `jobs` is the successful job names from the newest
-  // successful pull-request run of each active one, combined, or null when none has
-  // such a run with a passing job, so the caller can keep the checks it already requires. A
-  // workflow that never runs on pull requests (release, docs) contributes nothing, so it never adds
-  // a check a pull request cannot satisfy. Asking GitHub for `status=success` passes over cancelled
-  // and failed runs. Each workflow is asked for its own newest run, so a quiet workflow is never
-  // crowded out by a busy one.
+  // whose file is among `workflowFiles` (the caller passes the default branch's files that name the
+  // `pull_request` event, or whose text could not be read), plus code scanning's default setup when
+  // active, which GitHub runs from a repo setting rather than a file and lists under
+  // `dynamic/github-code-scanning/`. GitHub's other dynamic workflows (Pages, Dependabot updates,
+  // Copilot) are not CI a merge ruleset should wait for, and counting them would keep a removed
+  // CI's checks in any repo that has one turned on. GitHub keeps an `active` record for a workflow
+  // file that has left the default branch, so `state` alone cannot exclude a removed workflow.
+  // `workflows` is the paths that count: every file in `workflowFiles`, active or not, plus the
+  // active code scanning workflow. `jobs` is the successful job names from the newest successful
+  // pull-request run of each active one, combined, or null when none has such a run with a passing
+  // job, so the caller can keep the checks it already requires. Asking GitHub for `status=success`
+  // passes over cancelled and failed runs. Each workflow is asked for its own newest run, so a
+  // quiet workflow is never crowded out by a busy one.
   //
   // A 404 from the workflow list means Actions is turned off: `actionsOff` is true and only the
   // workflow files count, since code scanning's default setup does not run then. A 404 for one

@@ -103,10 +103,10 @@ After a CI job is added, removed, or renamed in `.github/workflows/ci.yml`, the 
 `drifted` as soon as a pull request with the change has a successful run, before it merges. The
 pull request that renames a job is itself held by the old check name, so the owner merges it with
 the admin bypass and only then runs `roborepo protect` again. `roborepo doctor` reports the drift as a hint.
-Removing a workflow file from `.github/workflows/` drops its checks the same way once the removal
-has merged: a workflow counts only while its file is on the default branch, and a default branch
-with no workflow files and code scanning's default setup off requires no
-checks at all.
+Removing a workflow file from `.github/workflows/`, or its `pull_request` trigger, drops its checks the
+same way once the change has merged: a workflow counts only while its file on the default branch names
+the `pull_request` event outside comment lines. A default branch with no such file and code scanning's
+default setup off requires no checks at all.
 
 `scripts/test/protect-check.mjs`, `scripts/test/doctor-protection-check.mjs`, and
 `scripts/test/portal-ui/branch-protection.spec.mjs` cover the command, the doctor line, and the
@@ -114,7 +114,10 @@ portal against a fake `gh` (`scripts/test/lib/fake-gh.mjs`) that answers the rul
 JSON state file. None of them reaches GitHub. The fake also serves the default branch's
 `.github/workflows/` folder from the state's `workflowFiles` list (by default, every fake
 workflow's path). An empty list makes the folder answer 404, and the `workflows-rate-limited`
-(403) and `workflows-error` (502) failures make the read fail.
+(403) and `workflows-error` (502) failures make the read fail. Each listed file's text is
+`on: pull_request` unless the state's `workflowTexts` maps its path to another text; `null` there
+answers 404, an empty string answers with no content, and the `workflow-text-error` (502) failure
+makes the file reads fail.
 
 ## Publish Matrix
 

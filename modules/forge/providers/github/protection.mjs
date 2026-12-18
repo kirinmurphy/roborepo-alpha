@@ -136,17 +136,33 @@ async function settleAll(promises) {
   return results.map((result) => result.value);
 }
 
-// What the required checks are chosen from: the workflows that count (`workflows`: those whose
-// file is on the default branch, plus code scanning's default setup), the job names read from their
-// pull-request runs (`jobs`, null when none was found), and whether Actions is turned off
-// (`actionsOff`). The folder is read first because only the workflow files still in it count. The
-// client reads a 404 from the workflow list as Actions turned off, which is the same as having no
-// successful run to read job names from. Any other HTTP error (rate limit, 5xx), from either read,
-// makes the whole read `unavailable`: reading it as "no run" or "no workflows" would drop the
-// required checks, and a `protect` run would then loosen the merge ruleset.
+// What the required checks are chosen from: the workflows that count (`workflows`: those whose file
+// on the default branch names the `pull_request` event, plus code scanning's default setup), the
+// job names read from their pull-request runs (`jobs`, null when none was found), and whether
+// Actions is turned off (`actionsOff`). The files are read first because only those can count; one
+// whose text is missing counts, since that is no evidence its CI is gone. The client reads a 404
+// from the workflow list as Actions turned off, which is the same as having no successful run to
+// read job names from. Any other HTTP error (rate limit, 5xx), from any read, makes the whole read
+// `unavailable`: reading it as "no run" or "no workflows" would drop the required checks, and a
+// `protect` run would then loosen the merge ruleset.
 async function readChecks(client, context, repo, defaultBranch) {
   const workflowFiles = await client.workflowFiles(context, repo, defaultBranch);
-  return client.pullRequestCheckJobs(context, repo, workflowFiles);
+  const counted = [];
+  // One request at a time, so a failed read leaves no other `gh` request running.
+  for (const { path, sha } of workflowFiles) {
+    const text = await client.workflowText(context, repo, sha);
+    if (text === null || namesPullRequestEvent(text)) counted.push(path);
+  }
+  return client.pullRequestCheckJobs(context, repo, counted);
+}
+
+// Whether a workflow's text has the whole word `pull_request` outside comment lines. GitHub starts
+// a workflow only for events its file names, so one without the word never starts for this event.
+// The word can also appear only in a job condition; that file counts too, which keeps its checks
+// rather than drop live ones. `pull_request_target` is another event and does not match: job names
+// are read only from `pull_request` runs.
+function namesPullRequestEvent(text) {
+  return text.split(/[\r\n]+/).some((line) => !line.trimStart().startsWith("#") && /\bpull_request\b/.test(line));
 }
 
 const isManaged = (ruleset) => ruleset.source_type === "Repository" && String(ruleset.name).startsWith(MANAGED_PREFIX);
@@ -170,7 +186,8 @@ export function assessProtection(snapshot) {
     return bypassNoWider(supplier.bypass_actors, policy.bypass_actors);
   };
 
-  const policies = managedRulesets({ requiredChecks }).map((policy) => {
+  const managedPolicies = managedRulesets({ requiredChecks });
+  const policies = managedPolicies.map((policy) => {
     const ruleset = managed.get(policy.name);
     const base = {
       key: policy.key, name: policy.name, branch: policy.branch === "plans" ? PLANS_BRANCH : defaultBranch,
@@ -204,6 +221,10 @@ export function assessProtection(snapshot) {
     return describedPolicy({ ...base, status: "absent", missingRules, widerBypass, unreadBypass, drift: [] });
   });
 
+  // What the next `protect` would write over each drifted managed ruleset, by name.
+  const drifted = new Set(policies.filter((policy) => policy.status === "drifted").map((policy) => policy.name));
+  const pendingBodies = new Map(managedPolicies.filter((policy) => drifted.has(policy.name)).map((policy) => [policy.name, rulesetBody(policy, "active")]));
+
   const names = new Map(rulesets.map((ruleset) => [ruleset.id, ruleset.name]));
   const conflicts = plansRules.filter((rule) => !PLANS_SAFE_RULE_TYPES.has(rule.type)).map((rule) => {
     const ruleset = names.get(rule.ruleset_id) || rule.ruleset_source || "an unnamed ruleset";
@@ -225,18 +246,20 @@ export function assessProtection(snapshot) {
     bypassVerified: bypassVisible && !policies.some((policy) => policy.unreadBypass?.length),
     policies, conflicts,
     requiredChecks, checksSource, checksReason,
-    handMade: handMadeRulesets(rulesets, { defaultBranch, bypassVisible }),
+    handMade: handMadeRulesets(rulesets, { defaultBranch, bypassVisible, pendingBodies }),
   };
 }
 
 // The checks the merge policy requires, where they came from (`checksSource`: `pull-requests`,
 // `kept`, or `none`), and why when they were not read from runs (`checksReason`). With no workflow
-// that counts (no workflow file on the default branch and no code scanning default setup) there is
-// no CI, so nothing is required and an existing managed merge ruleset's checks are dropped (`no-workflows`):
-// they could never report again. With workflows but no passing job to read names from (runs aged
-// out or all jobs skipped: `no-runs`; Actions turned off: `actions-off`), an existing managed merge
-// ruleset keeps the checks it already requires, so a quiet repo never loses its CI gate on the next
-// `protect`; without one, nothing is required.
+// that counts (no workflow file on the default branch names the `pull_request` event, and no code
+// scanning default setup) there is no pull-request CI, so nothing is required and an existing
+// managed merge ruleset's checks are dropped (`no-workflows`): no `pull_request` run can supply
+// them any more. CI that runs only on `push` or `pull_request_target` may still report on a pull
+// request; requiring it takes a hand-made ruleset. With workflows that count but no passing job to
+// read names from (runs aged out or all jobs skipped: `no-runs`; Actions turned off:
+// `actions-off`), an existing managed merge ruleset keeps the checks it already requires, so a
+// quiet repo never loses its CI gate on the next `protect`; without one, nothing is required.
 function chooseRequiredChecks(checks, managed) {
   if (checks.workflows.length === 0) return { requiredChecks: [], checksSource: "none", checksReason: "no-workflows" };
   if (checks.jobs) return { requiredChecks: checks.jobs, checksSource: "pull-requests", checksReason: null };
@@ -271,18 +294,23 @@ function describedPolicy(policy) {
 // Each ruleset RoboRepo does not manage, and whether the active managed rulesets make it
 // redundant: exactly the same branches (includes and excludes on both sides), every one of its
 // rules applied at least as strictly, and no one able to bypass the managed rule who could not
-// bypass this one. Only then is deleting it safe. GitHub hides bypass lists from accounts that
-// cannot manage rulesets, and a hidden list proves nothing, so no ruleset is called covered then.
-function handMadeRulesets(rulesets, { defaultBranch, bypassVisible }) {
+// bypass this one. Only then is deleting it safe. A managed ruleset has to cover a rule both as it is
+// and as the next `protect` will leave it (`pendingBodies`), or following the advice and then running
+// `protect` would leave neither ruleset applying the rule. GitHub hides bypass lists from accounts
+// that cannot manage rulesets, and a hidden list proves nothing, so no ruleset is called covered then.
+function handMadeRulesets(rulesets, { defaultBranch, bypassVisible, pendingBodies }) {
   const activeManaged = rulesets.filter((ruleset) => isManaged(ruleset) && ruleset.enforcement === "active");
   return rulesets.filter((ruleset) => !isManaged(ruleset)).map((ruleset) => {
     const base = { id: ruleset.id, name: ruleset.name };
     if (ruleset.source_type !== "Repository") return { ...base, source: "organization", covered: false, note: "set by the organization" };
     if (ruleset.enforcement !== "active") return { ...base, source: "repository", covered: false, note: `not enforced (${ruleset.enforcement})` };
-    const peers = activeManaged.filter((peer) => sameTarget(ruleset, peer.conditions?.ref_name?.include, defaultBranch)
+    const covers = (peer, rule) => sameTarget(ruleset, peer.conditions?.ref_name?.include, defaultBranch)
       && sameTarget(peer, ruleset.conditions?.ref_name?.include, defaultBranch)
-      && (!bypassVisible || bypassNoWider(peer.bypass_actors, ruleset.bypass_actors)));
-    const uncovered = (ruleset.rules || []).filter((rule) => !peers.some((peer) => (peer.rules || []).some((managedRule) => ruleAtLeastAsStrict(managedRule, rule))));
+      && (!bypassVisible || bypassNoWider(peer.bypass_actors, ruleset.bypass_actors))
+      && (peer.rules || []).some((managedRule) => ruleAtLeastAsStrict(managedRule, rule));
+    const uncovered = (ruleset.rules || []).filter((rule) => !activeManaged.some((peer) => (
+      covers(peer, rule) && covers(pendingBodies.get(peer.name) || peer, rule)
+    )));
     if (uncovered.length > 0) {
       return { ...base, source: "repository", covered: false, note: `still needed for: ${[...new Set(uncovered.map((rule) => rule.type))].join(", ")}` };
     }
