@@ -365,14 +365,7 @@ skills, hooks, test commands) against the evidence and proposes one concrete cha
 | The change | The audit does |
 | --- | --- |
 | Passes the repo's Plan or No Plan rule as "no plan" | Makes the fix after the user's yes, delivered as a quick change |
-| Needs a plan by that rule | Runs `/plan-write` after the user's yes. The plan gets a `## Not tested
-
-- [ ] The audit's explanations read well. In a new session with telemetry on, run `/telemetry-audit`.
-      Expected: each top problem says in plain words what is wrong, why it costs tokens, how big it is
-      and what to change, and no line claims one thing caused another. Needs a person: judging whether
-      an explanation is clear is a matter of taste.
-
-## Post-merge checks` entry to run the mark command below once the change lands |
+| Needs a plan by that rule | Runs `/plan-write` after the user's yes. The plan gets a `## Post-merge checks` entry to run the mark command below once the change lands |
 
 The audit changes nothing without asking. It reads data and reports freely; each fix, plan, and
 tried marker waits for the user's yes on that item. The one write it makes on its own is the record
@@ -621,6 +614,13 @@ The change touches enable, disable and update flows, so CI's full gate must pass
 The quality of the audit's explanations is judged by a person; it goes under `## Not tested` during
 implementation if no fixture run settles it.
 
+## Not tested
+
+- [ ] The audit's explanations read well. In a new session with telemetry on, run `/telemetry-audit`.
+      Expected: each top problem says in plain words what is wrong, why it costs tokens, how big it is
+      and what to change, and no line claims one thing caused another. Needs a person: judging whether
+      an explanation is clear is a matter of taste.
+
 ## Post-merge checks
 
 - [ ] On a machine that had telemetry on before the merge, run `roborepo update`, then
@@ -677,6 +677,26 @@ implementation if no fixture run settles it.
 - **Explanations sound sure about thin data.** Mitigation: the skill reads `status` and
   `unmeasured_reason` rather than judging size itself, and says "associated with", never "caused
   by", as `telemetry-marker` does.
+
+## Review
+
+### Findings
+
+- [x] Leftover demo change markers in the telemetry demo data — fixed (9b1a453b)
+- [x] Leftover rate-limit harness field in the report, with its doc row — fixed (9b1a453b)
+- [x] Leftover text-clipping helper in the telemetry formatter — fixed (9b1a453b)
+- [x] Leftover theme colors only the Tokens page used — fixed (9b1a453b)
+- [x] Control panel doc still says telemetry is managed from Tokens — fixed (9b1a453b)
+- [x] Enabling telemetry from presets still points to the portal to view it — fixed (9b1a453b)
+- [x] The demo seed script still points to the portal to view the data — fixed (9b1a453b)
+- [x] Comments still describe the Tokens page, and the theme-change event has no listener left — fixed (9b1a453b)
+- [x] The Not tested entry was saved inside a table cell in this plan — fixed in the plan
+- [ ] Nine of the ten failing branch-protection browser tests were not compared with the base
+
+### Verification
+
+- Removed-name search: the page's routes, functions and files are named only in historical notes and
+  in tests that assert they are gone.
 
 ## Decision Log
 
