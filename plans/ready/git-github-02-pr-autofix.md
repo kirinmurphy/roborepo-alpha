@@ -76,7 +76,7 @@ session open stays deferred, with the conditions that would justify it.
 - Reacting while nobody is using a session. What happens after a session has finished is picked up at
   the next message in any session on that branch, not before.
 - Turning on vendor features for the user.
-- The other guarded delivery commands, such as review-thread reading and draft PR creation. They
+- The other guarded delivery commands, such as replying to review threads and draft PR creation. They
   stay in "Guarded Delivery and Dev Commands" ([[w4n8tq2d]]).
 
 ## Context
@@ -254,8 +254,8 @@ Further behavior:
   jobs run, and labelled as untrusted output. The read has its own larger size limit, because the
   shared `gh` runner stops at 1 MiB. A log that cannot be read is named and does not change the state.
 - **Output** is one line per check and the state, with no progress lines, since the agent reads it.
-- **Each failing check** also carries `attempt`, the run's attempt number, and `timedOut`, true when the
-  check hit a time limit.
+- **Each failing check** also carries `attempt`, the run's attempt number, read with `checkRun` for failed
+  runs only; `timedOut`, true when the check hit a time limit; and `failedHeads`, from the record below.
 - **A wait keeps a record** in RoboRepo's state folder, one file per repo and pull request, for the
   automatic start to read. It holds the head, the time of the last read, the last state, and for each
   check how many heads in a row it has failed on. A wait that ends `moved` never writes over a record
@@ -473,15 +473,20 @@ messages cost no network call:
 
 `running` and `failed` do not count once a wait has recorded `base-failure` or `no-checks` for this head.
 `failed` does not count for a check that has failed on 4 heads in a row, which means 3 fixes did not
-work. An automatic start therefore never spends more attempts than one session may; a person can still
-ask.
+work. An automatic run also stops fixing a check once `delivery ci` reports it at `failedHeads` 4, so
+attempts add up across sessions. A run the user asked for starts its own count.
 
 **The hook takes the claim, not the agent.** The agent does the user's request before it follows up, so
 two sessions could both be told before either began. The hook therefore records its session id against
 the pull request before it prints the note. It creates or replaces the claim under a lock file, and a
 hook that cannot get the lock stays silent. A session that pushed also counts, through its wait.
 
-The note gives the pull request's number, the reason, and the number of threads. It says to finish the
+The user's request can take longer than the claim lasts. The note therefore carries a claim code that
+RoboRepo generates, and an automatic run starts with `roborepo delivery follow-up --claim <code>`. That
+renews the claim for 30 minutes, or exits 1 when another session holds it or a wait is live, and the run
+then ends with one line saying so.
+
+The note gives the pull request's number, the reason, the number of threads, and the claim code. It says to finish the
 user's request first, then load `pr-followup`; not to start in plan mode, or when the user has said to
 leave the pull request alone. **It never carries comment text, check names, or anything else from the host,**
 because a hook's note reads as an instruction.
@@ -493,6 +498,9 @@ because a hook's note reads as an instruction.
 - **It reads the host as the agent's account,** through the environment the agent identity adapter
   supplies. Codex and OpenCode do not pass their agents' shell environment to hooks, so without this
   the hook would read as the user. With no agent account it reads as the user and skips `comments`.
+- **It learns both account names once a day,** through `readAccountIdentity`, and keeps only the names in
+  the state folder. When they are missing or old, the hook starts that read in the background and stays
+  silent for this message.
 - **It starts at the next message, not by itself.** A hook can add to a turn but cannot start one.
   Starting with no message needs a watcher (see Deferred).
 
@@ -571,6 +579,7 @@ rule enforced in code before any comment reaches a model.
 - [ ] Confirm on a live run that one job's log can be read while another job in the run is still
       going. If it cannot, report the log as unavailable until the run ends.
 - [ ] Let each reviewer provider declare its check name.
+- [ ] Make the existing `checkRun` forge method return the run's attempt number, with its contract test.
 - [ ] Make `retry-ci` wait for the rerun to start and accept a `timed_out` run, with cases for both, and
       for a cancelled run still refused, in `delivery-operations-check.mjs`.
 - [ ] Confirm on a live run, with a short `timeout-minutes` on a test branch, how GitHub concludes a job
@@ -602,7 +611,7 @@ rule enforced in code before any comment reaches a model.
       folder to Claude's row in `manifests/platform/rule-targets.tsv`. List the file in
       `manifests/platform/source-files.tsv`, which the health check reads.
 - [ ] Give the `context-cost-check.mjs` fixture a capability folder.
-- [ ] Update Watch CI and the sections of `handoff.md` that cite it (including its line that a `timed_out` run is not retried), `plan-execute/SKILL.md`,
+- [ ] Update Watch CI and the sections of `handoff.md` that cite it (including its retry limit, which becomes one restart per workflow run, timed-out runs included), `plan-execute/SKILL.md`,
       `plan-review/SKILL.md`, and `plan-review/references/base-moved.md` to use the command, continue after green, and wait even with Auto-fix on.
       Watch CI states rules 2 and 4.
 - [ ] Render the rules with `scripts/build/render-rules.sh`, which updates the files under `generated/`.
@@ -611,7 +620,10 @@ rule enforced in code before any comment reaches a model.
 
 ### Phase 3: The skill
 
-- [ ] Add `reviewThreads(cwd, repo, number)` to the forge contract and the GitHub provider, put the trust
+- [ ] Add `reviewThreads(cwd, repo, number)` to the forge contract and the GitHub provider. It returns
+      threads, reviews, and pull request comments, each with its author and association, in pages so
+      that a long review stays under the shared `gh` runner's output limit. The existing
+      `readConversation` drops review bodies and associations, so it cannot serve this. Put the trust
       rule in `modules/delivery/`, and add `roborepo delivery review-threads list [--json]` with its
       command definition and permission entry. Test it in `scripts/test/delivery-review-threads-check.mjs`,
       listed in `check-groups.json`.
@@ -621,8 +633,8 @@ rule enforced in code before any comment reaches a model.
       `config-bulk-toggle-check.mjs`.
 - [ ] Name the skill in the delivery rule, with the "when the session lists it" condition.
 - [ ] Add `scripts/test/pr-followup-skill-check.mjs` and list it in `check-groups.json`. It fails when
-      the skill's commands include `gh pr merge`, auto-merge, a rebase, or a force push, and when the trust rule
-      or the own-reply exclusion is missing.
+      the skill's commands include `gh pr merge`, auto-merge, a rebase, or a force push, and when it
+      reads comments any way other than `roborepo delivery review-threads list`.
 
 ### Phase 4: The automatic start
 
@@ -632,7 +644,7 @@ rule enforced in code before any comment reaches a model.
       expanded text, as `session-title.mjs` does; move that helper to a file both use.
 - [ ] Make `findPullRequests` return the author, with its contract test, and have the hook command read
       the host through the agent identity adapter's environment.
-- [ ] Add `modules/delivery/follow-up.mjs` with the six conditions, the 60-second cache, the claim and its
+- [ ] Add `modules/delivery/follow-up.mjs` with the six conditions, the 60-second cache, the claim, its renewal and
       lock, and the record of notes given, all under the state folder, and `roborepo delivery follow-up` as an internal command.
       Records for a pull request not touched in 14 days are removed when a new one is written.
 - [ ] Add `hooks-claude.json`, `hooks-codex.json`, and `hooks-opencode.json` to the package.
@@ -660,6 +672,8 @@ rule enforced in code before any comment reaches a model.
 | A cancelled run at an old head after a newer push | `moved`, not `failed` |
 | Each conclusion and status in the outcome table, and an unknown one | The stated outcome |
 | A failed check and its newer retry at one head | The retry counts |
+| A check that timed out, on a first and on a second attempt | `failed` with `timedOut` true and that `attempt` |
+| One check fails on 4 heads in a row, or passes in between | `failedHeads` is 4, or starts again |
 | A skipped check beside successful ones | `passed` |
 | One check fails while another runs | `failed` at once, with the running check listed; with `--all`, only when both finish |
 | A base failure while another check runs, which then fails or passes | `failed`, or `base-failure` |
@@ -682,6 +696,8 @@ declares `prompt-context` and for a synthetic one:
 | CI passed, with one trusted unanswered thread, on a plain branch and on an open plan's branch | A note, then silent |
 | Another session's note, or any wait's last read, 10 minutes ago; then 40 minutes ago | Silent; note |
 | Two sessions send a message at the same moment | Exactly one note |
+| A claim is renewed after 40 minutes, with and without another session holding it | Exit 1; renewed |
+| The account names are not known yet | Silent, then a note at the next message |
 | A wait for an old head ends `moved` while a new head's wait runs | The new head's record is unchanged |
 | A repo with no checks; a head already recorded as `base-failure`; a check that failed on 4 heads | Silent |
 | A new trusted comment on a head already noted for comments | A new note |
@@ -696,7 +712,7 @@ Then run:
 | Command | Proves |
 | --- | --- |
 | `node scripts/test/delivery-ci-check.mjs` and `node scripts/test/delivery-follow-up-check.mjs` | The cases above |
-| `node scripts/test/delivery-review-threads-check.mjs` | Trusted text is returned; an untrusted author's text never is |
+| `node scripts/test/delivery-review-threads-check.mjs` | Trusted text is returned; an untrusted author's text never is; the agent's own replies do not count |
 | `node scripts/test/delivery-operations-check.mjs` and `node scripts/test/forge-provider-contract-check.mjs` | Existing delivery commands and the provider contract still hold |
 | `node scripts/test/minimize-bash-output-check.mjs` and `node scripts/test/opencode-plugin-check.mjs` | `--watch` is still refused, and the `gh` case names the new command. The plugin delivers a note and replaces it at the next message |
 | `node scripts/test/hook-composition-check.mjs`, `node scripts/test/hook-readiness-check.mjs`, and `node scripts/test/plan-session-title-check.mjs` | The package's hooks install and remove beside the others, and session titles still work |
