@@ -691,10 +691,13 @@ implementation if no fixture run settles it.
 - [x] The demo seed script still points to the portal to view the data — fixed (9b1a453b)
 - [x] Comments still describe the Tokens page, and the theme-change event has no listener left — fixed (9b1a453b)
 - [x] The Not tested entry was saved inside a table cell in this plan — fixed in the plan
-- [ ] Nine of the ten failing branch-protection browser tests were not compared with the base
+- [x] Nine of the ten failing branch-protection browser tests were not compared with the base — compared; all ten fail on the base too
 
 ### Verification
 
+- Base failure: all ten tests in `scripts/test/portal-ui/branch-protection.spec.mjs` fail on the base
+  commit bc83a225 as well, run on the owner's machine with
+  `npm run test:portal-ui -- branch-protection.spec.mjs`. The cause is unknown.
 - Removed-name search: the page's routes, functions and files are named only in historical notes and
   in tests that assert they are gone.
 
