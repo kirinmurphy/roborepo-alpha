@@ -1,6 +1,6 @@
 ---
 id: lpe7b2m7
-next_action: Approved; merge the pull request, then run /plan-close on this plan.
+next_action:
 blocked_by: []
 depends_on: []
 related: [dgs0q94w]
