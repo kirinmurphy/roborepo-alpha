@@ -207,6 +207,22 @@ assertThrows(
     "session-title-rename without a sessionTitle adapter group");
 }
 
+// background-wake: only a harness whose idle session has been seen to resume when a background
+// command ends declares it. It needs no method of its own, but it requires the rules group, since
+// declaring it is what gives the harness the background-wait rules.
+{
+  const { listHarnessProviders } = await import("../harnesses/registry.mjs");
+  const declaring = listHarnessProviders().filter((provider) => provider.manifest.capabilities.includes("background-wake")).map((provider) => provider.id);
+  assert(declaring.join() === "claude", `only Claude is confirmed to wake, declared by: ${declaring.join()}`);
+  const wake = CAPABILITY_REQUIRED_METHODS["background-wake"];
+  assert(wake?.group === "rules" && wake.methods.length === 0, "background-wake requires the rules group and no methods");
+  assertThrows(() => validateCapabilityAdapters(["background-wake"], {}), "requires adapters.rules", "background-wake without a rules adapter group");
+  // Rule folders are named by harness id, so the two folders more than one harness reads are taken.
+  for (const id of ["shared", "capabilities"]) {
+    assertThrows(() => validateProviderManifest({ ...loadFixture("valid-claude.json"), id }), "id is reserved", `a harness named ${id}`);
+  }
+}
+
 // paired-skill-gate: both harnesses declare it with complete adapters. Their behavior against
 // fixture hook input and transcripts is checked in plans-skill-gate-check.mjs.
 {

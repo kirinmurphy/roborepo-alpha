@@ -57,7 +57,8 @@
     "session-launch",
     "session-title",
     "session-title-rename",
-    "paired-skill-gate"
+    "paired-skill-gate",
+    "background-wake"
   ],
   "extensions": {
     "app": {

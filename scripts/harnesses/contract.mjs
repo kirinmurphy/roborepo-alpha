@@ -19,6 +19,7 @@ export const HARNESS_CAPABILITIES = Object.freeze([
   "session-title",
   "session-title-rename",
   "paired-skill-gate",
+  "background-wake",
 ]);
 
 const CAPABILITY_SET = new Set(HARNESS_CAPABILITIES);
@@ -71,6 +72,12 @@ export const CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // hook prints to refuse the tool call. Both read methods throw on input they cannot read, so the
   // caller can fail open.
   "paired-skill-gate": { group: "pairedSkillGate", methods: ["readHookInput", "loadedSkills", "denyOutput"] },
+  // An idle session resumes when a background command it started ends, so its agent waits for CI in
+  // the background instead of holding its turn. Declare it only once that has been seen to happen.
+  // The harness then gets the rules in globals/system/rules/capabilities/background-wake/; the agent
+  // starts the wait with its own shell tool, so no adapter method is needed. An upper bound per
+  // provider: one provider can also serve a session that does not wake, such as a headless run.
+  "background-wake": { group: "rules", methods: [] },
 });
 
 // Adapter groups no capability requires. A provider may omit one; one it supplies must be complete.
@@ -101,6 +108,8 @@ const PLATFORMS = new Set(["darwin", "linux", "win32"]);
 const DETECTION_CONFIDENCES = new Set(["confirmed", "probable", "possible"]);
 const PATH_KINDS = new Set(["file", "directory"]);
 const ID_PATTERN = /^[a-z][a-z0-9-]*$/;
+// Rule folders beside the harnesses' own under globals/system/rules/, which are named by harness id.
+const RESERVED_IDS = new Set(["shared", "capabilities"]);
 const HOME_RELATIVE_PATTERN = /^~\//;
 const DESKTOP_ROOT_PATTERN = /^(~\/|\/)/;
 const BUNDLE_SEGMENT_PATTERN = /^[^/.][^/]*$/;
@@ -232,6 +241,8 @@ export function validateProviderManifest(manifest) {
   if (manifest.schemaVersion !== 1) fail(errors, `${label} schemaVersion must be 1`);
   if (typeof manifest.id !== "string" || !ID_PATTERN.test(manifest.id)) {
     fail(errors, `${label} id must be a lowercase slug matching ${ID_PATTERN}`);
+  } else if (RESERVED_IDS.has(manifest.id)) {
+    fail(errors, `${label} id is reserved: globals/system/rules/${manifest.id}/ holds rules for more than one harness`);
   }
   if (typeof manifest.displayName !== "string" || manifest.displayName.trim() === "") {
     fail(errors, `${label} displayName is required`);

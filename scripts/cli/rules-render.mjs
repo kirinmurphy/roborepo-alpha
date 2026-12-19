@@ -9,13 +9,24 @@ import { listHarnessProviders, getHarnessProvider } from "../harnesses/registry.
 import { resolveHarnessPath, hasHarnessPath } from "../harnesses/paths.mjs";
 import { runsUnsupportedVersion } from "../harnesses/discovery.mjs";
 
-// Rule fragment source directories per harness, in render order. "shared" (harness-agnostic) is
-// always first; each provider's own fragments live at globals/system/rules/<id> — a uniform,
-// convention-derived location from the provider's own id, not manifest data, since every provider
-// follows the same globals/<resource>/<id>/ shape (see globals/harnesses/<id>/ for the analogous
-// per-provider metadata directory).
+const SHARED_RULES_DIR = "globals/system/rules/shared";
+const CAPABILITY_RULES_DIR = "globals/system/rules/capabilities";
+
+// The fragment directories one harness gets beyond the shared one, in render order: a directory per
+// capability its manifest declares, when that capability has one, then the harness's own. Both are
+// found by name (globals/system/rules/capabilities/<capability>, globals/system/rules/<id>), so a
+// provider's rules follow from its manifest with no list to maintain here.
+export function harnessRuleDirs(manifest) {
+  const capabilityDirs = manifest.capabilities
+    .map((capability) => `${CAPABILITY_RULES_DIR}/${capability}`)
+    .filter((dir) => fs.existsSync(path.join(repoRoot, dir)));
+  return [...capabilityDirs, `globals/system/rules/${manifest.id}`];
+}
+
+// Rule fragment source directories per harness, in render order: the shared ones, then the
+// harness's own.
 export function ruleDirsFor(providerId) {
-  return ["globals/system/rules/shared", `globals/system/rules/${providerId}`];
+  return [SHARED_RULES_DIR, ...harnessRuleDirs(getHarnessProvider(providerId).manifest)];
 }
 
 export function knownHarnessIds() {
@@ -69,7 +80,7 @@ function renderContent(harness, enabledIds) {
   // Header matches render-rules.sh so the format is recognizable.
   parts.push(RENDER_HEADER);
   parts.push("");
-  parts.push("Generated from `globals/system/rules/shared/` and harness-specific `globals/system/rules/<harness>/` fragments.");
+  parts.push("Generated from `globals/system/rules/`: the `shared/` fragments, `capabilities/<capability>/` for each capability the harness declares, then its own `<harness>/` fragments.");
   parts.push("Enabled packages are appended. Run `roborepo update` to refresh.");
   parts.push("");
 
@@ -120,13 +131,14 @@ export function renderRulesPreview(harness, enabledIds = effectiveEnabledIds(loa
 // Just the harness-agnostic shared fragments (globals/system/rules/shared), no harness-specific rules or
 // package rules — the "Globals" section shows this as the baseline every harness gets.
 export function renderSharedRulesPreview() {
-  return readFragmentDir("globals/system/rules/shared");
+  return readFragmentDir(SHARED_RULES_DIR);
 }
 
-// Just one harness's harness-specific fragments (globals/system/rules/<harness>), excluding shared.
-export function renderHarnessRulesPreview(harness) {
-  if (!knownHarnessIds().includes(harness)) return "";
-  return readFragmentDir(`globals/system/rules/${harness}`);
+// One harness's rules beyond the shared ones: its declared capabilities' fragments, then its own.
+// `sources` names the directories the text came from.
+export function renderHarnessRulesPreview(manifest) {
+  const sources = harnessRuleDirs(manifest);
+  return { text: sources.map(readFragmentDir).filter(Boolean).join("\n\n"), sources };
 }
 
 export function renderEnabledPackageRulesPreview(enabledIds) {

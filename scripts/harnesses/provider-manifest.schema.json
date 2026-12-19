@@ -12,7 +12,8 @@
     "id": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]*$",
-      "description": "Lowercase stable slug. Must match a key in the static adapter registry."
+      "not": { "enum": ["shared", "capabilities"] },
+      "description": "Lowercase stable slug. Must match a key in the static adapter registry. shared and capabilities name rule folders beside the harnesses' own, so no harness may use them."
     },
     "displayName": { "type": "string", "minLength": 1 },
     "commandName": { "type": "string", "minLength": 1 },
@@ -105,7 +106,8 @@
         "session-resume",
         "session-title",
         "session-title-rename",
-        "paired-skill-gate"
+        "paired-skill-gate",
+        "background-wake"
       ]
     },
     "detection": {

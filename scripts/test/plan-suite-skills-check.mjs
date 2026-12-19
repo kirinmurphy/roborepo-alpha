@@ -289,16 +289,30 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   includesAll("handoff draft, CI watch, and mark ready", handoffReference, [
     "`gh pr create --draft --base <base> --head <branch>",
     "Never use `--fill`",
-    "run `gh pr checks <number> --watch` in the background",
-    "The same check still failing after 3 fix commits for it",
+    "run `roborepo delivery ci --wait`",
+    "start it in the background, say in one line what comes next, and end the turn",
+    "Otherwise wait in the turn: pass a `--timeout` below the harness's command limit",
+    "Wait whether or not the app watches the pull request",
+    "the same check still failing after 3 fix commits for it",
+    "gets one restart per workflow run",
+    "Only when its `attempt` is 1",
     "At most 3 fix commits per failing check",
     "A base failure or no checks is not green",
-    "| No checks reported 2 minutes after the push | Not green |",
+    "| `no-checks` | Not green |",
+    "| `conflicting` | Not green | Merge the base in by the caller's `roborepo plans sync-base` step",
+    "\"Continue\" means the caller's next step, taken without waiting for the user",
+    "Never start another plan command",
     "Run `roborepo delivery pr-ready` only when all of these hold",
     "the Validator ended clean",
     "not a pass limit (the soft limit or the hard ceiling);",
     "CI is green at the head commit",
   ]);
+  for (const name of ["plan-execute", "plan-review"]) {
+    const dir = path.join(repoRoot, "globals/packages/plan-suite", "skills", name);
+    for (const file of fs.readdirSync(dir, { recursive: true }).filter((entry) => entry.endsWith(".md"))) {
+      assert.ok(!/gh pr checks[^\n]*--watch/.test(fs.readFileSync(path.join(dir, file), "utf8")), `${name}/${file}: waits for CI with roborepo delivery ci, not a command the output guard refuses`);
+    }
+  }
   assert.ok(!handoffReference.includes("eight-pass cap"), "handoff.md: only a clean pass readies the pull request, under the new pass limits");
   assert.ok(!handoff.includes("`roborepo delivery pr-ready` when the open pull request is a draft"), "plan-execute: a draft is no longer readied regardless of CI");
   // A finished plan merges base and waits for CI before submit; an unfinished one never waits.
