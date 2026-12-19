@@ -123,6 +123,7 @@ try {
   // The base comparison.
   for (const [baseChecks, want, state] of [
     [[check("linux", "failure", { event: "push" })], true, "base-failure"], [[check("linux", "success", { event: "push" })], false, "failed"],
+    [[check("linux"), check("linux", "failure", { event: "push", startedAt: "2026-01-01T00:09:00Z" })], false, "failed"],
     [[check("linux", "cancelled")], null, "failed"], [[running("linux")], null, "failed"], [[], null, "failed"],
   ]) {
     scene.baseChecks = baseChecks;
@@ -145,6 +146,10 @@ try {
   scene.duringBaseRead = () => { scene.duringBaseRead = null; scene.push(); };
   report = await run(scene, [{ checks: macos("success") }]);
   assert.equal(report.state, "moved", "a commit made while the base is read ends the wait");
+  scene.duringBaseRead = () => { scene.now += 60_000; };
+  report = await run(scene, [{ checks: macos(null) }], { timeoutMs: 30_000 });
+  assert.deepEqual([report.state, report.seconds], ["pending", 60], "time spent reading the base counts toward the timeout");
+  scene.duringBaseRead = null;
   scene.baseChecks = [];
   console.log("✓ A failure the base commit has too is reported apart, once every check is done.");
 

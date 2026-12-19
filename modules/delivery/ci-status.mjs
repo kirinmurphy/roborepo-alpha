@@ -114,7 +114,7 @@ export async function ciReport(cwd, { wait = false, all = false, timeoutMs = DEF
     if (wait) writeCiRecord(stateRoot, repo, pr.number, { head, readAt: new Date(now).toISOString(), state: final ? state : "pending", checks: counts });
     if (final) return finish(state, judged, read.mergeable);
     // A single look reads again only to confirm, and only once.
-    const readAgain = wait ? now < deadline : signature !== null && !confirming;
+    const readAgain = wait ? clock.now() < deadline : signature !== null && !confirming;
     if (!readAgain) return finish("pending", judged, read.mergeable);
     last = { judged, mergeable: read.mergeable };
     confirming = true;
@@ -166,7 +166,8 @@ const isReviewerCheck = (check, reviewers) => check.workflow === null && reviewe
 
 // Answers whether a failing check also failed on the base commit the branch last merged: true for a
 // failure there, false for a pass, and null when that commit does not say (no result, a cancelled
-// one, or a commit or host that could not be read).
+// one, or a commit or host that could not be read). A base is often checked by its push alone, so any
+// event's result counts, but one from the same event as the failing check comes first.
 function baseComparison({ cwd, host, target }) {
   const COMPLETED_FAILURES = new Set(["failure", "error", "timed_out"]);
   const settled = new Map();
@@ -176,22 +177,23 @@ function baseComparison({ cwd, host, target }) {
   let listedFor = null;
   let listed = [];
   return async (check, read) => {
-    const key = `${check.workflow ?? ""} | ${check.name}`;
     if (read.base !== base) {
       settled.clear();
       commit = null;
       base = read.base;
     }
-    if (settled.has(key)) return settled.get(key);
+    if (settled.has(check.key)) return settled.get(check.key);
     commit ??= await mergeBase(cwd, target, read.base);
     if (!commit) return null;
     if (listedFor !== read) {
       listed = await host.commitChecks(cwd, target.repo, commit).catch(() => []);
       listedFor = read;
     }
-    const onBase = newestChecks(listed, (entry) => `${entry.workflow ?? ""} | ${entry.name}`).find((entry) => entry.key === key);
+    const named = listed.filter((entry) => entry.workflow === check.workflow && entry.name === check.name);
+    const sameEvent = named.filter((entry) => entry.event === check.event);
+    const [onBase] = newestChecks(sameEvent.length > 0 ? sameEvent : named, () => check.key);
     const answer = onBase?.outcome === "succeeded" ? false : COMPLETED_FAILURES.has(onBase?.conclusion) ? true : null;
-    if (answer !== null) settled.set(key, answer);
+    if (answer !== null) settled.set(check.key, answer);
     return answer;
   };
 }
