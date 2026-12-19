@@ -3,11 +3,10 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import net from "node:net";
-import { createHash } from "node:crypto";
 import { spawnSync, spawn } from "node:child_process";
 import { deselectTelemetryBundle } from "./presets.mjs";
 import { repoRoot, stateRoot, rootConfigActive } from "./paths.mjs";
-import { portalPidPathForPort, telemetryBackupDir, telemetryCollectorDir, telemetryDir, telemetrySpoolDir, telemetryMarkersPath, telemetryExperimentsDir, telemetrySnapshotsDir, repositoriesRegistryPath } from "./state-paths.mjs";
+import { portalPidPathForPort, telemetryBackupDir, telemetryCollectorDir, telemetryDir, telemetrySpoolDir, repositoriesRegistryPath } from "./state-paths.mjs";
 import { analyzeTelemetry } from "./telemetry-analyze.mjs";
 import { readMarkers, readSnapshots, readExperiments } from "./telemetry-schemas/persistence.mjs";
 import {
@@ -664,7 +663,7 @@ function printInsights(insights) {
   console.log("\n══ changes worth making ══");
   insights.forEach((action, index) => {
     console.log(`  ${index + 1}. ${actionLine(action)} · ${actionStatusLabel(action)}`);
-    console.log(`      ${action.evidence}`);
+    if (action.status !== "not_measured") console.log(`      ${action.evidence}`);
     if (action.status === "todo") console.log(`      change: ${action.change}`);
   });
 }
@@ -757,9 +756,6 @@ function printTokenContributors(label, rows) {
   }
 }
 
-// Terse metric-value formatter for the experiment status printout. Mirrors telemetry-compare.mjs's
-// internal formatMetricValue (kept local here since the CLI print layer doesn't import compare.mjs's
-// private helpers) — used only for human-readable output, never fed back into a comparison.
 function formatMetricValue(value) {
   if (value == null) return "unknown";
   return String(Math.round(value * 100) / 100);
@@ -1062,52 +1058,28 @@ function telemetryStatePath() {
   return `${telemetryDir}/state.json`;
 }
 
-// Every store a telemetry report reads: spool, markers, config snapshots, the repository registry, and
-// experiments.
-const REPORT_EVIDENCE_PATHS = Object.freeze({ spoolDir: telemetrySpoolDir, markersPath: telemetryMarkersPath,
-  snapshotsDir: telemetrySnapshotsDir, registryPath: repositoriesRegistryPath, experimentsDir: telemetryExperimentsDir });
-
-// Metadata-only, per-file stamps cover replacements and provenance changes as well as appends.
-// Signatures degrade per entry instead of throwing: a persistently unreadable entry yields a
-// stable value (no rescan on every request) while changes to every other entry still invalidate it.
-// A single constant fallback would instead freeze the cache on stale data. Hash before leaving this
-// boundary: directory entries and state paths are private evidence.
-export function telemetryReportEvidenceSignature(paths = REPORT_EVIDENCE_PATHS) {
-  return hashEvidence([evidenceDirectoryStamp(paths.spoolDir, ".jsonl"), evidenceFileStamp(paths.markersPath, true, false),
-    evidenceDirectoryStamp(paths.snapshotsDir, ".json"), evidenceFileStamp(paths.registryPath, true, false),
-    evidenceDirectoryStamp(paths.experimentsDir, ".json")]);
-}
-
-function hashEvidence(evidence) {
-  return `sha256:${createHash("sha256").update(JSON.stringify(evidence)).digest("hex")}`;
-}
-
-// Records an unreadable directory or member in place instead of throwing.
-function evidenceDirectoryStamp(directory, extension) {
+// Changes whenever a capture file is added, appended to, replaced or removed, from file metadata
+// alone. An unreadable entry gets a stable stamp instead of throwing, so it neither forces a rescan
+// every time nor hides changes to the other files.
+export function spoolSignature(directory = telemetrySpoolDir) {
   let files;
-  try { files = fs.readdirSync(directory).filter((file) => file.endsWith(extension)).sort(); }
-  catch (error) { if (error.code === "ENOENT") return ["missing"]; return unreadableStamp(error); }
-  return files.map((file) => [file, evidenceFileStamp(path.join(directory, file), false, false)]);
+  try { files = fs.readdirSync(directory).filter((file) => file.endsWith(".jsonl")).sort(); }
+  catch (error) { return JSON.stringify(unreadableStamp(error)); }
+  return JSON.stringify(files.map((file) => [file, fileStamp(path.join(directory, file))]));
 }
 
-function evidenceFileStamp(file, optional = true, strict = true) {
+function fileStamp(file) {
   try {
     const stat = fs.statSync(file, { bigint: true });
-    if (!stat.isFile()) throw new Error("Evidence entry is not a file");
+    if (!stat.isFile()) return unreadableStamp({});
     return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(String);
   } catch (error) {
-    if (optional && error.code === "ENOENT") return ["missing"];
-    if (strict) throw error;
     return unreadableStamp(error);
   }
 }
 
 function unreadableStamp(error) {
   return ["unreadable", error.code || "not-a-file"];
-}
-
-function spoolSignature() {
-  return telemetryReportEvidenceSignature();
 }
 
 // Plain full-read of the whole spool. Used by the one-shot CLI paths (`telemetry report`/`export`)
@@ -1145,21 +1117,21 @@ export function readSpoolEvents() {
 }
 
 // Incremental spool store for the long-lived server. The spool is append-only (each capture is one
-// `appendFileSync` of a newline-terminated line), so re-reading + re-parsing the whole 30MB+ file on
-// every repo scan is pure waste. This
-// keeps parsed events in memory per file and, on each sync, reads only the bytes appended since last
-// time via readAppendedLines(). Nothing changed -> a few stat() calls; a few new events -> parse
-// only those lines. The incremental byte-tail read (offset advance, partial-line hold, shrink/rotate
-// detection) lives in jsonl-tail.mjs, shared with the transcript reader.
+// `appendFileSync` of a newline-terminated line), so re-reading + re-parsing the whole 30MB+ file
+// on every repo scan is pure waste. This keeps parsed events in memory per file and, on each sync,
+// reads only the bytes appended since last time via readAppendedLines(). Nothing changed -> a few
+// stat() calls; a few new events -> parse only those lines. The incremental byte-tail read (offset
+// advance, partial-line hold, shrink/rotate detection) lives in jsonl-tail.mjs, shared with the
+// transcript reader.
 //
 // Server-only: a single process owns this. The writer is a separate short-lived capture process, so
 // the server never sees a torn write beyond a possible partial trailing line at EOF, which
 // readAppendedLines holds back (an unterminated final line is not parsed until its newline lands).
 const _spoolStore = new Map(); // filename -> { offset, events: object[] }
 // Memoized flat concatenation of every file's events, returned as-is when nothing changed since the
-// last sync. Without this, the common no-op call (a scan of an unchanged spool) would still spread ~35k events into a fresh array every time — the residual steady-state
-// cost. `_spoolDirty` is set whenever a file is appended, added, or evicted, so the flat array is
-// rebuilt only then.
+// last sync. Without this, the common no-op call (a scan of an unchanged spool) would still spread
+// ~35k events into a fresh array every time — the residual steady-state cost. `_spoolDirty` is set
+// whenever a file is appended, added, or evicted, so the flat array is rebuilt only then.
 let _spoolFlat = [];
 let _spoolDirty = true;
 
@@ -1268,16 +1240,11 @@ export function reconcileTelemetryRepositories() {
   }
 }
 
-// Signature of the registry file itself, so the hash index is rebuilt only when the
-// REGISTRY changes — not on every spool change (the index is derived from the registry, not the
-// spool). A stable missing-file stamp makes the first write invalidate the cache.
+// Changes whenever the registry file does, so a repo added later is matched against the spool again.
 function registrySignature() {
-  try {
-    return JSON.stringify(evidenceFileStamp(repositoriesRegistryPath));
-  } catch {
-    return "none";
-  }
+  return JSON.stringify(fileStamp(repositoriesRegistryPath));
 }
+
 // The deeper-read prompt: only the computed summary goes out — never raw spool, prompts, or results.
 const DEEP_READ_PROMPT =
   "Below is a local telemetry summary of an AI coding session (deterministic facts only). " +
@@ -1549,12 +1516,11 @@ function spawnDetachedServer(port) {
 }
 
 function waitForPortalReady(port, child, readyFile) {
-  // A COLD start is far slower than it looks: the server warms telemetry/developer-runtime views before
-  // it binds, which measured ~29s on a normal dev checkout — an order of magnitude past the 3s this
-  // used to allow. That made `web --detach` fail on every cold start while leaving the child alive
-  // and binding moments later, so the CLI reported failure for a portal that was about to work.
-  // The child exiting is still detected immediately below, so a genuinely broken start fails fast
-  // rather than sitting out this whole window.
+  // A COLD start is far slower than it looks: it has measured ~29s on a normal dev checkout, an
+  // order of magnitude past the 3s this used to allow. That made `web --detach` fail on every cold
+  // start while leaving the child alive and binding moments later, so the CLI reported failure for
+  // a portal that was about to work. The child exiting is still detected immediately below, so a
+  // genuinely broken start fails fast rather than sitting out this whole window.
   const deadline = Date.now() + 60000;
   return new Promise((resolve) => {
     let settled = false;

@@ -6,7 +6,8 @@ import {
 } from "../cli/telemetry-cohort.mjs";
 import { repositoryRefForEvent } from "../cli/telemetry-repository.mjs";
 
-// The normalized cohort filter object, so every part of a report receives the same filtered event set. Pure module over already-loaded capture/marker arrays; no fs.
+// The normalized cohort filter object, so every part of a report receives the same filtered event
+// set. Pure module over already-loaded capture/marker arrays; no fs.
 
 testNormalizeFillsDefaults();
 testNormalizeIgnoresGarbage();
@@ -69,10 +70,9 @@ function testNormalizeFillsDefaults() {
 }
 
 function testNormalizeIgnoresGarbage() {
-  const filter = normalizeCohortFilter({ harnesses: "not-an-array", models: [1, 2, "sonnet"], time: { range_ms: "bogus" } });
+  const filter = normalizeCohortFilter({ harnesses: "not-an-array", models: [1, 2, "sonnet"] });
   assert.deepEqual(filter.harnesses, []);
   assert.deepEqual(filter.models, ["sonnet"]);
-  assert.equal(filter.time.range_ms, null);
 }
 
 function testApplyFilterByHarnessModelRepo() {

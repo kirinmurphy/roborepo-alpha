@@ -15,7 +15,7 @@ export function toolCost(captures, groupOf) {
     byTool.set(key, cur);
   }
   return [...byTool.values()]
-    .map((r) => ({ tool: r.tool, group: r.group, calls: r.calls, avg_tokens: approxTokens(r.total_chars / r.calls), max_tokens: approxTokens(r.max_chars), total_tokens: approxTokens(r.total_chars) }))
+    .map((r) => ({ tool: r.tool, group: r.group, calls: r.calls, avg_tokens: approxTokens(r.total_chars / r.calls), max_tokens: approxTokens(r.max_chars) }))
     .sort((a, b) => b.avg_tokens - a.avg_tokens);
 }
 

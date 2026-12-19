@@ -10,14 +10,14 @@ computed summary to an available AI CLI, as described below.
 ## Turning It On
 
 Turn on **Token Activity Tracking** in portal Settings. This enables the telemetry package and
-`/telemetry-audit` with it, installs the capture hooks, and turns capture on. The CLI entry point, `roborepo telemetry enable`, performs the same
-action. Start a new local coding session in the desktop app after enabling it so the session loads
-the hooks.
+`/telemetry-audit` with it, installs the capture hooks, and turns capture on. The CLI entry point,
+`roborepo telemetry enable`, performs the same action. Start a new local coding session in the
+desktop app after enabling it so the session loads the hooks.
 
 Turning tracking off in the portal, or running `roborepo telemetry disable`, stops capture and turns
 the audit off; `roborepo telemetry report` still reads data captured earlier. The audit can also be
-turned off on its own (`roborepo package disable telemetry-audit`), which leaves tracking on. Capture is off by default because the spool grows
-with every session.
+turned off on its own (`roborepo package disable telemetry-audit`), which leaves tracking on.
+Capture is off by default because the spool grows with every session.
 
 **Telemetry-only install.** `roborepo telemetry install` sets up capture without the rest of
 RoboRepo: it wires only the capture hooks into `~/.claude/settings.json`, `~/.codex/hooks.json`,
@@ -164,20 +164,22 @@ than guessed.
 
 ## Cohorts, metrics, and comparisons
 
-**Metrics registry** is the single source of truth for every
-metric formula, unit, and directionality used by the report, markers, and experiments. 30 metrics across seven groups: tokens, context, time,
-calls, testing, outcome, reliability. Each metric declares `direction_good` (`lower`/`higher`/`neutral`) and
-a `minimum_sample` below which a value is technically computable but should be treated as
-low-confidence. Robust summaries (trimmed mean, median, percentile) are used for heavy-tailed
+**Metrics registry** is the single source of truth for every metric formula, unit, and
+directionality used by the report, markers, and experiments. 30 metrics across seven groups: tokens,
+context, time, calls, testing, outcome, reliability. Each metric declares `direction_good`
+(`lower`/`higher`/`neutral`) and a `minimum_sample` below which a value is technically computable but
+should be treated as low-confidence. Robust summaries (trimmed mean, median, percentile) are used for heavy-tailed
 token/duration distributions rather than plain averages.
 
-**Cohort filter** is a normalized object: `time`, `harnesses`, `models`, `repository_ids` (canonical repository scope), `packages`/`skills` (exposure, resolved via `config_snapshot_id`), `operations`, `phases`, `outcomes`, `task_categories`,
-`snapshot_ids`. The same filter object scopes every part of a report.
+**Cohort filter** is a normalized object: `harnesses`, `models`, `repository_ids` (canonical
+repository scope), `packages`/`skills` (exposure, resolved via `config_snapshot_id`), `operations`,
+`phases`, `outcomes`, `task_categories`, `snapshot_ids`. The same
+filter object scopes every part of a report.
 
 **Marker-relative comparison** is the preferred way to answer "did this change something". Given a
 `change` marker, sessions are split into before and after cohorts, dropping sessions that span the
-marker. The cohorts are equalized (by session count or duration) and compared per metric. Every comparison reports cohort sizes, excluded-session reasons, effect size,
-and a confidence label:
+marker. The cohorts are equalized (by session count or duration) and compared per metric. Every
+comparison reports cohort sizes, excluded-session reasons, effect size, and a confidence label:
 
 - **strong signal** — both cohorts ≥20 sessions, no serious data-quality issue;
 - **emerging pattern** — computable, but below the strong-signal session floor;

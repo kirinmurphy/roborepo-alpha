@@ -25,10 +25,11 @@ How telemetry is built, for people changing it. User-facing behavior is in
 The analysis is one pipeline: `analyzeTelemetry()` normalizes events into observations, keeps one
 representative row per operation (`canonicalFlowRows`), assigns each row to a counter and recomputes
 its delta (`withCounterDeltas`, which also splits the delta by usage kind as `delta_usage` and into
-re-read, new and output as `delta_parts`, and counts its model calls as `delta_calls`), derives spikes, loops, read warnings and
-tool costs from those rows, then always builds the conditions report from the same findings. There
-is no second "legacy" rollup. Sessions are identified by `[harness, session_id]` everywhere; a bare
-`session_id` is never a key, because providers reuse ids across harnesses.
+re-read, new and output as `delta_parts`, and counts its model calls as `delta_calls`), derives
+spikes, loops, read warnings and tool costs from those rows, then always builds the conditions
+report from the same findings. There is no second "legacy" rollup. Sessions are identified by
+`[harness, session_id]` everywhere; a bare `session_id` is never a key, because providers reuse ids
+across harnesses.
 
 Each rule below is an invariant a change must not break, with the code that holds it and the check
 that fails if it breaks. When adding analytics, add the rule's check first.
@@ -49,7 +50,7 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 | Shell results group by the command behind them, never by shell tool name; only shell tools are classified | `linkShellResultCategories` in `telemetry-analyze.mjs`; `SHELL_TOOL_NAMES`/`shellOperation` in `telemetry-classify.mjs` | `telemetry-shell-groups-check`, `telemetry-classify-check` |
 | `edit_since_last_test` compares with the previous test run, not the previous capture; a run's Pre and Post agree | `editSinceLastTestRun` in `telemetry-capture.mjs` | `telemetry-capture-signals-check` (edit between passing runs, Codex `apply_patch`, shell edit on a clean tree) |
 | A delta never subtracts one counter's total from another's | `withCounterDeltas` in `telemetry-analysis/counters.mjs`; capture cursors keyed by session and transcript | `telemetry-detector-rules-check` (interleaved counters), `telemetry-capture-v3-check` (alternating transcripts, a transcript that moves) |
-| A filter never moves usage from a dropped capture to a kept one | `analyzeTelemetry`, `tokenComposition`, `compareAcrossMarker` | `telemetry-detector-rules-check`, `telemetry-token-report-check`, `telemetry-compare-check` (each filtered mid-session) |
+| A filter never moves usage from a dropped capture to a kept one | `analyzeTelemetry`, `tokenComposition` | `telemetry-detector-rules-check`, `telemetry-token-report-check` (each filtered mid-session) |
 | A model call is counted only for a real response: not for a notice Claude Code writes itself, nor a Codex usage event that repeats the last total | `countModelResponse`, `applyCodexEntry` in `scripts/harnesses/transcript-parse.mjs` | `telemetry-correctness-check` |
 | A model response counts once, however many transcript entries repeat its usage | `transcriptStats` in `scripts/harnesses/transcript-parse.mjs` | `telemetry-capture-v3-check`, `telemetry-correctness-check` (a response split across captures) |
 | A loop repeats one shell command or one file read; any other call never extends a run | `detectLoops` in `telemetry-analysis/loops.mjs`, `REPEATABLE_FILE_TOOLS` in `policy.mjs` | `telemetry-detector-rules-check` |
@@ -65,14 +66,14 @@ session that starts a subagent has one per agent, because each agent writes its 
 its captures arrive under the parent's session id.
 
 Capture keeps its transcript cursor and its delta cursor per session and transcript, and stamps each
-record with `counter`, a hash of the transcript's file name. The folder is left out on purpose: Claude
-Code moves a session's transcripts when the session enters a worktree, and the moved file has to
-continue its counter. Records written before that carry no label, and
-their stored deltas subtract across counters, so the report and `compareAcrossMarker` recompute deltas
-before reading one. Both do it on one row per operation and before any model, repo or cohort filter: recomputing after a filter
-would hand the usage of the dropped rows to the next kept one. For each
-session, in timestamp order with spool position breaking ties, `withCounterDeltas` places every
-token-bearing row:
+record with `counter`, a hash of the transcript's file name. The folder is left out on purpose:
+Claude Code moves a session's transcripts when the session enters a worktree, and the moved file has
+to continue its counter. Records written before that carry no label, and their stored deltas
+subtract across counters, so the report and `compareAcrossMarker` recompute deltas before reading
+one. Both do it on one row per operation and before any model, repo or cohort filter: recomputing
+after a filter would hand the usage of the dropped rows to the next kept one. For each session, in
+timestamp order with spool position breaking ties, `withCounterDeltas` places every token-bearing
+row:
 
 | Row | Counter it joins |
 | --- | --- |
@@ -133,10 +134,11 @@ repeating the response's usage. `transcriptStats` (`scripts/harnesses/transcript
 counts each response once: a later entry of the same id replaces the usage the earlier one added,
 and the cursor carries that usage so a response split across two captures still counts once.
 
-`rollupSessions` (`telemetry-analysis/sessions.mjs`) reads each counter's peak row: a session's total
-and token split are sums over its counters, and its startup context is the first non-zero context
-size on the counter that appeared first, or unknown when a filter leaves that counter out. `tokenComposition` adds up each row's own growth instead,
-because a peak also holds the usage of rows that a filter or time window left out.
+`rollupSessions` (`telemetry-analysis/sessions.mjs`) reads each counter's peak row: a session's
+total and token split are sums over its counters, and its startup context is the first non-zero
+context size on the counter that appeared first, or unknown when a filter leaves that counter out.
+`tokenComposition` adds up each row's own growth instead, because a peak also holds the usage of
+rows that a filter or time window left out.
 
 ### Action ranking
 
@@ -164,13 +166,14 @@ action has a `metric`, otherwise the comparison for one of its `watching_kinds`.
 verdict makes the action `trying`; any other verdict leaves a `note`, and "worked" turns `checked`
 into `done`. A `todo` action stays `todo`, with its note.
 
-`changeStatus` is the one status vocabulary for both kinds of verdict. The conditions report calls it
-for every change comparison and metric comparison it builds, so `printInsights` and the JSON report read `status.label` instead of mapping states themselves. For a metric it checks, in
-order: unknown scope, empty scope, fewer than `minimum_sessions` eligible before, no value before,
-fewer than the minimum after (collecting), no value after; then the relative change against the
-display band. A problem comparison follows the same order on observations, and is "can't judge"
-when `relative_delta` is null. The oracle's comparator never imports it, so the independent check
-stays independent (`telemetry-oracle-core-check`).
+`changeStatus` is the one status vocabulary for both kinds of verdict. The conditions report calls
+it for every change comparison and metric comparison it builds, so `printInsights` and the JSON
+report read `status.label` instead of mapping states themselves. For a metric it checks, in order:
+unknown scope, empty scope, fewer than `minimum_sessions` eligible before, no value before, fewer
+than the minimum after (collecting), no value after; then the relative change against the display
+band. A problem comparison follows the same order on observations, and is "can't judge" when
+`relative_delta` is null. The oracle's comparator never imports it, so the independent check stays
+independent (`telemetry-oracle-core-check`).
 
 `ACTION_DEFINITIONS` maps each kind to its `metric`, `watching_kinds` and `title`. It is read off the
 rules run with no data, so `roborepo telemetry mark --action-kind` cannot drift from what judges the
@@ -319,16 +322,16 @@ volume, plus sessions × condition cardinality and sessions × watched markers.
 | Result contract | `telemetry-oracle-result-check` | The four statuses project through an explicit allowlist; malformed output and unknown error categories cannot claim agreement. |
 | Evidence reading | `telemetry-oracle-evidence-check` | The reader counts skipped records per store and preserves raw evidence for support checks; unresolved legacy repository identity keeps the result `partial`, never `passed`; I/O failure reports `unavailable`. |
 | Command | `telemetry-oracle-command-check` | The real command exits 0 on a supported spool and 2 on an empty one, maps all four statuses to exit codes, and prints `--json` without raw fields, prompt text, or paths. |
-| Evidence signature | `telemetry-report-signature-check` | All consumed stores participate in a metadata-only signature, including replacements and same-size edits; an unreadable entry degrades instead of throwing. |
+| Spool signature | `telemetry-spool-signature-check` | Every capture file takes part in a metadata-only signature, including replacements and same-size edits; an unreadable entry degrades instead of throwing. |
 | Verdict and setup rules | `telemetry-token-report-check`, `telemetry-setups-check` | Thin evidence gives no verdict, and the JSON report carries its documented fields. |
 
 Run `npm run test:telemetry-oracle` for the deterministic comparison summary. Run
 `node scripts/test/telemetry-oracle-core-check.mjs` and
 `node scripts/test/telemetry-oracle-live-check.mjs` for the comparison boundary checks. Run
 `node scripts/test/run-checks.mjs --filter telemetry-oracle` to include the result, evidence,
-command, and job-summary checks. All seven, plus `telemetry-report-signature-check`, belong to the
-`ci` check group run by `npm run check`. The synthetic CI summary lists case and evidence counts; a failure includes the
-seed, disagreement, metadata, and minimized replayable JSONL.
+command, and job-summary checks. All seven, plus `telemetry-spool-signature-check`, belong to the
+`ci` check group run by `npm run check`. The synthetic CI summary lists case and evidence counts; a
+failure includes the seed, disagreement, metadata, and minimized replayable JSONL.
 
 ### Live evidence support
 
@@ -370,3 +373,18 @@ input. The command wraps that result in the versioned result schema.
 The snapshot builder is dynamic-imported only on `SessionStart`, to keep the hot capture path's
 import graph small. `readConfigSnapshot()` has documented gaps (no full hook command strings, no MCP
 server registration detail, no parsed Codex `config.toml`), recorded as `unavailable` dimensions.
+
+## Optional headless synthesis
+
+`roborepo telemetry report --deep` sends the computed summary to one AI CLI. `telemetry.mjs` selects
+enabled providers in registry order, skipping missing or malformed
+`extensions.app.headlessPromptArgs` and unavailable executables. `selectedHarnessExecutable`
+resolves a validated PATH runtime before a desktop runtime. The resolved path is spawned directly;
+the result's `cli` keeps the manifest's command name. Exactly one `{prompt}` argument is replaced by
+`DEEP_READ_PROMPT + insightsSummary(report)`. The 60-second timeout, nonzero exit, empty-output, and
+process-error paths return best-effort failures.
+
+The synthetic-provider check asserts literal argument transport (including quotes, newlines,
+leading dashes, and shell metacharacters), eligibility, registry order, and failure behavior.
+Desktop discovery fixtures separately prove PATH preference and desktop fallback. Local help
+confirmed Claude's `-p` and Codex's `exec` syntax; these checks do not claim native model synthesis.

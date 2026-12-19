@@ -4,7 +4,6 @@
 //
 // Shape (all fields optional; omitted/empty means "no restriction on this dimension"):
 // {
-//   time: { range_ms, end },      // a trailing range and its right edge, both epoch ms; callers apply it
 //   harnesses: string[],
 //   models: string[],
 //   repository_ids: string[],     // canonical repository ids the event must belong to
@@ -22,7 +21,6 @@ import { repositoryRefForEvent } from "./telemetry-repository.mjs";
 
 export function emptyCohortFilter() {
   return {
-    time: null,
     harnesses: [],
     models: [],
     repository_ids: [],
@@ -42,7 +40,6 @@ export function normalizeCohortFilter(partial) {
   const base = emptyCohortFilter();
   if (!partial || typeof partial !== "object") return base;
   return {
-    time: partial.time && typeof partial.time === "object" ? { range_ms: numberOrNull(partial.time.range_ms), end: numberOrNull(partial.time.end) } : null,
     harnesses: stringArray(partial.harnesses),
     models: stringArray(partial.models),
     repository_ids: stringArray(partial.repository_ids),
@@ -54,10 +51,6 @@ export function normalizeCohortFilter(partial) {
     task_categories: stringArray(partial.task_categories),
     snapshot_ids: stringArray(partial.snapshot_ids),
   };
-}
-
-function numberOrNull(value) {
-  return Number.isFinite(value) ? value : null;
 }
 
 function stringArray(value) {

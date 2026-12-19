@@ -614,10 +614,10 @@ function pairedSelection(pkgId, catalog, registry = readEnabledPackagesRegistry(
   return keptOff ? null : partner;
 }
 
-// Enable records one selected root (two for telemetry and its audit), then applies every package
-// in the required closure, dependencies first. Dependencies become effective without being recorded as roots, so they
-// turn off with the last selected package that requires them. Re-applying an already-effective
-// dependency is idempotent and repairs a missing resource. Returns:
+// Enable records one selected root (two for telemetry and its audit), then applies every package in
+// the required closure, dependencies first. Dependencies become effective without being recorded as
+// roots, so they turn off with the last selected package that requires them. Re-applying an
+// already-effective dependency is idempotent and repairs a missing resource. Returns:
 //   { ok, outcomes[], recommendations[], setup[], changedPackageIds[] }
 // `setup` lists the setup steps (package-setup.mjs) that the enabled packages still need.
 // `changed` (optional) collects the ids whose resources were applied.

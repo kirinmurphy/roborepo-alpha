@@ -29,7 +29,6 @@ export function detectLoops(captures, ledger) {
       max_repeat: best.calls.length,
       ts: best.calls[0].ts,
       wasted_tokens: wasted,
-      repeated,
       hint: `${tool} ${repeatedPhrase(repeated)} ${best.calls.length}× in a row — reuse the first result, or change the call before repeating it`,
     });
   }

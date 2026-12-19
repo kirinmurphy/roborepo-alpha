@@ -886,8 +886,9 @@ main {
   font-size: var(--text-xs);
   max-width: 72ch;
 }
-/* Shared key/value grid — used by /plans' drawer (dtdd via tpl-dtdd-row). .dtdd-row is `display: contents` so it's invisible to the
- * dl's own grid layout — its dt/dd children lay out as direct grid items. */
+/* Shared key/value grid — used by /plans' drawer (dtdd via tpl-dtdd-row). .dtdd-row is
+ * `display: contents` so it's invisible to the dl's own grid layout — its dt/dd children lay out as
+ * direct grid items. */
 dl {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -1388,8 +1389,9 @@ portal-menu-button {
 }
 
 /* Shared splash for a page (or a page's scope) that has nothing to show yet: a centered, narrow
- * column with a large title, a dim lead, and an optional action. Agents'
- * repository view uses it, and any page that needs an empty state "to be continued" should too (portal/shared/page-splash.js builds the markup). */
+ * column with a large title, a dim lead, and an optional action. Agents' repository view uses it,
+ * and any page that needs an empty state "to be continued" should too (portal/shared/page-splash.js
+ * builds the markup). */
 .page-splash {
   min-height: calc(80vh - 260px);
   padding: 0 0 96px;

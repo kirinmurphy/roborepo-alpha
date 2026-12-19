@@ -85,7 +85,7 @@
     "telemetry-oracle-evidence-check.mjs",
     "telemetry-oracle-command-check.mjs",
     "telemetry-oracle-summary-check.mjs",
-    "telemetry-report-signature-check.mjs",
+    "telemetry-spool-signature-check.mjs",
     "plan-citation-comments-check.mjs",
     "docs-reference-check.mjs",
     "docs-reference-fixtures-check.mjs",

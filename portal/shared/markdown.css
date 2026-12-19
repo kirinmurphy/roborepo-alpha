@@ -1,11 +1,12 @@
 /* Canonical styling for every block of server-rendered markdown in the portal — the HTML that
- * scripts/cli/markdown-render.mjs emits, wherever it lands: the Config page's skill/source popup (#config-modal), the shared
- * <skill-detail-modal>, and the Plans drawer's plan body. Linked from head-partial.html so every
- * page gets the same ruleset.
+ * scripts/cli/markdown-render.mjs emits, wherever it lands: the Config page's skill/source popup
+ * (#config-modal), the shared <skill-detail-modal>, and the Plans drawer's plan body. Linked from
+ * head-partial.html so every page gets the same ruleset.
  *
- * Keep the rules here only: private copies in page stylesheets drift, and then a table or a
- * diagram renders styled on one page and raw on another. Page-local stylesheets should now only carry layout that is genuinely page-specific (e.g. the Plans
- * drawer's .markdown width), never the element chrome below.
+ * Keep the rules here only: private copies in page stylesheets drift, and then a table or a diagram
+ * renders styled on one page and raw on another. Page-local stylesheets should now only carry
+ * layout that is genuinely page-specific (e.g. the Plans drawer's .markdown width), never the
+ * element chrome below.
  *
  * em, not var(--text-*), for headings: scales relative to the markdown container's inherited size
  * rather than the fixed portal type scale, so nested/rendered content keeps a readable hierarchy. */
