@@ -194,7 +194,7 @@ function noteText({ number, code, reason, plan }) {
     review: " This branch belongs to an open plan in review/: push nothing. Wait for CI if it is still running, then report a failure or conflict and name /plan-review, which fixes it. On a pass, say only that CI passed.",
   }[plan?.lifecycle] ?? "";
   return `RoboRepo: pull request ${number}, from this branch, needs a follow-up: ${reason.text}. `
-    + `Finish the user's request first. Then load the pr-followup skill and begin with \`roborepo delivery follow-up --claim ${code}\`; if it exits 1, say so in one line and stop.${onPlan} `
+    + `Finish the user's request first. Then load the pr-followup skill and begin with \`roborepo delivery follow-up --claim ${code}\`; if it exits 1, do what the skill says for a refused claim.${onPlan} `
     + "Do this even when the app watches the pull request: it does not report a pass. Do not start in plan mode, or when the user has said to leave the pull request alone.";
 }
 

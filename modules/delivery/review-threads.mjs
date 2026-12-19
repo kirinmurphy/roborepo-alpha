@@ -12,14 +12,14 @@ import { PROVIDERS } from "./review-requests.mjs";
 const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 const sameLogin = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase();
-// Text the rendered page hides, so the person who trusts this author never saw it. Automated reviewers
-// also keep long encoded state there. Whether the page shows a marker, as it does inside code, takes
+// HTML comments, which the rendered page hides, so the person who trusts this author never saw their
+// text. Automated reviewers also keep long encoded state there. Whether the page shows a marker, as it does inside code, takes
 // a full Markdown parser to tell, so every one is cut, and a note in its place says text is missing.
-const HTML_COMMENT = /<!--[\s\S]*?(-->|$)/g;
+const HTML_COMMENT = /<!--(?:(-?>)|[\s\S]*?(-->|$))/g;
 const REMOVED = "[HTML comment removed]";
 const REMOVED_TO_END = "[HTML comment removed, with all text after it: it has no end]";
 const withoutHiddenText = (body) => (body.replace(HTML_COMMENT, "").trim() === "" ? ""
-  : body.replace(HTML_COMMENT, (_, end) => (end ? REMOVED : REMOVED_TO_END)).trim());
+  : body.replace(HTML_COMMENT, (_, empty, end) => (empty || end ? REMOVED : REMOVED_TO_END)).trim());
 
 // Splits one conversation (the forge `reviewThreads` shape) into what an agent may read and a count
 // with links for the rest. Only unresolved threads are listed. `answered` says the agent has the last

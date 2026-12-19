@@ -117,6 +117,7 @@ function installEverything(h) {
   });
   h.write(".roborepo/workspace/packages/mine/notes.md", "mine\n");
   h.write(".roborepo/scratch/topic/x.txt", "temporary\n");
+  h.write(".roborepo/delivery/ci/record.json", "{}\n");
 
   // A repo where the person had RoboRepo install its cleanup hook.
   const repo = path.join(tmp, "project");

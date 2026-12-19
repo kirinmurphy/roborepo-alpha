@@ -622,7 +622,8 @@ servers, and RoboRepo's network rules for Codex open only `github.com` and `api.
 of its organization, a collaborator, the PR's author, or an automated reviewer RoboRepo knows
 (CodeRabbit today). For anyone else it prints a count and links, because an agent may read the result
 with no person choosing the comment first. Each HTML comment is replaced by a note that it was removed,
-even one shown inside code, and a reviewer's own status posts are left out. `answered` marks a thread the agent replied to last. The command needs the
+even one shown inside code. A post that holds nothing else is left out, as are a reviewer's own status
+posts. `answered` marks a thread the agent replied to last. The command needs the
 [GitHub agent identity](#github-agent-identity) and refuses without it: when agents act as you, your
 comments and their replies look the same.
 

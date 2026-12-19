@@ -56,6 +56,8 @@ for (const body of [
   const { comments } = trustedFeedback(conversation({ comments: [remark("owner", "OWNER", body)] }));
   assert.equal(bodies(comments)[0], body.replace(`<!-- ${SECRET_ORDER} -->`, "[HTML comment removed]"), "nothing around a marker brings its text back, and only the marker goes");
 }
+const empty = trustedFeedback(conversation({ comments: [remark("owner", "OWNER", "<!--> shown"), remark("owner", "OWNER", "<!---> shown")] }));
+assert.deepEqual(bodies(empty.comments), ["[HTML comment removed] shown", "[HTML comment removed] shown"], "an empty comment hides nothing after it");
 const escapes = formatReviewThreads({ pullRequest: { url: "u" }, ...trustedFeedback(conversation({ comments: [remark("owner", "OWNER", "red \u001b[31malert\u0007\tend")] })) });
 assert.match(escapes, /red \[31malert\tend/, "control characters never reach a terminal");
 console.log("✓ Trusted authors' text is returned, and an untrusted author's never is.");

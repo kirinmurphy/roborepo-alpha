@@ -593,10 +593,13 @@ remove_runtime_state() {
   for name in developer-runtime worktree-cleanup browser terminal-launch skill-visibility agent-identity; do
     remove_path_keeping_workspace "${state_dir}/${name}" "${workspace}"
   done
-  # Agents' temporary files, which RoboRepo deletes by age anyway. The permission render makes this
-  # folder under the home folder even when the state folder is elsewhere.
-  remove_path_keeping_workspace "${state_dir}/scratch" "${workspace}"
-  remove_path_keeping_workspace "${HOME}/$(cli_state_dirname)/scratch" "${workspace}"
+  # Agents' temporary files and the records of CI waits and pull request follow-ups, which RoboRepo
+  # deletes by age anyway. The permission render makes these folders under the home folder even when
+  # the state folder is elsewhere.
+  for name in scratch delivery; do
+    remove_path_keeping_workspace "${state_dir}/${name}" "${workspace}"
+    remove_path_keeping_workspace "${HOME}/$(cli_state_dirname)/${name}" "${workspace}"
+  done
 
   if [[ "${ROBOREPO_UNINSTALL_DELETE_WORKSPACE:-0}" -eq 1 ]] && workspace_is_nested; then
     remove_path "${workspace}" "remove (workspace, explicitly requested)"
