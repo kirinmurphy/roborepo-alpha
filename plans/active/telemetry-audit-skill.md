@@ -710,6 +710,12 @@ implementation if no fixture run settles it.
 - [x] The report does not label the midpoint regression exploratory, as the reference says — fixed (57e4902b)
 - [x] Session title, activity and other fields only the Tokens page read remain, and a read warning carries part of the session's opening prompt into the JSON report — fixed (57e4902b)
 - [x] An edited paragraph in the code style findings is unwrapped — fixed (57e4902b)
+- [x] The internals doc lost its section on the live `report --deep` path — fixed (cd759280)
+- [x] The filter invariant names a function and a check that no longer filter — fixed (cd759280)
+- [x] The removed report cache's signature still stamps markers, snapshots and experiments — fixed (cd759280)
+- [x] The cohort filter keeps a time range nothing applies — fixed (cd759280)
+- [x] Two report fields only the removed page read remain — fixed (cd759280)
+- [x] Comments and a skill name a removed formatter and a removed telemetry warm-up — fixed (cd759280)
 
 ### Verification
 
