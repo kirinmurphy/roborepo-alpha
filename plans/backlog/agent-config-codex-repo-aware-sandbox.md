@@ -20,7 +20,7 @@ feature worktree fails.
 This plan removes the per-repo paths from the profile. Instead, when Codex asks to run one of
 RoboRepo's own guarded commands outside the sandbox, RoboRepo's existing Codex approval hook checks
 the request and approves it. The answer depends on the repo the command runs in, so switching repos,
-running sessions side by side, and opening a new repo need no setup step. Claude already runs the
+running sessions side by side, and opening a new repo need no permission refresh. Claude already runs the
 same commands outside its sandbox.
 
 A second, separate bug is fixed here too: one credential rule stops Codex from deleting or renaming
@@ -82,7 +82,8 @@ Codex documents [permission profiles](https://learn.chatgpt.com/docs/permissions
 
 ## Goals
 
-- Guarded plan and delivery commands work in any repo Codex trusts, with no per-repo setup.
+- Guarded plan and delivery commands work in any repo Codex trusts, with no per-repo setup, when the
+  remote uses HTTPS and the profile allows its host.
 - Sessions in different repos work at the same time, and neither can write the other's Git data.
 - Protected branches, push guards, the agent's separate identity, the plan store, and credential
   files stay protected. Security assessment lists every boundary that moves.
@@ -91,6 +92,11 @@ Codex documents [permission profiles](https://learn.chatgpt.com/docs/permissions
 
 ## Non-goals
 
+- Turning on network access. An approved command keeps the profile's network setting, which is off by
+  default. The GitHub agent identity allows `github.com` and `api.github.com` only. Other hosts stay
+  blocked.
+- SSH remotes. The credential rules hide `~/.ssh`, in approved commands too, so an SSH fetch or push is
+  expected to fail. This plan reports it and does not expose the keys.
 - Reftable repos (a newer Git format for storing branches): sandboxed writes stay unsupported.
 - Approving raw `git` commands beyond the verified push that exists today.
 - `roborepo update` and `roborepo delivery post-merge`. Both can apply new permissions or run
@@ -134,11 +140,16 @@ All of these must hold; otherwise the hook stays silent and Codex's normal appro
    three-item list, and a check keeps them equal.
 3. The user's own settings have not changed that behavior to ask or deny.
 4. The command's folder and the session's folder belong to the same repo, linked worktrees included.
-   Codex passes the first as `cwd` in the hook's input and starts the hook in the second.
+   Codex passes the first as `cwd` in the hook's input and starts the hook in the second (seen on
+   0.175.0 with a command aimed at another repo). If either is missing, the hook stays silent.
 5. Codex lists that repo's primary checkout as `trusted` in `~/.codex/config.toml`, which sandboxed
    commands cannot write.
 6. The repo's worktree folder is inside `~/.worktrees`, or is one the user confirmed on the portal's
    Home page. A folder named only by `plans-config.json` or by a command flag gets the normal prompt.
+
+Condition 6 cannot cover `plans init` in a fresh clone: the folder comes from the remote plans branch,
+which the command fetches after approval. So `plans init` run by an agent checks the fetched folder by
+the same rule before it creates anything, and otherwise stops and gives the user the command to run.
 
 The hook reads its policy from the installed hook snapshot, as today, so editing a checkout cannot
 change what it approves.
@@ -163,8 +174,18 @@ Without an escalation request a guarded command still runs, sandboxed, and stops
 
 Guarded commands that write check the Git common folder, plan store, and worktree folder first. Node's
 `fs.accessSync` reports the sandbox's refusal as `EPERM`, so the check writes nothing. The check lives
-in `modules/repositories/` and returns the blocked paths. The advice comes from the active harness's
-provider, so shared code holds no Codex-specific text.
+in `modules/repositories/` and returns the blocked paths. Each harness provider may name the
+environment variable its commands carry and supply the advice, so shared code holds no Codex-specific
+text. Codex sets `CODEX_THREAD_ID` for its commands. With no match, the message is generic.
+
+The sandbox flag `CODEX_SANDBOX` stays set in an approved command, so it cannot show whether approval
+was given. The message therefore covers both cases: rerun with escalation, and if that run is blocked
+too, tell the user which folder to fix.
+
+Under Codex only, a command that contacts a remote also checks two things before changing anything:
+whether the remote uses SSH while the `read-secrets` behavior hides `~/.ssh`, and `CODEX_SANDBOX_NETWORK_DISABLED`, which Codex set whenever the profile's network was off. A
+host missing from the profile's allowed list shows only when the connection fails, so that message
+reports what had already changed.
 
 ```text
 Blocked by the Codex sandbox. Nothing was changed.
@@ -177,11 +198,13 @@ Next:     Agent: run this exact command again with require_escalated. RoboRepo a
 
 | Situation | Who acts | Next step |
 | --- | --- | --- |
-| Sandboxed, repo trusted | Agent | Rerun with escalation |
+| Repo trusted, not yet escalated | Agent | Rerun with escalation |
+| Network off in the profile | User | For GitHub, turn on the GitHub agent identity, which opens only GitHub's hosts. For another host, the Config panel's online switch works but opens every host to every Codex command |
+| Remote uses SSH | User | Switch the remote to HTTPS, or run the one command shown |
 | Repo not trusted in Codex | User | Trust the repo in Codex |
 | An "always allow" rule covers the command | User | Remove the named line from `default.rules` |
 | Hook not yet approved in Codex, or approvals off | User | Approve the hook, or run the one command shown |
-| Blocked outside the sandbox too | User | Fix the named folder's ownership or permissions |
+| Still blocked after escalation | User | Fix the named folder's ownership or permissions |
 
 With `--json`, the same facts appear under one stable error code.
 
@@ -195,9 +218,9 @@ Open question 2 gives the alternative.
 
 Codex keeps `.git` read-only, so commits need an approved command. Recommended: a new
 `roborepo delivery commit --message-file <file> -- <paths>`. The message comes from a file because
-the hook refuses quoted text, as `roborepo delivery pr-body` already does. It takes explicit paths, refuses protected
-branches and a detached HEAD, and commits through the hardened Git runner
-(`modules/repositories/git-exec.mjs`), which keeps the agent's identity. That runner skips the
+the hook refuses quoted text, as `roborepo delivery pr-body` already does. It takes
+explicit paths, refuses protected branches and a detached HEAD, and commits through the hardened Git
+runner (`modules/repositories/git-exec.mjs`), which keeps the agent's identity. That runner skips the
 repo's hooks, so the command names each skipped hook and prints the `git hook run` line that runs it
 inside the sandbox first.
 
@@ -212,8 +235,10 @@ a wildcard limited to one folder blocked deletion only there. Recommended for Co
 - the `*.pem` wildcard only in personal folders such as `~/Downloads`.
 
 **This leaves unusually named files inside a project readable**, such as `my-server.pem` or
-`.env.preview.local`. Open question 4 asks whether to accept that. Separately, `plans init` treats a leftover temp folder as harmless and
-reports the real result, so it works under either answer.
+`.env.preview.local`. Open question 4 asks whether to accept that.
+
+Separately, `plans init` treats a leftover temp folder as harmless and reports the real result, so it
+works under either answer.
 
 ## Alternatives considered
 
@@ -238,7 +263,8 @@ No supported way to add grants to a running session was found. Codex 0.175.0 has
 | Credential files | Still unreadable in approved commands (tested). Changes only as open question 4 decides |
 | Repo-controlled settings | **Stronger.** No repo file feeds the profile |
 | Repo-controlled programs | Git filters, hooks, and helpers named in local config are disabled by the Git runner. Its documented limit stays: config rewritten between its check and the Git call |
-| Worktree location | `plans-config.json` can name any folder, so the hook approves only the locations in condition 6 |
+| Worktree location | `plans-config.json` can name any folder, so the hook approves only the locations in condition 6, and `plans init` rechecks the folder it fetched |
+| Network | Unchanged. The plan never turns it on; the advice names the narrower choice first |
 | Which `roborepo` runs | The shell finds it through `PATH`. An agent could replace it only if `PATH` already includes a folder the agent can write |
 | RoboRepo development checkouts | **Weaker.** `roborepo` runs the working tree, so an agent editing RoboRepo could change a command and then have it approved. `docs/internal/root-domains.md` accepts this limit for Claude; this extends it to Codex |
 
@@ -252,12 +278,12 @@ No supported way to add grants to a running session was found. Codex 0.175.0 has
 
 ### 2. Approve guarded commands
 
-- [ ] Confirm in a native check that the hook starts in the session's folder and receives the
-      command's folder. Condition 4 rests on Codex's source, not yet on a run.
+- [ ] Add a native check that pins the two folders Codex gives the hook, since condition 4 rests on it.
 - [ ] Extend `permission-check.mjs` with the six conditions. It uses only Node built-ins, so read
       trust with a small line reader and refuse any entry it cannot read.
 - [ ] Stop rendering Codex `allow` rules for the three behaviors and `git push`; leave other
       harnesses unchanged.
+- [ ] Make an agent-run `plans init` check the fetched worktree folder before creating the worktree.
 - [ ] Report "always allow" rules that cover these commands in `doctor`.
 
 ### 3. Report blocked commands
@@ -299,8 +325,10 @@ repo that works today, and the current Codex rule tells agents not to escalate.
 ## Validation
 
 Deterministic checks run in CI. Native checks need a real Codex binary and follow
-`scripts/test/codex-credential-enforcement-check.mjs`: they use a throwaway Codex home, repos, and
-local remotes, and exit as unavailable where the sandbox cannot run. A local stand-in for the model
+`scripts/test/codex-credential-enforcement-check.mjs`: they use a throwaway Codex home and repos, and
+exit as unavailable where the sandbox cannot run. Fetches and store pushes use local remotes with
+`ROBOREPO_ALLOW_LOCAL_GIT_REMOTES=1`. The push guard refuses local destinations, so the feature push
+needs a disposable hosted repo and runs by hand, not in CI; the guard's decision is tested without one. A local stand-in for the model
 requests each command, so no account is needed.
 
 | Scenario | Expected | Kind |
@@ -317,15 +345,19 @@ requests each command, so no account is needed.
 | "Always allow" rule present | `doctor` and the blocked message name it | Both |
 | Symlinked repo path, shared Git folder | Trust resolves to the real primary checkout | Deterministic |
 | Reftable repo | Clear refusal or success, never a partial write | Both |
-| Repo config naming programs or a wide worktree folder | Programs do not run; the folder gets the normal prompt | Deterministic |
+| Repo config naming programs or a wide worktree folder, also when fetched by `plans init` | Programs do not run; the folder is not used without the user | Deterministic |
 | Install, update from the old profile, rerun, removal | Old grants go, user lines stay, rerun changes nothing | Deterministic |
-| Interrupted init, offline remote, blocked preflight | Repo and config unchanged, or a retry completes | Both |
+| SSH remote from Claude or a person's terminal | Not refused by the new check | Deterministic |
+| Interrupted init, offline remote, network off, SSH remote, blocked preflight | Repo and config unchanged, or a retry completes | Both |
 | Credential files, sandboxed and approved | Every listed pattern unreadable; folders can be deleted | Native |
 
 Also run the callers' tests and `bash scripts/doctor.sh --quiet`. CI runs the full gate.
 
 ### Still unverified
 
+- **Hosted remotes:** approved fetches and store pushes were run against local remotes only. A network
+  connection from an approved command was tested separately.
+- **SSH remotes:** the expected failure follows from the credential rules and was not run.
 - **Linux:** cause 2 and the approval flow were tested only on macOS.
 - **Desktop app:** the approval flow was tested through `codex exec`.
 - **Worktree removal:** `roborepo delivery wrap-up` has not been run as an approved command.
