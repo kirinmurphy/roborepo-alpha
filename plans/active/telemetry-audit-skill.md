@@ -719,6 +719,8 @@ implementation if no fixture run settles it.
 - [x] The user guide says the terminal report prints everything the audit shows — fixed (b74e0aaa)
 - [x] The internals doc says the report's session count includes sessions with no token data — fixed (b74e0aaa)
 - [x] Comments in the shared stylesheet and the Plans page point at the removed page — fixed (b74e0aaa)
+- [x] Five comments still describe the removed page, its guide popup or its titles — fixed (ceaa4633)
+- [x] Checks and the rename tool still name deleted page files and a dropped option — fixed (ceaa4633)
 
 ### Verification
 
@@ -730,6 +732,11 @@ implementation if no fixture run settles it.
 
 ## Decision Log
 
+- Capture still stores the first 200 characters of each prompt, though no report shows them. Stopping
+  that changes what a hook records, which this plan does not cover, so it is proposed as separate
+  work. Until then the code comment says where the text goes.
+- Marker validation still accepts the `over-testing` watched kind and `finding_id`, which nothing
+  writes now, so markers already on disk keep working. Removing them would make old markers invalid.
 - The Tokens page is retired, not redesigned; the audit replaces it. (User's choice.)
 - The archived plan's command-line and analysis work is carried over without its page, and the page
   is retired in the same pull request, because the new action fields break the current page.
