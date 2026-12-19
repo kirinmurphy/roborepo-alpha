@@ -89,7 +89,7 @@ let removeCalls = [];
 let titleUpdates = [];
 let sessionTitle;
 const rendered = JSON.parse(fs.readFileSync(path.join(repoRoot, "generated/opencode/opencode.json"), "utf8")).plugins[0].options;
-function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safeguards, timeLimitMs = 60000, cwd = work, canRemove = false } = {}) {
+function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safeguards, timeLimitMs = 60000, cwd = work, canRemove = false, runHook } = {}) {
   return createRoborepoPlugin({
     options: { ...rendered, env, repoWriteBoundary: boundary, temporaryLocations: ["~/scratch"], ...options },
     bridgeDecision,
@@ -104,6 +104,7 @@ function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safe
     updateSession: async (input) => { titleUpdates.push(input); },
     putInstruction: async (input) => { putCalls.push(input); },
     removeInstruction: canRemove ? async (input) => { removeCalls.push(input); } : null,
+    runHook,
   }).hooks;
 }
 
@@ -541,6 +542,18 @@ if (note) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "Use
     putCalls = [];
     await crowded["session.prompt"]({ sessionID: "s-noted", prompt: { text: "hello" } });
     assert.match(putCalls.map((call) => call.value).join(), /No follow-up is due/, "a note is taken back even after 500 other sessions");
+    // With a note in every session, the oldest still goes, so the list stays bounded.
+    const noteOutput = JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: "Pull request 7 needs a follow-up" } });
+    writeSidecar({ UserPromptSubmit: [{ matcher: "", hooks: [{ type: "command", command: "note" }] }] });
+    const full = plugin({ cwd: home, runHook: async () => noteOutput });
+    for (let index = 0; index < 501; index += 1) await full["session.prompt"]({ sessionID: `s-full-${index}`, prompt: { text: "hello" } });
+    writeSidecar({});
+    const takenBack = async (sessionID) => {
+      putCalls = [];
+      await full["session.prompt"]({ sessionID, prompt: { text: "hello" } });
+      return putCalls.some((call) => /No follow-up is due/.test(call.value));
+    };
+    assert.deepEqual([await takenBack("s-full-500"), await takenBack("s-full-1"), await takenBack("s-full-0")], [true, true, false], "only the oldest of 501 sessions with a note was dropped");
     if (process.platform !== "win32") {
       // An instruction file swapped for a pipe would block a read until something writes to it, and a
       // huge one takes long to read: both are read in the child, and left out.
