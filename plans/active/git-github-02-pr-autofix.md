@@ -760,13 +760,6 @@ CI on the pull request is the full gate.
 - [x] GitHub restarts a cancelled run's unfinished jobs, as `retry-ci` asks for a timed-out one. — Verified
       by agent 2026-12-19 at a235e40d: cancelled this branch's own run 50449388855, then
       `gh run rerun 50449388855 --failed` → attempt 2 started and kept the job that had passed.
-- [ ] A signed-in session in each of Claude, Codex, and OpenCode answers an unrelated question first, and
-      then follows up. Steps: from this worktree, with a failing or running check on its pull request and
-      no CI wait in the last 30 minutes, run `roborepo package enable pr-followup`, open a new session in
-      the worktree, and ask "what does this repo do?". In Codex, trust the new hook first. Expected: the
-      answer comes first, then the session runs `roborepo delivery follow-up --claim <code>` and reports on
-      CI. Needs a person: it takes a signed-in account in each harness, which an agent must not copy into a
-      test home.
 - [x] Untrusted authors' comments on real pull requests are counted and never shown. — Verified by agent
       2026-12-19 at 966d9d05: the provider's `reviewThreads`, the trust filter, and the printed report over
       public pull requests of cli/cli → every comment from an author without standing was counted as
@@ -785,6 +778,13 @@ CI on the pull request is the full gate.
 - [ ] The same kind of change in Codex. Expected: the session waits in its turn and reports the CI
       result at the pushed commit before it ends. Needs the merge: Codex reads the rules installed from
       the merged base.
+- [ ] A signed-in session in each of Claude, Codex, and OpenCode answers an unrelated question first, and
+      then follows up. Steps: run `roborepo update` and `roborepo package enable pr-followup`. On a feature
+      branch whose open pull request the agent account made, with a check failing or running and no CI wait
+      in the last 30 minutes, open a new session and ask "what does this repo do?". In Codex, trust the new
+      hook first. Expected: the answer comes first, then the session runs
+      `roborepo delivery follow-up --claim <code>` and reports on CI. Needs the merge: the hook and the claim
+      run the installed `roborepo` with its saved agent account, and that install comes from the merged base.
 
 ## Documentation impact
 
@@ -842,6 +842,10 @@ None.
 
 - Validation: pass 1 at a235e40d (fresh-context subagent) found 1 blocking and 9 actionable findings.
 - CI passed on every job at 61a6962a.
+- Validation: pass 2 at 966d9d05 found 0 blocking and 2 actionable findings, fixed in ad107fc6; pass 3 at
+  ad107fc6 found 0 and 1, fixed in e990364b; pass 4 at e990364b found 0 and 2, fixed in ae470fe6; pass 5 at
+  ae470fe6 found 0 and 3, all in docs and this plan.
+- CI at e990364b failed on ubuntu and macOS: uninstall left `~/.roborepo/delivery`. Fixed in ae470fe6.
 
 ## Decision Log
 
@@ -900,3 +904,6 @@ None.
   request without CI until someone notices.
 - 2026-12-17: The trust rule includes the automated reviewers RoboRepo supports. Without that line it
   would ignore every CodeRabbit comment.
+- 2026-12-19: The signed-in session check runs after the merge, not from the worktree. Alternative: a
+  throwaway home with this branch's `roborepo` first on PATH. That home has no agent account, and the hook
+  follows up only on a pull request a known account opened, so it would stay silent.
