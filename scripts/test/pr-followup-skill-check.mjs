@@ -54,7 +54,7 @@ for (const phrase of [
   "Never merge the pull request",
   "do not load this skill again",
   "`failedHeads` 4",
-  "Pushes nothing. Reports the failure or conflict and names `/plan-review`",
+  "Pushes nothing. Waits with `roborepo delivery ci --wait` while CI runs, then reports a failure or conflict and names `/plan-review`",
 ]) assert.ok(text.includes(phrase), `missing: ${phrase}`);
 
 console.log(`✓ The pr-followup skill's ${commands.length} commands stay inside its limits.`);

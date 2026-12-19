@@ -21,7 +21,7 @@ note says when it does, and which folder the plan is in:
 | The plan is in | An automatic run |
 | --- | --- |
 | `active/` | Does steps 1 and 2 only, then reports |
-| `review/` | Pushes nothing. Reports the failure or conflict and names `/plan-review`, which fixes it |
+| `review/` | Pushes nothing. Waits with `roborepo delivery ci --wait` while CI runs, then reports a failure or conflict and names `/plan-review`, which fixes it. On a pass, says only that CI passed |
 
 Do not start an automatic run in plan mode, or when the user has said to leave the pull request alone.
 

@@ -507,7 +507,10 @@ if (args[0] === "run" && args[1] === "view") {
   process.stdout.write(JSON.stringify({ attempt: reran ? 2 : 1, ...JSON.parse(process.env.FAKE_GH_RUN) }));
 }
 if (args[0] === "api" && args.at(-1).includes("/jobs?")) process.stdout.write(JSON.stringify({ jobs: [{ id: 701, conclusion: "cancelled" }] }));
-if (args[0] === "api" && args.at(-1).endsWith("/check-runs/701/annotations")) process.stdout.write(JSON.stringify([{ message: process.env.FAKE_GH_ANNOTATION }]));
+if (args[0] === "api" && args.at(-1).includes("/check-runs/701/annotations?")) {
+  // The annotation that matters is on the second page.
+  process.stdout.write(JSON.stringify(args.at(-1).endsWith("page=1") ? Array(100).fill({ message: "a warning" }) : [{ message: process.env.FAKE_GH_ANNOTATION }]));
+}
 const readState = () => JSON.parse(fs.readFileSync(process.env.FAKE_GH_STATE, "utf8"));
 const writeState = (state) => fs.writeFileSync(process.env.FAKE_GH_STATE, JSON.stringify(state));
 if (args[0] === "pr" && args[1] === "view") {

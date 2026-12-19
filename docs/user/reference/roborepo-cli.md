@@ -604,18 +604,19 @@ second read agrees. Checks an automated reviewer posts, such as CodeRabbit's, ar
 
 | State | Meaning | Exit |
 | --- | --- | --- |
-| `passed` | Every check passed or was skipped, at this commit | 0 |
+| `passed` | At least one check passed and none failed, at this commit | 0 |
 | `pending` | CI was still running when the timeout ended, or when `ci` looked without `--wait` | 2 |
 | `failed` | A check failed. Each one comes with its link, whether the base branch fails it too (`failsOnBase`, `null` when that could not be told), how many commits in a row it has failed on (`failedHeads`), and the end of its log | 1 |
 | `base-failure` | Every check that failed also fails on the base branch | 1 |
 | `conflicting` | The PR conflicts with its base branch | 1 |
-| `no-checks` | No check started within two minutes of the push | 1 |
+| `no-checks` | Two minutes after GitHub showed the commit, no check had started or every one was skipped | 1 |
 | `moved` | The branch or the PR is no longer at the commit the command started with | 1 |
 | `closed` | The PR merged or closed | 1 |
 
 A log excerpt is the last 60 lines before the failure, for at most five failed checks. It is
-untrusted output from the build. When a log cannot be read, such as in a sandbox that blocks the
-server GitHub keeps logs on, the report says so and the failure still counts.
+untrusted output from the build. When a log cannot be read, the report says so and the failure still
+counts. That is the case in Codex's managed workspace: GitHub keeps logs on `blob.core.windows.net`
+servers, and RoboRepo's network rules for Codex open only `github.com` and `api.github.com`.
 
 `review-threads list` returns the text of a comment only when its author is the repo's owner, a member
 of its organization, a collaborator, the PR's author, or an automated reviewer RoboRepo knows

@@ -129,6 +129,10 @@ try {
     report = await run(scene, [{ checks: [check("linux", "failure"), check("macos")] }]);
     assert.deepEqual([only(report).failsOnBase, report.state, report.exit], [want, state, 1]);
   }
+  scene.baseChecks = [check("linux", "failure"), check("macos", "failure")];
+  scene.calls = [];
+  report = await run(scene, [{ checks: [check("linux", "failure"), check("macos", "failure", { jobId: "702" })] }]);
+  assert.deepEqual([report.state, scene.calls.filter((call) => call === "commitChecks").length], ["base-failure", 1], "one read lists the base checks once");
   scene.baseChecks = [check("linux", "failure")];
   const macos = (conclusion) => [check("linux", "failure"), check("macos", conclusion, { jobId: "702" })];
   report = await run(scene, [{ checks: macos(null) }, { at: 300, checks: macos("failure") }]);
@@ -168,6 +172,8 @@ try {
   scene.push();
   report = await run(scene, [{ head: lagging }, { at: 100, checks: [] }, { at: 150, checks: ALL_GREEN }]);
   assert.equal(report.state, "passed", "the first check gets two minutes from when the host shows the commit");
+  report = await run(scene, [{ head: lagging }], { timeoutMs: 45_000 });
+  assert.deepEqual([report.state, report.seconds], ["pending", 45], "a lagging host does not outlast the timeout");
   console.log("✓ A host that lags a push is waited for, and a newer commit ends the wait.");
 
   report = await run(scene, [{ checks: [running("linux")] }], { timeoutMs: 300_000 });

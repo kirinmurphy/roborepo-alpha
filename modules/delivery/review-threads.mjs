@@ -14,7 +14,11 @@ const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 const sameLogin = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase();
 // Hidden in the rendered page, so the person who trusts this author never saw it. Automated
 // reviewers also keep long encoded state there.
-const withoutHiddenText = (body) => body.replace(/<!--[\s\S]*?(?:-->|$)/g, "").trim();
+// A comment marker inside a code block or a code span is shown on the page, so it stays.
+const FENCED_BLOCK = /(?<=^|\n)[ \t>]*(`{3,}|~{3,})[^\n]*\n(?:[\s\S]*?\n)??[ \t>]*\1[`~]*[ \t]*(?=\r?\n|$)/;
+const CODE_SPAN = /(?<![`\\])(`+)(?!`)(?:(?!\r?\n[ \t]*(?:\r?\n|<!--))[\s\S])*?(?<!`)\2(?!`)/;
+const SHOWN_CODE_OR_HIDDEN_COMMENT = new RegExp(`${FENCED_BLOCK.source}|${CODE_SPAN.source}|<!--[\\s\\S]*?(?:-->|$)`, "g");
+const withoutHiddenText = (body) => body.replace(SHOWN_CODE_OR_HIDDEN_COMMENT, (match) => (match.startsWith("<!--") ? "" : match)).trim();
 
 // Splits one conversation (the forge `reviewThreads` shape) into what an agent may read and a count
 // with links for the rest. Only unresolved threads are listed. `answered` says the agent has the last

@@ -96,6 +96,8 @@ export async function followUpNote({
   // Another session may have been told between the read and here, so the claim decides under the lock.
   let given = null;
   updateRecord(stateRoot, name, (record) => {
+    // Another session's later read already stands here, and it speaks for the host better than this one.
+    if (Date.parse(record.answer?.readAt) > Date.parse(answer.readAt)) return null;
     const next = { ...record, answer };
     const at = now();
     const claim = record.claim?.number === answer.number ? record.claim : null;
@@ -189,7 +191,7 @@ function reasonToAct({ answer, head, plan, ci }) {
 function noteText({ number, code, reason, plan }) {
   const onPlan = {
     active: " This branch belongs to an open plan in active/: settle CI and conflicts only, and leave review comments to the plan commands.",
-    review: " This branch belongs to an open plan in review/: push nothing. Report the problem and name /plan-review, which fixes it.",
+    review: " This branch belongs to an open plan in review/: push nothing. Wait for CI if it is still running, then report a failure or conflict and name /plan-review, which fixes it. On a pass, say only that CI passed.",
   }[plan?.lifecycle] ?? "";
   return `RoboRepo: pull request ${number}, from this branch, needs a follow-up: ${reason.text}. `
     + `Finish the user's request first. Then load the pr-followup skill and begin with \`roborepo delivery follow-up --claim ${code}\`; if it exits 1, say so in one line and stop.${onPlan} `

@@ -532,6 +532,15 @@ if (note) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "Use
       else assert.deepEqual([replaced.length, putCalls[0].key, /No follow-up is due/.test(replaced[0])], [1, key, true], "the next message replaces that note");
       assert.deepEqual(await say(""), [[], 0], `${label}: nothing more to take back`);
     }
+    const crowded = plugin({ cwd: home });
+    fs.writeFileSync(noteFile, "Pull request 7 needs a follow-up");
+    await crowded["session.prompt"]({ sessionID: "s-noted", prompt: { text: "hello" } });
+    fs.writeFileSync(noteFile, "");
+    writeSidecar({});
+    for (let index = 0; index < 501; index += 1) await crowded["session.prompt"]({ sessionID: `s-other-${index}`, prompt: { text: "hello" } });
+    putCalls = [];
+    await crowded["session.prompt"]({ sessionID: "s-noted", prompt: { text: "hello" } });
+    assert.match(putCalls.map((call) => call.value).join(), /No follow-up is due/, "a note is taken back even after 500 other sessions");
     if (process.platform !== "win32") {
       // An instruction file swapped for a pipe would block a read until something writes to it, and a
       // huge one takes long to read: both are read in the child, and left out.

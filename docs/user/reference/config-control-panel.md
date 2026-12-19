@@ -388,8 +388,8 @@ Agents never merge, approve, or close the pull request.
 The hook looks only at a pull request that you or your agents' GitHub account opened, on a branch that
 is not protected, at the commit you have checked out. Plan commands, forks, and unpushed commits get
 no note. One session has a pull request at a time, for 30 minutes after its last activity, and each
-session hears about one occasion once. The hook reads the host at most once a minute per branch, with
-a limit of three seconds, and says nothing when the host is slow or unreachable.
+session hears about one occasion once. The hook keeps each answer from the host for a minute per branch,
+with a limit of three seconds on a read, and says nothing when the host is slow or unreachable.
 
 On a branch that belongs to an open plan, the automatic start does less: in `active/` it settles CI
 and conflicts but leaves review comments to the plan commands, and in `review/` it pushes nothing.

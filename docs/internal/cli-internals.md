@@ -174,7 +174,7 @@ These serve `roborepo delivery ci`, `retry-ci`, and `review-threads list`:
 
 | Method | Returns |
 | --- | --- |
-| `pullRequestChecks` | The pull request's state, head, base, whether it merges cleanly, and every check at the head. A check's key names its workflow, event, and job, so one job name run by two events is two checks |
+| `pullRequestChecks` | The pull request's state, head, base, whether it merges cleanly, and every check at the head. |
 | `commitChecks` | The same checks for one commit of the base branch |
 | `jobLog` | One finished job's output, ending at its last error when it marks one |
 | `timedOutJobs` | The run's jobs the host stopped at their time limit |
@@ -182,7 +182,7 @@ These serve `roborepo delivery ci`, `retry-ci`, and `review-threads list`:
 
 | Module under `modules/delivery/` | Owns |
 | --- | --- |
-| `ci-status.mjs` | The states, the wait loop, the base comparison, and log excerpts. It takes its clock and providers as arguments, so tests run without waiting |
+| `ci-status.mjs` | The states, the wait loop, the base comparison, and log excerpts. It keys a check by workflow, event, and job, so one job name run by two events is two checks. It takes its clock and providers as arguments, so tests run without waiting |
 | `ci-record.mjs` | One record per pull request: the last read of a live wait, and how many commits in a row each check has failed on |
 | `review-threads.mjs` | The trust rule for comment text |
 | `agent-account.mjs` | The agent's own account, or null when agents act as the user |

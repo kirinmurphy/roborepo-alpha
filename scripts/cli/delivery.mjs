@@ -187,7 +187,10 @@ export async function followUpHookOutput({ promptContext, input, cwd, ...options
 
 function refreshAccountsInBackground(cwd) {
   const cli = path.join(appRoot, "scripts", "cli", "main.mjs");
-  spawn(process.execPath, [cli, "delivery", "follow-up", `--${REFRESH_ACCOUNTS}`], { cwd, detached: true, stdio: "ignore" }).unref();
+  const child = spawn(process.execPath, [cli, "delivery", "follow-up", `--${REFRESH_ACCOUNTS}`], { cwd, detached: true, stdio: "ignore" });
+  // A failed start arrives as an event, such as when the checkout is gone. The next message tries again.
+  child.on("error", () => {});
+  child.unref();
 }
 
 const WORKTREE_USAGE = "Usage: roborepo delivery worktree <branch> [<remote>] [--json]";

@@ -84,6 +84,7 @@ export async function ciReport(cwd, { wait = false, all = false, timeoutMs = DEF
       if (shownAt !== null) return finish("moved", [], read.mergeable);
       const mayCatchUp = wait && now - started < SETTLE_MS && await isAncestor(cwd, read.head, head);
       if (!mayCatchUp) throw new Error(`The pull request's head commit is ${read.head}, expected pushed head ${head}. Push or pull so they match`);
+      if (now >= deadline) return finish("pending", [], read.mergeable);
       await pause();
       continue;
     }
@@ -94,7 +95,7 @@ export async function ciReport(cwd, { wait = false, all = false, timeoutMs = DEF
     const counts = countFailedHeads(record?.checks, head, checks);
     const judged = [];
     for (const check of checks) {
-      judged.push(check.outcome === "failed" ? { ...check, failsOnBase: await compare(check, read.base), failedHeads: counts[check.key].failedHeads } : check);
+      judged.push(check.outcome === "failed" ? { ...check, failsOnBase: await compare(check, read), failedHeads: counts[check.key].failedHeads } : check);
     }
     const { state, confirm } = judge({ judged, mergeable: read.mergeable, all, settled: wait && now - shownAt >= SETTLE_MS });
 
@@ -168,13 +169,19 @@ function baseComparison({ cwd, host, target }) {
   const COMPLETED_FAILURES = new Set(["failure", "error", "timed_out"]);
   const settled = new Map();
   let commit;
-  return async (check, base) => {
+  // The base commit's checks, listed once for each `read` of the pull request.
+  let listedFor = null;
+  let listed = [];
+  return async (check, read) => {
     const key = `${check.workflow ?? ""} | ${check.name}`;
     if (settled.has(key)) return settled.get(key);
-    commit ??= await mergeBase(cwd, target, base);
+    commit ??= await mergeBase(cwd, target, read.base);
     if (!commit) return null;
-    const checks = await host.commitChecks(cwd, target.repo, commit).catch(() => []);
-    const onBase = newestChecks(checks, (entry) => `${entry.workflow ?? ""} | ${entry.name}`).find((entry) => entry.key === key);
+    if (listedFor !== read) {
+      listed = await host.commitChecks(cwd, target.repo, commit).catch(() => []);
+      listedFor = read;
+    }
+    const onBase = newestChecks(listed, (entry) => `${entry.workflow ?? ""} | ${entry.name}`).find((entry) => entry.key === key);
     const answer = onBase?.outcome === "succeeded" ? false : COMPLETED_FAILURES.has(onBase?.conclusion) ? true : null;
     if (answer !== null) settled.set(key, answer);
     return answer;

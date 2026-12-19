@@ -208,6 +208,15 @@ try {
   assert.equal(await say(worsening, { session: "s2" }), null);
   assert.deepEqual(worsening.calls, [], "and so is a live wait");
 
+  const overtaken = await newScene({ checks: FAILED });
+  overtaken.meanwhile = async () => {
+    overtaken.now += 1_000;
+    overtaken.timeline = [{ checks: GREEN }];
+    assert.equal(await say(overtaken, { session: "s2" }), null);
+  };
+  assert.equal(await say(overtaken, { limitMs: 60_000 }), null, "an older answer that arrives late gives no note");
+  assert.equal(await say(overtaken), null, "and does not replace the newer one");
+
   for (const [minutes, silent] of [[10, true], [40, false]]) {
     const scene = await newScene({ checks: FAILED });
     record(scene, {}, minutes);
@@ -254,7 +263,7 @@ try {
     fs.mkdirSync(path.dirname(plan), { recursive: true });
     fs.writeFileSync(plan, "---\nid: abcd1234\nworktree: topic\n---\n\n# Some Plan\n");
     const note = await say(scene);
-    assert.match(note, lifecycle === "review" ? /open plan in review\/: push nothing\. Report the problem and name \/plan-review/ : /open plan in active\/: settle CI and conflicts only/);
+    assert.match(note, lifecycle === "review" ? /open plan in review\/: push nothing\. Wait for CI if it is still running, then report a failure or conflict and name \/plan-review/ : /open plan in active\/: settle CI and conflicts only/);
     pass(scene, 2);
     scene.timeline = [{ checks: GREEN }];
     scene.threads = { threads: [question] };

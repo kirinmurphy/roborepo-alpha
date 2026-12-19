@@ -159,7 +159,7 @@ Each capability maps to a required adapter group and method set, defined in
 | `session-title-rename` | `sessionTitle` | No methods: the agent renames its own session with its own tool, from the `sessionTitle` that `roborepo plans report --harness <id>` returns. Requiring the `sessionTitle` group keeps a harness that cannot set any title from declaring it. A per-provider upper bound: Claude declares it for the desktop app, though Claude Code in a terminal has no rename tool, and the agent's own tool list is the last gate |
 | `paired-skill-gate` | `pairedSkillGate` | `readHookInput(text)` returns `{ command, ... }` from a pre-tool hook's input (`command` empty for a tool that runs no shell command); `loadedSkills(hookInput)` returns the skills the session has loaded, read from its transcript; `denyOutput({ reason })` returns the text a hook prints to refuse the tool call. Both read methods throw on input they cannot read, and the caller fails open. The platform side, `roborepo plans skill-gate` in `scripts/cli/plans-skill-gate.mjs` and `modules/plan-suite/skill-gate.mjs`, decides which commands are held and which skills are required |
 | `background-wake` | `rules` | No methods: an idle session resumes when a background command it started ends. Declaring it adds the rules in `globals/system/rules/capabilities/background-wake/`, which have the agent wait for CI in the background. Declare it only after seeing it happen; a per-provider upper bound, since a headless session of the same harness does not wake |
-| `prompt-context` | `promptContext` | `readHookInput(text)` returns `{ prompt, sessionId, cwd }` from a message hook's input, with the prompt as the person typed it and `null` for what the input leaves out, and throws on input it cannot read; `hookOutput({ context })` returns the text a hook prints to show the agent `context` with that message. `promptContextAdapter` in `scripts/harnesses/prompt-context.mjs` covers harnesses that share Claude's hook shape; a provider passes `typed` when its harness changes the prompt first (Codex's `$name`) |
+| `prompt-context` | `promptContext` | `readHookInput(text)` returns `{ prompt, sessionId, cwd }` from a message hook's input, with the prompt as the person typed it (empty when the input has none) and `null` for a missing session or folder, and throws on input it cannot read; `hookOutput({ context })` returns the text a hook prints to show the agent `context` with that message. `promptContextAdapter` in `scripts/harnesses/prompt-context.mjs` covers harnesses that share Claude's hook shape, input and output both, and any other format needs its own adapter; a provider passes `typed` when its harness changes the prompt first (Codex's `$name`) |
 
 ### Optional groups: project inventory, agent shell, and safeguards
 
@@ -399,7 +399,8 @@ Two constraints worth knowing before editing these scripts:
    idle session.
 
 5. **Connect the message hook** when the harness can add text to a message: declare `prompt-context`,
-   build its adapter with `promptContextAdapter`, and add a `hooks-<id>.json` resource for the harness
+   build its adapter, with `promptContextAdapter` only when the hook takes `prompt`, `session_id`, and
+   `cwd` and prints `additionalContext` as Claude's does, and add a `hooks-<id>.json` resource for the harness
    to `globals/packages/pr-followup/package.config.json`.
 
 6. **Update the Windows installer.** `scripts/install/install-windows.ps1` maintains its own

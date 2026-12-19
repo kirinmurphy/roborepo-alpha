@@ -109,16 +109,21 @@ const TIME_LIMIT = /has exceeded the maximum execution time/i;
 export async function githubTimedOutJobs(cwd, repo, runId, options = {}) {
   const [host, owner, name] = repo.split("/");
   const read = (endpoint) => restJson(cwd, host, `repos/${owner}/${name}/${endpoint}`, options);
-  const stopped = [];
-  for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const { jobs = [] } = await read(`actions/runs/${runId}/jobs?filter=latest&per_page=100&page=${page}`);
-    stopped.push(...jobs.filter((job) => job.conclusion === "cancelled" || job.conclusion === "timed_out"));
-    if (jobs.length < 100) break;
-  }
+  const readAll = async (endpoint, entriesOf) => {
+    const all = [];
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      const entries = entriesOf(await read(`${endpoint}per_page=100&page=${page}`));
+      all.push(...entries);
+      if (entries.length < 100) return all;
+    }
+    throw new GitHubError("unavailable", "GitHub lists more entries for this run than RoboRepo reads");
+  };
+  const jobs = await readAll(`actions/runs/${runId}/jobs?filter=latest&`, (found) => found.jobs ?? []);
+  const stopped = jobs.filter((job) => job.conclusion === "cancelled" || job.conclusion === "timed_out");
   const timedOut = [];
   for (const job of stopped) {
     const hitLimit = job.conclusion === "timed_out"
-      || (await read(`check-runs/${job.id}/annotations`)).some((entry) => TIME_LIMIT.test(entry.message ?? ""));
+      || (await readAll(`check-runs/${job.id}/annotations?`, (found) => found)).some((entry) => TIME_LIMIT.test(entry.message ?? ""));
     if (hitLimit) timedOut.push(String(job.id));
   }
   return timedOut;

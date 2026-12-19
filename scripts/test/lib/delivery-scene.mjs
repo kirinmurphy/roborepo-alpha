@@ -79,6 +79,10 @@ export function makeScene(root, { branch = "feature/ci" } = {}) {
       called("pullRequestChecks");
       const { error, state = "OPEN", head = scene.head, mergeable = "mergeable", checks = [] } = frame();
       if (error) throw new ForgeError("unavailable", error);
+      // What else happens while the host answers this one read.
+      const { meanwhile } = scene;
+      scene.meanwhile = null;
+      await meanwhile?.();
       return { state, head, base: "main", mergeable, checks };
     },
     commitChecks: async (_cwd, _repo, sha) => called("commitChecks", sha === base ? scene.baseChecks : []),

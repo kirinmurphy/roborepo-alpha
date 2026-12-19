@@ -82,8 +82,8 @@ when the result is in. Codex and OpenCode wait inside the turn.
 
 The optional [PR Follow-up](../../reference/config-control-panel.md#pr-follow-up) package adds review
 comments, and an automatic start: when you message a session whose branch's pull request needs
-attention, the agent follows up after doing what you asked. Nothing runs while you are away; a session
-starts only from your message. Codex runs the package's hook only after
+attention, the agent follows up after doing what you asked. The automatic start never runs by itself; it
+begins only from your message. Codex runs the package's hook only after
 [you trust it](../../reference/codex-hooks.md#trusting-roborepos-hooks).
 
 Each vendor also has features of its own for pull requests. RoboRepo does not turn them on. Their docs
