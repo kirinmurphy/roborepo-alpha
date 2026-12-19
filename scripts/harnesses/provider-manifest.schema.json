@@ -107,7 +107,8 @@
         "session-title",
         "session-title-rename",
         "paired-skill-gate",
-        "background-wake"
+        "background-wake",
+        "prompt-context"
       ]
     },
     "detection": {

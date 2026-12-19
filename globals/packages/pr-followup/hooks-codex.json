@@ -1,0 +1,17 @@
+{
+  "UserPromptSubmit": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "roborepo delivery follow-up --harness codex",
+          "statusMessage": "RoboRepo: pull request follow-up"
+        }
+      ]
+    }
+  ],
+  "_descriptions": {
+    "RoboRepo: pull request follow-up": "Tells the agent when this branch's own pull request has failing CI, a conflict, or review comments waiting, so it follows up after your request."
+  }
+}

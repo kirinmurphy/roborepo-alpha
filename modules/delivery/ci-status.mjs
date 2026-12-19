@@ -79,7 +79,7 @@ export async function ciReport(cwd, { wait = false, all = false, timeoutMs = DEF
     }
     shownHead = true;
 
-    const checks = newestChecks(read.checks).filter((check) => !isReviewerCheck(check, reviewers));
+    const checks = ciChecks(read.checks, reviewers);
     const record = readCiRecord(stateRoot, repo, pr.number);
     const counts = countFailedHeads(record?.checks, head, checks);
     const judged = [];
@@ -141,6 +141,10 @@ function newestChecks(checks, keyOf = (check) => [check.workflow, check.event, c
   }
   return [...newest.values()];
 }
+
+// One read's CI checks, each with the `key` the CI record counts it under: the newest entry of each,
+// without the checks automated reviewers post.
+export const ciChecks = (checks, reviewers = PROVIDERS) => newestChecks(checks).filter((check) => !isReviewerCheck(check, reviewers));
 
 // A check a workflow posts is CI even when it shares a reviewer's name.
 const isReviewerCheck = (check, reviewers) => check.workflow === null && reviewers.some((reviewer) => reviewer.checkName === check.name);

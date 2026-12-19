@@ -26,7 +26,7 @@ export default {
     } catch (error) {
       log(`roborepo: the safeguards folder ${coreDir} could not load (${error?.message ?? error}); guarded calls are blocked`)
     }
-    const put = ctx?.session?.instructions?.entry?.put
+    const { put, remove } = ctx?.session?.instructions?.entry ?? {}
     // OpenCode is a compiled Bun binary, so this process's executable is opencode, not Node.
     const nodePath = findNode()
     if (!nodePath) log('roborepo: no node on PATH; guarded calls are blocked')
@@ -45,6 +45,7 @@ export default {
       getSession: typeof ctx?.session?.get === 'function' ? (sessionID) => ctx.session.get({ sessionID }) : null,
       updateSession: typeof ctx?.session?.update === 'function' ? (input) => ctx.session.update(input) : null,
       putInstruction: typeof put === 'function' ? (input) => put(input) : null,
+      removeInstruction: typeof remove === 'function' ? (input) => remove(input) : null,
     })
     const hooks = []
     for (const [name, handler] of Object.entries(plugin.hooks)) {

@@ -280,6 +280,18 @@ try {
     assert.ok(codexShellHooks().includes(codexGateHook), "enabling plan-suite adds the Codex skill-gate hook on shell PreToolUse");
     for (const script of gateScripts) assert.ok(fs.existsSync(script), `the prefilter script is installed at ${script}`);
 
+    // pr-followup's message hook sits beside it, in both harnesses, and leaves alone.
+    const followUpHook = (harness) => `roborepo delivery follow-up --harness ${harness}`;
+    const codexPromptHooks = () => (JSON.parse(codexHooksText() || "{}").hooks?.UserPromptSubmit || []).flatMap((e) => e.hooks || []);
+    const enableFollowUp = run(["package", "enable", "pr-followup"], planEnv);
+    assert.equal(enableFollowUp.status, 0, `pr-followup enable failed: ${enableFollowUp.stderr}`);
+    assert.ok([titleHook, followUpHook("claude")].every((hook) => promptHooks().includes(hook)), "both packages' message hooks are in place");
+    assert.deepEqual(codexPromptHooks().map(({ command, statusMessage }) => [command, statusMessage]), [[followUpHook("codex"), "RoboRepo: pull request follow-up"]]);
+    const disableFollowUp = run(["package", "disable", "pr-followup"], planEnv);
+    assert.equal(disableFollowUp.status, 0, `pr-followup disable failed: ${disableFollowUp.stderr}`);
+    assert.deepEqual([promptHooks().includes(titleHook), promptHooks().includes(followUpHook("claude")), codexPromptHooks().length], [true, false, 0],
+      "disabling pr-followup removes only its own hooks");
+
     const disable = run(["package", "disable", "plan-suite"], planEnv);
     assert.equal(disable.status, 0, `plan-suite disable failed: ${disable.stderr}`);
     assert.ok(!promptHooks().includes(titleHook), "disabling plan-suite removes the title hook");

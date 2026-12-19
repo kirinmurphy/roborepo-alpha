@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { ForgeError } from "../../../modules/forge/index.mjs";
-import { fakeManifest, makeFakeProvider } from "../fixtures/forge-fake-provider/index.mjs";
+import { fakeAgentIdentity, fakeManifest, makeFakeProvider } from "../fixtures/forge-fake-provider/index.mjs";
 
 const IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
 
@@ -49,6 +49,8 @@ export function makeScene(root, { branch = "feature/ci" } = {}) {
       return scene.head;
     },
     // What the host answers: the newest entry whose `at` (seconds since the run began) has passed.
+    // `account` is the agent's own account on the host; null means agents act as the user.
+    account: { login: "agent-bot", user: "project-owner" },
     timeline: [], baseChecks: [], pullRequests: null, attempts: {}, timedOut: [], logs: {}, threads: null,
   };
   scene.push();
@@ -85,12 +87,21 @@ export function makeScene(root, { branch = "feature/ci" } = {}) {
       if (scene.logs[jobId] === undefined) throw new ForgeError("unavailable", "the log is gone");
       return scene.logs[jobId];
     },
-    reviewThreads: async () => called("reviewThreads", { author: "agent-bot", threads: [], reviews: [], comments: [], ...scene.threads }),
+    async reviewThreads(_cwd, _repo, _number, options = {}) {
+      scene.lastOptions = options;
+      return called("reviewThreads", { author: "agent-bot", threads: [], reviews: [], comments: [], ...scene.threads });
+    },
     ...Object.fromEntries(["editBody", "markReady", "rerunFailedChecks", "readConversation", "comment", "findMergedPullRequests",
       "commitCheckRuns", "deleteBranch", "branchStatuses"].map((name) => [name, unused])),
   };
+  const agentIdentity = {
+    ...fakeAgentIdentity,
+    readStoredLogin: () => ({ loggedIn: Boolean(scene.account), hasToken: Boolean(scene.account), user: scene.account?.login ?? null }),
+    readAccount: async () => called("readAccount", { login: scene.account.login, scopes: [], expiresAt: null }),
+    readLogin: async () => called("readLogin", scene.account?.user ?? "project-owner"),
+  };
   const provider = makeFakeProvider({
-    manifest: { ...fakeManifest, capabilities: [...fakeManifest.capabilities, "pull-requests"] }, adapters: { pullRequests },
+    manifest: { ...fakeManifest, capabilities: [...fakeManifest.capabilities, "pull-requests"] }, adapters: { pullRequests, agentIdentity },
   });
   scene.providers = [provider];
   scene.clock = { now: () => scene.start + scene.now, sleep: async (ms) => { scene.now += ms; await scene.onSleep?.(); } };

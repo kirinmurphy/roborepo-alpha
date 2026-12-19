@@ -85,10 +85,11 @@ function writeSidecar(hooks) {
 const minimizer = `node "${path.join(repoRoot, "globals/harnesses/codex/hooks/minimize-bash-output.mjs")}"`;
 
 let putCalls = [];
+let removeCalls = [];
 let titleUpdates = [];
 let sessionTitle;
 const rendered = JSON.parse(fs.readFileSync(path.join(repoRoot, "generated/opencode/opencode.json"), "utf8")).plugins[0].options;
-function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safeguards, timeLimitMs = 60000, cwd = work } = {}) {
+function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safeguards, timeLimitMs = 60000, cwd = work, canRemove = false } = {}) {
   return createRoborepoPlugin({
     options: { ...rendered, env, repoWriteBoundary: boundary, temporaryLocations: ["~/scratch"], ...options },
     bridgeDecision,
@@ -102,6 +103,7 @@ function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safe
     getSession: async () => ({ location: { directory: cwd }, ...(sessionTitle ? { title: sessionTitle } : {}) }),
     updateSession: async (input) => { titleUpdates.push(input); },
     putInstruction: async (input) => { putCalls.push(input); },
+    removeInstruction: canRemove ? async (input) => { removeCalls.push(input); } : null,
   }).hooks;
 }
 
@@ -504,6 +506,32 @@ try {
     await hooks["tool.execute.before"]({ tool: "docs_api_find_page", id: "t3", sessionID: "s2", input: {} });
     const events = fs.readFileSync(recorded, "utf8").trim().split("\n").map((line) => JSON.parse(line));
     assert.deepEqual(events.map((e) => e.hook_event_name), ["SessionStart", "UserPromptSubmit", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "PreToolUse", "PreToolUse"], "one SessionStart on the first prompt, tool events around the call, Stop on idle");
+    // A prompt hook's note reaches the agent as one instruction, and the next message takes it back.
+    const noteFile = path.join(tmp, "note.txt");
+    const noteScript = path.join(tmp, "note-hook.mjs");
+    fs.writeFileSync(noteScript, `import fs from "node:fs";
+const note = fs.readFileSync(${JSON.stringify(noteFile)}, "utf8");
+if (note) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: note } }));`);
+    writeSidecar({ UserPromptSubmit: [{ matcher: "", hooks: [{ type: "command", command: `node "${noteScript}"` }] }] });
+    for (const canRemove of [true, false]) {
+      const noted = plugin({ cwd: home, canRemove });
+      const say = async (note) => {
+        putCalls = [];
+        removeCalls = [];
+        fs.writeFileSync(noteFile, note);
+        await noted["session.prompt"]({ sessionID: "s3", prompt: { text: "hello" } });
+        return [putCalls.map((call) => call.value), removeCalls.length];
+      };
+      const label = canRemove ? "with a remove call" : "without one";
+      assert.deepEqual(await say("Pull request 7 needs a follow-up"), [["Pull request 7 needs a follow-up"], 0], `${label}: the note is delivered`);
+      const { key } = putCalls[0];
+      assert.match(key, /^[a-z0-9][a-z0-9._-]*$/, "in the key format OpenCode accepts");
+      const [replaced, removed] = await say("");
+      assert.equal(removed, canRemove ? 1 : 0, label);
+      if (canRemove) assert.deepEqual([replaced, removeCalls[0]], [[], { sessionID: "s3", key }], "the next message removes that note");
+      else assert.deepEqual([replaced.length, putCalls[0].key, /No follow-up is due/.test(replaced[0])], [1, key, true], "the next message replaces that note");
+      assert.deepEqual(await say(""), [[], 0], `${label}: nothing more to take back`);
+    }
     if (process.platform !== "win32") {
       // An instruction file swapped for a pipe would block a read until something writes to it, and a
       // huge one takes long to read: both are read in the child, and left out.

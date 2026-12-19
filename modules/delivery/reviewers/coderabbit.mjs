@@ -64,6 +64,10 @@ export const coderabbitReviewer = Object.freeze({
   requestText: REQUEST_TEXT,
   // The check it posts on a commit, which is never part of CI.
   checkName: "CodeRabbit",
+  // The account whose comments count as review feedback.
+  login: LOGIN,
+  // Its summary and its replies to commands are status, not feedback.
+  isNotice: (body) => body.includes(SUMMARY_MARKER) || body.includes(COMMAND_REPLY_MARKER),
   // Shown in a plan session's title while reviewActive holds.
   badge: "🐇",
   assess,

@@ -23,6 +23,7 @@ import { tomlConfigEdit } from "../config-edit/toml.mjs";
 import { codexProjectInventory } from "./project-inventory.mjs";
 import { locateTranscriptIn, extractHeavyTurns, transcriptTitle } from "../transcript-locate.mjs";
 import { codexPairedSkillGate } from "./paired-skill-gate.mjs";
+import { promptContextAdapter } from "../prompt-context.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -193,6 +194,8 @@ export const codexProvider = defineHarnessProvider({
     },
     projectInventory: codexProjectInventory,
     pairedSkillGate: codexPairedSkillGate({ locate }),
+    // A person picks a skill in Codex as `$name`, which is `/name` everywhere else.
+    promptContext: promptContextAdapter({ typed: (prompt) => prompt.replace(/^\s*\$(?=[a-z])/, "/") }),
     permissions: {
       writablePaths: (options) => [...codexPlansStoreWritablePaths(options), ...codexDeliveryGitGrants(options).writable],
       readOnlyPaths: (options) => codexDeliveryGitGrants(options).readOnly,

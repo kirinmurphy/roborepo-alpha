@@ -207,6 +207,23 @@ assertThrows(
     "session-title-rename without a sessionTitle adapter group");
 }
 
+// prompt-context: every provider here declares it, and it requires both ends of the hook's format.
+{
+  const { listHarnessProviders } = await import("../harnesses/registry.mjs");
+  for (const provider of listHarnessProviders()) {
+    assert(provider.manifest.capabilities.includes("prompt-context"), `${provider.id} declares prompt-context`);
+    const read = provider.adapters.promptContext.readHookInput(JSON.stringify({ prompt: "fix it", session_id: "s1", cwd: "/repo" }));
+    assert(read.prompt === "fix it" && read.sessionId === "s1" && read.cwd === "/repo", `${provider.id} reads the prompt, session, and folder`);
+    const bare = provider.adapters.promptContext.readHookInput("{}");
+    assert(bare.prompt === "" && bare.sessionId === null && bare.cwd === null, `${provider.id}: what the input leaves out`);
+    assertThrows(() => provider.adapters.promptContext.readHookInput("[]"), "not a JSON object", `${provider.id}: malformed input`);
+  }
+  for (const method of ["readHookInput", "hookOutput"]) {
+    const missing = { promptContext: { readHookInput() {}, hookOutput() {}, [method]: undefined } };
+    assertThrows(() => validateCapabilityAdapters(["prompt-context"], missing), method, `prompt-context without ${method}`);
+  }
+}
+
 // background-wake: only a harness whose idle session has been seen to resume when a background
 // command ends declares it. It needs no method of its own, but it requires the rules group, since
 // declaring it is what gives the harness the background-wait rules.
