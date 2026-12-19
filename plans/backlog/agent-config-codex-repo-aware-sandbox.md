@@ -1,6 +1,6 @@
 ---
 id: jwm5udx3
-next_action: Answer the four open questions (approval approach, editing worktree files, commits, credential patterns), then run /plan-promote on this plan.
+next_action: The design choices are settled; run /plan-promote on this plan to check it against the current code and prepare it for implementation.
 blocked_by: []
 depends_on: []
 related: ["ia1q1z9", "4zyo2woj", "qqiklnvo", "w4n8tq2d", "permva27", "8bjltk2n"]
@@ -210,13 +210,12 @@ With `--json`, the same facts appear under one stable error code.
 
 ### Working in a feature worktree
 
-Recommended: edit in a session rooted in the worktree, where Codex already allows writes. After
+Codex edits in a session rooted in the worktree, where Codex already allows writes. After
 creating a worktree, the command prints how to open it. No grant is needed, and repos stay isolated.
-Open question 2 gives the alternative.
 
 ### Commits
 
-Codex keeps `.git` read-only, so commits need an approved command. Recommended: a new
+Codex keeps `.git` read-only, so commits need an approved command. This plan adds
 `roborepo delivery commit --message-file <file> -- <paths>`. The message comes from a file because
 the hook refuses quoted text, as `roborepo delivery pr-body` already does. It takes
 explicit paths, refuses protected branches and a detached HEAD, and commits through the hardened Git
@@ -228,17 +227,17 @@ inside the sandbox first.
 
 Two credential patterns have a wildcard in the filename: `*.pem` and `.env.*.local`. Each one, and
 every other spelling of `*.pem` tried, blocked folder deletion and renaming. Exact names did not, and
-a wildcard limited to one folder blocked deletion only there. Recommended for Codex:
+a wildcard limited to one folder blocked deletion only there. Codex therefore gets:
 
 - exact names everywhere for common keys and env files (`key.pem`, `privkey.pem`,
   `.env.production.local`, and similar);
 - the `*.pem` wildcard only in personal folders such as `~/Downloads`.
 
 **This leaves unusually named files inside a project readable**, such as `my-server.pem` or
-`.env.preview.local`. Open question 4 asks whether to accept that.
+`.env.preview.local`. The user accepted this (see Decision log).
 
 Separately, `plans init` treats a leftover temp folder as harmless and reports the real result, so it
-works under either answer.
+works whichever patterns are in place.
 
 ## Alternatives considered
 
@@ -260,7 +259,7 @@ No supported way to add grants to a running session was found. Codex 0.175.0 has
 | Git data of other repos | **Stronger.** No standing grant; today one repo's `.git` is open to every session. A command aimed at another repo gets the normal prompt |
 | Protected branches inside the sandbox | **Stronger.** All of `.git` is read-only, not only protected refs |
 | Protected branches in an approved command | **Different.** An approved command can write any file, so its own checks and the push guards protect `main`, not the sandbox. `update-main` and `wrap-up` then run without a prompt on Codex, as on Claude: the first fast-forwards the local base branch, and the second removes a worktree and branches it proved merged. A test moved `main` this way with raw `git update-ref`, which the hook must never approve |
-| Credential files | Still unreadable in approved commands (tested). Changes only as open question 4 decides |
+| Credential files | Still unreadable in approved commands (tested). Changes as the Decision log records: unusual names inside projects become readable |
 | Repo-controlled settings | **Stronger.** No repo file feeds the profile |
 | Repo-controlled programs | Git filters, hooks, and helpers named in local config are disabled by the Git runner. Its documented limit stays: config rewritten between its check and the Git call |
 | Worktree location | `plans-config.json` can name any folder, so the hook approves only the locations in condition 6, and `plans init` rechecks the folder it fetched |
@@ -372,20 +371,16 @@ Also run the callers' tests and `bash scripts/doctor.sh --quiet`. CI runs the fu
 | Codex asks the user to approve the changed hook after an update | The update report says so; until then commands ask instead of failing silently |
 | A guarded command has a flaw its sandbox used to contain | Only listed operations qualify, each with refusal tests for an unsafe target |
 
-## Open questions
+## Decision log
 
-1. **How should guarded commands get access?** Recommended: hook approval, as designed. The
-   alternative is standing grants for every managed repo, which needs less code but lets any session
-   write any managed repo's Git data.
-2. **How should Codex edit files in a feature worktree?** Recommended: open a session in the
-   worktree; this costs one step after creating it. The alternative keeps one session by making every
-   managed repo's worktree folder writable to every Codex session.
-3. **How should Codex commit?** Recommended: the new `roborepo delivery commit`. The alternative is
-   approving literal `git add` and `git commit`, which adds no command but relies on checking raw Git
-   arguments in the hook.
-4. **Which credential patterns should Codex use?** Recommended: exact names everywhere plus the
-   wildcard in personal folders, which leaves unusual names inside projects readable. The
-   alternative keeps every `.pem` and `.env.*.local` file unreadable, and Codex on macOS stays unable to delete or rename folders.
+The user chose each of these on 2026-12-19.
+
+| Decision | Choice | Alternative not taken |
+| --- | --- | --- |
+| How guarded commands get access | The approval hook approves them | Standing grants for every managed repo: less code, but any session could write any managed repo's Git data |
+| How Codex edits files in a feature worktree | A session opened in the worktree, one extra step after creating it | One session, with every managed repo's worktree folder writable to every Codex session |
+| How Codex commits | A new `roborepo delivery commit` | Approving literal `git add` and `git commit`, which relies on checking raw Git arguments in the hook |
+| Which credential patterns Codex uses | Exact names everywhere, plus `*.pem` in personal folders. Unusual names inside projects become readable | Keeping both wildcards, which leaves Codex on macOS unable to delete or rename folders |
 
 ## Documentation impact
 
