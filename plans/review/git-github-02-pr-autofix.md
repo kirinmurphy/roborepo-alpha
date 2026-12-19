@@ -838,6 +838,10 @@ None.
 - [x] The skill's live run was neither done nor listed — fixed: listed under Not tested until a review thread exists
 - [x] The untrusted-comment check was left to a person though an agent could run it — fixed: run at 966d9d05
 - [x] No test covered the defects above — fixed (966d9d05); three of the new cases were seen to fail on the old code
+- [x] No test covered the plan limit a claim prints — fixed in review (62dccb27)
+- [x] A plan that could not be read refused a claim already renewed — fixed in review (62dccb27)
+- [x] A cancelled or running base check hid a finished result from another event — fixed in review (62dccb27)
+- [x] No test covered the limit on OpenCode's session list — fixed in review (432cca21)
 
 ### Verification
 
@@ -851,7 +855,16 @@ None.
 - badad85d came after that pass: fixes for CodeRabbit's second review and two contract comments. Only its
   own checks and CI cover it.
 - CI passed on every job at badad85d.
+- Review validation: clean on pass 1 at badad85d (whole scope). Pass 2 at 432cca21 found 0 blocking and 1
+  actionable finding, fixed in 62dccb27. Clean on pass 3 at 62dccb27. Each pass was a fresh-context subagent.
+- CI passed on every job at 62dccb27.
 - CI at e990364b failed on ubuntu and macOS: uninstall left `~/.roborepo/delivery`. Fixed in ae470fe6.
+
+### Result
+
+- Status: complete
+- Reviewed implementation commit: 62dccb27f7c70cdce219ce5ac15a778bfb1e15dd
+- Base commit: 7033bbf3b732ba29e83809bf4ee87d265c107bbf
 
 ## Decision Log
 
