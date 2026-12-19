@@ -375,7 +375,7 @@ The panel renders these sections:
 
 ### PR follow-up
 
-**PR Follow-up** (`pr-followup`), in Dev Lifecycle, is off by default. It adds a skill and one hook on
+**PR Follow-up** (`pr-followup`), in Development Workflows, is off by default. It adds a skill and one hook on
 your messages, in every harness RoboRepo manages.
 
 | What | Behavior |
