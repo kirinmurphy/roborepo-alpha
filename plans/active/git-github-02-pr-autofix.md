@@ -1,6 +1,6 @@
 ---
 id: f0jwe76j
-next_action: Start this plan with /plan-execute; it builds the command that waits for a pull request's CI, so a session carries on by itself when CI turns green.
+next_action: Every phase is built, and an independent validator is checking the work; run /plan-execute to fix what it finds and move the plan to review.
 blocked_by: []
 depends_on: ["w7vls1yk", "cngtkkqx"]
 related: ["w4n8tq2d", "h7c3pz5k", "0ji5jg0", "developer-runtime-remote-branch-status", "i5mnkm7z", "cl5aiypu", "vzgsx5vz", "permva27"]
@@ -159,9 +159,9 @@ Two consequences shape the skill:
 | Claude desktop, local session: **Auto-fix** | Per pull request, in the app. Off by default | Failures, conflicts, review comments. Not a pass | [Desktop docs](https://code.claude.com/docs/en/desktop) and the counts above |
 | Claude, cloud session: **Auto-fix pull requests** | `/autofix-pr`, or the session's Changes card. Needs the Claude GitHub App | Failures, review comments. Not conflicts | [Cloud docs](https://code.claude.com/docs/en/claude-code-on-the-web#auto-fix-pull-requests) |
 | Claude GitHub Action | `/install-github-app`, or a copied workflow and a secret | `@claude` mentions, or any configured event | [Actions docs](https://code.claude.com/docs/en/github-actions) |
-| Codex cloud | Connect the repo in Codex settings | `@codex` mentions, such as `@codex fix the CI failures` | [Codex GitHub integration](https://learn.chatgpt.com/docs/third-party/github) |
+| Codex cloud | Connect the repo in Codex settings | `@codex review`, and automatic reviews. Its docs no longer describe fixing CI from a mention (read 2026-12-18) | [Codex GitHub integration](https://learn.chatgpt.com/docs/third-party/github) |
 | Codex in Actions | Copy the workflow and add `OPENAI_API_KEY` | Failed workflow runs; opens a new pull request | [Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode) |
-| OpenCode | Not yet checked | Not yet checked | A documentation task below |
+| OpenCode | Its GitHub app, or a workflow with a token | `/opencode` or `/oc` comments and some repo events; its docs list no trigger for failed CI | [OpenCode GitHub docs](https://opencode.ai/v1/docs/github/) (1.x docs) |
 
 Only the first runs on this machine, where RoboRepo's hooks and permissions apply. The app's tool
 description also says Auto-fix can be turned on only for a pull request that the user's own GitHub
@@ -573,90 +573,90 @@ rule enforced in code before any comment reaches a model.
 
 ### Phase 1: The command
 
-- [ ] Add `pullRequestChecks`, `commitChecks`, and `jobLog` to `modules/forge/contract.mjs` and the
+- [x] Add `pullRequestChecks`, `commitChecks`, and `jobLog` to `modules/forge/contract.mjs` and the
       GitHub provider, and to the method list in `forge-provider-contract-check.mjs` and any synthetic
       provider it loads.
-- [ ] Confirm on a live run that one job's log can be read while another job in the run is still
+- [x] Confirm on a live run that one job's log can be read while another job in the run is still
       going. If it cannot, report the log as unavailable until the run ends.
-- [ ] Let each reviewer provider declare its check name.
-- [ ] Make the existing `checkRun` forge method return the run's attempt number, with its contract test.
-- [ ] Make `retry-ci` wait for the rerun to start and accept a `timed_out` run, with cases for both, and
+- [x] Let each reviewer provider declare its check name.
+- [x] Make the existing `checkRun` forge method return the run's attempt number, with its contract test.
+- [x] Make `retry-ci` wait for the rerun to start and accept a `timed_out` run, with cases for both, and
       for a cancelled run still refused, in `delivery-operations-check.mjs`.
-- [ ] Confirm on a live run, with a short `timeout-minutes` on a test branch, how GitHub concludes a job
+- [x] Confirm on a live run, with a short `timeout-minutes` on a test branch, how GitHub concludes a job
       and a run that hit the limit, and that `gh run rerun --failed` restarts it. If GitHub concludes it
       as cancelled, add a forge method that reads the check's annotation, set `timedOut` from it, and let
       `retry-ci` accept a cancelled run only then.
-- [ ] Write the wait record from `ci-status.mjs`.
-- [ ] Add `modules/delivery/ci-status.mjs` with the states, the stable second read, the waits, and the
+- [x] Write the wait record from `ci-status.mjs`.
+- [x] Add `modules/delivery/ci-status.mjs` with the states, the stable second read, the waits, and the
       base comparison. Timing is injected so tests do not sleep.
-- [ ] Wire `delivery ci` into `scripts/cli/delivery.mjs` and its usage text, with a command definition
+- [x] Wire `delivery ci` into `scripts/cli/delivery.mjs` and its usage text, with a command definition
       and the `guarded-delivery` allow entry and description. Render permissions.
-- [ ] Point both output guards' refusal of `gh pr checks --watch` at the new command.
-- [ ] Add `scripts/test/delivery-ci-check.mjs` and list it in `scripts/test/check-groups.json`.
+- [x] Point both output guards' refusal of `gh pr checks --watch` at the new command.
+- [x] Add `scripts/test/delivery-ci-check.mjs` and list it in `scripts/test/check-groups.json`.
 
 ### Phase 2: The rules
 
-- [ ] Replace "follow CI at the pushed head" in the delivery rule with the procedure, the state table,
+- [x] Replace "follow CI at the pushed head" in the delivery rule with the procedure, the state table,
       the Auto-fix line, the base-merge authorization, and the After green behavior for work with no plan.
       Name that exception in `globals/system/rules/shared/06-branch-safety.md`.
-- [ ] Add `background-wake` to `scripts/harnesses/contract.mjs` and
+- [x] Add `background-wake` to `scripts/harnesses/contract.mjs` and
       `scripts/harnesses/provider-manifest.schema.json`, and declare it in
       `globals/harnesses/claude/provider.json`. Cover it in `harness-manifest-check.mjs`.
-- [ ] Make `ruleDirsFor` and the portal's per-harness rules preview include the folders of declared
+- [x] Make `ruleDirsFor` and the portal's per-harness rules preview include the folders of declared
       capabilities. Keep `ruleDirsFor(id)` as it is called today, since `context-cost.mjs` passes it to
       `flatMap`, and put the choice in a separate helper that takes a manifest, so a test can pass a
       synthetic one. Update the source path shown by `portal/config/templates.js` and the generated
       header in `rules-render.mjs` and `render-rules.sh`, which name only two folders.
-- [ ] Add the background-wait rule under `globals/system/rules/capabilities/background-wake/`, and that
+- [x] Add the background-wait rule under `globals/system/rules/capabilities/background-wake/`, and that
       folder to Claude's row in `manifests/platform/rule-targets.tsv`. List the file in
       `manifests/platform/source-files.tsv`, which the health check reads.
-- [ ] Give the `context-cost-check.mjs` fixture a capability folder.
-- [ ] Update Watch CI and the sections of `handoff.md` that cite it (including its retry limit, which becomes one restart per workflow run, timed-out runs included), `plan-execute/SKILL.md`,
+- [x] Give the `context-cost-check.mjs` fixture a capability folder.
+- [x] Update Watch CI and the sections of `handoff.md` that cite it (including its retry limit, which becomes one restart per workflow run, timed-out runs included), `plan-execute/SKILL.md`,
       `plan-review/SKILL.md`, and `plan-review/references/base-moved.md` to use the command, continue after green, and wait even with Auto-fix on.
       Watch CI states rules 2 and 4.
-- [ ] Render the rules with `scripts/build/render-rules.sh`, which updates the files under `generated/`.
-- [ ] Extend `agent-workflow-rules-check.mjs`, and update the `gh pr checks <number> --watch`
+- [x] Render the rules with `scripts/build/render-rules.sh`, which updates the files under `generated/`.
+- [x] Extend `agent-workflow-rules-check.mjs`, and update the `gh pr checks <number> --watch`
       assertion in `plan-suite-skills-check.mjs`.
 
 ### Phase 3: The skill
 
-- [ ] Add `reviewThreads(cwd, repo, number)` to the forge contract and the GitHub provider. It returns
+- [x] Add `reviewThreads(cwd, repo, number)` to the forge contract and the GitHub provider. It returns
       threads, reviews, and pull request comments, each with its author and association, in pages so
       that a long review stays under the shared `gh` runner's output limit. The existing
       `readConversation` drops review bodies and associations, so it cannot serve this. Put the trust
       rule in `modules/delivery/`, and add `roborepo delivery review-threads list [--json]` with its
       command definition and permission entry. Test it in `scripts/test/delivery-review-threads-check.mjs`,
       listed in `check-groups.json`.
-- [ ] Add `globals/packages/pr-followup/` with `package.config.json` (optional, `invocation: auto`,
+- [x] Add `globals/packages/pr-followup/` with `package.config.json` (optional, `invocation: auto`,
       category `skills-dev-lifecycle`), `skill-triggers.json`, and `skills/pr-followup/SKILL.md`.
-- [ ] Add it to the Development Workflows lists in `package-catalog-check.mjs` and
+- [x] Add it to the Development Workflows lists in `package-catalog-check.mjs` and
       `config-bulk-toggle-check.mjs`.
-- [ ] Name the skill in the delivery rule, with the "when the session lists it" condition.
-- [ ] Add `scripts/test/pr-followup-skill-check.mjs` and list it in `check-groups.json`. It fails when
+- [x] Name the skill in the delivery rule, with the "when the session lists it" condition.
+- [x] Add `scripts/test/pr-followup-skill-check.mjs` and list it in `check-groups.json`. It fails when
       the skill's commands include `gh pr merge`, auto-merge, a rebase, or a force push, and when it
       reads comments any way other than `roborepo delivery review-threads list`.
 
 ### Phase 4: The automatic start
 
-- [ ] Add `prompt-context` and its `promptContext` group to `scripts/harnesses/contract.mjs` and
+- [x] Add `prompt-context` and its `promptContext` group to `scripts/harnesses/contract.mjs` and
       `scripts/harnesses/provider-manifest.schema.json`. Add the adapter for Claude, Codex, and OpenCode,
       and declare it in each `provider.json`. OpenCode's adapter restores a slash command from its
       expanded text, as `session-title.mjs` does; move that helper to a file both use.
-- [ ] Make `findPullRequests` return the author, with its contract test, and have the hook command read
+- [x] Make `findPullRequests` return the author, with its contract test, and have the hook command read
       the host through the agent identity adapter's environment.
-- [ ] Add `modules/delivery/follow-up.mjs` with the six conditions, the 60-second cache, the claim, its renewal and
+- [x] Add `modules/delivery/follow-up.mjs` with the six conditions, the 60-second cache, the claim, its renewal and
       lock, and the record of notes given, all under the state folder, and `roborepo delivery follow-up` as an internal command.
       Records for a pull request not touched in 14 days are removed when a new one is written.
-- [ ] Add `hooks-claude.json`, `hooks-codex.json`, and `hooks-opencode.json` to the package.
-- [ ] Make the OpenCode plugin (`roborepo-plugin.mjs`, wired in `index.mjs`) pass the note to the agent
+- [x] Add `hooks-claude.json`, `hooks-codex.json`, and `hooks-opencode.json` to the package.
+- [x] Make the OpenCode plugin (`roborepo-plugin.mjs`, wired in `index.mjs`) pass the note to the agent
       and replace it at the next message. First check whether OpenCode has a call that removes an
       instruction, and use it if so.
-- [ ] Add `scripts/test/delivery-follow-up-check.mjs` and list it in `check-groups.json`.
+- [x] Add `scripts/test/delivery-follow-up-check.mjs` and list it in `check-groups.json`.
 
 ### Phase 5: Documentation
 
-- [ ] Check what OpenCode offers for pull requests, and recheck the vendor table's links.
-- [ ] Write the updates under Documentation impact.
+- [x] Check what OpenCode offers for pull requests, and recheck the vendor table's links.
+- [x] Write the updates under Documentation impact.
 
 ## Validation
 
@@ -741,6 +741,38 @@ Live checks before the merge, from the worktree. In Claude, run them outside the
 
 CI on the pull request is the full gate.
 
+## Not tested
+
+- [x] The background wait wakes an idle Claude session and reports the pushed commit. — Verified by agent
+      2026-12-19 at 61a6962a: `node scripts/cli/main.mjs delivery ci --wait --json` in the background on
+      pull request 172 → the session resumed with `state: passed` at that commit.
+- [x] Codex passes a message hook's note to the model. — Verified by agent 2026-12-18 at 61a6962a: codex-cli
+      0.175.0 in a throwaway home against a fake local model server, with one hook in the shape
+      `promptContextAdapter` prints → the note was in the model request, after the user's message.
+- [x] OpenCode passes the note to the model and withdraws it at the next message. — Verified by agent
+      2026-12-18 at 61a6962a: OpenCode in a throwaway home with this branch's plugin and a fake local model
+      server → the first message's request held the note, and the second told the model to disregard it.
+- [x] The hook speaks once on a real pull request. — Verified by agent 2026-12-19 at a235e40d: the hook code on
+      pull request 172 while its CI ran, clock set past the 30 minutes the last wait quiets → one note,
+      "CI is still running", with a claim code; then silent in that session and in a second one.
+- [x] One job's log can be read while another job of the run still runs. — Verified by agent 2026-12-18 at
+      61a6962a: the provider's `jobLog` for the finished Windows job while two jobs ran → 8,043 characters.
+- [x] GitHub restarts a cancelled run's unfinished jobs, as `retry-ci` asks for a timed-out one. — Verified
+      by agent 2026-12-19 at a235e40d: cancelled this branch's own run 50449388855, then
+      `gh run rerun 50449388855 --failed` → attempt 2 started and kept the job that had passed.
+- [ ] A signed-in session in each of Claude, Codex, and OpenCode answers an unrelated question first, and
+      then follows up. Steps: from this worktree, with a failing or running check on its pull request and
+      no CI wait in the last 30 minutes, run `roborepo package enable pr-followup`, open a new session in
+      the worktree, and ask "what does this repo do?". In Codex, trust the new hook first. Expected: the
+      answer comes first, then the session runs `roborepo delivery follow-up --claim <code>` and reports on
+      CI. Needs a person: it takes a signed-in account in each harness, which an agent must not copy into a
+      test home.
+- [ ] An untrusted author's comment on a real pull request is counted and never shown. Steps: from a GitHub
+      account with no access to the repo, comment on a test pull request, then run
+      `roborepo delivery review-threads list` on its branch. Expected: "Not shown, from authors with no
+      standing in this repo: 1" with the link, and none of the comment's text. Automated tests cover the
+      rule. Needs a person: it takes a second GitHub account with no access to the repo.
+
 ## Post-merge checks
 
 - [ ] In the Claude desktop app with Auto-fix on, a change with no plan is pushed and its turn ends.
@@ -790,6 +822,35 @@ None.
 
 ## Decision Log
 
+- 2026-12-18: Agent's decisions while building the command:
+  - Checks are read with GraphQL, which names the event that ran a workflow. A push run and a pull
+    request run with one job name are therefore two checks, and neither hides the other's failure.
+  - A log excerpt ends at the log's last error mark, for at most 5 checks, with lines cut at 500
+    characters. Reading every log of a wide matrix would flood the reader.
+  - A look without `--wait` keeps no record, so it never quiets another session.
+  - A first conflict read holds back every other verdict until a second read agrees.
+  - Both kinds of records are retention stores, so their size is bounded like every other store.
+  - `retry-ci` exits 0 with a message when the rerun has not shown within 60 seconds. The request was
+    accepted, so a failure would invite a second one.
+- 2026-12-18: GitHub concludes a job or run that hit its time limit as `cancelled`, like a person's
+  cancel (nodejs/node run 50397681646). Only the job's annotation tells them apart, so the provider
+  reads it. The agent account may not change workflows, so this came from a public run instead of a
+  test branch.
+- 2026-12-18: Codex's sandbox may write the two folders that hold delivery records, and nothing else
+  under `~/.roborepo`. Without them, a session in Codex could not tell others it has the pull request.
+  Alternative: no records from Codex.
+- 2026-12-18: `review-threads list` removes hidden HTML comments, leaves out a reviewer's status posts,
+  and refuses when agents have no account of their own, because replies could not be told from the
+  user's comments.
+- 2026-12-18: OpenCode has a call that removes an instruction, so the plugin removes the note.
+  Overwriting it stays as the fallback for a release without the call.
+- 2026-12-18: Follow-up records are kept per branch. A failed host read is kept for 60 seconds like any
+  other answer, so a host that is down costs its limit once a minute. A note gives only the most urgent
+  reason: failed, then conflict, running, comments.
+- 2026-12-18: In Codex, `$plan-…` counts as a plan command, since that is how a person picks a skill
+  there.
+- 2026-12-18: Work with no plan loads `pr-followup` once CI is green and the session lists it. Plan
+  commands keep their own feedback step.
 - 2026-12-18: A session on a branch with an unfinished pull request follows up without being asked,
   through a hook on the user's message. Owner's decision. It ships in the optional `pr-followup`
   package. On an open plan's branch it leaves comments to the plan commands, and once the plan is in
