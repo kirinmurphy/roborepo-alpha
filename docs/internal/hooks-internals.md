@@ -252,7 +252,8 @@ Codex, and OpenCode. The decision is in `modules/delivery/follow-up.mjs`; each h
   included, for a minute.
 - **One session per pull request.** A note carries a claim code, good for 30 minutes.
   `--claim <code>` renews it when the follow-up starts and exits 1 when another session has the pull
-  request. A running `delivery ci --wait` holds the pull request too.
+  request. Its answer says again what an open plan's branch allows, since the plan can have moved
+  since the note. A running `delivery ci --wait` holds the pull request too.
 - **No host text.** The agent reads the note as an instruction, so it holds only RoboRepo's words, the
   pull request number, and a count.
 - **Records** are one file per branch under `~/.roborepo/delivery/follow-up/`, beside the CI wait's

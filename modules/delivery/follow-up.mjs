@@ -189,19 +189,24 @@ function reasonToAct({ answer, head, plan, ci }) {
 // A hook's note reads as an instruction, so it holds only RoboRepo's own words and numbers: no
 // check name, comment, or other text from the host.
 function noteText({ number, code, reason, plan }) {
-  const onPlan = {
+  return `RoboRepo: pull request ${number}, from this branch, needs a follow-up: ${reason.text}. `
+    + `Finish the user's request first. Then load the pr-followup skill and begin with \`roborepo delivery follow-up --claim ${code}\`; if it exits 1, do what the skill says for a refused claim.${planLimit(plan)} `
+    + "Do this even when the app watches the pull request: it does not report a pass. Do not start in plan mode, or when the user has said to leave the pull request alone.";
+}
+
+// What an automatic follow-up may do on an open plan's branch, as a sentence to append, or "".
+function planLimit(plan) {
+  return {
     active: " This branch belongs to an open plan in active/: settle CI and conflicts only, and leave review comments to the plan commands.",
     review: " This branch belongs to an open plan in review/: push nothing. Wait for CI if it is still running, then report a failure or conflict and name /plan-review, which fixes it. On a pass, say only that CI passed.",
   }[plan?.lifecycle] ?? "";
-  return `RoboRepo: pull request ${number}, from this branch, needs a follow-up: ${reason.text}. `
-    + `Finish the user's request first. Then load the pr-followup skill and begin with \`roborepo delivery follow-up --claim ${code}\`; if it exits 1, do what the skill says for a refused claim.${onPlan} `
-    + "Do this even when the app watches the pull request: it does not report a pass. Do not start in plan mode, or when the user has said to leave the pull request alone.";
 }
 
 // ---- the claim ----
 
 // Renews the claim `code` names for another 30 minutes, when the follow-up it was given for begins.
-// Throws a refusal when another session has the pull request by now, or a CI wait is live on it.
+// Throws a refusal when another session has the pull request by now, or a CI wait is live on it. The
+// plan can have moved since the note, so `limit` says what the follow-up may do as of now.
 export async function renewClaim({ cwd, code, stateRoot, providers, now = Date.now }) {
   const target = await localDeliveryTarget(cwd, { providers });
   let refusal = "another process is updating this branch's follow-up record; try again";
@@ -214,7 +219,7 @@ export async function renewClaim({ cwd, code, stateRoot, providers, now = Date.n
     return null;
   });
   if (!renewed) throw new Error(refusal);
-  return { number: renewed.claim.number };
+  return { number: renewed.claim.number, limit: planLimit(openPlanOfCheckout(cwd)) };
 }
 
 // ---- the account names ----

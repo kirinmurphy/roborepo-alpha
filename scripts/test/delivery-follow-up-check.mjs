@@ -186,7 +186,7 @@ try {
   assert.ok(second, "40 minutes ago: a note");
   await assert.rejects(renew(shared, codeIn(first)), /another session follows up on pull request 160/, "a claim another session took is not renewed");
   pass(shared, 40);
-  assert.deepEqual(await renew(shared, codeIn(second)), { number: 160 }, "an expired claim nobody took is renewed");
+  assert.deepEqual(await renew(shared, codeIn(second)), { number: 160, limit: "" }, "an expired claim nobody took is renewed");
   pass(shared, 20);
   assert.equal(await say(shared, { session: "s3" }), null, "and holds the pull request again");
   record(shared, {}, 1);
@@ -198,7 +198,7 @@ try {
   pass(worsening, 2);
   worsening.timeline = [{ checks: FAILED }];
   assert.equal(codeIn(await say(worsening)), early, "a second note in one session keeps the claim code");
-  assert.deepEqual(await renew(worsening, early), { number: 160 });
+  assert.deepEqual(await renew(worsening, early), { number: 160, limit: "" });
   pass(worsening, 2);
   worsening.calls = [];
   assert.equal(await say(worsening, { session: "s2" }), null);
@@ -264,6 +264,11 @@ try {
     fs.writeFileSync(plan, "---\nid: abcd1234\nworktree: topic\n---\n\n# Some Plan\n");
     const note = await say(scene);
     assert.match(note, lifecycle === "review" ? /open plan in review\/: push nothing\. Wait for CI if it is still running, then report a failure or conflict and name \/plan-review/ : /open plan in active\/: settle CI and conflicts only/);
+    const inReview = path.join(plans, "plans", "review", "some-plan.md");
+    fs.mkdirSync(path.dirname(inReview), { recursive: true });
+    fs.renameSync(plan, inReview);
+    assert.match((await renew(scene, codeIn(note))).limit, /open plan in review\/: push nothing/, `${lifecycle}: a claim says what the plan allows by then`);
+    fs.renameSync(inReview, plan);
     pass(scene, 2);
     scene.timeline = [{ checks: GREEN }];
     scene.threads = { threads: [question] };

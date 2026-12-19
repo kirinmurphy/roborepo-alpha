@@ -22,7 +22,8 @@ A refused claim prints its reason. Report that reason in one line and stop, with
   wait reported, at step 2.
 
 A run a note started is **automatic**, and does less on a branch that belongs to an open plan. The
-note says when it does, and which folder the plan is in:
+note says when it does, and which folder the plan is in. The plan can move while you do the user's
+request, so when the claim's answer names a folder, follow that one instead of the note's:
 
 | The plan is in | An automatic run |
 | --- | --- |

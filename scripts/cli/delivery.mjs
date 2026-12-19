@@ -156,8 +156,8 @@ async function followUpCommand(args) {
     try {
       const { options, positional } = parseOptions(args, { values: ["claim"] }, FOLLOW_UP_USAGE);
       if (positional.length > 0) throw new Error(FOLLOW_UP_USAGE);
-      const { number } = await renewClaim({ ...context, code: options.claim });
-      console.log(`This session follows up on pull request ${number}.`);
+      const { number, limit } = await renewClaim({ ...context, code: options.claim });
+      console.log(`This session follows up on pull request ${number}.${limit}`);
     } catch (error) {
       console.error(`Refused: ${error.message}`);
       process.exitCode = 1;
