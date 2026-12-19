@@ -124,6 +124,8 @@ try {
   for (const [baseChecks, want, state] of [
     [[check("linux", "failure", { event: "push" })], true, "base-failure"], [[check("linux", "success", { event: "push" })], false, "failed"],
     [[check("linux"), check("linux", "failure", { event: "push", startedAt: "2026-01-01T00:09:00Z" })], false, "failed"],
+    [[check("linux", "cancelled"), check("linux", "failure", { event: "push" })], true, "base-failure"],
+    [[running("linux"), check("linux", "success", { event: "push" })], false, "failed"],
     [[check("linux", "cancelled")], null, "failed"], [[running("linux")], null, "failed"], [[], null, "failed"],
   ]) {
     scene.baseChecks = baseChecks;

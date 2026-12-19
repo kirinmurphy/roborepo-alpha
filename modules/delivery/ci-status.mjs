@@ -170,6 +170,10 @@ const isReviewerCheck = (check, reviewers) => check.workflow === null && reviewe
 // event's result counts, but one from the same event as the failing check comes first.
 function baseComparison({ cwd, host, target }) {
   const COMPLETED_FAILURES = new Set(["failure", "error", "timed_out"]);
+  const failedIn = (entries) => {
+    const [newest] = newestChecks(entries, () => "");
+    return newest?.outcome === "succeeded" ? false : COMPLETED_FAILURES.has(newest?.conclusion) ? true : null;
+  };
   const settled = new Map();
   let commit;
   let base = null;
@@ -190,9 +194,8 @@ function baseComparison({ cwd, host, target }) {
       listedFor = read;
     }
     const named = listed.filter((entry) => entry.workflow === check.workflow && entry.name === check.name);
-    const sameEvent = named.filter((entry) => entry.event === check.event);
-    const [onBase] = newestChecks(sameEvent.length > 0 ? sameEvent : named, () => check.key);
-    const answer = onBase?.outcome === "succeeded" ? false : COMPLETED_FAILURES.has(onBase?.conclusion) ? true : null;
+    const answer = failedIn(named.filter((entry) => entry.event === check.event))
+      ?? failedIn(named.filter((entry) => entry.event !== check.event));
     if (answer !== null) settled.set(check.key, answer);
     return answer;
   };

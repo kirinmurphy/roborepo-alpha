@@ -209,6 +209,8 @@ function planLimit(plan) {
 // plan can have moved since the note, so `limit` says what the follow-up may do as of now.
 export async function renewClaim({ cwd, code, stateRoot, providers, now = Date.now }) {
   const target = await localDeliveryTarget(cwd, { providers });
+  // Read first, so a plan store that cannot be read refuses without renewing the claim.
+  const limit = planLimit(openPlanOfCheckout(cwd));
   let refusal = "another process is updating this branch's follow-up record; try again";
   const renewed = updateRecord(stateRoot, branchFile(target), (record) => {
     const at = now();
@@ -219,7 +221,7 @@ export async function renewClaim({ cwd, code, stateRoot, providers, now = Date.n
     return null;
   });
   if (!renewed) throw new Error(refusal);
-  return { number: renewed.claim.number, limit: planLimit(openPlanOfCheckout(cwd)) };
+  return { number: renewed.claim.number, limit };
 }
 
 // ---- the account names ----

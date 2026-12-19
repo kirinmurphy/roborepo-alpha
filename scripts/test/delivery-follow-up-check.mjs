@@ -78,6 +78,18 @@ const remark = (id, author, association, body, extra = {}) => ({
   id, author, association, viewerDidAuthor: false, body, createdAt: `2026-01-01T00:00:0${id}Z`, url: `https://forge.example.test/c/${id}`, ...extra,
 });
 const thread = (id, ...comments) => ({ id, url: "https://forge.example.test/t", path: "a.mjs", line: 1, resolved: false, comments });
+// Puts the scene's branch in a worktree that an open plan names. Returns the plan store and the plan.
+function openPlan(scene, lifecycle) {
+  const plans = path.join(scene.checkout, "..", "repo_plans");
+  git(scene.checkout, "worktree", "add", "-q", "-b", "repo-plans", plans);
+  git(scene.checkout, "switch", "-q", "main");
+  scene.cwd = path.join(scene.checkout, "..", "topic");
+  git(scene.checkout, "worktree", "add", "-q", scene.cwd, scene.branch);
+  const plan = path.join(plans, "plans", lifecycle, "some-plan.md");
+  fs.mkdirSync(path.dirname(plan), { recursive: true });
+  fs.writeFileSync(plan, "---\nid: abcd1234\nworktree: topic\n---\n\n# Some Plan\n");
+  return { plans, plan };
+}
 const reply = (id) => remark(id, "agent-bot", "COLLABORATOR", "Done", { viewerDidAuthor: true });
 
 try {
@@ -254,14 +266,7 @@ try {
   // ---- an open plan's branch ----
   for (const lifecycle of ["active", "review"]) {
     const scene = await newScene({ checks: FAILED });
-    const plans = path.join(scene.checkout, "..", "repo_plans");
-    git(scene.checkout, "worktree", "add", "-q", "-b", "repo-plans", plans);
-    git(scene.checkout, "switch", "-q", "main");
-    scene.cwd = path.join(scene.checkout, "..", "topic");
-    git(scene.checkout, "worktree", "add", "-q", scene.cwd, scene.branch);
-    const plan = path.join(plans, "plans", lifecycle, "some-plan.md");
-    fs.mkdirSync(path.dirname(plan), { recursive: true });
-    fs.writeFileSync(plan, "---\nid: abcd1234\nworktree: topic\n---\n\n# Some Plan\n");
+    const { plans, plan } = openPlan(scene, lifecycle);
     const note = await say(scene);
     assert.match(note, lifecycle === "review" ? /open plan in review\/: push nothing\. Wait for CI if it is still running, then report a failure or conflict and name \/plan-review/ : /open plan in active\/: settle CI and conflicts only/);
     const inReview = path.join(plans, "plans", "review", "some-plan.md");
@@ -387,7 +392,30 @@ if [ "$1" = pr ]; then cat pulls.json; else echo page >> calls; sleep 1; cat pag
   const refused = cli(["--claim", "abc"]);
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /^Refused: /);
-  console.log("✓ The hook command never fails a message, and a refused claim exits 1.");
+  // A claim the command renews on an open plan's branch. Claiming reads no host.
+  const claimed = makeScene(path.join(root, "claimed"));
+  git(claimed.checkout, "remote", "set-url", "origin", "https://github.com/example/project.git");
+  const { plan: claimedPlan } = openPlan(claimed, "review");
+  const claimState = path.join(root, "claim-state");
+  const claimFile = path.join(claimState, "delivery", "follow-up",
+    `${createHash("sha256").update(`github.com/example/project@${claimed.branch}`).digest("hex").slice(0, 24)}.json`);
+  const givenAt = "2026-01-01T00:00:00.000Z";
+  fs.mkdirSync(path.dirname(claimFile), { recursive: true });
+  fs.writeFileSync(claimFile, JSON.stringify({ claim: { code: "abc123", number: 160, at: givenAt } }));
+  const claim = () => spawnSync(process.execPath, [path.join(repoRoot, "scripts/cli/main.mjs"), "delivery", "follow-up", "--claim", "abc123"], {
+    cwd: claimed.cwd, encoding: "utf8", env: { ...process.env, HOME: root, ROBOREPO_STATE_ROOT: claimState },
+  });
+  const claimTime = () => JSON.parse(fs.readFileSync(claimFile, "utf8")).claim.at;
+  // A plan that cannot be read, as when another process moves it at that moment.
+  fs.chmodSync(claimedPlan, 0o000);
+  assert.equal(claim().status, 1);
+  assert.equal(claimTime(), givenAt, "a refusal leaves the claim as it was");
+  fs.chmodSync(claimedPlan, 0o644);
+  const granted = claim();
+  assert.equal(granted.status, 0, granted.stderr);
+  assert.match(granted.stdout, /follows up on pull request 160\. .*open plan in review\/: push nothing/, "the command prints what the plan allows");
+  assert.notEqual(claimTime(), givenAt);
+  console.log("✓ The hook command never fails a message, a claim prints the plan's limit, and a refused one exits 1.");
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }
