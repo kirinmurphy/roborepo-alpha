@@ -164,16 +164,18 @@ async function followUpCommand(args) {
     }
     return;
   }
+  if (args[0] === `--${REFRESH_ACCOUNTS}`) return refreshAccountNames(context).catch(() => {});
+  let output = null;
   try {
-    if (args[0] === `--${REFRESH_ACCOUNTS}`) return await refreshAccountNames(context);
     const harness = harnessArg(args);
     if (!harness || !hasHarnessProvider(harness)) return;
     const { promptContext } = getHarnessProvider(harness).adapters;
-    const output = await followUpHookOutput({ ...context, promptContext, input: readHookStdin(), refreshAccounts: refreshAccountsInBackground });
-    if (output) console.log(output);
+    output = await followUpHookOutput({ ...context, promptContext, input: readHookStdin(), refreshAccounts: refreshAccountsInBackground });
   } catch {
     // Nothing here may block or delay the message it rides on.
   }
+  // A host read past its limit would keep this process, and the message, waiting.
+  process.stdout.write(output ? `${output}\n` : "", () => process.exit(0));
 }
 
 // The text the hook prints for one message, or null. `promptContext` is the harness's adapter.

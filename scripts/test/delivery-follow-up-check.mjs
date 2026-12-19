@@ -5,6 +5,7 @@
 // provider and time is injected, so no test waits out a claim.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -192,6 +193,21 @@ try {
   await assert.rejects(renew(shared, codeIn(second)), /a CI wait is already watching/, "a live wait has the pull request");
   await assert.rejects(renew(await newScene(), "abc123"), /no follow-up was given for this branch/);
 
+  const worsening = await newScene({ checks: [running("linux")] });
+  const early = codeIn(await say(worsening));
+  pass(worsening, 2);
+  worsening.timeline = [{ checks: FAILED }];
+  assert.equal(codeIn(await say(worsening)), early, "a second note in one session keeps the claim code");
+  assert.deepEqual(await renew(worsening, early), { number: 160 });
+  pass(worsening, 2);
+  worsening.calls = [];
+  assert.equal(await say(worsening, { session: "s2" }), null);
+  assert.deepEqual(worsening.calls, [], "another session's live claim is seen without asking the host");
+  pass(worsening, 40);
+  record(worsening, {}, 1);
+  assert.equal(await say(worsening, { session: "s2" }), null);
+  assert.deepEqual(worsening.calls, [], "and so is a live wait");
+
   for (const [minutes, silent] of [[10, true], [40, false]]) {
     const scene = await newScene({ checks: FAILED });
     record(scene, {}, minutes);
@@ -323,6 +339,37 @@ try {
     const result = cli(args, input);
     assert.deepEqual([result.status, result.stdout, result.stderr], [0, "", ""], `${label}: silent, exit 0`);
   }
+  // A real process on a GitHub remote, whose gh answers each page of checks slower than the limit
+  // allows in all. The message must not wait for the pages still to come.
+  const slow = makeScene(path.join(root, "slow"));
+  git(slow.checkout, "remote", "set-url", "origin", "https://github.com/example/project.git");
+  const slowState = path.join(root, "slow-state");
+  const bin = path.join(root, "bin");
+  fs.mkdirSync(bin);
+  const contexts = { pageInfo: { hasNextPage: true, endCursor: "c" }, nodes: [] };
+  const commit = { oid: slow.head, statusCheckRollup: { contexts } };
+  const pullRequest = { state: "OPEN", headRefOid: slow.head, baseRefName: "main", mergeable: "MERGEABLE", commits: { nodes: [{ commit }] } };
+  fs.writeFileSync(path.join(bin, "pulls.json"), JSON.stringify([{ ...slow.pullRequest(), author: { login: "owner" } }]));
+  fs.writeFileSync(path.join(bin, "page.json"), JSON.stringify({ data: { repository: { object: commit, pullRequest } } }));
+  const gh = path.join(bin, "gh");
+  fs.writeFileSync(gh, `#!/bin/sh
+cd '${bin}' || exit 1
+if [ "$1" = pr ]; then cat pulls.json; else echo page >> calls; sleep 1; cat page.json; fi
+`, { mode: 0o755 });
+  // The first run of a new program can take seconds on macOS, which checks it.
+  spawnSync(gh, ["pr"]);
+  const accounts = path.join(slowState, "delivery", "follow-up", `accounts-${createHash("sha256").update("github").digest("hex").slice(0, 24)}.json`);
+  fs.mkdirSync(path.dirname(accounts), { recursive: true });
+  fs.writeFileSync(accounts, JSON.stringify({ user: "owner", agent: null, signedIn: null, readAt: new Date().toISOString() }));
+  const startedAt = Date.now();
+  const late = spawnSync(process.execPath, [path.join(repoRoot, "scripts/cli/main.mjs"), "delivery", "follow-up", "--harness", "claude"], {
+    input: JSON.stringify({ prompt: "hi", session_id: "s1", cwd: slow.checkout }), encoding: "utf8", timeout: 60_000,
+    env: { ...process.env, HOME: root, ROBOREPO_STATE_ROOT: slowState, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+  });
+  assert.deepEqual([late.status, late.stdout], [0, ""]);
+  assert.ok(fs.existsSync(path.join(bin, "calls")), "the host was being read page by page");
+  assert.ok(Date.now() - startedAt < 12_000, "the process ends with its limit, not with the host's last page");
+
   const refused = cli(["--claim", "abc"]);
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /^Refused: /);

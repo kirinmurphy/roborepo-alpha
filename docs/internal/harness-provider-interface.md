@@ -392,11 +392,11 @@ Two constraints worth knowing before editing these scripts:
 3. **Register it** in `scripts/harnesses/registry.mjs`.
 
 4. **Add rule fragments** at `globals/system/rules/<id>/` — the per-provider location the renderer
-   reads by convention. Rules tied to a capability live in
-   `globals/system/rules/capabilities/<capability>/` instead, and reach the harness when its manifest
-   declares that capability. Leave `background-wake` out until you have seen a background command's
-   end wake an idle session. Create this only if the harness needs rules the others should not get;
-   shared fragments reach every harness without it.
+   reads by convention. Create this only if the harness needs rules the others should not get;
+   shared fragments reach every harness without it. Rules tied to a capability live in
+   `globals/system/rules/capabilities/<capability>/` and reach the harness when its manifest declares
+   that capability. Leave `background-wake` out until you have seen a background command's end wake an
+   idle session.
 
 5. **Connect the message hook** when the harness can add text to a message: declare `prompt-context`,
    build its adapter with `promptContextAdapter`, and add a `hooks-<id>.json` resource for the harness

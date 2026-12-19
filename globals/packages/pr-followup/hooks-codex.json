@@ -12,6 +12,6 @@
     }
   ],
   "_descriptions": {
-    "RoboRepo: pull request follow-up": "Tells the agent when this branch's own pull request has failing CI, a conflict, or review comments waiting, so it follows up after your request."
+    "RoboRepo: pull request follow-up": "Tells the agent when this branch's own pull request has CI failing or still running, a conflict, or review comments waiting, so it follows up after your request."
   }
 }

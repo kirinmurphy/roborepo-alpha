@@ -246,9 +246,10 @@ installed copy as a subprocess against fixture repos.
 Codex, and OpenCode. The decision is in `modules/delivery/follow-up.mjs`; each harness's
 `prompt-context` adapter translates input and output.
 
-- **Cheap first.** Local state decides most messages: the branch, the remote, a live claim or CI wait,
-  and a plan command. Only then does it ask the host, with one three-second limit, and it keeps the
-  answer, a failed read included, for a minute.
+- **Cheap first.** Local state decides most messages: a plan command, the branch, the remote, another
+  session's live claim, and a live CI wait on the pull request it last saw. Only then does it ask the
+  host, with one three-second limit, after which the process exits. It keeps the answer, a failed read
+  included, for a minute.
 - **One session per pull request.** A note carries a claim code, good for 30 minutes.
   `--claim <code>` renews it when the follow-up starts and exits 1 when another session has the pull
   request. A running `delivery ci --wait` holds the pull request too.

@@ -112,7 +112,7 @@ assert(sections.get("Monitoring").items.map((item) => item.id).filter((id) => id
 assert(snapshot.behaviorView.filter((section) => section.categoryId).at(-1)?.category === "Monitoring",
   "Monitoring should be the final package section");
 assert(sections.get("Development Workflows").items.map((item) => item.id).join(",") === "plan-suite,pr-followup,quick-change-close,dumb-it-down",
-  "the Development Workflows section holds the plan-suite, quick-change-close, and dumb-it-down packages");
+  "the Development Workflows section holds the plan-suite, pr-followup, quick-change-close, and dumb-it-down packages");
 // merged-pr-wrapup is a dependency of both; it has no row of its own.
 assert(!snapshot.behaviorView.some((section) => (section.items || []).some((item) => item.id === "merged-pr-wrapup")),
   "merged-pr-wrapup has no Config row of its own");

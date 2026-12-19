@@ -85,7 +85,10 @@ export async function followUpNote({
 
   const name = branchFile(target);
   const plan = openPlanOfCheckout(cwd);
-  const known = readRecord(stateRoot, name).answer;
+  const { answer: known, claim: lastClaim } = readRecord(stateRoot, name);
+  const heldElsewhere = (claim, at) => Boolean(claim) && claim.sessionId !== sessionId && within(claim.at, CLAIM_MS, at);
+  // Another session has the pull request, as far as the records tell, so there is nothing to ask.
+  if (heldElsewhere(lastClaim, now()) || (known?.number && isWaitLive(stateRoot, target.repo, known.number, now()))) return null;
   const fresh = known?.head === target.head && within(known.readAt, ANSWER_MS, now());
   const answer = fresh ? known : await askHost({ cwd, target, host: pullRequestsOf(target, { providers }), account, names, plan, stateRoot, reviewers, limitMs, now });
 
@@ -96,11 +99,11 @@ export async function followUpNote({
     const next = { ...record, answer };
     const at = now();
     const claim = record.claim?.number === answer.number ? record.claim : null;
-    const heldElsewhere = claim && claim.sessionId !== sessionId && within(claim.at, CLAIM_MS, at);
     const key = `${target.head} ${reason?.key}`;
     const told = record.notes?.[sessionId] ?? [];
-    if (!reason || heldElsewhere || told.includes(key) || isWaitLive(stateRoot, target.repo, answer.number, at)) return fresh ? null : next;
-    given = { number: answer.number, code: randomBytes(6).toString("hex") };
+    if (!reason || heldElsewhere(claim, at) || told.includes(key) || isWaitLive(stateRoot, target.repo, answer.number, at)) return fresh ? null : next;
+    // A session keeps its code, so an earlier note it has not acted on yet stays good.
+    given = { number: answer.number, code: claim?.sessionId === sessionId ? claim.code : randomBytes(6).toString("hex") };
     return {
       ...next,
       claim: { ...given, sessionId, at: new Date(at).toISOString() },

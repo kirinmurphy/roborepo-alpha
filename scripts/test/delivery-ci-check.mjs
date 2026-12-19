@@ -163,6 +163,11 @@ try {
   scene.onSleep = () => { scene.onSleep = null; scene.push(); };
   report = await run(scene, [{ head: waitedFor, checks: [running("linux")] }, { at: 60, checks: [check("linux", "cancelled")] }]);
   assert.deepEqual([report.state, report.head], ["moved", waitedFor], "a newer local commit");
+  scene.onSleep = null;
+  const lagging = scene.head;
+  scene.push();
+  report = await run(scene, [{ head: lagging }, { at: 100, checks: [] }, { at: 150, checks: ALL_GREEN }]);
+  assert.equal(report.state, "passed", "the first check gets two minutes from when the host shows the commit");
   console.log("✓ A host that lags a push is waited for, and a newer commit ends the wait.");
 
   report = await run(scene, [{ checks: [running("linux")] }], { timeoutMs: 300_000 });
@@ -180,6 +185,12 @@ try {
   assert.deepEqual([report.state, report.seconds], ["conflicting", 5]);
   report = await run(scene, [{ checks: ALL_GREEN }, { at: 5, checks: [running("linux")] }], look);
   assert.deepEqual([report.state, report.seconds], ["pending", 5]);
+  scene.slowRead = 20_000;
+  for (const [frame, want] of [[{ checks: ALL_GREEN }, "passed"], [{ mergeable: "conflicting" }, "conflicting"]]) {
+    report = await run(scene, [frame], look);
+    assert.equal(report.state, want, "a slow host does not use up the confirming read");
+  }
+  scene.slowRead = 0;
   console.log("✓ The wait ends at its timeout, and a single look reads again only to confirm.");
 
   // Failed host reads.
@@ -187,6 +198,9 @@ try {
   assert.equal(report.state, "passed", "four failed reads, then a good one");
   await assert.rejects(run(scene, [{ error: "the host did not answer" }]), /the host did not answer/);
   assert.equal(scene.calls.filter((name) => name === "pullRequestChecks").length, 5);
+
+  report = await run(scene, [{ checks: [running("linux")] }, { at: 200, error: "no answer" }], { timeoutMs: 300_000 });
+  assert.deepEqual([report.state, report.seconds, report.running], ["pending", 300, ["CI / linux"]], "failing reads do not outlast the timeout");
 
   // Refusals.
   scene.pullRequests = [];

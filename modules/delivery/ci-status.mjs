@@ -36,7 +36,7 @@ export async function ciReport(cwd, { wait = false, all = false, timeoutMs = DEF
   const deadline = started + (wait ? timeoutMs : 0);
   const pause = () => clock.sleep(wait ? Math.max(1_000, Math.min(POLL_MS, deadline - clock.now())) : CONFIRM_MS);
   let failedReads = 0;
-  // A host read that fails is tried again, up to a limit of failures in a row.
+  // A host read that fails is tried again, up to a limit of failures in a row or the end of the wait.
   const persist = async (read) => {
     while (true) {
       try {
@@ -45,8 +45,8 @@ export async function ciReport(cwd, { wait = false, all = false, timeoutMs = DEF
         return value;
       } catch (error) {
         failedReads += 1;
-        if (!(error instanceof ForgeError) || failedReads >= MAX_FAILED_READS) throw error;
-        await clock.sleep(wait ? POLL_MS : CONFIRM_MS);
+        if (!(error instanceof ForgeError) || failedReads >= MAX_FAILED_READS || (wait && clock.now() >= deadline)) throw error;
+        await pause();
       }
     }
   };
@@ -62,22 +62,32 @@ export async function ciReport(cwd, { wait = false, all = false, timeoutMs = DEF
     failing: await describeFailures({ cwd, host, repo, failures: judged.filter((check) => check.outcome === "failed") }),
   });
 
-  let shownHead = false;
+  // When the host first showed the local commit; its checks get their time to appear from then.
+  let shownAt = null;
+  let last = null;
+  let confirming = false;
   let unknownSince = null;
   let unconfirmed = null;
   while (true) {
-    const read = await persist(() => host.pullRequestChecks(cwd, repo, pr.number));
+    let read;
+    try {
+      read = await persist(() => host.pullRequestChecks(cwd, repo, pr.number));
+    } catch (error) {
+      // Out of time with the host not answering: what it said last still stands.
+      if (wait && last && error instanceof ForgeError && failedReads < MAX_FAILED_READS) return finish("pending", last.judged, last.mergeable);
+      throw error;
+    }
     const now = clock.now();
     if (read.state !== "OPEN") return finish("closed", [], read.mergeable);
     if (await branchCommit(cwd, branch) !== head) return finish("moved", [], read.mergeable);
     if (read.head !== head) {
-      if (shownHead) return finish("moved", [], read.mergeable);
+      if (shownAt !== null) return finish("moved", [], read.mergeable);
       const mayCatchUp = wait && now - started < SETTLE_MS && await isAncestor(cwd, read.head, head);
       if (!mayCatchUp) throw new Error(`The pull request's head commit is ${read.head}, expected pushed head ${head}. Push or pull so they match`);
       await pause();
       continue;
     }
-    shownHead = true;
+    shownAt ??= now;
 
     const checks = ciChecks(read.checks, reviewers);
     const record = readCiRecord(stateRoot, repo, pr.number);
@@ -86,7 +96,7 @@ export async function ciReport(cwd, { wait = false, all = false, timeoutMs = DEF
     for (const check of checks) {
       judged.push(check.outcome === "failed" ? { ...check, failsOnBase: await compare(check, read.base), failedHeads: counts[check.key].failedHeads } : check);
     }
-    const { state, confirm } = judge({ judged, mergeable: read.mergeable, all, settled: wait && now - started >= SETTLE_MS });
+    const { state, confirm } = judge({ judged, mergeable: read.mergeable, all, settled: wait && now - shownAt >= SETTLE_MS });
 
     // Two reads in a row have to agree before a pass or a conflict is believed. A pass also has to
     // list the same checks, since a second workflow can appear after the first has finished.
@@ -101,8 +111,10 @@ export async function ciReport(cwd, { wait = false, all = false, timeoutMs = DEF
     if (wait) writeCiRecord(stateRoot, repo, pr.number, { head, readAt: new Date(now).toISOString(), state: final ? state : "pending", checks: counts });
     if (final) return finish(state, judged, read.mergeable);
     // A single look reads again only to confirm, and only once.
-    const readAgain = wait ? now < deadline : signature !== null && now - started < CONFIRM_MS;
+    const readAgain = wait ? now < deadline : signature !== null && !confirming;
     if (!readAgain) return finish("pending", judged, read.mergeable);
+    last = { judged, mergeable: read.mergeable };
+    confirming = true;
     await pause();
   }
 }

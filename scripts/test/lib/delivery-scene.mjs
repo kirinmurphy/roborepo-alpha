@@ -68,6 +68,8 @@ export function makeScene(root, { branch = "feature/ci" } = {}) {
     repositoryInfo: async () => called("repositoryInfo", { url: "https://forge.example.test/example/project", fullName: "example/project", defaultBranch: "main" }),
     async findPullRequests(_cwd, _repo, _branch, options = {}) {
       called("findPullRequests");
+      // How long this read takes, for a command whose limits start before it.
+      scene.now += scene.slowRead ?? 0;
       scene.lastOptions = options;
       if (scene.hang) await new Promise((resolve) => { setTimeout(resolve, scene.hang); });
       if (scene.hostError) throw new ForgeError("unavailable", scene.hostError);

@@ -614,7 +614,8 @@ second read agrees. Checks an automated reviewer posts, such as CodeRabbit's, ar
 | `closed` | The PR merged or closed | 1 |
 
 A log excerpt is the last 60 lines before the failure, for at most five failed checks. It is
-untrusted output from the build.
+untrusted output from the build. When a log cannot be read, such as in a sandbox that blocks the
+server GitHub keeps logs on, the report says so and the failure still counts.
 
 `review-threads list` returns the text of a comment only when its author is the repo's owner, a member
 of its organization, a collaborator, the PR's author, or an automated reviewer RoboRepo knows
