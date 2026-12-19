@@ -1,6 +1,6 @@
 ---
 id: 06w0gvq2
-next_action: Wait for CI on draft pull request 171 at f86deeab; when it passes, rerun /plan-execute to move the plan to review
+next_action: Run /plan-review on draft pull request 171 (CI passed at f86deeab); judge how the audit reads, then approve
 blocked_by: []
 depends_on: []
 related: ["j5rvawzh", "nl40n9vr", "u8211thb", "k8mngttv", "f0j4j8y2", "nt33p9jn", "57sy12d1", "rtkmc8kf"]
