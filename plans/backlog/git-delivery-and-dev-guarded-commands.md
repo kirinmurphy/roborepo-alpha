@@ -1,10 +1,10 @@
 ---
 id: w4n8tq2d
-next_action: Run /plan-promote on this plan once Agents Watch and Fix Their Own Pull Requests on Any Harness (f0jwe76j) has merged, since that plan now builds the CI command; then re-measure prompts and confirm the command list.
+next_action: Run /plan-promote on this plan once Agents Watch and Fix Their Own Pull Requests on Any Harness (f0jwe76j) has merged, since that plan builds the CI command and the review-thread list this one extends.
 blocked_by: []
 depends_on: [1byrqfpb, f0jwe76j]
 related: [h7c3pz5k, qkbk9i19, kqgr1d65, developer-runtime-remote-branch-status]
-reviewed_commit: b183dd3e8f3375e42eb8e6c26b56b8c488c76000
+reviewed_commit: 7033bbf3b732ba29e83809bf4ee87d265c107bbf
 worktree:
 ---
 
@@ -19,14 +19,18 @@ portal. Each is a loose shell command that the push guard cannot read and no all
 it prompts, is refused, or is rewritten by hand each time.
 
 This plan gives each of those procedures one guarded `roborepo` command that checks its inputs and
-refuses unsafe state, so it can be allow-listed. It was split from [[1byrqfpb]], which measures
-prompts and fixes the guards.
+refuses unsafe state, so it can be allow-listed. It also changes the push guard where it still
+stops the owner, or refuses a harmless command, for something it could settle itself. It was split
+from [[1byrqfpb]], which added the prompt counter and the first guard fixes.
 
 ## Terms
 
 | Term | Meaning |
 | --- | --- |
 | Guarded command | A `roborepo` subcommand that checks its inputs and refuses unsafe state, so it can be allow-listed. The pattern is "Letting agents run an action without approval" in `local/skills/roborepo-development/SKILL.md` |
+| Push guard | `globals/system/safeguards/push-guard.mjs`, the hook that reads each agent shell command before it runs. It also checks deletes and commands that install permission changes |
+| Ask / refuse | An ask stops the owner with a permission prompt. A refusal never reaches the owner: the agent gets the reason and retries another way |
+| Permission files | The files that decide what agents may do: the permission manifest, the hooks, and the modules hooks import. The last `roborepo update` records a digest of each in `applied-policy.json` |
 | Forge | The code-host layer (`modules/forge/`); GitHub is its one provider |
 | Scratch folder | A folder printed by `roborepo scratch <name>`, removed after 14 days unchanged |
 
@@ -45,17 +49,58 @@ From the 2026-11-29 to 2026-12-07 research pass recorded in [[1byrqfpb]]:
 | Portal start and port cleanup from a worktree (`kill` by port) | 83 / ~16 | Auto-mode blocks on `kill` |
 | Sandbox-home runs with `HOME=… ROBOREPO_STATE_ROOT=…` prefixes | 78 / 18 | 6 prompts |
 
-### Current code, verified at b183dd3e
+### Prompts measured 2026-12-05 to 2026-12-19
+
+`node scripts/dev/count-permission-prompts.mjs --since 2026-12-05 --until 2026-12-19` counted 388
+prompts. A separate pass over the same transcripts sorted 387 of them by cause and replayed the 302
+shell commands through the guard installed on 2026-12-19.
+
+| Period | Prompts | Per day |
+| --- | --- | --- |
+| Dec 5 to Dec 10, before [[1byrqfpb]] was installed | 257 | ~48 |
+| Dec 10 to Dec 12 | 84 | ~40 |
+| Dec 12 to Dec 19 | 46 | ~7 |
+
+Part of the drop may be a lighter week; work volume was not compared. The replay leaves
+out the 26 commands that install permission files, whose answer depends on what is installed at the
+time. Of the other 276, 58 no longer ask, 105 are refused, and 113 still ask.
+
+| Still asks or misfires | Two-week count | Cause |
+| --- | --- | --- |
+| Installing merged permission files (`roborepo update`, `roborepo delivery post-merge`) | 26 asks, 7 of them in the last week | Any difference from `applied-policy.json` asks, including one the owner just merged |
+| Deleting a temporary folder held in a variable (`S=…; rm -rf "$S"`) | About 23 asks, sorted by a text match | The guard does not read shell variables, so it judges the delete by the folder the command runs in |
+| A heredoc body that unbalances the quotes (`cat > file <<'EOF'` with an apostrophe), in a command that could also push, delete, or merge | 16 asks | The guard cannot tell where the body ends. The same body fed to an interpreter (`python3 - <<'EOF'`) is already refused with a fix |
+| `roborepo git worktrees discard` | 13 asks: 6 previews, 4 `--help`, 3 real discards | One ask rule covers the whole command, though only `--apply` deletes |
+| Commands without the word `push` refused as an unreadable push | 84 of the 148 such refusals in the same transcripts. These never reached the owner, so the replay above does not include them | See "False refusals" below |
+
+### False refusals
+
+When any program in a command can run text as a script (`python3 -c`, `awk`, `node -e`), `scanPushes`
+tests every quoted word as if the shell could expand it. `mayExpandTo` answers yes on doubt, so a
+word with braces, `*`, or a leading `^` can match both `git` and `push` with no letter of either.
+These two harmless commands are refused today:
+
+```sh
+awk '/^## Non-goals/,/^## Risks/' plan.md; git diff --stat main...HEAD
+python3 -c "
+print(json.dumps({k:d.get(k) for k in ('a','b')},indent=1))"
+```
+
+### Current code, verified at 7033bbf3
 
 - **Delivery commands.** `manifests/platform/cli/command-definitions/delivery/` defines `fetch`,
-  `pr-body`, `pr-ready`, `request-review`, `retry-ci`, `update-main`, `worktree`, and `wrap-up`; the
-  `guarded-delivery` behavior in `manifests/inventory/agent-permissions.json` allows all eight. None
+  `post-merge`, `pr-body`, `pr-ready`, `request-review`, `retry-ci`, `update-main`, `worktree`, and
+  `wrap-up`; `manifests/inventory/agent-permissions.json` allows all nine. None
   reads CI, opens a PR, reads review threads, or moves edits.
-- **Dev commands.** `roborepo dev` has only `fixture <start|stop|status>`, the Runtime shared-stack
-  fixture. The whole `dev` namespace sits behind the `mutate-harness-config` ask until 1byrqfpb
-  splits it.
+- **Dev commands.** `roborepo dev` runs the development portal and the Runtime shared-stack fixture.
+  `mutate-harness-config` asks for its start and stop commands by name, so a new `dev` helper can
+  have its own allow entry.
+- **Scratch.** `roborepo scratch <name>` (`scripts/cli/scratch.mjs`) prints one lasting folder per
+  name and is allow-listed. Agents that need an empty folder delete and recreate one by hand.
+- **Discard.** `worktreeDiscardCommand` (`scripts/cli/worktree-cleanup.mjs`) previews and prints a
+  receipt without `--apply`, and deletes only with `--receipt <id> --apply`.
 - **Forge methods.** `modules/forge/contract.mjs` lists the pull-request methods, including
-  `commitCheckRuns(cwd, repo, sha)`, added by [[qkbk9i19]] and used in `modules/delivery/wrap-up.mjs`.
+  `commitCheckRuns(cwd, repo, sha)`, added by [[qkbk9i19]] and used in `modules/delivery/merged-change.mjs`.
   The GitHub implementation is `modules/forge/providers/github/pull-requests.mjs`.
 - **Portal start and stop exist.** `roborepo web --detach [--no-open] [--port <n>]` starts the portal
   and records its pid per port; `roborepo web stop [--port <n>]` stops only that recorded pid
@@ -72,11 +117,19 @@ From the 2026-11-29 to 2026-12-07 research pass recorded in [[1byrqfpb]]:
 - Review threads, draft PR creation, edit moves, Git fixtures, starting and stopping the
   installed portal, and sandbox-home runs each have one allow-listed `roborepo` command.
 - Each command refuses the unsafe inputs in its row below.
+- The owner is not asked again to approve permission files they already merged.
+- Deleting a temporary folder through a variable, writing a file through a heredoc, and previewing a worktree discard
+  no longer stop the owner.
+- The push guard stops refusing the false-refusal shapes above, and every push it refuses or asks
+  about today gets the same answer, apart from the cases listed under Push guard changes.
 - Deliver Finished Work and plan-execute's PR feedback steps call the commands instead of describing
   the shell. The handoff steps change in [[h7c3pz5k]].
 
 ## Non-goals
 
+- Deletes of real folders, remote-branch deletes, package enable and disable, and `git pull` on a
+  protected branch keep asking.
+- The guard does not learn to evaluate shell variables.
 - `delivery pr-open` does not push. Every push stays a plain `git push` the push guard reads.
 - Starting a worktree's own portal build: [[kqgr1d65]]'s `plans serve` is the route.
 - Plan-suite skill edits beyond plan-execute's PR feedback text, including `handoff.md`: [[h7c3pz5k]].
@@ -85,14 +138,16 @@ From the 2026-11-29 to 2026-12-07 research pass recorded in [[1byrqfpb]]:
 
 | Plan | Lifecycle | How this plan sequences against it |
 | --- | --- | --- |
-| Move Repeated Agent Steps into Commands (1byrqfpb) | ready | Depends on it: its counter measures this plan, and its split of the `dev` ask lets `dev` helpers be allowed |
+| Move Repeated Agent Steps into Commands (1byrqfpb) | completed | Landed: its counter measures this plan, and its split of the `dev` ask lets `dev` helpers be allowed |
 | Plan-Store Commands for Lighter Plan Skills (h7c3pz5k) | backlog | Its `plans handoff` calls this plan's `delivery pr-open` and [[f0jwe76j]]'s `delivery ci --wait` |
 | One Command Wraps Up Every Merged Pull Request (qkbk9i19) | completed | Landed |
-| GitHub Integration Part 02 (f0jwe76j) | ready | Depends on it: it builds `delivery ci`, which this plan first listed. It also builds `delivery review-threads list`. Its `pr-followup` skill answers threads with raw `gh api`; this plan adds `reply` and `resolve` and switches it to them |
+| GitHub Integration Part 02 (f0jwe76j) | active | Depends on it: it builds `delivery ci`, which this plan first listed. It also builds `delivery review-threads list`. Its `pr-followup` skill answers threads with raw `gh api`; this plan adds `reply` and `resolve` and switches it to them |
 | GitHub Integration Part 03 (developer-runtime-remote-branch-status) | backlog | Its PR and CI lookup is a forge read like `delivery ci`. Both belong in `modules/forge/providers/github/pull-requests.mjs` (that plan still names `modules/forge/github.mjs`, which no longer exists); whichever lands first adds the method |
 | A current server is running whenever a plan is ready to review (kqgr1d65) | backlog | Its `plans serve` can call the `web --detach` and `web stop` this plan allow-lists |
 
 ## Proposed design
+
+### Commands
 
 | Command | Does | Refuses |
 | --- | --- | --- |
@@ -102,7 +157,10 @@ From the 2026-11-29 to 2026-12-07 research pass recorded in [[1byrqfpb]]:
 | `roborepo delivery pr-open [--body-file <f>] [--title <t>]` | After a plain `git push`, confirms the remote head equals local, then opens a draft PR. Body updates stay with `delivery pr-body` | Remote head differs from local; a PR already open for the branch; base mismatch; a protected branch |
 | `roborepo delivery move-edits --to <worktree> -- <paths…>` | Stashes only the named paths, applies them in the target worktree, drops the stash only after a clean apply; a failed apply leaves the stash and reports its name | A named path with no changes; a target that is not a linked worktree of this repo; a target with uncommitted edits to a named path |
 | `roborepo dev git-fixture <name> [--bare-remote] [--default-branch X] [--branch Y] [--commits N]` | Creates a throwaway repo (and bare remote) under scratch and prints its path | Any path inside a real checkout |
-| `roborepo dev sandbox-home run <name> -- <subcommand…>` | Runs a `roborepo` subcommand with `HOME` and state root under a scratch folder | A name that resolves outside scratch |
+| `roborepo dev sandbox-home run <name> -- <subcommand…>` | Runs `init` or `setup` with `HOME`, the state root, and the working directory under a scratch folder. Always stays inside the harness's sandbox | A name that resolves outside scratch; any other subcommand. A changed `HOME` does not isolate the current repo, so a wrapped `git worktrees discard` would skip its ask; `web` cannot open a port inside Claude's sandbox |
+| `roborepo scratch <name> --fresh` | Creates and prints a new, empty, uniquely named folder inside `<name>`. It deletes nothing; the store's 14-day cleanup removes it with `<name>`. Replaces `mktemp -d` and `rm -rf "$S"; mkdir -p "$S"` | The names `scratch` refuses today |
+| `roborepo git worktrees discard-preview <branch-or-name> --scope leftovers\|all [--base <b>] [--json]`, or `--plan <id>` | The preview half of `discard`, moved: prints what would be lost, the receipt, and the exact `discard` command to run | `--apply` and `--receipt` |
+| `roborepo git worktrees discard <branch-or-name> --receipt <id> --apply`, or `--plan <id>` in place of the name | Deletes. Keeps its ask rule | Anything without a receipt, naming `discard-preview` |
 | `roborepo web --detach` / `roborepo web stop` (existing) | Allow-listed as they are, in the plain `roborepo …` form | Unchanged |
 
 Forge calls go through `pull-requests.mjs` and the method list in `contract.mjs`. Each command gets
@@ -112,8 +170,86 @@ a definition under `manifests/platform/cli/command-definitions/`, an allow entry
 the session did not make stays the caller's judgment before `move-edits`, as Deliver Finished Work
 already says.
 
+The preview is a separate command because an ask rule outranks an allow rule, and the ask on
+`discard` covers every form of it. The allow check must prove that the `discard` ask does not also
+match `discard-preview` in each harness; if one does, rename the preview.
+
+### Push guard changes
+
+| Case | Today | After |
+| --- | --- | --- |
+| A delete whose path starts with a variable the guard cannot read | Asks in a protected checkout or outside the sandbox; runs elsewhere | Refuses where it asks today: write the path out, or use `roborepo scratch <name> --fresh` and skip the delete. `$TMPDIR` is already read and keeps its answer |
+| A heredoc body that unbalances the quotes | Asks when the rest of the command could push, delete, or merge; refuses when an interpreter reads the body | Refuses where it asks today: write the file with the harness's write tool, then run the command |
+| A quoted word in a command that can run text as a script | Refused when any glob or brace in it could match `git` and `push` | In a word read by a program that is not a shell (`awk`, `sed`, `grep`, `python3 -c`, `node -e`), counts only when it holds a literal letter of each name in a matching place. Letters inside brackets and braces count. Today's rule stays when the command also runs a shell, `eval`, `source`, `xargs`, or a script file |
+| Permission files that differ from the last update | Asks | Runs without asking when they are exactly what the owner merged (see "Permission files the owner merged"); otherwise asks |
+
+The first two turn an ask into a refusal, so they allow nothing new: a delete of a real folder,
+rewritten with its path, still asks. The third accepts one limit: code that builds a push purely from
+wildcards passes the local check. That is no wider than a script file, which the guard already does
+not read, and GitHub's protection of the default branch still applies. Both
+`echo '[g][i][t] [p][u][s][h] origin main' | bash` and its brace-list form must stay refused.
+
+### Permission files the owner merged
+
+Agents cannot merge pull requests, so a permission file that reached the default branch on GitHub
+was approved by the owner's merge. The guard skips its ask only when every step passes:
+
+```mermaid
+flowchart TD
+  A[roborepo update or post-merge] --> S{Alone in its shell call, or beside<br/>only what Sharing a call allows?}
+  S -- no --> Ask[Ask]
+  S -- yes --> B{origin is the repo recorded<br/>in applied-policy.json?}
+  B -- no --> Ask
+  B -- yes, or both have no GitHub repo --> C{Permission files differ<br/>from the last update?}
+  C -- no --> Run[Run without asking]
+  C -- yes --> L{Any of them a symlink,<br/>or no GitHub repo recorded?}
+  L -- yes --> Ask
+  L -- no --> D{GitHub returns the full file list of<br/>the recorded repo's default branch?}
+  D -- no answer, or truncated --> Ask
+  D -- yes --> E{Same permission files on both sides,<br/>each with the same Git blob id?}
+  E -- no --> Ask
+  E -- yes --> Run
+```
+
+- **GitHub is the only evidence.** The file list comes from the Git trees API through the forge
+  provider, for the recorded repo. The guard computes each blob id from the bytes on disk. It reads
+  no local Git data here, because an agent can rewrite remote-tracking refs, objects, replace refs,
+  and the repo config that decides where `git ls-remote` connects.
+- **Added and deleted files count.** The comparison covers the full set on both sides.
+- **The recorded repo changes only through an ask.** `applied-policy.json` sits under the state
+  folder, which sandboxed commands cannot write. `roborepo update` carries the recorded repo forward
+  and stops when `origin` names another one. Changing it takes a separate form, `roborepo update
+  --accept-repo`, which always asks and shows the old and new repo. Checking only before the call is
+  not enough: `git remote set-url … && roborepo update` would change `origin` after the check.
+- **Sharing a call.** Agents run `roborepo update 2>&1 | tail -15`, so for `roborepo update` these are
+  fine: `cd` to a plain path, `2>&1`, a redirect to `/dev/null`, and a pipe into `head`, `tail`,
+  `grep`, or `cat` that names no file. Anything else asks, because it could write a permission file
+  after the check: `roborepo update | cat evil.json > manifests/inventory/agent-permissions.json` would.
+  This widens `classifySharedCall` for `roborepo update`. `roborepo delivery post-merge` stays as
+  strict as today and asks beside any other command.
+- **First record.** The first update after this ships records `origin`'s GitHub repo, or the value "no
+  GitHub repo" for an npm install or another remote, and prints it. It asks once, because the guard's
+  own files changed. With "no GitHub repo" recorded, an unchanged install still runs without asking
+  and a changed one asks, as today.
+- **The evidence code is the installed copy.** The guard is synchronous and imports only Node
+  built-ins, so it runs the forge lookup in a child process with a timeout, loaded from
+  `hook-snapshot` and never from the application folder, which an agent can edit. Any failure asks.
+
 ## Implementation plan
 
+The guard changes come first: they remove the most prompts and need nothing from [[f0jwe76j]].
+
+- [ ] Push guard: where a delete through an unread variable or an unbalanced heredoc body asks today,
+      refuse with the fix
+- [ ] Push guard: require a literal letter of `git` and of `push` in words a non-shell program reads.
+      Add the two false-refusal examples, and further shapes from the 84, as fixtures that must pass,
+      and the bracket and brace-list pushes piped to `bash` as fixtures that must stay refused
+- [ ] Push guard: skip the ask for permission files that match GitHub's default branch, with a forge
+      method for the file list, run from `hook-snapshot`; `roborepo update` records the repo, and
+      `--accept-repo` changes it
+- [ ] `roborepo scratch <name> --fresh`; `10-temporary-files.md` names it for an empty folder
+- [ ] `roborepo git worktrees discard-preview`, with its allow entry; `discard` keeps only the apply
+      form, and the callers and docs of the old preview form move to the new one
 - [ ] `delivery review-threads reply|resolve` with forge methods and contract entries. `list` comes from f0jwe76j
 - [ ] `delivery pr-open`
 - [ ] `delivery move-edits`; `09-deliver-finished-work.md` names it and `delivery pr-open` in place
@@ -128,19 +264,33 @@ already says.
 
 | Proves it | Command |
 | --- | --- |
-| Each command refuses its unsafe inputs and succeeds on a synthetic forge and fixture repo | New `delivery-*-check.mjs` and `dev-*-check.mjs`; `node scripts/test/run-checks.mjs --filter forge-provider-contract`, `--filter delivery-synthetic-provider` |
+| Each command refuses its unsafe inputs and succeeds on a synthetic forge and fixture repo | New `delivery-*-check.mjs` and `dev-*-check.mjs`; `node scripts/test/run-checks.mjs --filter forge-provider-contract` |
 | Allow entries render for both harnesses and every command is classified | `--filter agent-permission`, `--filter codex-command-permission`, `--filter agent-run-coverage` |
+| Every push case keeps its answer. Only the listed delete and heredoc cases move from ask to refuse, such as `rm "$TARGET"` and `S=$(mktemp -d); rm -rf "$S"`. The false-refusal fixtures pass | `--filter protected-branch-push`, `--filter safeguard` |
+| Merged permission files run without asking. Each of these still asks: a local edit, an added or deleted permission file, a symlinked permission file, a checkout pointed at another repo (with and without file differences), an update sharing its call with anything else, including the `cat evil.json >` example, and a missing or truncated answer from GitHub. An unchanged npm install and `roborepo update 2>&1 \| tail -15` with no changes do not ask. A rewritten local ref or object changes nothing | `--filter hook-policy-snapshot`, with a fake forge answer |
+| `--fresh` returns a different empty folder each call and leaves the named folder's files alone | `--filter scratch-command` |
+| The preview deletes nothing and `discard` without a receipt refuses | `--filter worktree-discard` |
 | Rules and skills still pass | `npm run check:prose` |
 | Full gate | CI on the pull request |
 
-After merge, `/plan-close` records the prompt counter from 1byrqfpb over at least three working
-days.
+## Post-merge checks
+
+- [ ] Run `node scripts/dev/count-permission-prompts.mjs --since <install date>` over at least three
+      working days. Expected: no prompts for variable deletes, heredoc bodies, discard previews, or
+      permission files that match the merged default branch, against about 7 prompts a day in all
+      before. Needs the merge: the installed hooks and rules come from the merged base.
+- [ ] Merge a pull request that changes a permission file, then run `roborepo delivery post-merge` in
+      a Claude session. Expected: no prompt. Needs the merge: the new guard must be installed before
+      another merge can exercise it.
 
 ## Risks
 
 | Risk | Mitigation |
 | --- | --- |
-| An allow-listed command becomes a way around the push guard | No command here pushes; `pr-open` only verifies the remote head |
+| An allow-listed command becomes a way around the push guard or an ask rule | No command here pushes; `pr-open` only verifies the remote head, and `sandbox-home run` accepts two named subcommands |
+| An agent makes its own permission edit look merged | GitHub supplies the file list, no local Git data is trusted, the recorded repo changes only through an ask, and any doubt asks |
+| A refusal sends an agent into retries | Each refusal names the exact replacement; the counter's refusal totals are compared after merge |
+| Loosening the false-refusal check lets a disguised push through | Every push case in `protected-branch-push-check.mjs` keeps its answer; the accepted limit is stated under Push guard changes |
 | `move-edits` loses work on a failed apply | The stash is dropped only after a clean apply; otherwise it stays and its name is reported |
 | Forge methods drift from Part 03's lookup | One module, `pull-requests.mjs`, for both |
 
@@ -154,10 +304,22 @@ days.
 - 2026-12-08: Split from 1byrqfpb so each plan is one pull request. Owner's choice.
 - 2026-12-17: `delivery ci` moved to [[f0jwe76j]], so sessions can act on a CI result without waiting for
   this plan. Owner's decision.
+- 2026-12-19: The re-measured prompts, the four prompt-reducing changes, and the false-refusal fix
+  were added here rather than to a new plan. Owner's choice.
+- 2026-12-19: The owner's merge counts as approval of the permission files in it, so installing them
+  does not ask again. Owner's choice.
+- 2026-12-19: `scratch --fresh` makes a new folder instead of emptying `<name>`, because another
+  session may keep files under the same name.
+- 2026-12-19: An unread variable in a delete is refused, not evaluated. Reading assignments would mean
+  modelling shell state, and a mistake there would allow a delete.
+- 2026-12-19: Merged permission files are compared with GitHub's file list, not with a local commit.
+  Review showed that local refs, objects, and remote settings can each be rewritten by an agent.
 
 ## Documentation impact
 
 | Doc | Update |
 | --- | --- |
 | `local/skills/roborepo-development/SKILL.md` | "Letting agents run an action without approval" lists the new commands as worked examples |
-| `docs/user/reference/roborepo-cli.md` | The new `delivery` and `dev` subcommands |
+| `docs/user/reference/roborepo-cli.md` | The new `delivery` and `dev` subcommands, `scratch --fresh`, and `discard-preview` |
+| `docs/user/reference/repositories.md`, `docs/user/reference/config-control-panel.md` | Where they describe the discard preview or its prompt |
+| `docs/user/reference/claude-hooks.md`, `docs/user/reference/codex-hooks.md`, `docs/internal/hooks-internals.md` | What the push guard asks about and refuses, and when merged permission files install without a prompt |
