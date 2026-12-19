@@ -1,6 +1,6 @@
 ---
 id: f0jwe76j
-next_action: "Review the finished work on pull request 172 with /plan-review, then merge it."
+next_action: "Pull request 172 is merged. Run the live trials under Post-merge checks, then finish /plan-close."
 blocked_by: []
 depends_on: ["w7vls1yk", "cngtkkqx"]
 related: ["w4n8tq2d", "h7c3pz5k", "0ji5jg0", "developer-runtime-remote-branch-status", "i5mnkm7z", "cl5aiypu", "vzgsx5vz", "permva27"]
@@ -871,6 +871,11 @@ None.
 - Decision: approved
 - Reviewed implementation commit: 62dccb27f7c70cdce219ce5ac15a778bfb1e15dd
 - Confirmed by: human
+
+## Verification
+
+- Absorbing commit: 08a1fe80364cd124fa6407a0fca35ca5a67bb17c
+- The merged commit's files are identical to the approved commit 62dccb27 (same Git tree), checked 2026-12-19.
 
 ## Decision Log
 
