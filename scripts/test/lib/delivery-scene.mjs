@@ -87,7 +87,11 @@ export function makeScene(root, { branch = "feature/ci" } = {}) {
     },
     commitChecks: async (_cwd, _repo, sha) => called("commitChecks", sha === base ? scene.baseChecks : []),
     checkRun: async (_cwd, _repo, id) => called("checkRun", { id, attempt: scene.attempts[id] ?? 1, status: "completed" }),
-    timedOutJobs: async () => called("timedOutJobs", scene.timedOut),
+    async timedOutJobs() {
+      called("timedOutJobs");
+      if (!scene.timedOut) throw new ForgeError("unavailable", "no answer");
+      return scene.timedOut;
+    },
     async jobLog(_cwd, _repo, jobId) {
       called("jobLog");
       if (scene.logs[jobId] === undefined) throw new ForgeError("unavailable", "the log is gone");

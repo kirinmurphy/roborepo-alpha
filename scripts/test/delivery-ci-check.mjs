@@ -143,7 +143,7 @@ try {
   console.log("✓ A failure the base commit has too is reported apart, once every check is done.");
 
   // Time limits, which the host may conclude as a plain cancel.
-  for (const [conclusion, timedOut, attempt, want] of [["timed_out", [], 1, true], ["cancelled", ["701"], 2, true], ["cancelled", [], 1, false]]) {
+  for (const [conclusion, timedOut, attempt, want] of [["timed_out", [], 1, true], ["cancelled", ["701"], 2, true], ["cancelled", [], 1, false], ["cancelled", null, 1, null]]) {
     Object.assign(scene, { timedOut, attempts: { 71: attempt } });
     const failure = only(await run(scene, [{ checks: [check("linux", conclusion)] }]));
     assert.deepEqual([failure.timedOut, failure.attempt], [want, attempt]);

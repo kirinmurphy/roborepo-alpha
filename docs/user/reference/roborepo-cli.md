@@ -621,8 +621,8 @@ servers, and RoboRepo's network rules for Codex open only `github.com` and `api.
 `review-threads list` returns the text of a comment only when its author is the repo's owner, a member
 of its organization, a collaborator, the PR's author, or an automated reviewer RoboRepo knows
 (CodeRabbit today). For anyone else it prints a count and links, because an agent may read the result
-with no person choosing the comment first. Hidden HTML comments are removed, and a reviewer's own
-status posts are left out. `answered` marks a thread the agent replied to last. The command needs the
+with no person choosing the comment first. Each HTML comment is replaced by a note that it was removed,
+even one shown inside code, and a reviewer's own status posts are left out. `answered` marks a thread the agent replied to last. The command needs the
 [GitHub agent identity](#github-agent-identity) and refuses without it: when agents act as you, your
 comments and their replies look the same.
 

@@ -12,13 +12,14 @@ import { PROVIDERS } from "./review-requests.mjs";
 const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 const sameLogin = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase();
-// Hidden in the rendered page, so the person who trusts this author never saw it. Automated
-// reviewers also keep long encoded state there.
-// A comment marker inside a code block or a code span is shown on the page, so it stays.
-const FENCED_BLOCK = /(?<=^|\n)[ \t>]*(`{3,}|~{3,})[^\n]*\n(?:[\s\S]*?\n)??[ \t>]*\1[`~]*[ \t]*(?=\r?\n|$)/;
-const CODE_SPAN = /(?<![`\\])(`+)(?!`)(?:(?!\r?\n[ \t]*(?:\r?\n|<!--))[\s\S])*?(?<!`)\2(?!`)/;
-const SHOWN_CODE_OR_HIDDEN_COMMENT = new RegExp(`${FENCED_BLOCK.source}|${CODE_SPAN.source}|<!--[\\s\\S]*?(?:-->|$)`, "g");
-const withoutHiddenText = (body) => body.replace(SHOWN_CODE_OR_HIDDEN_COMMENT, (match) => (match.startsWith("<!--") ? "" : match)).trim();
+// Text the rendered page hides, so the person who trusts this author never saw it. Automated reviewers
+// also keep long encoded state there. Whether the page shows a marker, as it does inside code, takes
+// a full Markdown parser to tell, so every one is cut, and a note in its place says text is missing.
+const HTML_COMMENT = /<!--[\s\S]*?(-->|$)/g;
+const REMOVED = "[HTML comment removed]";
+const REMOVED_TO_END = "[HTML comment removed, with all text after it: it has no end]";
+const withoutHiddenText = (body) => (body.replace(HTML_COMMENT, "").trim() === "" ? ""
+  : body.replace(HTML_COMMENT, (_, end) => (end ? REMOVED : REMOVED_TO_END)).trim());
 
 // Splits one conversation (the forge `reviewThreads` shape) into what an agent may read and a count
 // with links for the rest. Only unresolved threads are listed. `answered` says the agent has the last
@@ -71,6 +72,7 @@ const count = (items, noun) => `${items.length} ${noun}${items.length === 1 ? ""
 const quoted = (remark) => `${remark.own ? "You" : remark.author}:\n${remark.body.split("\n").map((line) => `  ${line}`).join("\n")}`;
 const place = ({ path, line }) => (line ? `${path}:${line}` : path);
 
+// Comments can hold terminal control characters, which never reach a terminal.
 export function formatReviewThreads({ pullRequest, threads, reviews, comments, untrusted }) {
   const others = comments.filter((remark) => !remark.own);
   return [
@@ -79,5 +81,5 @@ export function formatReviewThreads({ pullRequest, threads, reviews, comments, u
     ...reviews.map((remark) => `\nReview ${remark.url}\n${quoted(remark)}`),
     ...comments.map((remark) => `\nComment ${remark.url}\n${quoted(remark)}`),
     ...(untrusted.count > 0 ? [`\nNot shown, from authors with no standing in this repo: ${untrusted.count}`, ...untrusted.urls.map((url) => `  ${url}`)] : []),
-  ].join("\n");
+  ].join("\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
 }

@@ -204,7 +204,8 @@ async function describeFailures({ cwd, host, repo, failures }) {
       check: cleanLine(check.name), workflow: check.workflow && cleanLine(check.workflow), conclusion: check.conclusion,
       runId: check.runId, jobId: check.jobId, url: check.url && cleanLine(check.url),
       failsOnBase: check.failsOnBase, attempt: run?.attempt ?? null,
-      timedOut: check.conclusion === "timed_out" || Boolean(limited?.includes(check.jobId)),
+      // Null when the host could not say what ended a cancelled check.
+      timedOut: check.conclusion === "timed_out" || (check.conclusion === "cancelled" && check.runId && !limited ? null : Boolean(limited?.includes(check.jobId))),
       failedHeads: check.failedHeads,
       ...await logExcerpt({ cwd, host, repo, check, skip: described.filter((entry) => entry.logExcerpt).length >= MAX_LOGS }),
     });
@@ -247,7 +248,7 @@ export function formatCiReport(report) {
   if (report.state === "passed" && report.mergeable === "unknown") lines.push("note: the host has not said whether the pull request conflicts");
   for (const check of report.failing) {
     const facts = [
-      check.conclusion, check.timedOut && "hit its time limit", check.runId && `run ${check.runId}`, check.attempt && `attempt ${check.attempt}`,
+      check.conclusion, check.timedOut && "hit its time limit", check.timedOut === null && "could not tell whether it hit its time limit", check.runId && `run ${check.runId}`, check.attempt && `attempt ${check.attempt}`,
       { true: "fails on the base commit too", false: "passed on the base commit", null: "no result on the base commit" }[String(check.failsOnBase)],
       check.failedHeads > 1 && `failed on ${check.failedHeads} commits in a row`,
       check.logError && `log not shown: ${check.logError}`,

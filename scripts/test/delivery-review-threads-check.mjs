@@ -46,20 +46,18 @@ assert.equal(mixed.untrusted.urls.length, 2, "what is left out is linked");
 assert.ok(!JSON.stringify(mixed).includes(SECRET_ORDER));
 assert.ok(!formatReviewThreads({ pullRequest: { url: "u" }, ...mixed }).includes(SECRET_ORDER));
 const hidden = trustedFeedback(conversation({ comments: [remark("owner", "OWNER", `Fix the typo <!-- ${SECRET_ORDER} --> here <!-- ${SECRET_ORDER}`), remark("owner", "OWNER", "<!-- state -->")] }));
-assert.deepEqual(bodies(hidden.comments), ["Fix the typo  here"], "text hidden in the rendered page is dropped");
+assert.deepEqual(bodies(hidden.comments), ["Fix the typo [HTML comment removed] here [HTML comment removed, with all text after it: it has no end]"],
+  "text hidden in the rendered page is cut with a note, and a comment that held nothing else is left out");
 const fence = "```";
-for (const shown of [
-  "The `<!--` marker is never closed. Close it in render().",
-  `Use this:\n${fence}suggestion\n<!-- keep -->\nconst a = \`x\`;\n${fence}\nThanks`,
-  `> ~~~html\n> <!-- quoted -->\n> ~~~\nAgreed`,
+for (const body of [
+  `- use the \` key\n- <!-- ${SECRET_ORDER} --> and \` there`, `a \`\n> <!-- ${SECRET_ORDER} --> \` there`,
+  `<details>\n${fence}\n<!-- ${SECRET_ORDER} -->\n${fence}\n</details>`, `${fence}suggestion\n<!-- ${SECRET_ORDER} -->\nconst a = 1;\n${fence}`,
 ]) {
-  const { comments } = trustedFeedback(conversation({ comments: [remark("owner", "OWNER", `${shown} <!-- ${SECRET_ORDER} -->`)] }));
-  assert.deepEqual(bodies(comments), [shown], "a comment marker shown as code stays, and hidden text after it goes");
+  const { comments } = trustedFeedback(conversation({ comments: [remark("owner", "OWNER", body)] }));
+  assert.equal(bodies(comments)[0], body.replace(`<!-- ${SECRET_ORDER} -->`, "[HTML comment removed]"), "nothing around a marker brings its text back, and only the marker goes");
 }
-for (const sneaky of [`\`\n<!-- ${SECRET_ORDER} \` -->\nDone`, `\`\n\n<!-- ${SECRET_ORDER} -->\n\n\` Done`, `<!-- \`a\` ${SECRET_ORDER} \`b\` --> Done`]) {
-  const { comments } = trustedFeedback(conversation({ comments: [remark("owner", "OWNER", sneaky)] }));
-  assert.ok(!bodies(comments).join().includes(SECRET_ORDER), "a stray backtick does not bring hidden text back");
-}
+const escapes = formatReviewThreads({ pullRequest: { url: "u" }, ...trustedFeedback(conversation({ comments: [remark("owner", "OWNER", "red \u001b[31malert\u0007\tend")] })) });
+assert.match(escapes, /red \[31malert\tend/, "control characters never reach a terminal");
 console.log("✓ Trusted authors' text is returned, and an untrusted author's never is.");
 
 // ---- the agent's own comments, and what is already answered or resolved ----
