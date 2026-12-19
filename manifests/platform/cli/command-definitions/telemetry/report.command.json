@@ -5,5 +5,6 @@
   "description": "Show report",
   "order": 60,
   "menuSection": "Monitoring",
+  "usage": "roborepo telemetry report [--format text|json] [--deep] [--conditions]",
   "execution": { "adapter": "module", "module": "scripts/cli/telemetry.mjs", "export": "telemetryCommand", "prependArgs": ["report"] }
 }

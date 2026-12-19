@@ -49,11 +49,17 @@ console.log("telemetry comparison integrity: boundary splits honor effective_at"
 
 // Change comparisons report sessions left out for unknown condition data.
 import { compareObservationBoundary } from "../cli/telemetry-boundaries.mjs";
-import { changePresentation } from "../../portal/tokens/conditions-format.js";
 import { normalizeObservations } from "../cli/telemetry-observations.mjs";
 const conditionEvents = [1, 2].map((id) => ({ ...event(id), config_snapshot_id: null }));
 const compared = compareObservationBoundary(normalizeObservations(conditionEvents).sessions, marker("mark_c"), new Set(),
   { condition: { dimension: "packages", value: "p", label: "configured" }, snapshots: new Map() });
 assert.equal(compared.unknown_condition, 2);
-assert.match(changePresentation({ event_kind: "spike", ...compared }).detail, /2 unknown condition/);
+// The report's status discloses them, for a change marked from an action and for one that was not.
+for (const extra of [{}, { action_kind: "oversized_tool_output" }]) {
+  const reported = buildConditionsReport(conditionEvents, { spikes: [], loops: [], read_warnings: [] },
+    { markers: [{ ...marker("mark_c"), watching_kinds: ["spike"], ...extra }], condition: { dimension: "packages", value: "p", label: "configured" }, snapshots: [] });
+  const status = reported.changes[0].comparisons[0].status;
+  assert.match(status.detail, /2 unknown condition/);
+  assert.equal(status.label, "Can't judge: no session is in this change's scope");
+}
 console.log("telemetry comparison integrity: change comparisons disclose unknown-condition sessions");

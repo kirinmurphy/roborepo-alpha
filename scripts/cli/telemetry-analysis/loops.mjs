@@ -1,8 +1,7 @@
 import { sessionKeyOf } from "./captures.mjs";
-import { sessionContext } from "./sessions.mjs";
 import { LOOP_REPEAT_THRESHOLD, REPEATABLE_FILE_TOOLS } from "./policy.mjs";
 // A loop is one command repeated in a row, found independently within each harness-scoped session.
-export function detectLoops(captures, sessionsById, ledger) {
+export function detectLoops(captures, ledger) {
   const bySession = new Map();
   for (const event of captures) {
     if (event.event !== "PostToolUse" || !event.tool?.name) continue;
@@ -30,15 +29,13 @@ export function detectLoops(captures, sessionsById, ledger) {
       max_repeat: best.calls.length,
       ts: best.calls[0].ts,
       wasted_tokens: wasted,
-      repeated,
       hint: `${tool} ${repeatedPhrase(repeated)} ${best.calls.length}× in a row — reuse the first result, or change the call before repeating it`,
-      context: sessionContext(events[0], sessionsById),
     });
   }
   return loops.sort((a, b) => b.max_repeat - a.max_repeat);
 }
 
-export function repeatedPhrase(repeated) {
+function repeatedPhrase(repeated) {
   return repeated === "file" ? "was called on the same file" : "ran the same command";
 }
 

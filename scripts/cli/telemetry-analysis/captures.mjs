@@ -11,6 +11,3 @@ export function sessionKeyOf(event) {
 export function hasRateLimitsCapability(harness) {
   return hasHarnessProvider(harness) && getHarnessProvider(harness).manifest.capabilities.includes("telemetry-rate-limits");
 }
-
-export function minStr(a, b) { return a <= b ? a : b; }
-export function maxStr(a, b) { return a >= b ? a : b; }

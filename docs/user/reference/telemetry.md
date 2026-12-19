@@ -9,15 +9,15 @@ computed summary to an available AI CLI, as described below.
 
 ## Turning It On
 
-Turn on **Token Activity Tracking** in portal Settings or on the Tokens page. This enables the
-telemetry package, installs its capture
-hooks, and turns capture on. The CLI entry point, `roborepo telemetry enable`, performs the same
-action. Start a new local coding session in the desktop app after enabling it so the session loads
-the hooks.
+Turn on **Token Activity Tracking** in portal Settings. This enables the telemetry package and
+`/telemetry-audit` with it, installs the capture hooks, and turns capture on. The CLI entry point,
+`roborepo telemetry enable`, performs the same action. Start a new local coding session in the
+desktop app after enabling it so the session loads the hooks.
 
-Turning tracking off in the portal, or running `roborepo telemetry disable`, stops capture; the
-portal can still browse data captured earlier. Capture is off by default because the spool grows
-with every session.
+Turning tracking off in the portal, or running `roborepo telemetry disable`, stops capture and turns
+the audit off; `roborepo telemetry report` still reads data captured earlier. The audit can also be
+turned off on its own (`roborepo package disable telemetry-audit`), which leaves tracking on.
+Capture is off by default because the spool grows with every session.
 
 **Telemetry-only install.** `roborepo telemetry install` sets up capture without the rest of
 RoboRepo: it wires only the capture hooks into `~/.claude/settings.json`, `~/.codex/hooks.json`,
@@ -27,10 +27,10 @@ the normal install later upgrades it.
 
 **Codex hook trust.** Codex runs only hooks you have reviewed and trusted. When you turn tracking
 on, RoboRepo checks with Codex once: if the capture hooks await review and the ChatGPT desktop app
-is detected, the hook notice on Settings or Tokens refreshes to point to the app's hook review
+is detected, the hook notice on Settings refreshes to point to the app's hook review
 (Settings → Hooks), with the Codex CLI as an alternative; the CLI prints the command instead. Trust
 only the RoboRepo hooks it lists; see [Codex Hooks](codex-hooks.md#trusting-roborepos-hooks). With
-the desktop app detected, the Home, Settings, and Tokens notice keeps naming hooks still awaiting
+the desktop app detected, the Home and Settings notice keeps naming hooks still awaiting
 review. On a CLI-only installation neither appears: Codex asks for approval when it next starts.
 Codex loads hooks at session start, so sessions that were already running do not capture. Start a
 new session in the app; a full app restart is not part of normal setup.
@@ -70,7 +70,7 @@ Capture runs from the harness hooks `SessionStart`, `PreToolUse`, `PostToolUse`,
 | --- | --- | --- |
 | `counter` | A hash of the file name of the transcript the token counts were read from, never the name or path itself. One session id can report through several transcripts, each with its own running total: an agent and every subagent it starts. | Recorded before counters were labelled; analysis places the capture by its total |
 | `session.context_tokens` | Input size of the most recent model call: fresh input plus cache writes and cache reads | Unknown; the session is left out of the median startup context |
-| `session.model_calls` | Requests made to the model so far on this counter | Unknown; the session has no model-call count |
+| `session.model_calls` | Requests made to the model so far on this counter | Unknown; the session is left out of the startup-context estimate |
 
 All three are optional additions to schema v3. A record written before they existed still validates.
 
@@ -91,12 +91,40 @@ roborepo telemetry mark --type change --title "Prevent full-suite debugging loop
 ```
 
 `--type` and `--title` are required. Repeatable/optional flags: `--package`, `--skill`, `--tag`,
-`--metric`, `--expect increase|decrease|no-change`, `--description`, `--session`, `--phase` (phase
+`--scope all|repo`, `--action-kind` or `--metric`, `--expect increase|decrease|no-change`, `--description`, `--session`, `--phase` (phase
 markers only), `--status` (outcome markers only — `successful`/`partial`/`failed`/`abandoned`/
 `unknown`), `--supersedes`, and for outcome markers `--task-category`, `--files-touched`,
 `--directories-touched`, `--insertions`, `--deletions`. Repository, branch, SHA, timestamp, and a
 deduplicated configuration snapshot are always resolved automatically — a caller cannot override
 machine-derived identity fields.
+
+`--scope` says which sessions a change reached, and so which ones its verdict compares:
+
+| Scope | Sessions | Stored as |
+| --- | --- | --- |
+| `repo` (default) | The repo of the folder the command runs in. Asked for outside a Git repo, it is refused; left out there, the marker is stored as `unknown` and gets no verdict | `repository` |
+| `all` | Every repo: a harness setting, a global rule or skill | `all` |
+
+A `change` marker may carry `action_kind`, the action it tries: `long_sessions`, `startup_context`,
+`oversized_tool_output`, `document_reads`, `repeated_commands`, `redundant_test_runs` or
+`repeated_failing_runs`. `--action-kind` sets it:
+
+```sh
+roborepo telemetry mark --type change --action-kind long_sessions --scope all \
+  --title "Compact before each step gets expensive"
+```
+
+The metric or problem kinds that judge the change come from the action, so `--metric` beside
+`--action-kind` is refused, as are an unknown kind and any type but `change`. A marker without an
+action stays valid: it is judged by its metric, or by spikes, loops and read warnings when it names none.
+
+A `note` marker tagged `telemetry-audit` records one run of `/telemetry-audit`. The report counts what
+is new from the latest one. It is never a change, so it takes no part in a verdict.
+
+Two metrics judge actions marked as tried. `tokens.per_tool_call` pools the cohort: its total tokens
+divided by its total tool calls, over sessions whose tool-call count can be trusted, so a few large
+sessions getting cheaper moves it. `context.startup` is the median startup context of sessions that
+measured one.
 
 An outcome marker is the only place `Stop` alone is never treated as success: outcome must be set
 explicitly. Task category and scale on an outcome marker are recorded as `explicit` when set via the
@@ -136,30 +164,22 @@ than guessed.
 
 ## Cohorts, metrics, and comparisons
 
-**Metrics registry** is the single source of truth for every
-metric formula, unit, and directionality used by the CLI report, the portal, alerts, and experiments
-— UI components never define their own formulas. 26 metrics across six groups: tokens, time, calls,
-testing, outcome, reliability. Each metric declares `direction_good` (`lower`/`higher`/`neutral`) and
-a `minimum_sample` below which a value is technically computable but should be treated as
-low-confidence. Robust summaries (trimmed mean, median, percentile) are used for heavy-tailed
+**Metrics registry** is the single source of truth for every metric formula, unit, and
+directionality used by the report, markers, and experiments. 30 metrics across seven groups: tokens,
+context, time, calls, testing, outcome, reliability. Each metric declares `direction_good`
+(`lower`/`higher`/`neutral`) and a `minimum_sample` below which a value is technically computable but
+should be treated as low-confidence. Robust summaries (trimmed mean, median, percentile) are used for heavy-tailed
 token/duration distributions rather than plain averages.
 
-**Cohort filter** is a normalized object shared by the CLI and
-portal: `time`, `harnesses`, `models`, `repository_ids` (canonical repository scope),
-`excluded_repository_ids` (activity outside those repositories), `packages`/`skills` (exposure,
-resolved via `config_snapshot_id`), `operations`, `phases`, `outcomes`, `task_categories`,
-`snapshot_ids`. The same filter object scopes every panel — no panel-local filter silently redefines
-the global cohort.
-
-**Repository scope** on the Tokens page comes from the portal's shared repository selector
-(`?repo=`): one repository's sessions, **All repos**, or **Activity outside listed
-repos** — sessions with no repository, in a repository RoboRepo has not found, or in an ignored one.
-All repositories is exactly the listed repositories plus that outside activity.
+**Cohort filter** is a normalized object: `harnesses`, `models`, `repository_ids` (canonical
+repository scope), `packages`/`skills` (exposure, resolved via `config_snapshot_id`), `operations`,
+`phases`, `outcomes`, `task_categories`, `snapshot_ids`. The same
+filter object scopes every part of a report.
 
 **Marker-relative comparison** is the preferred way to answer "did this change something". Given a
 `change` marker, sessions are split into before and after cohorts, dropping sessions that span the
-marker. The cohorts are equalized (by session count or duration) and compared per metric. Every comparison reports cohort sizes, excluded-session reasons, effect size,
-and a confidence label:
+marker. The cohorts are equalized (by session count or duration) and compared per metric. Every
+comparison reports cohort sizes, excluded-session reasons, effect size, and a confidence label:
 
 - **strong signal** — both cohorts ≥20 sessions, no serious data-quality issue;
 - **emerging pattern** — computable, but below the strong-signal session floor;
@@ -168,19 +188,29 @@ and a confidence label:
 - **data-quality warning** — one session dominates a cohort (>40% of its captures), or sessions were
   excluded for spanning the marker.
 
-When no marker is selected, an earlier-vs-later **midpoint regression** is shown instead, labeled
-*exploratory* in both the portal and CLI because it is not tied to any specific change.
+The report also shows an earlier-vs-later **midpoint regression**, which needs no marker, labeled
+*exploratory* because it is not tied to any specific change.
 
-Every comparative finding has the same parts:
+No comparison claims a package, skill, or rule *caused* a result; the wording stays at "associated
+with" or "since".
 
-- **Observation** — what changed
-- **Evidence** — cohort sizes and effect size
-- **Interpretation** — labeled as inference
-- **Next action**, **confidence**, and any **data-quality issues**
-- The exact cohort and metric, so the portal's "open analysis" action can reproduce it
+**Setups** compare whole configurations. A setup is a session's enabled packages and installed
+skills, its harness and its model. Snapshots that differ only in app version or hooks count as one setup.
 
-No finding claims a package, skill, or rule *caused* a result; the wording stays at "exposed to" or
-"correlates with."
+| Rule | Detail |
+| --- | --- |
+| Ranked | Setups with at least 10 sessions, by tokens per tool call pooled over the sessions whose count can be trusted; on a tie, more sessions first. One with no such session comes last, with no figure |
+| Too small | Setups with fewer sessions, counted but not shown |
+| Unplaced | Sessions with no snapshot, an unreadable one, snapshots that disagree because the setup changed mid-session, or no single model. Sessions with no token counts are here too |
+| Setup change | A session whose packages or skills differ from the one before it in the same harness. A model switch is not one |
+
+**Overlapping changes.** A verdict compares the sessions before a marker with those after it, so any
+other change close by is measured along with it. Each change marker therefore lists the setup changes
+and other change markers between the 10th session before it and the 10th after it, counting only
+sessions its scope covers. For a repo's marker, another repo's marker does not count. A setup change
+made only of packages or skills the marker itself names, along with any skills those packages bring or
+take away, is that change, not an overlap. Overlaps never alter a verdict; older changes outside the
+span can still blur one without being listed.
 
 ## Package telemetry policies
 
@@ -200,10 +230,21 @@ policies yet.
 
 ## CLI report
 
-`roborepo telemetry report` prints, in order: insights (each with confidence and a next action),
-data-quality warnings, read warnings, recent markers, experiment readiness, usage windows, testing
-efficiency, cost breakdowns, the exploratory midpoint regression, loops, sessions, spikes, and raw
-contributor tables.
+`roborepo telemetry report` prints, in order: the actions (each with its tokens at stake and
+status, and for a To do action its suggested change), data-quality warnings, read warnings, Codex
+provider rate limits, event counts by repo and tool, recent markers, experiment readiness, usage
+windows, spike causes, testing efficiency, cost breakdowns, what is different in spikes, the
+exploratory midpoint regression, loops, sessions, spikes, raw contributor tables, and spike against
+normal captures. A section with nothing to show is usually left out.
+
+| Option | Effect |
+| --- | --- |
+| `--format text` | The default, described above |
+| `--format json` | One JSON document instead; see [JSON report](#json-report) |
+| `--deep` | Adds an LLM summary. Text only |
+| `--conditions` | Prints the full conditions report as JSON first. Text only |
+
+Any other option, and JSON with `--deep` or `--conditions`, is refused.
 
 `--deep` adds an LLM summary of those findings. It selects the first enabled provider in registry order that declares a valid headless argument
 template and has an available runtime, preferring its validated PATH executable over a desktop
@@ -212,37 +253,57 @@ are skipped. Missing runtimes, failed commands, timeouts, and empty output retur
 result without interrupting the report. Only the computed summary is passed as one literal argument,
 never raw capture or transcript content.
 
-The report and the portal share one analysis and metric registry, so their numbers agree for the
-same cohort.
+### JSON report
+
+`roborepo telemetry report --format json` prints the document `/telemetry-audit` reads. Its shape is a
+contract: fields may be added, but the ones here keep their meaning. With no captures it is still
+valid, with zero counts.
+
+| Field | Contents |
+| --- | --- |
+| `generated_at` | When the report was computed |
+| `capture_enabled` | Whether capture is on |
+| `capture_count`, `session_count` | Captures with token counts, and the sessions they belong to |
+| `composition`, `startup_context`, `insights` | As in [Report fields](#report-fields). `insights` is empty with no captures |
+| `data_quality_warnings`, `read_warnings` | Problems with the evidence, and large or repeated document reads |
+| `since_last_audit` | `audited_at` (null before the first audit), and the `sessions` and `tokens` captured after it. A session running across the audit adds only its later tokens |
+| `changes[]` | Per change marker not superseded: `marker_id`, `title`, `action_kind`, `scope`, `repository_id`, `effective_at`, `nearby_span` (`from`, `to`; null for an unknown scope), `overlaps` and `verdicts` |
+| `changes[].overlaps[]` | `kind` `setup` (`at`, `harness`, `packages` and `skills`, each with `added` and `removed`) or `marker` (`at`, `marker_id`, `title`), oldest first |
+| `changes[].verdicts[]` | One for the marker's `metric`, or one per watched `event_kind` when it has none: `metric` or `event_kind`, `state`, `label`, `detail`, and `count` and `minimum` while collecting |
+| `conditions[]` | Single-condition comparisons with a `relative_delta`, largest first: `dimension`, `value`, `event_kind`, the counts and rates with and without the condition |
+| `setups` | `ranked[]` (best first: `setup`, `sessions`, `tokens_per_tool_call`, `problem_rates`, `first_seen`, `last_seen`), `too_small` (`setups`, `sessions`), `unplaced`, and `changes[]` after the last audit (`at`, `harness`, `packages`, `skills`) |
 
 ### Report fields
 
-The report object behind the command and `/api/data` carries these fields for where tokens go:
+The report object behind the command carries these fields for where tokens go and what to change:
 
 | Field | Contents |
 | --- | --- |
 | `composition.all`, `composition.week` | `input`, `cache_creation`, `cache_read`, `output` and their sum `total`, for the whole report and for the seven days before the latest capture. Adds up what each capture in the report used, so usage a filter or time window leaves out is not counted |
-| `composition.concentration` | `sessions`, `largest_count`, `largest_tokens`, `largest_share`, `median_session_tokens`, `excess_over_median`: how much of all tokens the 20 largest sessions hold. Uses session totals, which under a filter or time window also include usage from before it, so do not divide these by `composition.all` |
+| `composition.concentration` | `sessions`, `largest_count`, `largest_tokens`, `largest_share`, `median_session_tokens`: how much of all tokens the 20 largest sessions hold. Uses session totals, which under a filter or time window also include usage from before it, so do not divide these by `composition.all` |
 | `startup_context` | `median`, `measured_sessions`, `unknown_sessions` |
 | `sessions[]` | Each session adds `token_parts`, `counters`, `startup_context`, `model_calls`, `tokens_per_tool_call` (null when it cannot be trusted), and `model`: the one model its captures name, or null when they name several |
+| `insights[]` | Every action, largest `tokens_at_stake` first: `kind`, `problem` (what is wrong), `name`, `lever`, `title`, `tokens_at_stake`, `share`, `evidence`, `change` (the fix in one line), `steps` (the fix as short steps), `metric` (the registered metric that judges it, or null), `watching_kinds`, `sessions` (up to five `{ harness, session_id, tokens }`, largest first), `status`, `note`, `attempt`, and, for a `not_measured` action, `unmeasured_reason` |
+| `insights[].status` | `todo`, `trying`, `done`, `checked` or `not_measured`; see the rules below |
+| `insights[].attempt` | The latest change marker with this action's `action_kind`: `marker_id`, `title`, `effective_at`, and its verdict `status`. Null when the action was never marked as tried |
+| `action_evidence` | Counts that decide whether each rule has data: `tool_calls`, `sized_results`, `full_suite_runs`, `failing_full_suite_reruns`, `unchanged_failing_full_suite_runs` |
+| `waste.all.categories` | Flagged tokens per category: `loops`, `reads`, `spikes`, `testing`, `failing_reruns`. A turn counts once, under its largest category. `waste.all.sessions` lists, per category, the sessions those tokens came from |
+| `conditions.changes[]` | One entry per change marker: `marker`, `comparisons` (one per watched problem kind) and `metric_comparison` (when the marker names a metric). Each comparison carries `status`: `{ state, label, detail }`, where `state` is `collecting`, `worked`, `no_change`, `worse` or `cant_judge` |
 
 ### Rules behind the figures
 
 | Finding | Rule |
 | --- | --- |
-| Delta | A capture's token total minus the previous total on the same counter. The report, marker comparisons and cohort comparisons all recompute deltas from the stored totals. The delta stored on a capture is used only to find the total a counter started from, because the spool may have trimmed its earlier captures: from the counter's earliest capture when captures carry a `counter`, otherwise from the first capture of the session. |
+| Delta | A capture's token total minus the previous total on the same counter. The report and marker comparisons both recompute deltas from the stored totals. The delta stored on a capture is used only to find the total a counter started from, because the spool may have trimmed its earlier captures: from the counter's earliest capture when captures carry a `counter`, otherwise from the first capture of the session. |
 | Session total | The sum of each counter's highest total |
 | Model response | Counted once, however many transcript entries repeat its usage. Entries of one response share a message id; a later entry replaces the usage an earlier one added |
 | Tokens per tool call | Session total divided by tool calls, both summed across counters. Null for a session with several counters where any capture has no `counter`: its stored tool-call counts were rebuilt at every switch between counters |
 | Startup context | The first non-zero `context_tokens` on the session's first counter, when captured within the counter's first 3 model calls. Otherwise, or when a filter leaves that counter out, unknown |
 | Loop | The same tool with the same `command_hash`, or `Read` with the same `file_path_hash`, 8 or more times in a row. Any other call ends the run |
 | Spike cause | Named from the measured size of the tool result. When no size was recorded: `big-prompt` if the prompt itself was 8,000 characters or more, otherwise `unknown` |
-
-## Portal
-
-The `/tokens` page uses the same analysis data as `roborepo telemetry report`, adding interactive
-condition comparisons, event history, and change records. It refreshes every 5 seconds. See the
-[Telemetry Walkthrough](../guides/telemetry.md) for how to read it.
+| Action status | First match wins: `trying` when the latest marker with the action's `action_kind` is still collecting sessions (two at the same boundary: the one recorded later); `not_measured` when the rule lacks data; `todo` when `share` is at least 1%; `done` when below 1% and the latest marker's verdict is "worked"; otherwise `checked`. Any other verdict, "can't judge" included, ends the attempt and leaves a `note` |
+| Change verdict | Sessions count only when they measured the metric (a startup context, a trusted tool-call count). Collecting until 10 sessions follow the change; "can't judge" for a metric with no better direction unless the change named the direction it expected, or with fewer than 10 before it, an empty or unknown scope, a metric with no value on one side, or fewer than 3 sessions with the watched problem before it. Then "worked" or "got worse" when the value moved by 20% or more, otherwise "no clear change" |
+| Zero after the change | A problem rate that falls to zero after a change is a result once at least 3 sessions had the problem before it; with fewer, the change cannot be judged |
 
 ## Privacy
 
@@ -307,4 +368,4 @@ the way to remove every telemetry store at once, and `purge --backup` keeps a re
 
 ## Related
 
-- [Telemetry Walkthrough](../guides/telemetry.md) — what the portal pages show.
+- [Telemetry audit guide](../guides/telemetry.md): running `/telemetry-audit` and reading its verdicts.

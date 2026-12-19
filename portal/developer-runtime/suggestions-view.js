@@ -19,7 +19,7 @@ import { mergeSavedLinks } from "./routes-model.js";
 export { fillApiRouteDialog } from "./api-route-dialog.js";
 
 // Source and saved-state are two different facts, and this column reports only the first: where the
-// path came from. Saving a discovered route does not change where it came from, so a /tokens found
+// path came from. Saving a discovered route does not change where it came from, so a /pricing found
 // in the sitemap stays "Sitemap" after you click it and gets a checkmark instead — previously it
 // came back relabeled "User Added", which erased its real origin and made a discovered route
 // indistinguishable from one typed by hand.

@@ -75,7 +75,7 @@ temporary folder while it runs.
 
 ### Manage repositories
 
-**Manage repositories** opens one dialog from Settings, Home's heading, the repo selector's **Manage Repos** row on Plans, Tokens, and Agents, and the empty states. Top to bottom it shows:
+**Manage repositories** opens one dialog from Settings, Home's heading, the repo selector's **Manage Repos** row on Plans and Agents, and the empty states. Top to bottom it shows:
 
 1. **Auto-discovery** — the Enable button with a sentence explaining that it permits observation of
    active apps and automatic repository enrollment, or, when on, a status line such as
@@ -150,7 +150,7 @@ competes with a source that would find the repository again.
 
 ### Home card menu
 
-A repo card's ⋮ menu lists **All Plans**, **Agent Config**, and **Token Activity** (each opens that page already
+A repo card's ⋮ menu lists **All Plans** and **Agent Config** (each opens that page already
 filtered to the repo, as `?repo=<key>`), then **Pin**/**Unpin**, **Branch protection** for a repo
 with a Git remote, **Agent GitHub account** for a repo on github.com, and **Ignore Repo** (**Forget This Repo** for a repo with no known checkout).
 
@@ -313,9 +313,6 @@ Each card combines a compact view of several domains:
     **all plans** link, and says so when Plans coverage is partial. A repository with no active
     plans, or one Plans has not scanned, lists its worktrees as plain checkout rows with no plan
     rows or counts. Completed plans never appear.
-- **Tokens** — recent repository-associated session warnings appear while token tracking is on and a
-  cached Tokens analysis is available. With tracking off, Home shows no warnings, even if earlier
-  captures are still on disk, which matches the Tokens page.
 - **Agents** — repository-scoped agent configuration is currently unavailable and is labeled that
   way.
 
@@ -566,9 +563,8 @@ bookmarkable and browser Back/Forward navigation works normally. The detail page
 - all known checkouts, Git state, and promoted application links;
 - repository-level Git warnings;
 - backlog, ready, active, and review plan counts, and plans changed in the last seven days;
-- recent Tokens warnings and their severity;
 - the current Agents availability state;
-- links to the full Runtime, Plans, Tokens, and Agents pages.
+- links to the full Runtime, Plans, and Agents pages.
 
 Those domain links are currently unscoped. Repository-scoped domain navigation can be added without
 changing the detail URL or its stable `urlKey`.
@@ -577,7 +573,7 @@ An unknown or hidden key renders an explicit unavailable page and the overview A
 
 ## Status and freshness
 
-Runtime, Plans, and Tokens refresh independently. Each domain therefore carries its own status:
+Runtime and Plans refresh independently. Each domain therefore carries its own status:
 
 | Status | Meaning |
 | --- | --- |
@@ -587,8 +583,8 @@ Runtime, Plans, and Tokens refresh independently. Each domain therefore carries 
 | `unavailable` | No usable data is currently cached for that domain. |
 
 One unavailable domain does not remove the repository or block the other sections. Home and detail
-poll cached summaries every ten seconds; those polls do not start Runtime discovery, a Plans scan,
-or Tokens analysis.
+poll cached summaries every ten seconds; those polls do not start Runtime discovery or a
+Plans scan.
 
 ## Privacy boundary
 

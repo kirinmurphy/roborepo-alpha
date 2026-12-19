@@ -19,19 +19,16 @@ export function regression(operations) {
     return result;
   };
   const before = aggregate(beforeRows), after = aggregate(afterRows);
-  const latest = rows.at(-1).ts, cutoff = new Date(Date.parse(latest) - 7 * 86_400_000).toISOString();
-  const weekRows = rows.filter((row) => row.ts >= cutoff), week = aggregate(weekRows);
   const total = (items) => items.reduce((sum, row) => sum + (row.last_result.chars || 0), 0);
-  const beforeTotal = total(beforeRows), afterTotal = total(afterRows), weekTotal = total(weekRows);
+  const beforeTotal = total(beforeRows), afterTotal = total(afterRows);
   const groups = [...new Set([...before.keys(), ...after.keys()])].map((group) => {
-    const b = before.get(group), a = after.get(group), w = week.get(group);
+    const b = before.get(group), a = after.get(group);
     const beforeAverage = b ? Math.round((b.chars / b.calls) / 4) : 0;
     const afterAverage = a ? Math.round((a.chars / a.calls) / 4) : 0;
     return { group, before_avg_tokens: beforeAverage, after_avg_tokens: afterAverage,
       delta_tokens: afterAverage - beforeAverage, before_calls: b?.calls ?? 0, after_calls: a?.calls ?? 0,
       before_share: beforeTotal > 0 ? (b?.chars ?? 0) / beforeTotal : 0,
-      after_share: afterTotal > 0 ? (a?.chars ?? 0) / afterTotal : 0,
-      week_share: weekTotal > 0 ? (w?.chars ?? 0) / weekTotal : 0 };
+      after_share: afterTotal > 0 ? (a?.chars ?? 0) / afterTotal : 0 };
   }).sort((a, b) => a.group.localeCompare(b.group));
   return { split_ts: rows[middle].ts, groups };
 }

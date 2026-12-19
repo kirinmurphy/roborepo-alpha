@@ -205,7 +205,8 @@ and document authoring differ from recording findings, test results, decisions, 
 - `roborepo update` reapplies copied/rendered config after pulling repo changes.
 - `roborepo doctor --installed` checks live `~/.claude`, `~/.codex`, and `~/.roborepo` state.
 - `roborepo config root inspect` reports drift between portable baselines and active root config.
-- `roborepo web` opens the local portal for config and telemetry.
+- `roborepo web` opens the local portal: repos, agent config, plans, Runtime, and settings.
+- `roborepo telemetry report` prints captured token usage; `/telemetry-audit` explains it.
 - `roborepo package enable <package-id>` / `package disable <package-id>` wires package-owned MCP, hooks, rules,
   permissions, and command behavior. `roborepo package status <package-id>` shows desired vs. live state.
 - `roborepo library` browses and manages packages.

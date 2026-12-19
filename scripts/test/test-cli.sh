@@ -939,29 +939,6 @@ if [[ -n "${cfg_port:-}" ]]; then
   assert "config: POST package telemetry disable flips snapshot" \
     bash -c "curl -s -X POST 'http://127.0.0.1:${cfg_port}/api/config/packages' -H 'Content-Type: application/json' -H 'X-Cli-Portal-Token: ${cfg_token}' -d '{\"id\":\"telemetry\",\"enabled\":false}' | node -e \"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);process.exit(j.ok&&j.config?.telemetry?.enabled===false?0:1)})\""
 
-  # Portal marker/experiment/analysis endpoints. Real HTTP calls against the running loopback
-  # server, verified via API status/JSON-shape checks rather than a real browser.
-  assert "telemetry: GET /api/telemetry/markers returns an array (empty spool ok)" \
-    bash -c "curl -s 'http://127.0.0.1:${cfg_port}/api/telemetry/markers' | node -e \"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);process.exit(Array.isArray(j.markers)?0:1)})\""
-  assert "telemetry: POST /api/telemetry/markers without token returns 403" \
-    bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST 'http://127.0.0.1:${cfg_port}/api/telemetry/markers' -H 'Content-Type: application/json' -d '{\"type\":\"note\",\"title\":\"x\"}')\" = 403 ]"
-  assert "telemetry: POST /api/telemetry/markers creates a marker" \
-    bash -c "curl -s -X POST 'http://127.0.0.1:${cfg_port}/api/telemetry/markers' -H 'Content-Type: application/json' -H 'X-Cli-Portal-Token: ${cfg_token}' -d '{\"type\":\"change\",\"title\":\"portal marker test\",\"metric\":\"tokens.total\",\"expected_direction\":\"decrease\"}' | node -e \"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);process.exit(j.ok&&/^mark_[a-f0-9]{16}\$/.test(j.marker.marker_id)?0:1)})\""
-  assert "telemetry: POST /api/telemetry/markers rejects invalid type (400)" \
-    bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST 'http://127.0.0.1:${cfg_port}/api/telemetry/markers' -H 'Content-Type: application/json' -H 'X-Cli-Portal-Token: ${cfg_token}' -d '{\"type\":\"bogus\",\"title\":\"x\"}')\" = 400 ]"
-  assert "telemetry: GET /api/data reflects the created marker in the markers array" \
-    bash -c "curl -s 'http://127.0.0.1:${cfg_port}/api/data' | node -e \"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);process.exit(j.markers.some(m=>m.title==='portal marker test')?0:1)})\""
-  assert "telemetry: POST /api/telemetry/experiments starts an experiment" \
-    bash -c "curl -s -X POST 'http://127.0.0.1:${cfg_port}/api/telemetry/experiments' -H 'Content-Type: application/json' -H 'X-Cli-Portal-Token: ${cfg_token}' -d '{\"title\":\"portal exp test\",\"metric\":\"tokens.total\",\"expected_direction\":\"decrease\"}' > '${cfg_home}/exp-start.json' && node -e \"const j=require('${cfg_home}/exp-start.json');process.exit(j.ok&&/^exp_[a-f0-9]{16}\$/.test(j.experiment.experiment_id)?0:1)\""
-  assert "telemetry: GET /api/telemetry/experiments reports readiness fields" \
-    bash -c "curl -s 'http://127.0.0.1:${cfg_port}/api/telemetry/experiments' | node -e \"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);const e=j.experiments.find(x=>x.title==='portal exp test');process.exit(e&&typeof e.ready==='boolean'&&Array.isArray(e.data_quality_warnings)?0:1)})\""
-  assert "telemetry: POST /api/telemetry/experiments/:id/end ends the experiment" \
-    bash -c "id=\$(node -e \"console.log(require('${cfg_home}/exp-start.json').experiment.experiment_id)\") && curl -s -X POST \"http://127.0.0.1:${cfg_port}/api/telemetry/experiments/\${id}/end\" -H 'X-Cli-Portal-Token: ${cfg_token}' | node -e \"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);process.exit(j.ok&&j.experiment.end_marker_id?0:1)})\""
-  assert "telemetry: POST /api/telemetry/analysis rejects unknown metric (400)" \
-    bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST 'http://127.0.0.1:${cfg_port}/api/telemetry/analysis' -H 'Content-Type: application/json' -H 'X-Cli-Portal-Token: ${cfg_token}' -d '{\"metric\":\"bogus.metric\"}')\" = 400 ]"
-  assert "telemetry: POST /api/telemetry/analysis with no marker compares two cohorts" \
-    bash -c "curl -s -X POST 'http://127.0.0.1:${cfg_port}/api/telemetry/analysis' -H 'Content-Type: application/json' -H 'X-Cli-Portal-Token: ${cfg_token}' -d '{\"metric\":\"tokens.total\",\"cohort_a\":{},\"cohort_b\":{}}' | node -e \"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);process.exit(j.ok&&j.finding.cohort_a&&j.finding.cohort_b?0:1)})\""
-
   kill "${cfg_srv}" 2>/dev/null || true
   cfg_srv=""
 fi
@@ -1957,20 +1934,11 @@ assert "telemetry: marker-relative comparisons and confidence gates" \
 assert "telemetry: package telemetry policy validation and evaluation" \
   node "${repo_root}/scripts/test/telemetry-policy-check.mjs"
 
-# Tokens page setup cascade (no harness -> telemetry off -> no data -> full), pure function.
-assert "tokens: page setup-state cascade" \
-  node "${repo_root}/scripts/test/tokens-page-state-check.mjs"
-
 assert "portal: shared setup-state is path-free and derived" \
   node "${repo_root}/scripts/test/portal-setup-check.mjs"
 
 assert "portal: harness refresh and enable routes" \
   node "${repo_root}/scripts/test/harness-portal-api-check.mjs"
-
-# /api/session
-# rejects a missing/unrecognized harness id instead of silently defaulting to Claude.
-assert "telemetry: /api/session rejects missing/unknown harness ids" \
-  node "${repo_root}/scripts/test/telemetry-session-harness-check.mjs"
 
 # A genuinely third registered
 # provider (not just claude/codex) proves the shared telemetry analysis and capability-based
@@ -2022,8 +1990,8 @@ if [[ -n "${pwsh_bin}" ]]; then
     "${pwsh_bin}" -File "${repo_root}/scripts/test/windows-installer-check.ps1"
 fi
 
-# Telemetry "view docs" popup: heading-slug ids, table, and mermaid-fallback extensions to the
-# shared markdown renderer (also used by Config's skill-source popup).
+# Shared markdown renderer behind the Agents page's source popup and the Plans drawer: heading-slug
+# ids, tables, and the mermaid fallback.
 assert "markdown-render: heading ids, tables, mermaid fallback" \
   node "${repo_root}/scripts/test/markdown-render-check.mjs"
 

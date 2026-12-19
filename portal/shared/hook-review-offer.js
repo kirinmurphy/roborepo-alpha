@@ -6,7 +6,7 @@
 // The card appears at most once per review set: the server's `reviewRevision` names exactly which
 // RoboRepo hooks are pending, so rereads, other pages, and reloads do not offer the same set again.
 // A changed definition or a shifted trust key is a new set and is offered once more. **Later** only
-// closes the card; the persistent notice on Home, Settings, and Tokens stays until review is done.
+// closes the card; the persistent notice on Home and Settings stays until review is done.
 
 import {
   hasHookReadinessMount, hookReadinessNotices, hookReviewResolvedNotice, onHookReviewReturn, pendingReviewKeys, readHookStatus, refreshHookReadinessMounts, reviewConfirmed,

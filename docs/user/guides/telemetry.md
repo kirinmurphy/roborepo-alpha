@@ -1,154 +1,104 @@
-# Tokens page user guide
+# Telemetry audit guide
 
-The **Tokens** page (`/tokens`) shows where agent sessions spend tokens on avoidable work, which
-conditions problems tend to follow, and whether a change you made is followed by fewer problems.
-The page shows what happened; this guide explains how far each number can be trusted. Each section
-below matches a section of the page, and the page's info icons open the matching section.
+`/telemetry-audit` reads the token usage RoboRepo captured on your machine and tells you three things:
+where avoidable tokens go and why, whether the changes you made since the last audit helped, and how
+your setups compare. Then it helps you fix the problem you pick.
 
 ## Before you start
 
-Telemetry is opt-in and stays on your machine. Start the portal and choose **Tokens**:
+Telemetry is opt-in and stays on your machine. Turn on **Token Activity Tracking** in the portal's
+Settings, or run:
 
 ```sh
-roborepo web
+roborepo telemetry enable
 ```
 
-If the page asks you to turn on telemetry, enable it and run a session in an installed agent
-harness. Until the first capture arrives, the page may show a **simulated tracking report** built
-from sample data. Recording changes requires live telemetry.
+That installs the audit too. Start a new agent session and work as usual: the audit needs some captured
+sessions before it has anything to say, and about 10 on a setup before it ranks that setup.
 
-A typical visit: start at **Action items**, open the evidence behind one, and record a change under
-**Your changes** if you act on it. Later sessions show whether problems became less frequent.
+## Run it
 
-## Identifiable waste
+Type `/telemetry-audit` in an agent session.
 
-Each card shows the share of tokens spent on patterns the page recognizes as avoidable. When several
-sources flag the same turn, the turn counts once, under the largest source, so the sources add up to
-the total. Avoidable tokens outside these patterns are not counted, so treat the figure as a floor.
+```mermaid
+flowchart LR
+  audit["/telemetry-audit"] --> report["Report: problems, verdicts, setups"]
+  report --> pick["You pick one problem"]
+  pick --> fix["The agent proposes a fix; you approve it"]
+  fix --> mark["The change is marked as tried"]
+  mark --> work["About 10 more sessions"]
+  work --> audit
+```
 
-| Source | Flags |
+| Part of the report | What it tells you |
 | --- | --- |
-| **Over-testing** | Full-suite reruns with no edit since the last run |
-| **Runaway loops** | The same command, or the same file read, repeated 8 or more times in a row |
-| **Redundant reads** | Large or repeated document reads |
-| **Spike excess** | Tokens above the spike threshold in a single turn |
+| **Since the last audit** | Sessions and tokens since then, packages and skills added or removed, and a verdict for each change you marked |
+| **Top problems** | Up to three, largest first: what is wrong, why it costs tokens, how big it is, the evidence, and the fix |
+| **Trying** | Changes still collecting sessions |
+| **Not measured** | Checks without enough data yet, and what they lack |
+| **Where the tokens go** | Your total, its largest parts, and what a typical session starts with |
+| **Setups** | Your best and worst setup by tokens per tool call, and what differs between them |
 
-A card's color warns as waste takes a larger share of that period's tokens:
+The audit reads and reports without asking. It asks before any fix, plan, or marker for a change. The one
+thing it writes on its own is a note that the audit ran, which the next audit counts from.
 
-| Color | This week | All time |
-| --- | --- | --- |
-| Red | 16% or more | 10% or more |
-| Orange | 10.7% or more | 6.7% or more |
-| Yellow | 5.3% or more | 3.3% or more |
+A problem's size is what you could save at most, not a promise. Two problems can count the same tokens, so
+do not add them up.
 
-Select a source to jump to its evidence under **Investigate**. A spike listed there as **unknown** had
-no recorded tool result size, so its cause cannot be named.
+## Mark a change as tried
 
-Loop and spike figures seen before these rules changed were computed differently: a loop was any one
-tool used 8 times in a row, and a session with subagents could show false spikes. Expect both counts
-to drop; that is the correction, not lost data.
+A change is only judged if it is recorded. The audit does this in three ways:
 
-## Session details
+- **A fix you approved:** it offers to record it once the fix is in effect. A fix that still has to merge,
+  or to reach your setup through `roborepo update`, gets a command to run afterwards.
+- **A fix that needs a plan:** the command goes in the plan, to run after the merge.
+- **A change you made yourself:** RoboRepo sees packages and skills come and go, but not an edit to an
+  instruction file, a harness setting or a habit. The audit asks, and records what you tell it.
 
-| Item | What it tells you |
-| --- | --- |
-| **Next step** | The suggested action from this session's findings. |
-| **Configuration** | Packages marked **configured** and skills marked **available** were present in configuration. That does not prove the session used them. |
-| **Observation unit** | A session with a problem counts once in each problem rate, however many times the problem occurred. |
-| **Coverage** | Which context was captured. A dimension marked **unknown** leaves this session out of comparisons for that dimension. |
-| **Heaviest turns** | Shown only while the session transcript is still available. Captured findings show either way. |
-
-## Are you over-testing?
-
-| Signal | What it means |
-| --- | --- |
-| Badge **yes** | Test runs took 10% or more of captured tokens. |
-| Full-suite reruns with the same failure | The suite ran again with nothing fixed. |
-| Targeted runs per full-suite run | Below 1 means mostly full suites. |
-
-Running a single file or a filtered set between edits, and the full suite at the end, usually costs
-less. This evidence covers the whole report rather than individual sessions, so it does not appear
-in condition cards or change comparisons.
-
-## Do problems follow a condition?
-
-A condition is a model, repository, harness, configured package, or available skill. Each card
-compares the share of sessions with a problem when the condition is present against the share when
-it is absent:
-
-| Sessions | Affected | Rate |
-| --- | --- | --- |
-| With the condition | 3 of 12 | 25% |
-| Without the condition | 9 of 12 | 75% |
-
-That card reads **67% fewer** with the condition: `(25% − 75%) / 75%`. Sessions whose context is
-unknown belong to neither side.
-
-| What you see | What it means |
-| --- | --- |
-| **Cheaper** or **More expensive** | Fewer or more problem sessions with the condition than without. Shown only when both sides have at least 10 sessions and 3 affected sessions, and the rates differ by 20% or more of the rate without the condition. |
-| **More evidence needed** | Too small to tell. It does not mean "no difference." |
-| **No clear difference** | The rates are within 20% of each other. The 20% line is a display threshold, not a significance test. |
-| **A comparison group is missing** | One side has no sessions with known context. Collect sessions with and without the condition. |
-| **Full outcomes** | The raw rates and counts behind every card. |
-
-Keep in mind when reading cards:
-
-- **Cards overlap.** One session counts toward its model, its repository, and every package it had,
-  so do not add cards together.
-- **It is an association.** Tasks differ between the two sides, so a card cannot show that the
-  condition caused the difference.
-- **Missing history stays missing.** If a condition is unknown for past sessions, more sessions
-  will not fill it in; only new captures can.
-
-## What happened, in order
-
-The ledger lists observed problems and changes, newest first.
-
-| Icon | Row | Dated at | Select it to |
-| --- | --- | --- | --- |
-| ↗ ↻ ! | A spike, loop, or read warning | When the problem was observed | Open the session |
-| ✎ | A change you marked | The change's effective time | Jump to its comparison under **Your changes** |
-| ⇣ | A package configuration change | When a session first saw it, not when the file was edited | Open the first session that saw it |
-
-Skills-only changes and edits to a resource's content without a configuration change are not
-detected. Events at the same moment are shown in a fixed order, but that order does not establish
-which came first; an event tied with a change's time is left out of that change's comparison.
-
-## Your changes
-
-Select **+ Mark a change** when you change your setup, or record a change you made earlier. Its
-effective time splits sessions into before and after. Sessions that span that time are left out.
-Over-testing can be watched but never compared, because its evidence covers the whole report.
-**Edit change** corrects a record and keeps its history.
-
-Each watched problem moves through these states:
-
-| State | Meaning |
-| --- | --- |
-| **Recorded** | Saved; no sessions in its scope yet. |
-| **Collecting** | Needs more sessions before or after the change. |
-| **Comparison available** | Both sides have enough sessions to compare. |
-| **Can't compare fairly** | The scope or timing evidence is not enough for a fair split. |
-
-Once a comparison is available, the card reads:
-
-| Result | Meaning |
-| --- | --- |
-| **Early signal** | The rates moved, but the evidence is still too small for a percentage. |
-| **No clear change** | The after rate is within 20% of the before rate. |
-| **Fewer** or **More** … after | The rate moved by 20% or more. This is an association: a reason to look closer, not proof that the change caused it. |
-
-## Terminal view
-
-The condition evidence is also available as structured output:
+You can also record one directly:
 
 ```sh
-roborepo telemetry report --conditions
+roborepo telemetry mark --type change --action-kind long_sessions --scope all \
+  --title "Compact before each step gets expensive"
 ```
 
-See the [Telemetry Service Reference](../reference/telemetry.md) for capture, retention, schemas,
-and CLI details.
+Record it when the change takes effect. The verdict compares the sessions before that moment with the ones
+after it. See [Markers](../reference/telemetry.md#markers) for every option.
+
+## Read a verdict
+
+| Verdict | Meaning | What to do |
+| --- | --- | --- |
+| **Collecting** | Fewer than 10 sessions have followed the change | Keep working |
+| **Worked** | The figure improved by 20% or more | Keep the change |
+| **No clear change** | It moved by less than 20% | Revert it, or try something else |
+| **Got worse** | It worsened by 20% or more | Revert it |
+| **Can't judge** | Too little happened before the change, or the figure was not captured | Nothing; the verdict names the reason |
+
+Two things limit what a verdict can say:
+
+- **It is an association.** The sessions before and after are different work in different weeks. A verdict is
+  a reason to look closer, not proof.
+- **Changes made close together are measured together.** When another change falls among the 10 sessions on
+  either side, the audit names it beside the verdict, as in "worked, mixed with +package jdocmunch". Space
+  your changes out to tell them apart.
+
+## Read the setups
+
+A setup is the packages and skills you had on, the harness, and the model. Setups are ranked by tokens per
+tool call, over those with at least 10 sessions. The report also says how many were too small to rank and how
+many sessions could not be placed.
+
+A setup used for harder work looks more expensive. Read a difference between two setups as a question to ask,
+not an answer.
+
+## Without an agent
+
+`roborepo telemetry report` prints the same actions and the usage figures in the terminal. Setups,
+what happened since the last audit, and the verdict on each change are only in
+`roborepo telemetry report --format json`, the document the audit reads. See the
+[Telemetry Service Reference](../reference/telemetry.md) for its fields, and for capture, retention and
+privacy.
 
 ## Independent check
 
@@ -172,7 +122,7 @@ per-call regression, and harness-local loop detection. Add `--json` for a machin
 
 Exit code 2 means the check was inconclusive: it neither passed nor found a disagreement.
 
-The check does not prove that capture is complete, verify every number on the page, or show that a
+The check does not prove that capture is complete, verify every number in the report, or show that a
 condition caused an outcome. Its output contains only aggregate counts, coverage categories, and the
 names of fields that differ: never raw events, prompts, file paths, or command output. The same
 comparison runs in CI against fixed sample data, so a disagreement on your machine points at

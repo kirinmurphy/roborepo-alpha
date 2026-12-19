@@ -1,6 +1,7 @@
-import { sessionContext } from "./sessions.mjs";
 import { resultCaptures, toolGroup, approxTokens } from "./results.mjs";
 import { SPIKE_SIGMA, MIN_SPIKE_THRESHOLD, HEAVY_RESULT_CHARS } from "./policy.mjs";
+// Causes whose spike is explained by a measured oversized tool result.
+export const OVERSIZED_RESULT_CAUSES = new Set(["mcp-bundle", "unbounded-bash-output", "large-file-read", "large-tool-output"]);
 // Thresholds and result attribution explain spikes; unsupported attribution stays conservative.
 export function spikeCause(event) {
   const result = event.last_result ?? null;
@@ -22,7 +23,7 @@ export function spikeCause(event) {
   if ((event.prompt?.chars ?? 0) >= BIG_PROMPT_CHARS) return BIG_PROMPT_CAUSE;
   // Delta is large but no oversized result or prompt: context is accumulating across many turns.
   // Check the transcript to see which earlier turns are still inflating the window.
-  return { cause: "context-accumulation", hint: "context growing through many turns — use /compact or start a fresh session" };
+  return { cause: "context-accumulation", hint: "context growing through many turns — compact the conversation or start a fresh session" };
 }
 
 const BIG_PROMPT_CHARS = 8_000;
@@ -43,7 +44,7 @@ export function rollupCauses(spikeCaptures) {
     byCause.set(cause, current);
   }
   return [...byCause.values()]
-    .map((row) => ({ ...row, avg_delta: Math.round(row.total_delta / row.spikes) }))
+    .map(({ worst_delta, ...row }) => ({ ...row, avg_delta: Math.round(row.total_delta / row.spikes) }))
     .sort((a, b) => b.total_delta - a.total_delta);
 }
 
@@ -64,7 +65,7 @@ export function compareSpikeVsNormal(captures, threshold) {
   };
 }
 
-export function spikeRow(event, sessionsById) {
+export function spikeRow(event) {
   const { cause, hint } = spikeCause(event);
   return {
     ts: event.ts,
@@ -83,7 +84,6 @@ export function spikeRow(event, sessionsById) {
     harness: event.harness ?? null,
     cause,
     hint,
-    context: sessionContext(event, sessionsById),
   };
 }
 
@@ -107,7 +107,6 @@ export function spikeAnatomy(captures, spikeCaptures, groupOf) {
     groups.push({
       group,
       spike_share: Number(sFrac.toFixed(3)),
-      normal_share: Number(nFrac.toFixed(3)),
       lift: nFrac > 0 ? Number((sFrac / nFrac).toFixed(2)) : null, // null = appears in spikes but never normally
       avg_tokens: approxTokens(avgChars),
     });

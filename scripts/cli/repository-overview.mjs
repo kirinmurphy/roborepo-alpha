@@ -5,13 +5,12 @@ import {
   composeRepositoryDetail,
   plansDomainState,
   runtimeDomainState,
-  telemetryDomainState,
   unavailableState,
 } from "./repository-overview-projections.mjs";
 
 // `loadAutoDiscoveryEnabled` lets Home choose between its empty states and the compact Enable
 // prompt; an unreadable answer is treated as off, since off is what Runtime then does too.
-export function createRepositoryOverviewService({ loadRegistry, loadRuntime, loadPlans, loadTelemetry, loadAutoDiscoveryEnabled = () => false, loadPlanCloseEnabled = () => true, now = () => new Date(), loadMockHomeOverview = null, mockHomeEnabled = false, pullRequestStatuses = null }) {
+export function createRepositoryOverviewService({ loadRegistry, loadRuntime, loadPlans, loadAutoDiscoveryEnabled = () => false, loadPlanCloseEnabled = () => true, now = () => new Date(), loadMockHomeOverview = null, mockHomeEnabled = false, pullRequestStatuses = null }) {
   function loadHome() {
     const registry = loadRegistry();
     if (mockHomeEnabled && Object.keys(registry.repositories || {}).length === 0 && loadMockHomeOverview) {
@@ -24,7 +23,6 @@ export function createRepositoryOverviewService({ loadRegistry, loadRuntime, loa
       registry,
       runtimeState,
       plansState: safely(loadPlans, plansDomainState, "Plans data is unavailable"),
-      telemetryState: safely(loadTelemetry, telemetryDomainState, "Tokens data is unavailable"),
       planCloseEnabled: planCloseEnabled(),
       now: now(),
     });
@@ -41,7 +39,6 @@ export function createRepositoryOverviewService({ loadRegistry, loadRuntime, loa
       registry,
       runtimeState: safely(loadRuntime, runtimeDomainState, "Runtime data is unavailable"),
       plansState: safely(loadPlans, plansDomainState, "Plans data is unavailable"),
-      telemetryState: safely(loadTelemetry, telemetryDomainState, "Tokens data is unavailable"),
       planCloseEnabled: planCloseEnabled(),
       now: now(),
     });

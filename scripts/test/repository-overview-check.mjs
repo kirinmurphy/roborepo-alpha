@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import {
   defaultRegistry,
   hideRepository,
@@ -13,8 +12,6 @@ import {
 } from "../../modules/repositories/index.mjs";
 import { createRepositoryOverviewService } from "../cli/repository-overview.mjs";
 import { mockHomeOverview, mockPlansSnapshot, mockRuntimeSnapshot } from "../cli/mock-home.mjs";
-import { fixtureTelemetryRepositories, homeTelemetryProjection } from "../cli/telemetry-repository-overview.mjs";
-import { validateCaptureV3 } from "../cli/telemetry-schemas/capture-schema-v3.mjs";
 
 const NOW = new Date("2026-09-30T12:00:00.000Z");
 const ACTIVE = "git:github.com/example/active";
@@ -79,19 +76,10 @@ const plans = {
   ],
 };
 
-const telemetry = {
-  status: "available",
-  updatedAt: "2026-09-30T11:58:00.000Z",
-  repositories: {
-    [ACTIVE]: { sessionCount: 3, warningCount: 2, highestSeverity: "high", recent: [{ kind: "spike", severity: "high", sessionId: "s1", at: "2026-09-30T11:00:00.000Z" }] },
-  },
-};
-
 const service = createRepositoryOverviewService({
   loadRegistry: () => structuredClone(registry),
   loadRuntime: () => structuredClone(runtime),
   loadPlans: () => structuredClone(plans),
-  loadTelemetry: () => structuredClone(telemetry),
   now: () => NOW,
 });
 
@@ -128,7 +116,6 @@ assert.deepEqual(home.repositories.map((repository) => repository.repositoryId),
     loadRegistry: () => structuredClone(progressRegistry),
     loadRuntime: () => structuredClone(progressRuntime),
     loadPlans: () => structuredClone(progressPlans),
-    loadTelemetry: () => structuredClone(telemetry),
     now: () => NOW,
   }).loadHome();
   const order = progressHome.repositories.map((repository) => repository.repositoryId);
@@ -150,8 +137,7 @@ assert.equal(active.domains.git.data.warnings.length, 3);
 assert.deepEqual(active.domains.plans.data.counts, { backlog: 1, ready: 0, active: 1, review: 0 });
 assert.equal(active.domains.plans.data.recent[0].changedAt, "2026-09-29T12:00:00.000Z", "Git last-change time wins over mtime");
 assert.deepEqual(active.domains.plans.data.recent.map((plan) => plan.id), ["active-plan", "backlog-plan"], "recent plans stay inside the trailing seven-day window");
-assert.equal(active.domains.tokens.data.warningCount, 2);
-assert.equal(active.domains.tokens.data.warnings[0].kind, "spike");
+assert.equal("tokens" in active.domains, false, "Home repositories carry no tokens domain");
 assert.deepEqual(active.domains.plans.data.active[0].taskCounts, { total: 8, complete: 3 });
 assert.equal(active.domains.plans.data.active[0].planPath, "/store/plans/active/active-plan.md", "active plans carry the path of their file in the plans worktree");
 assert.equal("additionalActive" in active.domains.plans.data, false, "plans are no longer split into a leftover list");
@@ -165,7 +151,6 @@ const firstRunMock = createRepositoryOverviewService({
   loadRegistry: () => defaultRegistry(),
   loadRuntime: () => { throw new Error("mock Home must not load Runtime"); },
   loadPlans: () => { throw new Error("mock Home must not load Plans"); },
-  loadTelemetry: () => { throw new Error("mock Home must not load Tokens"); },
   loadMockHomeOverview: mockHomeOverview,
   mockHomeEnabled: true,
   now: () => NOW,
@@ -213,21 +198,16 @@ const aliasPlans = structuredClone(plans);
 aliasPlans.repositories[0].repositoryId = aliasId;
 aliasPlans.repositoryScans[0].repositoryId = aliasId;
 for (const plan of aliasPlans.plans) plan.repository.repositoryId = aliasId;
-const aliasTelemetry = structuredClone(telemetry);
-aliasTelemetry.repositories[aliasId] = aliasTelemetry.repositories[ACTIVE];
-delete aliasTelemetry.repositories[ACTIVE];
 const aliasedHome = createRepositoryOverviewService({
   loadRegistry: () => aliasRegistry,
   loadRuntime: () => aliasRuntime,
   loadPlans: () => aliasPlans,
-  loadTelemetry: () => aliasTelemetry,
   now: () => NOW,
 }).loadHome();
 const aliasedActive = aliasedHome.repositories.find((repository) => repository.repositoryId === ACTIVE);
 assert.equal(aliasedHome.repositories.some((repository) => repository.repositoryId === aliasId), false, "aliases do not create duplicate cards");
 assert.equal(aliasedActive.domains.runtime.data.checkouts.length, 1, "Runtime data joins through canonical aliases");
 assert.equal(aliasedActive.domains.plans.data.counts.active, 1, "Plans data joins through canonical aliases");
-assert.equal(aliasedActive.domains.tokens.data.sessionCount, 3, "Tokens data joins through canonical aliases");
 
 const staleRuntime = structuredClone(runtime);
 staleRuntime.refresh = { state: "failed", error: "Docker timed out" };
@@ -235,7 +215,6 @@ const staleHome = createRepositoryOverviewService({
   loadRegistry: () => structuredClone(registry),
   loadRuntime: () => staleRuntime,
   loadPlans: () => structuredClone(plans),
-  loadTelemetry: () => structuredClone(telemetry),
   now: () => NOW,
 }).loadHome();
 assert.equal(staleHome.repositories.find((repository) => repository.repositoryId === ACTIVE).domains.runtime.status, "stale");
@@ -246,14 +225,12 @@ const degraded = createRepositoryOverviewService({
   loadRegistry: () => structuredClone(registry),
   loadRuntime: () => { domainCalls += 1; throw new Error("runtime offline"); },
   loadPlans: () => { domainCalls += 1; throw new Error("plans offline"); },
-  loadTelemetry: () => { domainCalls += 1; throw new Error("tokens offline"); },
   now: () => NOW,
 }).loadHome();
-assert.equal(domainCalls, 3, "each bounded domain loader runs once");
+assert.equal(domainCalls, 2, "each bounded domain loader runs once");
 assert.equal(degraded.repositories.length, 5, "domain failures never remove repository anchors");
 assert.equal(degraded.repositories[0].domains.runtime.status, "unavailable");
 assert.equal(degraded.repositories[0].domains.plans.status, "unavailable");
-assert.equal(degraded.repositories[0].domains.tokens.status, "unavailable");
 
 // Home order for ordinary repositories: pinned, running real repositories, then idle repositories.
 // A running real repository also suppresses mock cards, so the old mixed fixture ordering is no
@@ -282,7 +259,6 @@ const grouped = createRepositoryOverviewService({
   loadRegistry: () => structuredClone(groupedRegistry),
   loadRuntime: () => structuredClone(groupedRuntime),
   loadPlans: () => ({ truncated: false, errors: [], repositories: [], plans: [] }),
-  loadTelemetry: () => ({ status: "available", repositories: {} }),
   now: () => NOW,
 }).loadHome();
 assert.deepEqual(
@@ -320,7 +296,6 @@ const mockService = (activeId, registry = mockRegistry) => createRepositoryOverv
   loadRegistry: () => structuredClone(registry),
   loadRuntime: () => mockRuntime(activeId),
   loadPlans: () => ({ truncated: false, errors: [], repositories: [], plans: [] }),
-  loadTelemetry: () => ({ status: "available", repositories: {} }),
   now: () => NOW,
 });
 const withActualActive = mockService(MOCK_REAL_ACTIVE).loadHome();
@@ -385,7 +360,6 @@ const loadAssociation = ({ runtime: runtimeData = associationRuntime, plans: pla
   loadRegistry: () => structuredClone(associationRegistry),
   loadRuntime: () => { if (!runtimeData) throw new Error("runtime offline"); return structuredClone(runtimeData); },
   loadPlans: () => { if (!plansData) throw new Error("plans offline"); return structuredClone(plansData); },
-  loadTelemetry: () => ({ status: "available", repositories: {} }),
   loadPlanCloseEnabled,
   now: () => NOW,
 }).loadHome().repositories.find((repository) => repository.repositoryId === ASSOC);
@@ -453,57 +427,6 @@ assert.equal(cleanupOffer({ ...absentHook, hook: "refused" }, () => false).offer
 assert.equal(cleanupOffer({ ...absentHook, dismissed: true }, () => false).offered, false, "a dismissed offer stays dismissed");
 assert.equal(loadAssociation().domains.runtime.data.worktreeCleanup, null, "a repository Runtime has no cleanup status for carries none");
 
-// Tokens follow the capture switch: with capture off, a real repository's Tokens domain is
-// unavailable even though an older spool still projects warnings for it. Mock repositories stay
-// outside the canonical registry once a real repository exists, so their reports are not attached.
-const SHARED_FIXTURE = "git:github.com/example/shared-stack-fixture";
-const MULTI_FIXTURE = "git:github.com/example/multi-member-fixture";
-const IDLE_FIXTURE = "git:github.com/example/idle-checkout-fixture";
-const TOKENS_REAL = "git:github.com/acme/tokens-real";
-const fixtureSpool = fs.readFileSync(new URL("../../local/dev-fixtures/token-warnings-spool.jsonl", import.meta.url), "utf8")
-  .split("\n").filter(Boolean).map((line) => JSON.parse(line));
-for (const row of fixtureSpool) {
-  assert.equal(row.schema, 3, "the fixture spool uses the schema real captures write");
-  validateCaptureV3(row);
-}
-// Captures that share an id collapse into one operation, which hides what each of them shows.
-assert.equal(new Set(fixtureSpool.map((row) => row.capture_id)).size, fixtureSpool.length, "every fixture capture has its own id, as real ones do");
-const fixtureRepositories = fixtureTelemetryRepositories(fixtureSpool);
-assert.deepEqual(
-  Object.fromEntries(Object.entries(fixtureRepositories).map(([id, summary]) => [id, summary.warningCount])),
-  { [SHARED_FIXTURE]: 2, [MULTI_FIXTURE]: 4, [IDLE_FIXTURE]: 2 },
-  "the fixture spool runs through the real analysis and lands on the three dev fixtures",
-);
-const relabeled = fixtureSpool.map((row) => ({ ...row, repo: { ...row.repo, repository_id: TOKENS_REAL } }));
-assert.deepEqual(fixtureTelemetryRepositories(relabeled), {}, "fixture rows naming a real repository are dropped");
-
-const tokensRegistry = defaultRegistry();
-for (const [id, name] of [[TOKENS_REAL, "Tokens Real"], [SHARED_FIXTURE, "shared-stack-fixture"]]) {
-  upsertRepository(tokensRegistry, { id, kind: "git", displayName: name, now: NOW.toISOString() });
-  recordDiscovery(tokensRegistry, id, { source: "developer-runtime", evidence: "git-remote", confidence: "high", now: NOW.toISOString() });
-}
-const spoolProjection = {
-  status: "available",
-  updatedAt: "2026-09-30T11:58:00.000Z",
-  repositories: { [TOKENS_REAL]: { sessionCount: 3, warningCount: 2, highestSeverity: "high", recent: [] } },
-};
-const loadTokens = (enabled) => {
-  const repositories = createRepositoryOverviewService({
-    loadRegistry: () => structuredClone(tokensRegistry),
-    loadRuntime: () => null,
-    loadPlans: () => null,
-    loadTelemetry: () => homeTelemetryProjection({ enabled, projection: structuredClone(spoolProjection), fixtureRepositories }),
-    now: () => NOW,
-  }).loadHome().repositories;
-  return (id) => repositories.find((repository) => repository.repositoryId === id)?.domains.tokens;
-};
-const captureOff = loadTokens(false);
-assert.deepEqual(captureOff(TOKENS_REAL), { status: "unavailable", updatedAt: null, data: null, message: "Token tracking is off" }, "capture off hides an older spool's warnings");
-assert.equal(captureOff(SHARED_FIXTURE), undefined, "a mock repository is absent once a real repository is registered");
-const captureOn = loadTokens(true);
-assert.equal(captureOn(TOKENS_REAL).data.warningCount, 2, "capture on shows the spool's warnings");
-assert.equal(captureOn(SHARED_FIXTURE), undefined, "a mock repository stays outside reporting when capture is on");
-
 // A plan under review still owns its worktree, so Home lists it beside active plans and joins it to
 // that worktree's row; its merged worktree is what tells the user to run /plan-close.
 {
@@ -513,7 +436,6 @@ assert.equal(captureOn(SHARED_FIXTURE), undefined, "a mock repository stays outs
     loadRegistry: () => structuredClone(registry),
     loadRuntime: () => structuredClone(runtime),
     loadPlans: () => structuredClone(reviewPlans),
-    loadTelemetry: () => structuredClone(telemetry),
     now: () => NOW,
   });
   const reviewData = reviewService.loadHome().repositories.find((repository) => repository.repositoryId === ACTIVE).domains.plans.data;

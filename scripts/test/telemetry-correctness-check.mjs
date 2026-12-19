@@ -208,7 +208,7 @@ function testAnalyzerIndexedSummaries() {
   ];
 
   const report = analyzeTelemetry(events);
-  assert.deepEqual(report.harnesses, ["claude", "codex"]);
+  assert.deepEqual([...new Set(report.sessions.map((row) => row.harness))].sort(), ["claude", "codex"]);
   assert.deepEqual(
     report.top_repos.map((row) => [row.key, row.captures, row.tokens]),
     [["repo", 4, 155]],

@@ -218,8 +218,7 @@ export function mergedPlanBranches(overview) {
 
 // --- lifecycle tab <-> URL state -----------------------------------------------------------
 // The selected lifecycle tab is serialized into `?lifecycle=` so the tab survives a refresh and
-// participates in back/forward navigation (unlike telemetry's filters, which intentionally use
-// replaceState — lifecycle tab switches are meant to be real history stops).
+// participates in back/forward navigation: lifecycle tab switches are meant to be real history stops.
 
 const LIFECYCLE_QUERY_KEY = "lifecycle";
 

@@ -1,11 +1,9 @@
 import { portalFillSlots as fill, portalTpl as tpl } from "/portal/shared/api.js";
 import { hrefWithRepositoryScope } from "/portal/shared/repository-scope.js";
-import { notableTokenWarnings, tokenWarningsPanel } from "./domains.js";
 
-// Plans, Agents, and Tokens sit as icon links beside the repo's ⋮ menu, each opening its page
-// filtered to this repo. Plans and Tokens also carry a hover panel: Plans lists the lifecycle stages
-// that hold plans (and is left out when none do), and Tokens (only while it has warnings worth raising) lists them. A repo with no
-// urlKey (a demo card) has nothing to filter by, so it gets no shortcuts.
+// Plans and Agents sit as icon links beside the repo's ⋮ menu, each opening its page filtered to this
+// repo. Plans also carries a hover panel with the lifecycle stages that hold plans, and is left out
+// when none do. A repo with no urlKey (a demo card) has nothing to filter by, so it gets no shortcuts.
 const PLAN_STAGES = ["ready", "active", "review", "backlog"];
 const STAGE_LABELS = { review: "in review" };
 // Long enough to cross the gap between an icon and its panel without the panel closing.
@@ -20,22 +18,7 @@ export function mountRepositoryShortcuts(host, repository) {
   if (plans) attachHoverPanel(plans, planPanel);
 
   const agents = shortcut({ icon: "agents", label: "Agent Config", href: filtered("/agents") });
-
-  const tokens = shortcut({ icon: "tokens", label: "Token Activity", href: filtered("/tokens") });
-  const warnings = notableTokenWarnings(repository.domains.tokens.data);
-  if (warnings.length) {
-    tokens.classList.add("is-warning");
-    const link = tokens.querySelector("a");
-    link.setAttribute("aria-label", `Token Activity, ${warnings.length} warning${warnings.length === 1 ? "" : "s"}`);
-    link.removeAttribute("title");
-    const badge = document.createElement("portal-icon");
-    badge.setAttribute("name", "warning");
-    badge.setAttribute("size", "sm");
-    badge.setAttribute("aria-hidden", "true");
-    link.append(badge);
-    attachHoverPanel(tokens, tokenWarningsPanel(warnings, filtered("/tokens")));
-  }
-  host.replaceChildren(...[plans, agents, tokens].filter(Boolean));
+  host.replaceChildren(...[plans, agents].filter(Boolean));
 }
 
 function shortcut({ icon, label, href }) {

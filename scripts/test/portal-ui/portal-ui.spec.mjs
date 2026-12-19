@@ -47,14 +47,13 @@ function nextFrame(page) {
 
 // The header bar holds the primary pages; the secondary ones live only in its ⋮ menu, and below
 // the narrow breakpoint the menu holds every page.
-const NAV_PRIMARY = ["Repos", "Agents", "Plans", "Tokens"];
+const NAV_PRIMARY = ["Repos", "Agents", "Plans"];
 const NAV_SECONDARY = ["Runtime", "Settings"];
 const NAV_ORDER = [...NAV_PRIMARY, ...NAV_SECONDARY];
 const ROUTES = [
   { path: "/", active: "Repos" },
   { path: "/agents", active: "Agents" },
   { path: "/plans", active: "Plans" },
-  { path: "/tokens", active: "Tokens" },
   { path: "/runtime", active: "Runtime" },
   { path: "/settings", active: "Settings" },
 ];
@@ -189,9 +188,9 @@ test.describe("Agents page", () => {
     await expect(page.getByText("Token Telemetry", { exact: true })).toHaveCount(0);
     // Settings also owns the agent GitHub account, whose switch only turns on once the bot works.
     await expect(page.getByText("GitHub Agent Identity", { exact: true })).toHaveCount(0);
-    // Monitoring shows its other packages, never the telemetry row.
+    // Monitoring shows its other packages, never the token telemetry row.
     const monitoring = page.locator("section.panel").filter({ has: page.getByRole("heading", { name: "Monitoring" }) });
-    await expect(monitoring.locator(".item-label")).toHaveText(["Usage Statusline"]);
+    await expect(monitoring.locator(".item-label")).toHaveText(["Usage Statusline", "/telemetry-audit"]);
     await expect(page.getByText("The following elements have a high token use:", { exact: true })).toHaveCount(0);
     await expect(page.locator("#main [data-slot=supported]")).toHaveText("Supported Harnesses: Claude Code, Codex");
     await expect(page.getByRole("button", { name: "Check for harnesses" })).toHaveAttribute("data-btn", "cta");
@@ -957,35 +956,6 @@ test.describe("Agents page", () => {
   });
 });
 
-test.describe("Tokens without captures", () => {
-  test("shows a focused empty page until the first capture", async ({ page }) => {
-    let hasCapture = false;
-    const demo = await (await page.request.get("/api/tokens/mock")).json();
-    await page.route("**/api/settings", (route) => route.fulfill({ json: {
-      telemetry: { enabled: true, captureAvailable: true },
-      harnesses: {
-        supported: [{ id: "claude", displayName: "Claude Code" }],
-        detected: [{ id: "claude", displayName: "Claude Code", confidence: "confirmed" }],
-        active: [{ id: "claude", displayName: "Claude Code", confidence: "confirmed" }],
-      },
-    } }));
-    await page.route("**/api/data", (route) => route.fulfill({
-      json: { ...demo, capture_count: hasCapture ? 1 : 0 },
-    }));
-
-    await page.goto("/tokens");
-    await expect(page.getByRole("heading", { name: "No token data yet" })).toBeVisible();
-    await expect(page.locator("#tokens-no-data p")).toContainText("Start a new session and we'll start tracking.");
-    await expect(page.locator("#tokenscontent")).toBeHidden();
-    await expect(page.locator("#tokensoff")).toBeHidden();
-
-    hasCapture = true;
-    await page.reload();
-    await expect(page.locator("#tokens-no-data")).toBeHidden();
-    await expect(page.locator("#tokenscontent")).toBeVisible();
-  });
-});
-
 test.describe("hook readiness warning", () => {
   const codex = { id: "codex", displayName: "Codex", confidence: "confirmed", enabled: true };
   const claude = { id: "claude", displayName: "Claude Code", confidence: "confirmed", enabled: true };
@@ -1069,7 +1039,7 @@ test.describe("hook readiness warning", () => {
     current.guidance = codexHookGuidance([{ kind: "executable", source: "cli", resolvedPath: reviewCommand }]);
     const reads = await routeStatuses(page, { codex: () => current });
     const launches = await routeLaunch(page, { launched: true });
-    for (const url of ["/settings", "/", "/tokens"]) {
+    for (const url of ["/settings", "/"]) {
       await page.goto(url);
       await expect.poll(() => reads.length).toBeGreaterThan(0);
       await expect(page.getByText("Codex hooks need review", { exact: true })).toHaveCount(0);
@@ -1126,7 +1096,7 @@ test.describe("hook readiness warning", () => {
     }
   });
 
-  test("Settings, Tokens, and Home offer selective review in Codex; Agents does not", async ({ page }) => {
+  test("Settings and Home offer selective review in Codex; Agents does not", async ({ page }) => {
     await page.route("**/api/settings", (route) => route.fulfill({ json: setupWith([codex, claude]) }));
     await routeStatuses(page, { claude: claudeActive, codex: pendingReview() });
     const launches = await routeLaunch(page, { launched: true });
@@ -1152,9 +1122,6 @@ test.describe("hook readiness warning", () => {
 
     await page.goto("/");
     await expect(page.locator("#home-hook-readiness [data-slot=title]")).toHaveText("Codex hooks need review");
-
-    await page.goto("/tokens");
-    await expect(page.locator("#tokens-hook-readiness [data-slot=title]")).toHaveText("Codex hooks need review");
 
     await page.goto("/agents");
     await expect(page.getByRole("heading", { name: "Agent Config" })).toBeVisible();
@@ -1552,6 +1519,23 @@ test.describe("hook readiness warning", () => {
     await returnToPortal(page);
     await expect(notice.getByText("Codex hooks need review", { exact: true })).toBeVisible();
     expect(reads.some((read) => read.fresh)).toBe(true);
+  });
+
+  test("the Settings toggle turns token tracking and its audit on and off together", async ({ page }) => {
+    const enabled = async () => {
+      const { packages } = await (await page.request.get("/api/config")).json();
+      return ["telemetry", "telemetry-audit"].map((id) => packages.find((pkg) => pkg.id === id).enabled);
+    };
+    await page.goto("/settings");
+    const toggle = page.getByRole("button", { name: /^(Enable|Disable) token tracking$/ });
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(await enabled()).toEqual([false, false]);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true", { timeout: 20_000 });
+    expect(await enabled()).toEqual([true, true]);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false", { timeout: 20_000 });
+    expect(await enabled()).toEqual([false, false]);
   });
 
   test("asks nothing when no harness is active", async ({ page }) => {
@@ -2048,13 +2032,13 @@ test.describe("repository-first portal Home", () => {
 
     // No repository-wide plan counts row: the counts live in the Plans shortcut's hover panel.
     await expect(card.locator(".repository-roots")).not.toContainText("backlog");
-    // Plans, Agents, and Tokens are icon links beside the ⋮ menu, in that order, each scoped to the repo.
+    // Plans and Agents are icon links beside the ⋮ menu, in that order, each scoped to the repo.
     const shortcuts = card.locator(".repository-shortcut-link");
-    await expect(shortcuts).toHaveCount(3);
-    for (const [index, path] of ["plans", "agents", "tokens"].entries()) {
+    await expect(shortcuts).toHaveCount(2);
+    for (const [index, path] of ["plans", "agents"].entries()) {
       await expect(shortcuts.nth(index)).toHaveAttribute("href", new RegExp(`^/${path}\\?repo=[a-z0-9-]+$`));
     }
-    await expect(card.locator("[data-menu]").getByText(/All Plans|Agent Config|Token Activity/)).toHaveCount(0);
+    await expect(card.locator("[data-menu]").getByText(/All Plans|Agent Config/)).toHaveCount(0);
 
     // Hovering Plans lists each stage holding plans, in workflow order, each linking to that tab.
     await shortcuts.nth(0).hover();
@@ -2063,47 +2047,23 @@ test.describe("repository-first portal Home", () => {
     await expect(stages.nth(1)).toHaveAttribute("href", /^\/plans\?lifecycle=backlog&repo=[a-z0-9-]+$/);
     await expect(card.locator(".shortcut-panel-title")).toHaveText("Plans");
 
-    // Tokens carries a warning mark; its hover panel holds what the card's warning row used to.
-    const tokens = card.locator(".repository-shortcut.is-warning");
-    await expect(tokens.locator(".repository-shortcut-link portal-icon[name=warning]")).toHaveCount(1);
-    await tokens.locator(".repository-shortcut-link").hover();
-    // The panel's heading leads with the same warning mark.
-    await expect(tokens.locator(".domain-heading > portal-icon[name=warning]")).toBeVisible();
-    const warningsHeading = card.getByRole("heading", { name: "Recent Token Warnings" });
-    await expect(warningsHeading).toBeVisible();
-    // The two gpt-5-codex loops fall under the threshold of three per kind and model, so they drop.
-    await expect(warningsHeading).toHaveAttribute("title", /6 warnings from \d{2}\/\d{2} to \d{2}\/\d{2}/);
-    await expect(card.locator(".domain-range")).toHaveText(/^\d{2}\/\d{2} - \d{2}\/\d{2}$/);
-    await expect(card.getByRole("list", { name: "Token warnings" }).getByRole("listitem")).toHaveText([
-      "3 token spikes in gpt-5-codex",
-      "3 repeated tool loops in claude-opus-4-8",
-    ]);
-    // The warnings are this repository's, so the link opens Tokens scoped to it.
-    await expect(card.getByRole("link", { name: "all activity", exact: true })).toHaveAttribute("href", /^\/tokens\?repo=[a-z0-9-]+$/);
     await expect(card.locator(".status-dot")).toHaveCount(0);
   });
 
-  test("token warnings stay quiet until one kind has happened three times on one model", async ({ page }) => {
+  test("a repo with no plan in any stage leaves out the Plans shortcut", async ({ page }) => {
     await planFixture(page, (repository) => {
-      repository.domains.tokens.data = { warningCount: 6, warnings: [
-        ...Array.from({ length: 2 }, () => ({ kind: "spike", model: "gpt-5-codex", at: "2026-09-24T12:00:00.000Z" })),
-        ...Array.from({ length: 2 }, () => ({ kind: "spike", model: "claude-opus-4-8", at: "2026-09-26T12:00:00.000Z" })),
-        ...Array.from({ length: 2 }, () => ({ kind: "loop", model: "gpt-5-codex", at: "2026-09-28T12:00:00.000Z" })),
-      ] };
       repository.domains.plans.data.counts = {};
     });
     await page.goto("/");
     const card = roboRepoCard(page);
-    // No plan in any stage leaves Plans out, so Agents and Tokens are the only shortcuts.
-    await expect(card.locator(".repository-shortcut-link")).toHaveCount(2);
+    // No plan in any stage leaves Plans out, so Agents is the only shortcut.
+    await expect(card.locator(".repository-shortcut-link")).toHaveCount(1);
     await expect(card.getByRole("link", { name: "All Plans", exact: true })).toHaveCount(0);
-    const tokens = card.locator(".repository-shortcut").nth(1);
-    await expect(tokens).not.toHaveClass(/is-warning/);
-    await expect(tokens.locator("portal-icon[name=warning]")).toHaveCount(0);
-    // Without warnings the icon is a plain link with no hover panel.
-    await tokens.hover();
+    // The remaining icon is a plain link with no hover panel.
+    const agents = card.locator(".repository-shortcut").first();
+    await agents.hover();
     await expect(card.locator("[data-hover-panel]")).toHaveCount(0);
-    await expect(tokens.locator("a")).toHaveAttribute("title", "Token Activity");
+    await expect(agents.locator("a")).toHaveAttribute("title", "Agent Config");
   });
 
   test("a worktree row links its pull request and CI result, colored by state", async ({ page }) => {
@@ -2447,7 +2407,8 @@ test.describe("repository-first portal Home", () => {
     const banner = page.locator("#home-harness-banner portal-notice");
     await expect(banner).toHaveClass(/notice-info/);
     await expect(banner.locator("[data-notice-icon] portal-icon")).toHaveAttribute("name", "info");
-    await expect(banner.locator("[data-slot=copy]")).toHaveText("Install a supported harness to add agent tools and enable token tracking.");
+    await expect(banner.locator("[data-slot=copy]")).toHaveText("Install a supported harness to add agent tools and enable token tracking and /telemetry-audit.");
+    await expect(banner.getByRole("link", { name: "token tracking" })).toHaveAttribute("href", "/settings");
     await expect(banner.locator("[data-slot=supported]")).toHaveText("Supported Harnesses: Claude Code, Codex");
     await expect(banner.getByRole("button", { name: "Check for harnesses" })).toHaveAttribute("data-btn", "secondary");
     const infoButtonGrid = await banner.getByRole("button", { name: "Check for harnesses" }).evaluate((button) => ({
@@ -2773,7 +2734,7 @@ test.describe("repository-first portal Home", () => {
     });
     expect(desktop.maxWidth).toBe("1180px");
     expect(Math.abs(desktop.left - desktop.right)).toBeLessThanOrEqual(1);
-    // Tokens keeps the wide column; the reading pages narrow only their content, not the header.
+    // Home keeps the wide column; the reading pages narrow only their content, not the header.
     const columns = async (url) => {
       await page.goto(url);
       return page.evaluate(() => [
@@ -2781,7 +2742,7 @@ test.describe("repository-first portal Home", () => {
         getComputedStyle(document.querySelector(".portal-header .inner")).maxWidth,
       ]);
     };
-    expect(await columns("/tokens")).toEqual(["1180px", "1180px"]);
+    expect(await columns("/")).toEqual(["1180px", "1180px"]);
     for (const url of ["/agents", "/plans", "/runtime", "/settings"]) expect(await columns(url), url).toEqual(["1024px", "1180px"]);
     await page.goto("/");
     await page.setViewportSize({ width: 420, height: 780 });
@@ -2866,7 +2827,7 @@ test.describe("repository-first portal Home", () => {
     await page.goto("/");
     const card = roboRepoCard(page);
     // The page links sit beside the menu as icons, each opening its page filtered to this repo.
-    for (const [name, path] of [["All Plans", "/plans"], ["Agent Config", "/agents"], ["Token Activity", "/tokens"]]) {
+    for (const [name, path] of [["All Plans", "/plans"], ["Agent Config", "/agents"]]) {
       await expect(card.locator(".repository-shortcuts").getByRole("link", { name })).toHaveAttribute("href", new RegExp(`^${path}\\?repo=[a-z0-9-]+$`));
     }
     await card.getByRole("button", { name: "Actions", exact: true }).click();
@@ -3432,14 +3393,6 @@ async function patchRoboRepo(page, mutate) {
 async function homeFixture(page) {
   await patchRoboRepo(page, (repository) => {
     repository.domains.plans = { status: "available", data: { counts: { active: 0, backlog: 0 }, active: [], recent: [] } };
-    repository.domains.tokens = { status: "available", data: {
-      warningCount: 8,
-      warnings: [
-        ...Array.from({ length: 3 }, () => ({ kind: "spike", model: "gpt-5-codex", at: "2026-09-24T12:00:00.000Z" })),
-        ...Array.from({ length: 2 }, () => ({ kind: "loop", model: "gpt-5-codex", at: "2026-09-28T12:00:00.000Z" })),
-        ...Array.from({ length: 3 }, () => ({ kind: "loop", model: "claude-opus-4-8", at: "2026-09-30T12:00:00.000Z" })),
-      ].map((warning, index) => ({ ...warning, severity: "high", sessionId: `session-${index}`, harness: "codex" })),
-    } };
     repository.domains.runtime = { status: "available", data: { checkouts: [{
       rootId: "main", name: "main", git: { branch: "main", provider: { ok: true } },
       primaryEntrypoint: { kind: "listener", opaqueKey: "fixture", origin: "http://127.0.0.1:4317", port: 4317, links: [] },
@@ -3448,7 +3401,7 @@ async function homeFixture(page) {
 }
 
 // A repository with main, two plan-matched worktrees (one with an app, one without), an unclaimed
-// worktree, two unmatched plans, and token warnings. `adjust` edits the repository after the fixture.
+// worktree, and two unmatched plans. `adjust` edits the repository after the fixture.
 async function planFixture(page, adjust) {
   await patchRoboRepo(page, (repository) => {
     const drift = { behind: 3, ahead: 0 };
@@ -3475,14 +3428,6 @@ async function planFixture(page, adjust) {
         { id: "d", key: "d", title: "Plan D", worktree: "gone", worktreeState: "missing", taskCounts: { total: 2, complete: 0 } },
       ],
       recent: [],
-    } };
-    repository.domains.tokens = { status: "available", data: {
-      warningCount: 8,
-      warnings: [
-        ...Array.from({ length: 3 }, () => ({ kind: "spike", model: "gpt-5-codex", at: "2026-09-24T12:00:00.000Z" })),
-        ...Array.from({ length: 2 }, () => ({ kind: "loop", model: "gpt-5-codex", at: "2026-09-28T12:00:00.000Z" })),
-        ...Array.from({ length: 3 }, () => ({ kind: "loop", model: "claude-opus-4-8", at: "2026-09-30T12:00:00.000Z" })),
-      ].map((warning, index) => ({ ...warning, severity: "high", sessionId: `session-${index}`, harness: "codex" })),
     } };
     adjust?.(repository);
   });

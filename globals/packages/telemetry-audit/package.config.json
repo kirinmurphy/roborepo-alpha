@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "telemetry-audit",
+  "label": "/telemetry-audit",
+  "description": "Find out where your agents' tokens go and what to change, with /telemetry-audit. It turns on and off with token tracking, and can be turned off on its own.",
+  "lifecycle": "optional",
+  "requires": ["telemetry"],
+  "presentation": {
+    "category": "monitoring",
+    "order": 15
+  },
+  "resources": [
+    {
+      "type": "skill",
+      "id": "telemetry-audit",
+      "source": "skills/telemetry-audit",
+      "invocation": "manual",
+      "risk": "low",
+      "entrypoints": [
+        {
+          "type": "slash-command",
+          "name": "telemetry-audit",
+          "description": "Audit token usage: what changed since the last audit, the biggest problems, and how to fix them.",
+          "harnesses": ["claude", "codex", "opencode"]
+        }
+      ]
+    }
+  ]
+}

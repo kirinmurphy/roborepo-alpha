@@ -206,16 +206,16 @@ includes it, and turns off with the last one.
 
 | Command | What it does |
 | --- | --- |
-| `roborepo web [--no-open] [--port <n>]` | Starts the local portal on `127.0.0.1` (default port `4317`) and opens it. `/agents` manages packages and permissions, `/plans` browses plan docs, `/runtime` lists local web apps, and `/tokens` shows token usage when telemetry has data. |
-| `roborepo web --detach [--no-open] [--port <n>]` | Starts the same portal in the background. A cold start warms its views before binding and can take ~30s. |
+| `roborepo web [--no-open] [--port <n>]` | Starts the local portal on `127.0.0.1` (default port `4317`) and opens it. `/agents` manages packages and permissions, `/plans` browses plan docs, `/runtime` lists local web apps, and `/settings` holds repos, harnesses, and token tracking. |
+| `roborepo web --detach [--no-open] [--port <n>]` | Starts the same portal in the background. A cold start can take ~30s. |
 | `roborepo web stop [--port <n>]` | Stops the detached portal. PID files are tracked per port, so pass the same `--port` used to start it. |
 | `roborepo runtime [--json] [--open]` | Lists active localhost HTTP apps, prints the portal snapshot as JSON, or opens `/runtime`. |
 
 If a portal is already running on the port, `roborepo web` reuses it when it runs current code and
 restarts it when the code has changed since it started.
 
-See [Plan Suite Walkthrough](../guides/plan/lifecycle/plan-suite.md),
-[Telemetry Walkthrough](../guides/telemetry.md), and [Runtime](runtime.md) for the pages.
+See [Plan Suite Walkthrough](../guides/plan/lifecycle/plan-suite.md) and
+[Runtime](runtime.md) for the pages.
 
 The `roborepo plans` commands the plan suite runs are listed in the
 [Plans page reference](plans-portal.md#cli). Two of them are hooks rather than commands you type.
@@ -226,15 +226,16 @@ until the running plan command's always-required skills are loaded.
 
 ## Telemetry
 
-Telemetry is local and opt-in. See [Telemetry](telemetry.md) for what is captured.
+Telemetry is local and opt-in. See [Telemetry](telemetry.md) for what is captured, and the
+[Telemetry Audit Guide](../guides/telemetry.md) for `/telemetry-audit`, which reads the report for you.
 
 | Command | What it does |
 | --- | --- |
 | `roborepo telemetry enable` / `disable` | Turns capture on or off. |
 | `roborepo telemetry status` | Shows capture state. |
-| `roborepo telemetry report [--deep]` | Prints findings, spikes, sessions, and cost breakdowns. `--deep` adds an LLM summary of the computed findings. |
+| `roborepo telemetry report [--format text\|json] [--deep] [--conditions]` | Prints ranked actions, spikes, sessions, and cost breakdowns. `--format json` prints one JSON document. `--deep` adds an LLM summary of the computed findings. |
 | `roborepo telemetry oracle [--json]` | Checks the report's calculations against an independent implementation over local telemetry. Exits 0 when they agree, 1 on a disagreement, and 2 when the check is inconclusive. |
-| `roborepo telemetry mark --type <type> --title <title> [...]` | Records a marker, such as a change you want to measure. |
+| `roborepo telemetry mark --type <type> --title <title> [...]` | Records a marker, such as a change you want to measure. `--action-kind` ties it to an action from the report; `--scope all` says it reached every repo. |
 | `roborepo telemetry experiment start\|end\|status [<id>]` | Starts, ends, or inspects an experiment. |
 | `roborepo telemetry export` | Prints the raw capture data as JSON. |
 | `roborepo telemetry backup` | Snapshots telemetry data to `~/.roborepo/telemetry-backups/`. |

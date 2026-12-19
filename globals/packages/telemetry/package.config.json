@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "telemetry",
   "label": "Token Telemetry",
-  "description": "Capture and visualize token usage across harnesses. The web portal is started separately with roborepo web.",
+  "description": "Capture token usage across harnesses. Read it with /telemetry-audit or roborepo telemetry report.",
   "lifecycle": "optional",
   "presentation": {
     "category": "monitoring",

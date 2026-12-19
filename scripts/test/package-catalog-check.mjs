@@ -107,8 +107,8 @@ assert(sections.get("Code Conventions").items.findIndex((item) => item.id === "t
   < sections.get("Code Conventions").items.findIndex((item) => item.id === "supabase-integration-testing"),
 "Test Harness should precede Supabase Integration Testing");
 // Telemetry is controlled from Settings, so the Config page hides its row; the view still lists it.
-assert(sections.get("Monitoring").items.map((item) => item.id).filter((id) => id !== "telemetry").join(",") === "usage-statusline",
-  "Monitoring should contain Usage Statusline");
+assert(sections.get("Monitoring").items.map((item) => item.id).filter((id) => id !== "telemetry").join(",") === "usage-statusline,telemetry-audit",
+  "Monitoring should list Usage Statusline, then the telemetry audit");
 assert(snapshot.behaviorView.filter((section) => section.categoryId).at(-1)?.category === "Monitoring",
   "Monitoring should be the final package section");
 assert(sections.get("Development Workflows").items.map((item) => item.id).join(",") === "plan-suite,quick-change-close,dumb-it-down",

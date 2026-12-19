@@ -3,7 +3,7 @@
 ## Purpose
 
 The portal is the local `roborepo web` UI: Home (`/`), Agents (`/agents`), Plans (`/plans`),
-Runtime (`/runtime`), Settings (`/settings`), Tokens (`/tokens`), and bookmarkable repository detail pages
+Runtime (`/runtime`), Settings (`/settings`), and bookmarkable repository detail pages
 (`/repositories/<urlKey>`). It is static HTML/CSS/browser JavaScript
 served by a loopback-only Node HTTP server — no build step, no framework, no bundler. This doc
 covers the shared architecture (page manifest, browser API helpers, server route dispatch) that
@@ -25,7 +25,6 @@ portal/
   plans/{index.html,styles.css,app.js}
   developer-runtime/{index.html,styles.css,app.js,api.js,state.js,templates.js}
   settings/{index.html,styles.css,app.js,api.js,templates.js}
-  tokens/{index.html,styles.css,app.js}      — /tokens (token report)
 scripts/cli/portal-server.mjs   — the server: page manifest, route dispatch, static assets
 scripts/cli/portal-router.mjs   — the route table matcher every domain file builds on
 scripts/cli/portal-routes-metadata.mjs — /manifest.json, /sitemap.xml, /robots.txt (generated from PAGES)
@@ -37,14 +36,13 @@ attribute is needed).
 
 ## How the Manifest Reaches the Browser
 
-`PAGES` in `scripts/cli/portal-server.mjs` is the single source of truth for the six static
-navigation entries (`id`, `path`, `title`, `dir`, optional `default`, `repositoryScope`, and
-`outsideActivityScope`). `PAGE_ROUTES` extends that
+`PAGES` in `scripts/cli/portal-server.mjs` is the single source of truth for the five static
+navigation entries (`id`, `path`, `title`, `dir`, optional `default` and `repositoryScope`). `PAGE_ROUTES` extends that
 table with non-navigation dynamic routes such as `/repositories/:urlKey`. There is no browser-side
 copy to hand-sync:
 
 1. `pageManifest()` derives the browser-safe `{ path, id, title }` shape from `PAGES`, plus `icon`,
-   `secondary`, and the two repository-scope flags when a page sets them.
+   `secondary`, and `repositoryScope` when a page sets them.
 2. `pageHtml()` injects `window.PORTAL_MANIFEST = { token, pages: [...], currentPageId,
    routeParams }` into every served page's `<head>`, right beside the existing
    `<meta name="cli-portal-token">` tag. `currentPageId` lets a dynamic page identify the static
@@ -62,8 +60,8 @@ copy to hand-sync:
    rendering an empty nav.
 5. `theme.js` also injects a full-page loading overlay (`#page-loading`) alongside the header and
    footer. Each page hides it (via `portalHideLoading()`) once its own first data fetch resolves;
-   it is not shown again on later polls. Page-specific status/metadata (plan counts, telemetry
-   stats, etc.) is ordinary in-page markup scoped near what it describes — not a persistent status
+   it is not shown again on later polls. Page-specific status/metadata (plan counts,
+   for example) is ordinary in-page markup scoped near what it describes — not a persistent status
    bar.
 
 ## Adding a Page
@@ -89,16 +87,14 @@ compatibility routes (`/config`, the old Agents URL, is a 404). Repository detai
 
 ## Shared Repository Scope
 
-Plans, Tokens, and Agents share one repository scope, carried in the URL as
-`?repo=<urlKey>`. A page opts in with `repositoryScope: true` on its `PAGES` entry; Tokens
-also sets `outsideActivityScope: true` for **Activity outside listed repos** (`?repo=_other`,
-telemetry attributed to no listed repository). Runtime, Settings, and Home stay unscoped.
+Plans and Agents share one repository scope, carried in the URL as `?repo=<urlKey>`. A page opts
+in with `repositoryScope: true` on its `PAGES` entry. Runtime, Settings, and Home stay unscoped.
 
 | Piece | Where | Owns |
 | --- | --- | --- |
 | URL state | `portal/shared/repository-scope.js` | Parsing, composing, and clearing only the `repo` parameter; `history.pushState` on change and a change event (also fired on back/forward); nav hrefs via `scopedPagePath` |
-| Selector | `portal/shared/repository-scope-selector.js`, `repository-scope-choices.js` | An `<option-dropdown>` in its own full-width sub-header row at the bottom of the sticky `.portal-header` (`tpl-repository-scope-bar`, appended by `theme.js` on scope-aware pages only, so the two pin together), labeled **Viewing** and right-aligned: All repos, each visible repo from `GET /api/repositories` (same display name told apart by provider owner, then `urlKey`), Activity outside listed repos where offered, and a **Manage Repos** action row; resolves the current key for every page, and Agents uses that resolution to choose between the global page and its repo inspector. The last repo list is cached in `sessionStorage` so a page load names the current repo on first paint; only a list fetched by the page itself may call a key unavailable |
-| Route resolution | `scripts/cli/portal-routes-scope.mjs`, `modules/repositories/scope.mjs` | Each scoped data route (`/api/plans`, `/api/plans/refresh`, `/api/data`, `/api/config/repository`, `/api/config/repository/source`) resolves the key once and hands domain code the canonical `repositoryId` |
+| Selector | `portal/shared/repository-scope-selector.js`, `repository-scope-choices.js` | An `<option-dropdown>` in its own full-width sub-header row at the bottom of the sticky `.portal-header` (`tpl-repository-scope-bar`, appended by `theme.js` on scope-aware pages only, so the two pin together), labeled **Viewing** and right-aligned: All repos, each visible repo from `GET /api/repositories` (same display name told apart by provider owner, then `urlKey`), and a **Manage Repos** action row; resolves the current key for every page, and Agents uses that resolution to choose between the global page and its repo inspector. The last repo list is cached in `sessionStorage` so a page load names the current repo on first paint; only a list fetched by the page itself may call a key unavailable |
+| Route resolution | `scripts/cli/portal-routes-scope.mjs`, `modules/repositories/scope.mjs` | Each scoped data route (`/api/plans`, `/api/plans/refresh`, `/api/config/repository`, `/api/config/repository/source`) resolves the key once and hands domain code the canonical `repositoryId` |
 | Repo list change | `portal/shared/repository-list-change.js` | The one "repos changed" signal and the visible repo list it carries (`GET /api/repositories`, plus the `sessionStorage` copy the selector paints from) |
 
 Rules:
@@ -109,14 +105,12 @@ Rules:
 - Only a `urlKey` names a repository; a canonical ID in `?repo=` is unavailable; the former `?repository=` spelling is not read.
 - Changing the scope pushes the URL and refetches without a reload, so in-memory page state
   (Plans filters) survives. Page-owned parameters such as `lifecycle` stay on their page: nav links
-  carry `repository` only, and only to scope-aware pages (`_other` only to Tokens).
+  carry `repository` only, and only to scope-aware pages.
 - Agents' data owner depends on scope: the global page renders `/api/config`; a repo scope renders
   the read-only repo inspector from `/api/config/repository` (see
   `docs/internal/config-panel-internals.md`), whose token table adds the global snapshot's startup
   estimate.
-- Plans filters its one cached snapshot per request; Tokens' analysis cache keys on the resolved
-  `repositoryId`, and on the registry signature for `_other`, whose membership changes when a
-  repository is found or ignored.
+- Plans filters its one cached snapshot per request.
 
 ### When the repo list changes
 
@@ -128,7 +122,7 @@ disable a source, refresh, ignore, restore, clear all, turning on auto-discovery
 1. Reads the visible repo list once.
 2. Clears `?repo=` through `clearRepositoryScope()` when it names a repo that is no longer listed,
    exactly as **Show all repos** does: other parameters stay, Plans drops its repo-bound
-   `namespace`, and a page holding unsaved work asks first. `_other` is never cleared.
+   `namespace`, and a page holding unsaved work asks first.
 3. Calls every `onRepositoriesChanged(listener)` subscriber with `{ repositories }` and waits for
    the promises they return, so the dialog's error line and sync status cover the page reload.
 
@@ -139,7 +133,6 @@ Subscribers, one line each, re-read their own data:
 | Header selector | Shows the new list and re-resolves the scope |
 | Home | Forced overview refresh |
 | Plans | Rebuilt snapshot (`/api/plans/refresh`) in the page's load sequence, so it supersedes the load a cleared scope started |
-| Tokens | Forgets the report version and refetches; again when the dialog closes, since the report does not repaint under an open dialog |
 | Runtime | Forced load |
 | Settings | Setup re-read (its inline list re-renders itself) |
 | Agents | Re-reads the repo inspector (`/api/config/repository`) while a repo stays selected, keeping the current listing shown until it arrives; a cleared scope redraws the global page through the selector's resolution |
@@ -267,7 +260,6 @@ hand-maintained. Each domain's table:
 | `portal-routes-developer-runtime.mjs` | `developerRuntimeRoutes` | `/api/developer-runtime`, `/api/developer-runtime/refresh`, `/api/developer-runtime/history`, `/api/developer-runtime/metadata`, `/api/developer-runtime/links`, `/api/developer-runtime/association`, `/api/developer-runtime/project`, `/api/developer-runtime/alias`, `/api/developer-runtime/compose-project`, `/api/developer-runtime/repository-visibility`, `/api/developer-runtime/repository-pinned` |
 | `portal-routes-repositories.mjs` | `repositoriesRoutes` | `/api/home`, `/api/repositories`, `/api/repositories/sources` (GET/POST), `/api/repositories/sources/refresh` (POST), `/api/repositories/sources/:sourceId/enabled` (POST), `/api/repositories/sources/:sourceId/remove` (POST), `/api/repositories/:id`, `/api/repositories/:id/associations`, `/api/repositories/:id/protection` (GET/POST; branch protection status and the protect, skip, and unskip actions, which read and write GitHub through `modules/forge/`), `/api/forge-providers` (GET, every Git host provider: id, name, hosts, capabilities, and agent package id, from `modules/forge/registry.mjs`), `/api/agent-identity` (GET, one provider's bot account shared by every repo on its hosts, cached five minutes; `?provider=<id>` picks the provider, default the first) and `/api/agent-identity/enable` (POST, no body; turns the package on when that is the only step left) and `/api/agent-identity/update` (POST, no body; runs `roborepo config apply` while agents' git pushes still go out as the user) and `/api/agent-identity/dismiss-offer` (POST, no body; records "No thanks" to Home's setup offer), `/api/repositories/:id/agent-identity` (GET, what the bot can do in one repo, cached five minutes per repo) and `/api/repositories/:id/agent-identity/invite` (POST, no body; invites the bot as the user and accepts as the bot) and `/api/repositories/:id/agent-identity/setup` (POST, no body; opens the repo's provider setup, `roborepo git github setup` for GitHub, in a terminal; a repo whose host has no provider with an agent account is refused with reason `unsupported_host`), all through `scripts/cli/repository-agent-identity.mjs`, `/api/repositories/:urlKey/overview` — Home/detail use the stable browser key; management routes use encoded canonical ids. The `sources` routes are the only ones that carry configured source paths, and are listed before `:id` so `sources` is never read as a repository id |
 | `portal-routes-usage.mjs` | `usageRoutes` | `/api/usage`, `/api/usage/refresh` |
-| `portal-routes-telemetry.mjs` | `telemetryRoutes` | `/api/data`, `/api/session`, `/api/telemetry/markers` (GET/POST), `/api/telemetry/experiments` (GET/POST), `/api/telemetry/experiments/:id/end` (POST), `/api/telemetry/analysis` (POST) — see `docs/user/reference/telemetry.md` for the marker/experiment/analysis domain |
 | `portal-routes-metadata.mjs` | `handleMetadataAsset` | `/manifest.json`, `/sitemap.xml`, `/robots.txt` — called separately from `API_ROUTE_TABLES` since these are unauthenticated static assets, not `/api/*` routes (see "Self-Describing Metadata" below) |
 | `portal-server.mjs` | `handlePortalPage` | Serves a page's `index.html` (with the injected manifest + token) |
 | `portal-server.mjs` | `handlePortalAsset` | Static files under `/portal/` |
@@ -289,7 +281,7 @@ silently shadowing another route at request time.
 
 ## Harness Setup Flow
 
-Agents, Tokens, and Home share one harness setup banner (`portal/shared/harness-warning.js`). It
+Agents and Home share one harness setup banner (`portal/shared/harness-warning.js`). It
 decides what to say; `portal/shared/harness-setup-flow.js` runs the check and remembers the outcome.
 
 | State | When | Banner |
@@ -311,8 +303,8 @@ confirmation would add a step without adding information. The limits on that:
 - The page starts setup at most once per harness per page view, and never retries a failure on its
   own.
 - Concurrent requests (two tabs) share one server-side run.
-- Home and Tokens re-read setup state every 10 seconds only while a `waiting` banner is on the
-  page, and stop when it leaves. Agents relies on its existing poll. No page polls when no harness
+- Home re-reads setup state every 10 seconds only while a `waiting` banner is on the
+  page, and stops when it leaves. Agents relies on its existing poll. No page polls when no harness
   banner is showing.
 
 ## Hook Review Handoff
@@ -328,7 +320,7 @@ It never sends or stores a trust decision.
 | Change reporting | `reportPackageHookChange` wraps `mutatePackage` and `bulkPackageChange` in `telemetry.mjs` | Carries actual recursively processed package IDs, including requirements, cascade dependents, and reconciliation, then invalidates the cache and adds `hookHarnesses` to the response: the harnesses whose hooks the change rewrote. Harness refresh and enable invalidate too |
 | Launch | `POST /api/config/hooks/<harness>/review`, body `{}` | Rechecks readiness fresh; if review is still pending, opens the provider's `hooks.guidance().review` binary in a terminal through `scripts/cli/terminal-launch.mjs`. Any body field is a 400: the executable, arguments, and working directory are the server's alone |
 | Core installation | `POST /api/config/hooks/<harness>/install`, body `{}`, `scripts/cli/hook-core-install.mjs` | Resolves the core bundle from the server's manifest and runs the existing bundle CLI for all available harnesses. Invalidates readiness even on partial failure and returns fresh status after success. Uses the same origin/token checks as other mutations; rejects browser-supplied fields. Installation never launches Codex or grants trust |
-| Notices | `portal/shared/hook-readiness.js` | Home, Settings, and Tokens: ordered approval steps, with ownership and pending counts in the approval step and events in **View Hook Details**; already-active hooks are omitted. Desktop instructions use tooltips. CLI-only pending approval and resolved banners are suppressed; missing, inactive, and unknown notices remain, and CLI-only installation omits the duplicate CLI setup tooltip. **Check again** appears without a primary action. A separate notice describes the worst other state and its remedy. Re-reads fresh when a mounted page regains focus, including when the previous status was active, to discover external hook changes |
+| Notices | `portal/shared/hook-readiness.js` | Home and Settings: ordered approval steps, with ownership and pending counts in the approval step and events in **View Hook Details**; already-active hooks are omitted. Desktop instructions use tooltips. CLI-only pending approval and resolved banners are suppressed; missing, inactive, and unknown notices remain, and CLI-only installation omits the duplicate CLI setup tooltip. **Check again** appears without a primary action. A separate notice describes the worst other state and its remedy. Re-reads fresh when a mounted page regains focus, including when the previous status was active, to discover external hook changes |
 | One-time offer | `portal/shared/hook-review-offer.js` | After a response carrying `hookHarnesses`: one fresh read per harness refreshes normal mounts unconditionally. Providers with `reviewOnStartup` close any existing offer and create none. Otherwise, a page without a normal mount shows one inline card with **Later** per `reviewRevision` (remembered in `localStorage`). A new revision replaces the existing card for that harness |
 
 The terminal launcher writes a `.command` script under `<stateRoot>/terminal-launch/` and hands it
@@ -355,8 +347,6 @@ The aggregate request path reads bounded in-memory projections only:
   key, secondary ports, PIDs, and container internals.
 - Plans supplies its last cached discovery result. Missing scan coverage is `unavailable`, not an
   authoritative zero. Recently changed plans prefer Git last-change time and fall back to mtime.
-- Tokens supplies a compact repository/session warning projection retained beside the default
-  telemetry analysis cache. The Home request never parses or returns the full Tokens report.
 - Pull requests come from `scripts/cli/repository-pull-requests.mjs`, which keeps each repo's last
   answer in memory. A Home request attaches what is cached to each linked worktree as `pullRequest`
   and, when that is over a minute old or lacks a branch, starts one background read through the
@@ -365,8 +355,8 @@ The aggregate request path reads bounded in-memory projections only:
 - Agents is explicitly `unavailable` until repository-scoped configuration has a data owner.
 
 A source failure changes only that source's envelope. The repository still renders, and a failed
-refresh can retain last-known data with `status: "stale"`. Runtime discovery, Plans scanning, and
-telemetry analysis remain background or manual work; a ten-second Home/detail poll does not start
+refresh can retain last-known data with `status: "stale"`. Runtime discovery and
+Plans scanning remain background or manual work; a ten-second Home/detail poll does not start
 them synchronously.
 
 `urlKey` is the only repository identity placed in browser routes. It is allocated once in registry
@@ -388,40 +378,6 @@ same same-origin conventions `modules/developer-runtime/metadata.mjs` discovers 
 | `sitemap.xml` | Generated from `PAGES` at request time | Same guarantee as `manifest.json`. |
 | `robots.txt` | Static: `Disallow: /` for every agent, plus a `Sitemap:` declaration | Deliberate, not a placeholder — the portal only ever binds to loopback (`LOOPBACK` in `portal-server.mjs`) and will never actually be crawled, so the file's job is to be an honest, safe example of the convention rather than to invite indexing. |
 | `openapi.json` | Generated from `API_ROUTE_TABLES` at request time | Documents the live `/api/*` route table exposed by the portal server. |
-
-## Telemetry Analysis Performance Model
-
-The portal server is single-threaded (Node stdlib `http`), so any expensive synchronous work on a
-request blocks every other request while it runs. The telemetry analysis (~35k events / 31MB spool
-→ ~780ms of read + parse + analyze + serialize) used to run on the `/api/data` request path, which
-is what made navigating between portal pages feel unresponsive while telemetry was capturing. Three
-layers keep that work off the request path (all in `scripts/cli/telemetry.mjs`, main-thread — no
-worker):
-
-1. **Incremental spool store** (`readSpoolEventsCached` + `syncSpoolFile`, `_spoolStore`). The spool
-   is append-only, so instead of re-reading + re-parsing the whole file each request, parsed events
-   are held in memory per file with a byte cursor; each sync reads only newly-appended bytes. A
-   partial trailing line (a capture mid-write) is carried, not parsed, until its newline lands. The
-   one shrink case is `capSpool` (telemetry-capture.mjs rewrites a file smaller past ~25MB) — the
-   store detects `size < offset` and rebuilds that file. Steady-state read drops from ~450-590ms to
-   ~1.3ms. The live-server reader (`cachedAnalysisJson`) uses this; the one-shot
-   CLI paths (`telemetry report`/`export`) keep the plain full-read `readSpoolEvents`. The incremental
-   byte-tail primitive (offset advance, partial-line hold, shrink/rotate detection) lives in
-   `scripts/cli/jsonl-tail.mjs` (`readAppendedLines`), shared with the transcript reader.
-2. **Serialized-JSON memoization** (`cachedAnalysisEntry`, `_analysisCache`). The serialized report
-   JSON is cached per `spoolSignature | window | harness`. The report object is discarded once
-   stringified; only the route consumes the string. The same entry retains the compact repository
-   warning projection used by Home/detail. The ~10MB default response is not re-`JSON.stringify`'d
-   per request — the route sends the cached string via `loadAnalysisJson`.
-3. **Debounced background refresh** (`startAnalysisRefresh` / `tickAnalysisRefresh`). A timer polls
-   the cheap `spoolSignature`; when it changes it debounces (2s poll / 12s quiet / 60s max-wait) and
-   recomputes the **default view** (`window=null, harness=null` — what page loads and the 5s poll
-   request) once, keeping it warm. Windowed/panned/harness-filtered requests stay on-demand (cached
-   after first compute). The timer is stopped on SIGTERM alongside PID cleanup.
-
-Net: the default `/api/data` is served in ~0.4ms warm; the ~180-270ms analyze runs at most once per
-debounce window, between requests, never inside one. The dashboard may lag a new capture by up to
-the debounce interval — acceptable, and surfaced by the existing "updated" timestamp.
 
 ## Mutation-Token Contract
 
@@ -451,12 +407,12 @@ and reads portal JSON under its own origin; its requests still carry that hostna
   `/api/portal/status`, token exposure, mutating POST success/400/403 responses, and that each
   served `app.js` parses (`node --check`).
 - `node scripts/test/run-checks.mjs --filter repository-scope` — scope resolution, the scoped
-  routes, and the served portal's per-scope reports; `npm run test:portal-ui` covers the selector,
+  routes, and the served portal's per-scope answers; `npm run test:portal-ui` covers the selector,
   navigation, and history in the browser (`repository-scope.spec.mjs`).
-- `roborepo web` — click through Home → repository detail → Home → Agents → Plans → Runtime → Tokens,
+- `roborepo web` — click through Home → repository detail → Home → Agents → Plans → Runtime,
   confirm nav highlighting and browser history, and
-  exercise each page's mutations (Config toggles, Plans refresh/discovery-root edits, Telemetry
-  "turn on telemetry").
+  exercise each page's mutations (Config toggles, Plans refresh/discovery-root edits, Settings'
+  token tracking toggle).
 - `node --input-type=module --check < portal/<page>/app.js` for a quick module-syntax check on a
   page you edited (page scripts are ES modules, so plain `node --check` on the file path also
   works since `.js` files in this repo are treated as modules by the check).

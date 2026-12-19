@@ -10,7 +10,6 @@ assert.equal(duplicates.conditions.data_quality.sessions, 3);
 assert.deepEqual(duplicates.conditions.comparisons, report.conditions.comparisons);
 const snapshot = { schema: 2, snapshot_id: "cfg", packages: ["p"], skills: [], evaluability: { packages: true, skills: true } };
 const joined = analyzeTelemetry(events, { snapshots: [snapshot] });
-assert.notEqual(joined.version, report.version);
 assert.equal(joined.conditions.comparisons.find((row) => row.dimension === "packages").unknown_condition, 2);
 const unavailable = analyzeTelemetry(events, { cohortFilter: { models: ["m"] } });
 assert.equal(unavailable.conditions.comparisons.find((row) => row.dimension === "model").comparison_available, false);

@@ -3,21 +3,16 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import net from "node:net";
-import { createHash } from "node:crypto";
 import { spawnSync, spawn } from "node:child_process";
 import { deselectTelemetryBundle } from "./presets.mjs";
 import { repoRoot, stateRoot, rootConfigActive } from "./paths.mjs";
-import { portalPidPathForPort, telemetryBackupDir, telemetryCollectorDir, telemetryDir, telemetrySpoolDir, telemetryMarkersPath, telemetryExperimentsDir, telemetrySnapshotsDir, repositoriesRegistryPath } from "./state-paths.mjs";
-import { conditionDemoEvidence } from "./telemetry-conditions-demo.mjs";
+import { portalPidPathForPort, telemetryBackupDir, telemetryCollectorDir, telemetryDir, telemetrySpoolDir, repositoriesRegistryPath } from "./state-paths.mjs";
 import { analyzeTelemetry } from "./telemetry-analyze.mjs";
-import { readMarkers, readSnapshot, readSnapshots, readExperiments } from "./telemetry-schemas/persistence.mjs";
-import { readSourceFile } from "./config-source-lookup.mjs";
+import { readMarkers, readSnapshots, readExperiments } from "./telemetry-schemas/persistence.mjs";
 import {
   createMarker, startExperiment, endExperiment, experimentStatus,
   MARKER_TYPES, OUTCOME_STATUSES, EXPECTED_DIRECTIONS, TASK_CATEGORIES,
 } from "./telemetry-markers.mjs";
-import { isKnownMetric, listMetrics } from "./telemetry-metrics.mjs";
-import { compareAcrossMarker, compareCohorts, describeMarkerComparison } from "./telemetry-compare.mjs";
 import { readAppendedLines } from "./jsonl-tail.mjs";
 import { startPortalServer } from "./portal-server.mjs";
 import { computePortalSourceHash } from "./portal-source-hash.mjs";
@@ -48,11 +43,10 @@ import {
   loadRepositoryAssociations,
   patchRepository,
 } from "./repositories.mjs";
-import { loadRegistry, updateRegistry, recordDiscoveryIfKnown, resolveRepositoryScope, listedRepositoryIds } from "../../modules/repositories/index.mjs";
+import { loadRegistry, updateRegistry, recordDiscoveryIfKnown, resolveRepositoryScope } from "../../modules/repositories/index.mjs";
 import { createRepositoryOverviewService } from "./repository-overview.mjs";
 import { createPullRequestStatuses } from "./repository-pull-requests.mjs";
 import { MOCK_FIRST_RUN_VIEWS_ENABLED, mockHomeOverview } from "./mock-home.mjs";
-import { buildTelemetryRepositoryProjection, fixtureTelemetryRepositories, homeTelemetryProjection } from "./telemetry-repository-overview.mjs";
 import { previewRepositoryWorktree, removeRepositoryWorktree, stopRepositoryWorktreeServers } from "./worktree-cleanup.mjs";
 import { dismissWorktreeCleanupNotice, enableWorktreeCleanup } from "./worktree-cleanup-optin.mjs";
 import { applyRepositoryProtection, loadRepositoryProtection } from "./repository-protection.mjs";
@@ -60,12 +54,10 @@ import {
   applyAgentGitRouting, dismissAgentIdentityOffer, inviteAgentBot, launchAgentIdentitySetup, listPortalForgeProviders, loadAgentIdentityAccount, loadRepositoryAgentIdentity, turnOnAgentIdentity,
 } from "./repository-agent-identity.mjs";
 import { packageStatusSummary } from "./package-status.mjs";
-import { buildAnalysisPrompt } from "../harnesses/transcript-locate.mjs";
-import { insightsSummary } from "./telemetry-insights.mjs";
+import { ACTION_DEFINITIONS, insightsSummary, actionLine, actionStatusLabel } from "./telemetry-insights.mjs";
 import { formatCount } from "./telemetry-format.mjs";
-import { deriveSessionFindings } from "./telemetry-session-findings.mjs";
 import { hookFilePath, writeHooksFile } from "./hook-composition.mjs";
-import { getHarnessProvider, hasHarnessProvider, listHarnessProviders, harnessDisplayName } from "../harnesses/registry.mjs";
+import { getHarnessProvider, listHarnessProviders, harnessDisplayName } from "../harnesses/registry.mjs";
 import { createHarnessRuntime } from "../harnesses/harness-runtime.mjs";
 import { selectedHarnessExecutable } from "../harnesses/discovery.mjs";
 import { isValidHeadlessPromptArgs } from "../harnesses/contract.mjs";
@@ -120,7 +112,8 @@ export async function telemetryCommand(rest) {
 // --------------------------------------------------------------------------- markers
 
 const MARK_USAGE = "usage: roborepo telemetry mark --type <type> --title <title> [--description <text>] "
-  + "[--package <id>]... [--skill <id>]... [--tag <tag>]... [--metric <id>] [--expect increase|decrease|no-change] "
+  + "[--scope all|repo] [--package <id>]... [--skill <id>]... [--tag <tag>]... "
+  + "[--action-kind <kind> | --metric <id>] [--expect increase|decrease|no-change] "
   + "[--session <id>] [--phase <phase>] [--status <status>] [--supersedes <marker-id>] "
   + "[--task-category <id>] [--files-touched <n>] [--directories-touched <n>] [--insertions <n>] [--deletions <n>]";
 
@@ -136,6 +129,8 @@ function parseMarkArgs(args) {
       case "--skill": options.skills.push(args[++i]); break;
       case "--tag": options.tags.push(args[++i]); break;
       case "--metric": options.metric = args[++i]; break;
+      case "--action-kind": options.action_kind = args[++i] ?? ""; break;
+      case "--scope": options.scope = args[++i] ?? ""; break;
       case "--expect": options.expected_direction = args[++i]; break;
       case "--session": options.session_id = args[++i]; break;
       case "--phase": options.phase = args[++i]; break;
@@ -175,6 +170,11 @@ function telemetryMark(args) {
     console.error(`--expect must be one of: ${[...EXPECTED_DIRECTIONS].join(", ")}`);
     process.exit(2);
   }
+  if (options.scope != null) {
+    if (!Object.hasOwn(MARK_SCOPES, options.scope)) refuseMark(`--scope must be one of: ${Object.keys(MARK_SCOPES).join(", ")}`);
+    options.scope = MARK_SCOPES[options.scope];
+  }
+  if (options.action_kind != null) Object.assign(options, actionFields(options));
   if (options.type === "outcome" && (!options.status || !OUTCOME_STATUSES.has(options.status))) {
     console.error(`outcome markers require --status to be one of: ${[...OUTCOME_STATUSES].join(", ")}`);
     process.exit(2);
@@ -202,6 +202,8 @@ function telemetryMark(args) {
   console.log(`  ts: ${marker.ts}`);
   console.log(`  type: ${marker.type}`);
   console.log(`  title: ${marker.title}`);
+  console.log(`  scope: ${marker.scope === "repository" ? "repo" : marker.scope}`);
+  if (marker.action_kind) console.log(`  action: ${marker.action_kind}`);
   console.log(`  repo: ${marker.repo ?? "unknown"}  branch: ${marker.branch ?? "unknown"}  sha: ${marker.sha ?? "unknown"}`);
   console.log(`  snapshot: ${marker.config_snapshot_id ?? "unavailable"}`);
   if (marker.task_category) {
@@ -210,6 +212,23 @@ function telemetryMark(args) {
   if (marker.task_scale) {
     console.log(`  task_scale: files=${marker.task_scale.files_touched ?? "?"} dirs=${marker.task_scale.directories_touched ?? "?"} +${marker.task_scale.insertions ?? "?"}/-${marker.task_scale.deletions ?? "?"} cross_cutting=${marker.task_scale.cross_cutting}`);
   }
+}
+
+const MARK_SCOPES = Object.freeze({ all: "all", repo: "repository" });
+
+// An action's verdict is read only from its own metric or problem kinds, so they come from the
+// action and never from the caller.
+function actionFields({ type, action_kind: kind, metric }) {
+  const definition = Object.hasOwn(ACTION_DEFINITIONS, kind) ? ACTION_DEFINITIONS[kind] : null;
+  if (!definition) refuseMark(`--action-kind must be one of: ${Object.keys(ACTION_DEFINITIONS).join(", ")}`);
+  if (type !== "change") refuseMark("--action-kind is only valid on change markers (--type change)");
+  if (metric != null) refuseMark("--metric cannot be used with --action-kind: the action is judged by its own metric");
+  return { metric: definition.metric, watching_kinds: [...definition.watching_kinds] };
+}
+
+function refuseMark(message) {
+  console.error(message);
+  process.exit(2);
 }
 
 // --------------------------------------------------------------------------- experiments
@@ -354,7 +373,6 @@ function telemetryInstall(args) {
   }
   console.log("telemetry-only install complete.");
   console.log("capture is enabled.");
-  console.log("open the portal:       roborepo web");
   console.log("view reports:          roborepo telemetry report");
   console.log("upgrade to full suite: re-run the roborepo install script");
 }
@@ -424,7 +442,7 @@ async function telemetryDisable(args) {
 // Programmatic capture-state toggle, shared by the CLI verbs and the config controls. Only flips the
 // service's own enabled flag (and, on disable, drops a recorded telemetry bundle) — hook install/removal is a separate `hooks` component
 // on the telemetry package, handled by the generic enable/disable switch in packages.mjs. Does not
-// start/stop the portal server — the dashboard toggle is about capture, not the server. Returns
+// start/stop the portal server: the toggle is about capture, not the server. Returns
 // { ok, message }.
 export function setTelemetryEnabled(enabled) {
   try {
@@ -446,10 +464,14 @@ function telemetryStatus(args) {
 }
 
 function telemetryReport(args) {
-  rejectSupportedReportArgs(args);
-  const deep = args.includes("--deep");
+  const { format, deep, conditions } = parseReportArgs(args);
   const state = readTelemetryState();
   const events = readSpoolEvents();
+  if (format === "json") {
+    const report = analyzeTelemetry(events, { markers: readMarkers(), snapshots: readSnapshots() });
+    console.log(JSON.stringify(reportDocument(report, { captureEnabled: state.enabled === true }), null, 2));
+    return;
+  }
   if (events.length === 0) {
     console.log("No telemetry events yet.");
     console.log(`Capture enabled: ${state.enabled === true ? "yes" : "no"}`);
@@ -457,8 +479,8 @@ function telemetryReport(args) {
   }
   const markers = readMarkers();
   const report = analyzeTelemetry(events, { markers, snapshots: readSnapshots() });
-  if (args.includes("--conditions")) console.log(JSON.stringify(report.conditions, null, 2));
-  // Headline first: the deterministic "what this means" conclusions, before any raw table.
+  if (conditions) console.log(JSON.stringify(report.conditions, null, 2));
+  // The ranked actions come first, before any raw table.
   printInsights(report.insights);
   printDataQualityWarnings(report.data_quality_warnings);
   printReadWarnings(report.read_warnings);
@@ -492,6 +514,53 @@ function telemetryReport(args) {
   printComparison(report.comparison);
 }
 
+const REPORT_USAGE = "usage: roborepo telemetry report [--format text|json] [--deep] [--conditions]\n"
+  + "--deep and --conditions work with the text format only";
+
+function parseReportArgs(args) {
+  const options = { format: "text", deep: false, conditions: false };
+  const refuse = (message) => {
+    console.error(message);
+    console.error(REPORT_USAGE);
+    process.exit(2);
+  };
+  for (let i = 0; i < args.length; i++) {
+    const [name, inline] = args[i].split(/=(.*)/s);
+    if (name === "--format") options.format = inline ?? args[++i];
+    else if (args[i] === "--deep") options.deep = true;
+    else if (args[i] === "--conditions") options.conditions = true;
+    else refuse(`unknown argument: ${args[i]}`);
+  }
+  if (!["text", "json"].includes(options.format)) refuse("--format must be text or json");
+  if (options.format === "json" && (options.deep || options.conditions)) refuse("--format json cannot be combined with --deep or --conditions");
+  return options;
+}
+
+// The JSON report: a documented subset of the report object (docs/user/reference/telemetry.md), so
+// what reads it does not break when the rest changes.
+export function reportDocument(report, { captureEnabled, generatedAt = new Date().toISOString() }) {
+  const auditedAt = report.since_last_audit.audited_at;
+  return {
+    generated_at: generatedAt,
+    capture_enabled: captureEnabled,
+    capture_count: report.capture_count,
+    session_count: report.sessions.length,
+    composition: report.composition,
+    startup_context: report.startup_context,
+    insights: report.insights,
+    data_quality_warnings: report.data_quality_warnings,
+    read_warnings: report.read_warnings,
+    since_last_audit: report.since_last_audit,
+    changes: report.changes,
+    conditions: report.conditions.comparisons.filter((comparison) => comparison.relative_delta != null)
+      .sort((a, b) => Math.abs(b.relative_delta) - Math.abs(a.relative_delta)),
+    setups: {
+      ...report.setups,
+      changes: report.setups.changes.filter((change) => !auditedAt || Date.parse(change.at) > Date.parse(auditedAt)),
+    },
+  };
+}
+
 // Plan CLI report change: "recent markers" — the latest few, newest first, so a terminal report
 // shows what has been marked without requiring a separate `telemetry mark --list` (which does not
 // exist; export is the only current bulk-read path).
@@ -522,9 +591,7 @@ function printExperimentReadiness() {
   }
 }
 
-// Plan CLI report change: "testing efficiency" section, same metric registry values the portal's
-// testing-efficiency panel reads — CLI and portal must agree for the same cohort (acceptance
-// criterion 11).
+// The testing figures, from the shared metric registry.
 function printTestingEfficiency(summary) {
   const share = summary["test.share_of_tool_time"];
   const fullPerSession = summary["test.full_suite_calls_per_session"];
@@ -590,16 +657,15 @@ function printSpikeCauses(causes) {
   }
 }
 
-// The headline: deterministic conclusions, before any raw table. Severity-marked so the high-signal
-// findings (tail risk, loops) stand out.
+// Every action, largest first, with its status.
 function printInsights(insights) {
   if (!insights || insights.length === 0) return;
-  const mark = { high: "▲", warn: "△", info: "·" };
-  console.log("\n══ what this means ══");
-  for (const f of insights) {
-    console.log(`  ${mark[f.severity] || "·"} ${f.headline}`);
-    console.log(`      ${f.detail}`);
-  }
+  console.log("\n══ changes worth making ══");
+  insights.forEach((action, index) => {
+    console.log(`  ${index + 1}. ${actionLine(action)} · ${actionStatusLabel(action)}`);
+    if (action.status !== "not_measured") console.log(`      ${action.evidence}`);
+    if (action.status === "todo") console.log(`      change: ${action.change}`);
+  });
 }
 
 // Optional LLM "deeper read": send the computed summary (not raw spool) to `claude -p` for a written
@@ -646,7 +712,7 @@ function printSpikeAnatomy(anatomy) {
 // "did my recent change make context heavier" signal.
 function printRegression(regression) {
   if (!regression || regression.groups.length === 0) return;
-  console.log(`\nregression (earlier vs later half, split @ ${regression.split_ts?.slice(0, 19)}):`);
+  console.log(`\nexploratory regression (earlier vs later half, not tied to a change, split @ ${regression.split_ts?.slice(0, 19)}):`);
   for (const g of regression.groups.slice(0, 6)) {
     const arrow = g.delta_tokens > 0 ? "↑" : g.delta_tokens < 0 ? "↓" : "·";
     console.log(`  ${g.group.padEnd(14)} ${formatCount(g.before_avg_tokens).padStart(6)} → ${formatCount(g.after_avg_tokens).padStart(6)} tok/call  ${arrow}${formatCount(Math.abs(g.delta_tokens))}`);
@@ -690,9 +756,6 @@ function printTokenContributors(label, rows) {
   }
 }
 
-// Terse metric-value formatter for the experiment status printout. Mirrors telemetry-compare.mjs's
-// internal formatMetricValue (kept local here since the CLI print layer doesn't import compare.mjs's
-// private helpers) — used only for human-readable output, never fed back into a comparison.
 function formatMetricValue(value) {
   if (value == null) return "unknown";
   return String(Math.round(value * 100) / 100);
@@ -706,24 +769,13 @@ function printComparison(comparison) {
 }
 
 function telemetryExport(args) {
-  rejectSupportedReportArgs(args);
+  rejectArgs(args);
   console.log(JSON.stringify({
     captures: readSpoolEvents(),
     markers: readMarkers(),
     snapshots: readSnapshots(),
     experiments: readExperiments(),
   }, null, 2));
-}
-
-// Backs the Telemetry page's "view docs" popup: renders docs/user/guides/telemetry.md server-side
-// (same renderMarkdown() used by the Config page's skill-source popup) so the page and the guide
-// never drift into two separately-maintained copies of the same explanation. readSourceFile()
-// confines the path inside repoRoot, so this can only ever serve this one repo-relative file.
-function loadTelemetryGuide() {
-  const guide = readSourceFile(path.join(repoRoot, "docs", "user", "guides", "telemetry.md"), "Tokens page user guide");
-  if (guide.ok) guide.html = guide.html.replace(/(href|src)="(\.\.?\/[^"#]*)"/g, (_match, attribute, relative) =>
-    `${attribute}="${path.posix.resolve("/docs/user/guides", relative)}"`);
-  return guide;
 }
 
 export async function serveCommand(args, { allowPortFallback = false, openPath = "" } = {}) {
@@ -781,22 +833,11 @@ export async function serveCommand(args, { allowPortFallback = false, openPath =
   writePid(resolved.port, process.pid);
   options.port = resolved.port;
   const portalUrl = (port) => `http://127.0.0.1:${port}`;
-  // Clean up the PID file (and stop the refresh timer) when the server exits cleanly (SIGTERM from
-  // stop or OS shutdown).
-  process.on("SIGTERM", () => { stopAnalysisRefresh(); clearPid(resolved.port); process.exit(0); });
-  if (readTelemetryState().enabled !== true) {
-    console.log("telemetry is disabled; serving whatever is already in the spool.");
-  }
-  // Warming the default view is deliberately NOT done here. It parses the whole spool, and that
-  // cost scales with the spool: at ~45MB the first analyze takes ~30s, during which the process has
-  // not called listen() yet. `roborepo web --detach` gives the child 3s to bind (waitForPortalReady)
-  // and so declared every start a failure — on a machine whose spool had simply grown. It moved into
-  // onListening below, so the socket is accepting before any of that work begins.
-  // The server reads the spool through an incremental in-memory store (readSpoolEventsCached), so a
-  // running dashboard reflects live captures without re-parsing the whole file each request. A
-  // `window` ({ rangeMs, end }) scopes the whole report to a trailing time slice before analysis, so
-  // every panel — not just the chart — reflects the dashboard's time filter. loadSession bridges a
-  // flagged event to its chat transcript (file I/O lives here, not in the server).
+  // Clean up the PID file when the server exits cleanly (SIGTERM from stop or OS shutdown).
+  process.on("SIGTERM", () => { clearPid(resolved.port); process.exit(0); });
+  // Finding repos in the spool is deliberately NOT done here. It parses the whole spool, so its cost
+  // grows with the spool, and the process has not called listen() yet. It runs from onListening below,
+  // so the socket is accepting before any of that work begins.
   const repositoryOverview = createRepositoryOverviewService({
     loadRegistry: () => loadRegistry({ stateRoot }),
     loadRuntime: () => loadDeveloperRuntimeSnapshot(),
@@ -806,33 +847,9 @@ export async function serveCommand(args, { allowPortFallback = false, openPath =
     loadMockHomeOverview: mockHomeOverview,
     mockHomeEnabled: MOCK_FIRST_RUN_VIEWS_ENABLED,
     pullRequestStatuses: createPullRequestStatuses(),
-    loadTelemetry: () => homeTelemetryProjection({
-      enabled: readTelemetryState().enabled === true,
-      projection: loadTelemetryRepositoryProjection(),
-      fixtureRepositories: loadFixtureTelemetryRepositories(),
-    }),
   });
   startPortalServer({
     port: options.port,
-    // model/scope/markerId layer a normalized cohort filter on top of the
-    // existing time/harness window; folded into cachedAnalysisJson's cache key (see
-    // cachedAnalysisEntry above) so cohort-filtered views stay cached the same way the default
-    // view is. See telemetry-analyze.mjs's analyzeTelemetry() options and telemetry-cohort.mjs for
-    // the shared filter shape the CLI report will eventually reuse too.
-    loadAnalysisJson: (window, harness, extra = {}) => cachedAnalysisJson(window, harness, extra),
-    loadMockAnalysisJson: () => loadMockAnalysisJson(),
-    loadSession: (req) => loadSessionDetail({
-      ...req,
-      spoolContext: sessionSpoolContext(req.id, readMarkers()),
-      reportRows: sessionReportRows(req),
-    }),
-    loadMarkers: () => readMarkers(),
-    createMarkerFromRequest: (body) => createMarkerFromPortalRequest(body),
-    loadExperiments: () => experimentStatus(null),
-    createExperimentFromRequest: (body) => createExperimentFromPortalRequest(body),
-    endExperimentFromRequest: (experimentId) => endExperimentFromPortalRequest(experimentId),
-    loadTelemetryAnalysis: (body) => loadTelemetryAnalysisRequest(body),
-    loadTelemetryGuide: () => loadTelemetryGuide(),
     loadConfig: () => readConfigSnapshot(),
     loadHookReadiness: (harness, options) => loadHookReviewStatus(harness, options),
     launchHookReview: (harness) => launchHookReview(harness),
@@ -855,7 +872,7 @@ export async function serveCommand(args, { allowPortFallback = false, openPath =
     setBacklogNamespacePinned: (params) => setBacklogNamespacePinned(params),
     archiveBacklogPlan: (params) => archiveBacklogPlan(params),
     refreshPlans: (params) => refreshPlans(params),
-    resolveRepositoryScope: (value, options) => resolveRepositoryScope(loadRegistry({ stateRoot }), value, options),
+    resolveRepositoryScope: (value) => resolveRepositoryScope(loadRegistry({ stateRoot }), value),
     loadDeveloperRuntime: () => loadDeveloperRuntimeSnapshot(),
     refreshDeveloperRuntime: () => refreshDeveloperRuntimeSnapshot(),
     updateDeveloperRuntimeSettings: (params) => updateDeveloperRuntimeSettings(params),
@@ -917,15 +934,12 @@ export async function serveCommand(args, { allowPortFallback = false, openPath =
     onListening: (actualPort) => {
       setDeveloperRuntimePortalInfo({ port: actualPort });
       if (options.open) openLocalUrl(`${portalUrl(actualPort)}${openPath}`);
-      // Deferred to the next tick so the ready-file write and this callback complete first: the
-      // warm-up is synchronous and would otherwise block the event loop before the detaching parent
-      // ever sees the child as ready. The dashboard's first request may still race it and pay the
-      // analyze cost itself, which is the pre-existing behavior for a cold portal — the difference
-      // is that the server is now listening while it happens.
+      // Deferred to the next tick so the ready-file write and this callback complete first: reading the
+      // spool is synchronous and would otherwise block the event loop before the detaching parent ever
+      // sees the child as ready.
       setTimeout(() => {
         reconcileTelemetryRepositories();
         refreshPlans().catch(() => {});
-        startAnalysisRefresh();
       }, 0);
     },
   });
@@ -1044,52 +1058,28 @@ function telemetryStatePath() {
   return `${telemetryDir}/state.json`;
 }
 
-// Every store a cached report reads: spool, markers, config snapshots, the repository registry, and
-// experiments.
-const REPORT_EVIDENCE_PATHS = Object.freeze({ spoolDir: telemetrySpoolDir, markersPath: telemetryMarkersPath,
-  snapshotsDir: telemetrySnapshotsDir, registryPath: repositoriesRegistryPath, experimentsDir: telemetryExperimentsDir });
-
-// Metadata-only, per-file stamps cover replacements and provenance changes as well as appends.
-// Report cache keys degrade per entry instead of throwing: a persistently unreadable entry yields a
-// stable key (no recompute on every request) while changes to every other entry still invalidate it.
-// A single constant fallback would instead freeze the cache on stale data. Hash before leaving this
-// boundary: directory entries and state paths are private evidence.
-export function telemetryReportEvidenceSignature(paths = REPORT_EVIDENCE_PATHS) {
-  return hashEvidence([evidenceDirectoryStamp(paths.spoolDir, ".jsonl"), evidenceFileStamp(paths.markersPath, true, false),
-    evidenceDirectoryStamp(paths.snapshotsDir, ".json"), evidenceFileStamp(paths.registryPath, true, false),
-    evidenceDirectoryStamp(paths.experimentsDir, ".json")]);
-}
-
-function hashEvidence(evidence) {
-  return `sha256:${createHash("sha256").update(JSON.stringify(evidence)).digest("hex")}`;
-}
-
-// Records an unreadable directory or member in place instead of throwing.
-function evidenceDirectoryStamp(directory, extension) {
+// Changes whenever a capture file is added, appended to, replaced or removed, from file metadata
+// alone. An unreadable entry gets a stable stamp instead of throwing, so it neither forces a rescan
+// every time nor hides changes to the other files.
+export function spoolSignature(directory = telemetrySpoolDir) {
   let files;
-  try { files = fs.readdirSync(directory).filter((file) => file.endsWith(extension)).sort(); }
-  catch (error) { if (error.code === "ENOENT") return ["missing"]; return unreadableStamp(error); }
-  return files.map((file) => [file, evidenceFileStamp(path.join(directory, file), false, false)]);
+  try { files = fs.readdirSync(directory).filter((file) => file.endsWith(".jsonl")).sort(); }
+  catch (error) { return JSON.stringify(unreadableStamp(error)); }
+  return JSON.stringify(files.map((file) => [file, fileStamp(path.join(directory, file))]));
 }
 
-function evidenceFileStamp(file, optional = true, strict = true) {
+function fileStamp(file) {
   try {
     const stat = fs.statSync(file, { bigint: true });
-    if (!stat.isFile()) throw new Error("Evidence entry is not a file");
+    if (!stat.isFile()) return unreadableStamp({});
     return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(String);
   } catch (error) {
-    if (optional && error.code === "ENOENT") return ["missing"];
-    if (strict) throw error;
     return unreadableStamp(error);
   }
 }
 
 function unreadableStamp(error) {
   return ["unreadable", error.code || "not-a-file"];
-}
-
-function spoolSignature() {
-  return telemetryReportEvidenceSignature();
 }
 
 // Plain full-read of the whole spool. Used by the one-shot CLI paths (`telemetry report`/`export`)
@@ -1127,22 +1117,21 @@ export function readSpoolEvents() {
 }
 
 // Incremental spool store for the long-lived server. The spool is append-only (each capture is one
-// `appendFileSync` of a newline-terminated line), so re-reading + re-parsing the whole 30MB+ file on
-// every 5s poll and every page nav is pure waste — the dominant cost of the old request path. This
-// keeps parsed events in memory per file and, on each sync, reads only the bytes appended since last
-// time via readAppendedLines(). Nothing changed -> a few stat() calls; a few new events -> parse
-// only those lines. The incremental byte-tail read (offset advance, partial-line hold, shrink/rotate
-// detection) lives in jsonl-tail.mjs, shared with the transcript reader.
+// `appendFileSync` of a newline-terminated line), so re-reading + re-parsing the whole 30MB+ file
+// on every repo scan is pure waste. This keeps parsed events in memory per file and, on each sync,
+// reads only the bytes appended since last time via readAppendedLines(). Nothing changed -> a few
+// stat() calls; a few new events -> parse only those lines. The incremental byte-tail read (offset
+// advance, partial-line hold, shrink/rotate detection) lives in jsonl-tail.mjs, shared with the
+// transcript reader.
 //
 // Server-only: a single process owns this. The writer is a separate short-lived capture process, so
 // the server never sees a torn write beyond a possible partial trailing line at EOF, which
 // readAppendedLines holds back (an unterminated final line is not parsed until its newline lands).
 const _spoolStore = new Map(); // filename -> { offset, events: object[] }
 // Memoized flat concatenation of every file's events, returned as-is when nothing changed since the
-// last sync. Without this, the common no-op call (the 5s poll / 2s refresh tick on an unchanged
-// spool) would still spread ~35k events into a fresh array every time — the residual steady-state
-// cost. `_spoolDirty` is set whenever a file is appended, added, or evicted, so the flat array is
-// rebuilt only then.
+// last sync. Without this, the common no-op call (a scan of an unchanged spool) would still spread
+// ~35k events into a fresh array every time — the residual steady-state cost. `_spoolDirty` is set
+// whenever a file is appended, added, or evicted, so the flat array is rebuilt only then.
 let _spoolFlat = [];
 let _spoolDirty = true;
 
@@ -1214,71 +1203,6 @@ export function _resetSpoolStoreForTests() {
   _spoolDirty = true;
 }
 
-// Restrict events to a trailing time window before analysis so the dashboard's time filter scopes
-// the entire report. `end` (epoch ms) pins the window's right edge for panning; null follows the
-// latest event. Null window returns everything unchanged. Events lacking a parseable ts are dropped
-// when a window is active (they cannot be placed on the timeline).
-function filterByWindow(events, window) {
-  if (!window || !(window.rangeMs > 0) || events.length === 0) return events;
-  const times = events.map((event) => Date.parse(event.ts)).filter((ms) => Number.isFinite(ms));
-  if (times.length === 0) return events;
-  const dataEnd = Math.max(...times);
-  const end = Number.isFinite(window.end) ? window.end : dataEnd;
-  const start = end - window.rangeMs;
-  return events.filter((event) => {
-    const ms = Date.parse(event.ts);
-    return Number.isFinite(ms) && ms >= start && ms <= end;
-  });
-}
-
-// Analysis cache: the dashboard's 5s poll and every cross-page nav call loadAnalysis, which re-reads
-// the whole spool and runs the full (~1.5s) report. That work only changes when a new capture lands,
-// so memoize the computed report per (spool signature + window + harness). On unchanged data the
-// server answers in microseconds instead of blocking its single event loop for seconds — which is
-// what made nav to other pages feel unresponsive while a poll was in flight. Bounded at 32 entries
-// (a handful of range/harness combinations) so it can't grow without limit.
-// Each entry stores the SERIALIZED JSON, not the report object. The default-view response is ~10MB,
-// so JSON.stringify alone is ~100ms — re-serializing an unchanged report on every request (the route
-// used to `JSON.stringify(loadAnalysis(...))` each time) was the remaining floor after the analyze
-// cost was cached. Caching the string lets the hot /api/data path skip both analyze and stringify;
-// the route sends it directly. Only the route consumes this, and it needs a string, so the report
-// object is discarded once stringified rather than retained as dead memory.
-const _analysisCache = new Map();
-// Home keeps the last default projection independently of report-cache eviction. New capture or
-// registry evidence invalidates report keys before the debounced background analysis runs.
-let _lastRepositoryProjection = null;
-const ANALYSIS_CACHE_MAX = 32;
-// model/scope/markerId layer a normalized cohort filter on top of the existing
-// time/harness window; folded into the cache key so a cohort-filtered view gets its own cached
-// entry instead of colliding with (or evicting) the unfiltered default view.
-function analysisKey(window, harness, { model = null, scope = null, markerId = null } = {}) {
-  return `${spoolSignature()}|${window ? `${window.rangeMs}:${window.end ?? ""}` : "all"}|${harness || "all"}|${model || "all"}|${scopeKey(scope)}|${markerId || "none"}`;
-}
-
-// A repository scope keys on its canonical id. Activity outside listed repos also keys on the
-// registry, because finding or ignoring a repository moves sessions in or out of it with no spool
-// change.
-function scopeKey(scope) {
-  if (scope?.kind === "repository") return scope.repositoryId;
-  if (scope?.kind === "outside") return `outside@${registrySignature()}`;
-  return "all";
-}
-
-// The cohort-filter dimensions of a resolved repository scope.
-function scopeCohortFilter(scope) {
-  if (scope?.kind === "repository") return { repository_ids: [scope.repositoryId] };
-  if (scope?.kind === "outside") return { excluded_repository_ids: listedRepositoryIds(loadRegistryOrEmpty()) };
-  return {};
-}
-
-function loadRegistryOrEmpty() {
-  try {
-    return loadRegistry({ stateRoot });
-  } catch {
-    return { repositories: {} };
-  }
-}
-
 // Reconcile telemetry-observed repositories into the registry so `capabilities.telemetry` can be
 // true. Runs at portal repo-list load (NOT on the capture hot path): scans the spool's distinct
 // repository_ids and records one `telemetry` discovery each, batched into a single registry write.
@@ -1316,373 +1240,9 @@ export function reconcileTelemetryRepositories() {
   }
 }
 
-// Signature of the registry file itself, so the hash index is rebuilt only when the
-// REGISTRY changes — not on every spool change (the index is derived from the registry, not the
-// spool). A stable missing-file stamp makes the first write invalidate the cache.
+// Changes whenever the registry file does, so a repo added later is matched against the spool again.
 function registrySignature() {
-  try {
-    return JSON.stringify(evidenceFileStamp(repositoriesRegistryPath));
-  } catch {
-    return "none";
-  }
-}
-// Returns the cache entry { json } for the given view, computing (and caching) it on a miss.
-// `scope` is the resolved repository scope ({ kind: "repository", repositoryId } or
-// { kind: "outside" }); the route resolved it from the browser's urlKey.
-function cachedAnalysisEntry(window, harness, extra = {}) {
-  const { model = null, scope = null, markerId = null } = extra;
-  const key = analysisKey(window, harness, { model, scope, markerId });
-  const hit = _analysisCache.get(key);
-  const isDefaultView = !window && !harness && !model && (!scope || scope.kind === "all") && !markerId;
-  if (hit) {
-    if (isDefaultView) _lastRepositoryProjection = hit.repositoryProjection;
-    return hit;
-  }
-  const allEvents = readSpoolEventsCached();
-  const markers = readMarkers();
-  // Filter dropdowns cascade: harness is the top-level split, so the model dropdown should only
-  // ever offer values that actually co-occur with the selected harness — picking "codex" must not
-  // still list Claude-only models. Harness itself always lists every harness in the full spool
-  // (nothing sits above it to narrow it).
-  const availableHarnesses = [...new Set(allEvents.map((e) => e.harness).filter(Boolean))].sort();
-  const events = harness ? allEvents.filter((e) => e.harness === harness) : allEvents;
-  const availableModels = [...new Set(events.map((e) => e.session?.model).filter(Boolean))].sort();
-  const windowed = filterByWindow(events, window);
-  const scopeFilter = scopeCohortFilter(scope);
-  const cohortFilter = (model || Object.keys(scopeFilter).length)
-    ? { models: model ? [model] : [], ...scopeFilter }
-    : null;
-  const report = analyzeTelemetry(windowed, { cohortFilter, markers, markerId, compareMetric: "tokens.total", snapshots: readSnapshots() });
-  // Backfill session titles from transcripts: the transcript always has the first user message
-  // (turn 1), whereas the spool only captures prompts when hooks fired — so new sessions or
-  // sessions started before telemetry was enabled may have no spool title or a mid-chat title.
-  // Cap at top 20 sessions to bound latency; titles are separately cached so 5s polls don't re-read.
-  for (const s of report.sessions.slice(0, 20)) {
-    const t = cachedTranscriptTitle(s.session_id, s.harness);
-    if (t) s.title = t;
-  }
-  report.available_harnesses = availableHarnesses;
-  // Display names for whichever harnesses are actually present — sourced from each provider's own
-  // manifest (never a hardcoded "claude" -> "Claude Code" table here), so a new registered provider
-  // needs no change in this file to get a real label instead of falling back to its bare id.
-  report.harness_display_names = Object.fromEntries(
-    availableHarnesses.map((id) => [id, hasHarnessProvider(id) ? getHarnessProvider(id).manifest.displayName : id]),
-  );
-  report.available_models = availableModels;
-  // Metric ids from the shared registry so the Analysis
-  // explorer's metric select never hand-maintains its own list.
-  report.available_metrics = listMetrics().map((m) => m.id);
-  // Window-scoped markers for the chart overlay, supplied by the server. Uses the same filterByWindow the events themselves went through.
-  report.markers = filterByWindow(markers, window);
-  report.experiments = readExperiments();
-  report.deepread_cli = findDeepReadCli();
-  // Cache the serialized JSON, not the report object: the only consumer is the /api/data route,
-  // which sends the string, so retaining the ~10MB object per entry would be dead memory. The report
-  // object is discarded once stringified.
-  const entry = {
-    json: JSON.stringify(report),
-    repositoryProjection: buildTelemetryRepositoryProjection(allEvents, report),
-  };
-  // Prune the oldest entry once over the cap. Signature changes mint fresh keys on every new
-  // capture, so stale-signature entries accumulate otherwise; Map preserves insertion order.
-  if (_analysisCache.size >= ANALYSIS_CACHE_MAX) {
-    _analysisCache.delete(_analysisCache.keys().next().value);
-  }
-  _analysisCache.set(key, entry);
-  if (isDefaultView) _lastRepositoryProjection = entry.repositoryProjection;
-  return entry;
-}
-
-// Serialized report JSON for the hot /api/data path, memoized per signature+window+harness+cohort.
-function cachedAnalysisJson(window, harness, extra = {}) {
-  return cachedAnalysisEntry(window, harness, extra).json;
-}
-
-export function loadTelemetryRepositoryProjection() {
-  const key = analysisKey(null, null);
-  const current = _analysisCache.get(key)?.repositoryProjection;
-  if (current) return current;
-  if (_lastRepositoryProjection) return { ..._lastRepositoryProjection, status: "stale" };
-  return {
-    status: "unavailable",
-    updatedAt: null,
-    repositories: {},
-  };
-}
-
-// Mock analysis for the /tokens page: reads the bundled mock spool file
-// (portal/tokens/mock-spool.jsonl) and runs it through the same analyzeTelemetry()
-// pipeline as real data. The mock spool is a committed .jsonl file with the same
-// schema-3 record shape telemetryCapture() writes, so the only difference from real
-// data is the source file — analyzeTelemetry() processes it identically. Cached so
-// repeated requests don't re-parse the file.
-let _mockAnalysisJson = null;
-const MOCK_SPOOL_PATH = path.join(repoRoot, "portal", "tokens", "mock-spool.jsonl");
-// Demo marker for the mock report: the mock spool is seeded with sessions on both sides of
-// this timestamp so the "Before vs after your change" section has real pipeline output.
-const MOCK_MARKER = {
-  schema: 2,
-  marker_id: "mark_0000000000000001",
-  effective_at: "2026-06-13T12:00:00.000Z",
-  scope: "all",
-  watching_kinds: ["spike", "loop", "read-warning"],
-  type: "change",
-  title: "Prefer section-level document reads (demo)",
-  ts: "2026-06-13T12:00:00.000Z",
-};
-// Rows of a committed .jsonl file. A missing file reads as no rows and a corrupt line is skipped,
-// so a bad fixture file degrades to an empty view instead of failing the page.
-function readJsonlFile(file) {
-  let text;
-  try { text = fs.readFileSync(file, "utf8"); } catch { return []; }
-  const rows = [];
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue;
-    try { rows.push(JSON.parse(line)); } catch { /* ignore corrupt lines */ }
-  }
-  return rows;
-}
-
-// Token warnings for the dev fixture repositories, from a committed schema-3 spool. It lives under
-// local/, which npm installs never ship, so off a dev checkout this is empty. Parsed once per
-// process, like the Tokens mock report.
-const FIXTURE_TOKEN_SPOOL_PATH = path.join(repoRoot, "local", "dev-fixtures", "token-warnings-spool.jsonl");
-let _fixtureTelemetryRepositories = null;
-function loadFixtureTelemetryRepositories() {
-  _fixtureTelemetryRepositories ??= fixtureTelemetryRepositories(readJsonlFile(FIXTURE_TOKEN_SPOOL_PATH));
-  return _fixtureTelemetryRepositories;
-}
-
-function loadMockAnalysisJson() {
-  if (_mockAnalysisJson) return _mockAnalysisJson;
-  const events = readJsonlFile(MOCK_SPOOL_PATH);
-  const evidence = conditionDemoEvidence(events);
-  const collectingMarker = { ...MOCK_MARKER, marker_id: "mark_0000000000000002", title: "Limit retry loops (demo)",
-    ts: "2026-06-15T11:59:00.000Z", effective_at: "2026-06-15T11:59:00.000Z", watching_kinds: ["loop"] };
-  const report = analyzeTelemetry(evidence.events, { markers: [MOCK_MARKER, collectingMarker], markerId: MOCK_MARKER.marker_id, snapshots: evidence.snapshots });
-  report.available_harnesses = [...new Set(evidence.events.map((e) => e.harness).filter(Boolean))].sort();
-  report.harness_display_names = Object.fromEntries(
-    (report.available_harnesses || []).map((id) => [id, hasHarnessProvider(id) ? getHarnessProvider(id).manifest.displayName : id]),
-  );
-  report.available_models = [...new Set(evidence.events.map((e) => e.session?.model).filter(Boolean))].sort();
-  report.available_metrics = listMetrics().map((m) => m.id);
-  report.markers = [];
-  report.experiments = [];
-  report.deepread_cli = findDeepReadCli();
-  _mockAnalysisJson = JSON.stringify(report);
-  return _mockAnalysisJson;
-}
-
-// Tier 2 — debounced default-view refresh. cachedAnalysisJson() still computes synchronously on a
-// cache miss, but for the DEFAULT view (window=null, harness=null — what every page load and the 5s poll
-// request) we keep the result warm PROACTIVELY on a background timer, so the request path reads a
-// ready report instead of triggering the ~250ms analyze+stringify itself. That work is what still
-// blocked the single-threaded server on the first request after each new capture.
-//
-// The timer polls the cheap spoolSignature(); when it changes it debounces (waits for a quiet gap,
-// with a max-wait cap so a continuous capture stream still refreshes) and then recomputes the
-// default view once. Windowed/panned/harness-filtered requests are user-initiated and stay
-// on-demand (a brief spinner there is fine; precomputing every combination is infeasible).
-//
-// It's a setInterval/setTimeout — a timer on the existing thread, not a worker. The recompute still
-// briefly occupies the event loop (~250ms), but now at most once per debounce window and between
-// requests, rather than inside a request on every change.
-const ANALYSIS_POLL_MS = 2000; // how often the timer checks the cheap signature
-const ANALYSIS_DEBOUNCE_MS = 12000; // wait for this much quiet after the last change before recomputing
-const ANALYSIS_MAX_WAIT_MS = 60000; // ...but never defer a refresh longer than this under a steady stream
-let _refreshTimer = null;
-// pendingSince doubles as the "is a change pending?" flag (0 = none) and the max-wait anchor;
-// lastSeenAt is the last tick a change was observed, for the quiet-gap debounce.
-const _refreshState = { lastSig: null, pendingSince: 0, lastSeenAt: 0 };
-
-function refreshDefaultView() {
-  // Populates _analysisCache under the current signature's default key so the request path is warm.
-  try {
-    cachedAnalysisEntry(null, null);
-  } catch {
-    // A transient read/analyze failure must not kill the refresh loop; the next tick retries.
-  }
-}
-
-function tickAnalysisRefresh() {
-  const sig = spoolSignature();
-  const now = Date.now();
-  if (sig !== _refreshState.lastSig) {
-    // A change: (re)arm the debounce window. pendingSince anchors the max-wait; lastSeenAt the gap.
-    _refreshState.lastSig = sig;
-    if (!_refreshState.pendingSince) _refreshState.pendingSince = now;
-    _refreshState.lastSeenAt = now;
-    return;
-  }
-  // Stable this tick. If a change is pending, recompute once it's been quiet long enough OR the
-  // max-wait cap has elapsed since the change was first seen.
-  if (_refreshState.pendingSince) {
-    const quietFor = now - _refreshState.lastSeenAt;
-    const waitedFor = now - _refreshState.pendingSince;
-    if (quietFor >= ANALYSIS_DEBOUNCE_MS || waitedFor >= ANALYSIS_MAX_WAIT_MS) {
-      _refreshState.pendingSince = 0;
-      refreshDefaultView();
-    }
-  }
-}
-
-// Start the background refresh loop for the running server. Primes the default view once up front so
-// the very first page load is warm, then keeps it fresh on the debounced timer. `unref()` so the
-// timer never keeps the process alive on its own.
-function startAnalysisRefresh() {
-  refreshDefaultView();
-  _refreshState.lastSig = spoolSignature();
-  _refreshTimer = setInterval(tickAnalysisRefresh, ANALYSIS_POLL_MS);
-  _refreshTimer.unref?.();
-}
-
-function stopAnalysisRefresh() {
-  if (_refreshTimer) clearInterval(_refreshTimer);
-  _refreshTimer = null;
-}
-
-// Title cache: transcripts are append-only so the first user message never changes. Cache by id so
-// the 5-second dashboard poll doesn't re-stat/re-read files for every session on every tick.
-const _titleCache = new Map();
-// No silent default to Claude: an unrecognized/missing harness is a data-quality problem on this
-// one session's spool record, not grounds to guess — this is a best-effort title backfill (a miss
-// just leaves the spool's own title, if any), so it degrades to null rather than throwing.
-function cachedTranscriptTitle(sessionId, harness) {
-  if (_titleCache.has(sessionId)) return _titleCache.get(sessionId);
-  if (!hasHarnessProvider(harness)) return null;
-  const adapters = getHarnessProvider(harness).adapters;
-  const p = adapters.transcripts.locate(sessionId);
-  const t = p ? adapters.transcripts.parse(p, { sessionId, includeHeavyTurns: true }).title : null;
-  if (t) _titleCache.set(sessionId, t);
-  return t;
-}
-
-// Session-detail extension for the session modal: model history, configuration snapshot, active
-// packages/skills, explicit versus inferred task category and outcome, phase timeline, semantic
-// operation totals, testing-efficiency summary, nearby markers, and data-quality flags. Scans the already-loaded spool for this session's
-// own captures (cheap: one session's records only, not a re-read) and pulls together everything
-// derivable without touching the transcript. Best-effort throughout — missing data reports as
-// unavailable rather than guessed.
-function sessionSpoolContext(sessionId, markers) {
-  if (!sessionId) return null;
-  const events = readSpoolEvents().filter((e) => e.session_id === sessionId);
-  if (!events.length) return null;
-  const sorted = [...events].sort((a, b) => a.ts.localeCompare(b.ts));
-
-  // Model history: every distinct model seen across this session's captures, in first-seen order.
-  const modelHistory = [...new Set(sorted.map((e) => e.session?.model).filter(Boolean))];
-
-  // Configuration snapshot: the most recent non-null snapshot id (a session may span more than one
-  // if configuration changed mid-session per the snapshot schema's per-turn-override allowance).
-  const snapshotIds = [...new Set(sorted.map((e) => e.config_snapshot_id).filter(Boolean))];
-  const latestSnapshot = snapshotIds.length ? readSnapshot(snapshotIds[snapshotIds.length - 1]) : null;
-
-  // Phase timeline: contiguous runs of the same phase.name, in order, with start/end timestamps.
-  const phaseTimeline = [];
-  for (const e of sorted) {
-    const name = e.phase?.name ?? null;
-    if (name == null) continue;
-    const last = phaseTimeline[phaseTimeline.length - 1];
-    if (last && last.name === name) last.end = e.ts;
-    else phaseTimeline.push({ name, source: e.phase?.source ?? null, start: e.ts, end: e.ts });
-  }
-
-  // Semantic operation totals: count by operation.category.
-  const operationTotals = {};
-  for (const e of sorted) {
-    if (!e.operation?.category) continue;
-    operationTotals[e.operation.category] = (operationTotals[e.operation.category] || 0) + 1;
-  }
-
-  // Explicit outcome/task-category marker for this session, if any (kept distinguishable from any
-  // future inferred value — explicit and inferred stay separate, and today only explicit
-  // outcome markers set task_category).
-  const outcomeMarker = markers.find((m) => m.type === "outcome" && m.session_id === sessionId) ?? null;
-
-  // Markers "inside or adjacent to" the session: any marker whose timestamp falls within the
-  // session's own [first, last] capture window, widened by a small adjacency margin.
-  const ADJACENCY_MS = 15 * 60 * 1000;
-  const sessionStart = Date.parse(sorted[0].ts) - ADJACENCY_MS;
-  const sessionEnd = Date.parse(sorted[sorted.length - 1].ts) + ADJACENCY_MS;
-  const nearbyMarkers = markers.filter((m) => {
-    const ms = Date.parse(m.ts);
-    return Number.isFinite(ms) && ms >= sessionStart && ms <= sessionEnd;
-  });
-
-  // Data-quality flags: same reliability dimensions the metrics registry tracks, scoped to this
-  // session so a modal can show "this session's data is thinner than usual" at a glance.
-  const flags = [];
-  if (!snapshotIds.length) flags.push("no configuration snapshot recorded for this session");
-  if (!modelHistory.length) flags.push("model unknown for every capture in this session");
-  const v3Count = sorted.filter((e) => e.schema === 3).length;
-  if (v3Count < sorted.length) flags.push(`${sorted.length - v3Count} of ${sorted.length} captures predate schema v3 (fewer derived fields)`);
-
-  return {
-    model_history: modelHistory,
-    config_snapshot: latestSnapshot ? { snapshot_id: latestSnapshot.snapshot_id, packages: latestSnapshot.packages, skills: latestSnapshot.skills, harness: latestSnapshot.harness } : null,
-    phase_timeline: phaseTimeline,
-    operation_totals: operationTotals,
-    outcome: outcomeMarker ? { status: outcomeMarker.status, task_category: outcomeMarker.task_category ?? null, task_category_source: outcomeMarker.task_category_source ?? null, source: "explicit" } : { status: "unknown", task_category: null, source: "none" },
-    nearby_markers: nearbyMarkers.map((m) => ({ marker_id: m.marker_id, type: m.type, title: m.title, ts: m.ts })),
-    data_quality_flags: flags,
-  };
-}
-
-// Pull one session's rows out of the (cached) analyzed report so the session popup can show
-// deterministic "what happened" findings without re-running the pipeline. Rows live in the report
-// keyed by [harness, session_id]; the testing summary is report-global so it rides along as-is. Returns null
-// when the report can't be computed (e.g. no spool) — the session endpoint still works, just
-// without findings.
-function sessionReportRows({ id, harness }) {
-  try {
-    const report = JSON.parse(cachedAnalysisJson(null, null));
-    const match = (rows) => (rows || []).filter((r) => r.session_id === id);
-    const harnessMatch = (rows) => match(rows).filter((r) => !harness || r.harness === harness);
-    return {
-      spikes: harnessMatch(report.spikes),
-      loops: harnessMatch(report.loops),
-      read_warnings: harnessMatch(report.read_warnings),
-      testing_efficiency: report.testing_efficiency || null,
-    };
-  } catch {
-    return null;
-  }
-}
-
-// Resolve a flagged event to its chat: find the transcript, surface the heaviest turns, and build a
-// paste-ready analysis prompt. Best-effort — a missing transcript returns found:false, never throws.
-// `reportRows` (optional) carries the session's own rows from the analyzed report (spikes, loops,
-// read warnings) plus the report-global testing summary, so deriveSessionFindings() can emit the
-// deterministic "what happened" prose alongside the transcript facts. When a caller has no report
-// in scope, findings are simply omitted — the transcript path still works unchanged.
-export function loadSessionDetail({ id, harness, finding, spoolContext = null, reportRows = null }) {
-  const adapters = getHarnessProvider(harness).adapters;
-  const transcriptPath = adapters.transcripts.locate(id);
-  const findings = reportRows
-    ? deriveSessionFindings({ sessionId: id, ...reportRows })
-    : null;
-  if (!transcriptPath) {
-    return {
-      found: false,
-      session_id: id,
-      harness,
-      analysis_prompt: buildAnalysisPrompt({ sessionId: id, harness, finding, transcriptPath: null }),
-      findings,
-      spool_context: spoolContext,
-    };
-  }
-  const { heavyTurns, title } = adapters.transcripts.parse(transcriptPath, { sessionId: id, includeHeavyTurns: true });
-  return {
-    found: true,
-    session_id: id,
-    harness,
-    transcript_path: transcriptPath,
-    title,
-    heavy_turns: heavyTurns,
-    analysis_prompt: buildAnalysisPrompt({ sessionId: id, harness, finding, transcriptPath }),
-    findings,
-    spool_context: spoolContext,
-  };
+  return JSON.stringify(fileStamp(repositoriesRegistryPath));
 }
 
 // The deeper-read prompt: only the computed summary goes out — never raw spool, prompts, or results.
@@ -1701,10 +1261,6 @@ export function findDeepReadProvider({ runtime = createHarnessRuntime(), resolve
   return null;
 }
 
-function findDeepReadCli() {
-  return findDeepReadProvider()?.cli ?? null;
-}
-
 // Only the computed summary is passed to the selected provider. Failures remain best-effort.
 export function runDeepRead(report, { timeout = 60000, ...selection } = {}) {
   const provider = findDeepReadProvider(selection);
@@ -1721,123 +1277,6 @@ export function runDeepRead(report, { timeout = 60000, ...selection } = {}) {
   if (result.status !== 0) return { ok: false, note: `${cli} exited ${result.status}: ${(result.stderr || "").trim().slice(0, 200)}`, cli };
   const text = (result.stdout || "").trim();
   return text ? { ok: true, text, cli } : { ok: false, note: `${cli} returned no output`, cli };
-}
-
-// --- Portal marker/experiment/analysis request handlers ---------------------------------------
-// All three reuse the exact same domain functions the CLI calls (createMarker/startExperiment/
-// endExperiment from telemetry-markers.mjs) — experiment rules are never duplicated in the
-// browser. Server-side validation mirrors the CLI's own
-// argument checks (parseMarkArgs/parseExperimentStartArgs) since a browser POST body skips that path.
-
-// Portal markers omit --session/--phase/--status conveniences the CLI supports via flags the portal
-// doesn't yet render a control for; only the fields the portal's marker-creation UI needs are accepted.
-function createMarkerFromPortalRequest(body) {
-  if (typeof body.type !== "string" || !MARKER_TYPES.has(body.type)) {
-    return { ok: false, error: `type must be one of: ${[...MARKER_TYPES].join(", ")}` };
-  }
-  if (typeof body.title !== "string" || !body.title.trim()) {
-    return { ok: false, error: "title is required" };
-  }
-  if (body.expected_direction != null && !EXPECTED_DIRECTIONS.has(body.expected_direction)) {
-    return { ok: false, error: `expected_direction must be one of: ${[...EXPECTED_DIRECTIONS].join(", ")}` };
-  }
-  if (body.type === "outcome" && !OUTCOME_STATUSES.has(body.status)) {
-    return { ok: false, error: `outcome markers require status to be one of: ${[...OUTCOME_STATUSES].join(", ")}` };
-  }
-  try {
-    const marker = createMarker({
-      effective_at: body.effective_at,
-      repository_id: body.repository_id,
-      scope: body.scope,
-      watching_kinds: body.watching_kinds,
-      finding_id: body.finding_id,
-      type: body.type,
-      title: body.title,
-      description: typeof body.description === "string" ? body.description : null,
-      packages: Array.isArray(body.packages) ? body.packages : [],
-      skills: Array.isArray(body.skills) ? body.skills : [],
-      tags: Array.isArray(body.tags) ? body.tags : [],
-      metric: typeof body.metric === "string" ? body.metric : null,
-      expected_direction: body.expected_direction ?? null,
-      session_id: typeof body.session_id === "string" ? body.session_id : null,
-      phase: body.type === "phase" ? body.phase : null,
-      status: body.type === "outcome" ? body.status : null,
-      supersedes: typeof body.supersedes === "string" ? body.supersedes : null,
-    });
-    return { ok: true, marker };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
-}
-
-function createExperimentFromPortalRequest(body) {
-  if (typeof body.title !== "string" || !body.title.trim()) return { ok: false, error: "title is required" };
-  if (typeof body.metric !== "string" || !body.metric.trim()) return { ok: false, error: "metric is required" };
-  if (!EXPECTED_DIRECTIONS.has(body.expected_direction)) {
-    return { ok: false, error: `expected_direction must be one of: ${[...EXPECTED_DIRECTIONS].join(", ")}` };
-  }
-  try {
-    const result = startExperiment({
-      title: body.title,
-      metric: body.metric,
-      expected_direction: body.expected_direction,
-      guardrails: Array.isArray(body.guardrails) ? body.guardrails : [],
-      task_categories: Array.isArray(body.task_categories) ? body.task_categories : [],
-      minimum_sessions_per_cohort: Number.isInteger(body.minimum_sessions_per_cohort) ? body.minimum_sessions_per_cohort : 10,
-      comparison: body.comparison,
-    });
-    return { ok: true, experiment: result.experiment, startMarker: result.startMarker };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
-}
-
-function endExperimentFromPortalRequest(experimentId) {
-  try {
-    const result = endExperiment(experimentId);
-    return { ok: true, experiment: result.experiment, endMarker: result.endMarker };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
-}
-
-// POST /api/telemetry/analysis: dedicated high-dimensional comparison endpoint for the Analysis
-// explorer, so /api/data is not inflated for every explorer interaction. Body: { cohort_a, cohort_b, metric, marker_id }.
-// Validates known metric ids and cohort filter shapes server-side; never trusts client-supplied
-// formulas or cohort definitions beyond selecting from the shared registry/cohort model.
-function loadTelemetryAnalysisRequest(body) {
-  const metricId = body.metric;
-  if (typeof metricId !== "string" || !isKnownMetric(metricId)) {
-    return { ok: false, error: `metric must be one of the known metric ids (see /api/telemetry/analysis with no metric for the list)`, known_metrics: listMetrics().map((m) => m.id) };
-  }
-  const allEvents = readSpoolEvents();
-  const markers = readMarkers();
-
-  // marker_id (or cohort_a.marker_id) selects the marker-relative path — the preferred
-  // comparison when a change marker exists. Falling back to a bare cohort_a-vs-cohort_b comparison
-  // (two independent cohort filters, no marker) is supported for the explorer's "compare two
-  // arbitrary cohorts" mode, using a simple metric-value-per-cohort comparison rather than the
-  // marker-relative before/after split (which needs a single marker timestamp to split around).
-  const markerId = body.marker_id || body.cohort_a?.marker_id || null;
-  if (markerId) {
-    const marker = markers.find((m) => m.marker_id === markerId);
-    if (!marker) return { ok: false, error: `unknown marker: ${markerId}` };
-    try {
-      const comparison = compareAcrossMarker(allEvents.filter((e) => e.tokens), marker, metricId, {
-        markers,
-        cohortFilter: body.cohort_a || null,
-      });
-      return { ok: true, finding: describeMarkerComparison(comparison, marker) };
-    } catch (err) {
-      return { ok: false, error: err.message };
-    }
-  }
-
-  // No marker: compare two independently-filtered cohorts directly (metric value + sample size for
-  // each), without the before/after marker-relative machinery (there is no shared timestamp to split
-  // sessions around). Still surfaces sample size so the explorer can flag thin cohorts the same way.
-  const finding = compareCohorts(allEvents.filter((e) => e.tokens), metricId, { cohortA: body.cohort_a, cohortB: body.cohort_b, markers });
-  return { ok: true, finding };
 }
 
 function countBy(events, keyFor) {
@@ -2077,12 +1516,11 @@ function spawnDetachedServer(port) {
 }
 
 function waitForPortalReady(port, child, readyFile) {
-  // A COLD start is far slower than it looks: the server warms telemetry/developer-runtime views before
-  // it binds, which measured ~29s on a normal dev checkout — an order of magnitude past the 3s this
-  // used to allow. That made `web --detach` fail on every cold start while leaving the child alive
-  // and binding moments later, so the CLI reported failure for a portal that was about to work.
-  // The child exiting is still detected immediately below, so a genuinely broken start fails fast
-  // rather than sitting out this whole window.
+  // A COLD start is far slower than it looks: it has measured ~29s on a normal dev checkout, an
+  // order of magnitude past the 3s this used to allow. That made `web --detach` fail on every cold
+  // start while leaving the child alive and binding moments later, so the CLI reported failure for
+  // a portal that was about to work. The child exiting is still detected immediately below, so a
+  // genuinely broken start fails fast rather than sitting out this whole window.
   const deadline = Date.now() + 60000;
   return new Promise((resolve) => {
     let settled = false;
@@ -2141,18 +1579,5 @@ function rejectArgs(args) {
   if (args.length > 0) {
     console.error(`unknown argument: ${args[0]}`);
     process.exit(2);
-  }
-}
-
-function rejectSupportedReportArgs(args) {
-  const allowed = new Set(["--since", "--group", "--format", "--deep", "--conditions"]);
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg.includes("=")) {
-      if (!allowed.has(arg.split("=")[0])) rejectArgs([arg]);
-      continue;
-    }
-    if (!allowed.has(arg)) rejectArgs([arg]);
-    if (!["--deep", "--conditions"].includes(arg)) i++;
   }
 }
