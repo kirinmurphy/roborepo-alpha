@@ -42,6 +42,17 @@ An unsettled check holds the cleanup until you settle it or say to skip it. Enab
 with `roborepo package enable quick-change-close`. A worktree a plan owns is refused and handed to
 `/plan-close`.
 
+## Let agents finish their pull requests
+
+Agents wait for CI after they push and act on the result. To have them also answer review comments, and
+pick a pull request up again when you come back to its branch, turn on PR Follow-up:
+
+```sh
+roborepo package enable pr-followup
+```
+
+Agents never merge. See [PR follow-up](../reference/config-control-panel.md#pr-follow-up).
+
 ## Work with skills
 
 ```sh
@@ -203,6 +214,7 @@ Global instruction files are generated tracked outputs:
 Edit source fragments instead:
 
 - `globals/system/rules/shared/` for behavior shared by every harness
+- `globals/system/rules/capabilities/<capability>/` for behavior every harness with that capability gets
 - `globals/system/rules/<harness-id>/` for behavior specific to one harness
   (`claude/`, `codex/`)
 

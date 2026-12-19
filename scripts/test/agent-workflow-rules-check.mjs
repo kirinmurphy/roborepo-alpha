@@ -5,6 +5,8 @@
 // - The shared delivery rule renders for every rules-capable harness, keeps its stop conditions,
 //   and delivers from a new worktree rather than a branch in the primary checkout, or from the
 //   session's own feature worktree when it already has one.
+// - Every harness is told to wait for CI, what to do with each result, and that Auto-fix does not
+//   replace the wait; only a harness that declares `background-wake` is told to wait in the background.
 // - The plan suite's Plan or No Plan section renders only where that package is enabled.
 // - The always-on branch-safety fragment states the workflow worktree exception.
 // - The Claude rule enters a linked worktree with `EnterWorktree`, not `change_directory`, and knows
@@ -16,7 +18,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { harnessIdsWithCapability, renderRulesPreview, renderSharedRulesPreview } from "../cli/rules-render.mjs";
+import { harnessIdsWithCapability, harnessRuleDirs, renderHarnessRulesPreview, renderRulesPreview, renderSharedRulesPreview, ruleDirsFor } from "../cli/rules-render.mjs";
+import { listHarnessProviders } from "../harnesses/registry.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (relative) => fs.readFileSync(path.join(repoRoot, relative), "utf8");
@@ -56,6 +59,49 @@ for (const harness of harnessIdsWithCapability("rules")) {
   for (const command of ["git switch -c", "git checkout -b"]) {
     assert.ok(!delivery.includes(command), `${harness} delivery rule never mentions \`${command}\``);
   }
+}
+
+// ---- Following CI ----
+const CI_CLAUSES = [
+  "After each push to a pull request, run `roborepo delivery ci --wait`.",
+  "Auto-fix reports failures and comments but never a pass, and one waiting command is not polling.",
+  "Wait in the turn, unless a later rule says this harness wakes the session when a background command ends.",
+  "Never end the turn with CI unread unless a background wait is running.",
+  "| `passed` | Resume the steps that were waiting",
+  "| `failed` | Fix, commit, push, and wait again. Stop and report after 3 fix commits for the same check |",
+  "| `base-failure` | The base branch fails too. Report it and continue; never call it green |",
+  "| `conflicting` | Merge the base branch in, resolve, push, and wait again.",
+  "Fixing a pull request's own feature branch includes merging its base branch in, without asking",
+  "Merging the feature branch into the base stays the user's.",
+  "load `pr-followup` once per task, when the session lists it",
+];
+for (const harness of harnessIdsWithCapability("rules")) {
+  const rendered = normalize(renderRulesPreview(harness, []));
+  for (const clause of CI_CLAUSES) assert.ok(rendered.includes(clause), `${harness} rules state: "${clause}"`);
+  assert.ok(rendered.includes("Merging the base branch into a pull request's own feature branch needs no approval either"), `${harness}: branch safety names the base-merge exception`);
+}
+
+// The background wait reaches a harness exactly when its provider declares that it wakes, whether the
+// provider exists today or is added later.
+const WAKE_DIR = "globals/system/rules/capabilities/background-wake";
+const BACKGROUND_WAIT = "Instead of waiting in the turn (Follow CI), start `roborepo delivery ci --wait` with the shell tool's background option";
+for (const provider of listHarnessProviders()) {
+  const wakes = provider.manifest.capabilities.includes("background-wake");
+  assert.equal(normalize(renderRulesPreview(provider.id, [])).includes(BACKGROUND_WAIT), wakes, `${provider.id} ${wakes ? "gets" : "does not get"} the background-wait rule`);
+  assert.equal(renderHarnessRulesPreview(provider.manifest).sources.includes(WAKE_DIR), wakes, `${provider.id}'s rules preview names its sources`);
+}
+for (const [capabilities, expected] of [
+  [["rules", "background-wake"], [WAKE_DIR, "globals/system/rules/newcomer"]],
+  [["rules"], ["globals/system/rules/newcomer"]],
+]) {
+  const manifest = { id: "newcomer", capabilities };
+  assert.deepEqual(harnessRuleDirs(manifest), expected, `a new harness with ${capabilities.join(" and ")}`);
+  assert.equal(normalize(renderHarnessRulesPreview(manifest).text).includes(BACKGROUND_WAIT), expected.length === 2);
+}
+for (const line of read("manifests/platform/rule-targets.tsv").split("\n").filter((row) => row && !row.startsWith("#"))) {
+  const [target, dirs] = line.split("\t");
+  const provider = listHarnessProviders().find(({ id }) => target.startsWith(`generated/${id}/`));
+  assert.deepEqual(dirs.split(","), ruleDirsFor(provider.id), `${target} is rendered from the folders ${provider.id} reads`);
 }
 
 // ---- Plan or No Plan, from the plan suite package ----

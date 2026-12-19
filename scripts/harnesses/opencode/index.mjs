@@ -34,7 +34,9 @@ import { RULE_LISTS } from "./own-rules.mjs";
 import { opencodePermissionLists, opencodePluginOptions } from "./permissions.mjs";
 import { checkOpencodeSafeguards, installServiceSwitches, removePluginState, removeServiceSwitches } from "./host-service.mjs";
 import { locateOpencodeSession, opencodeDatabasePath, parseOpencodeSession } from "./transcripts.mjs";
+import { promptContextAdapter } from "../prompt-context.mjs";
 import { opencodeSessionTitle } from "./session-title.mjs";
+import { typedPrompt } from "./typed-prompt.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..", "..");
@@ -194,6 +196,8 @@ export const opencodeProvider = defineHarnessProvider({
       }),
     },
     sessionTitle: opencodeSessionTitle,
+    // The RoboRepo plugin delivers the hook's `additionalContext` as a session instruction.
+    promptContext: promptContextAdapter({ typed: typedPrompt }),
     hooks: {
       ...stubGroups.hooks,
       read: hooksRead,

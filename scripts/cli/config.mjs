@@ -279,7 +279,10 @@ export function readConfigSnapshot() {
       rules: {
         shared: renderEntry(renderSharedRulesPreview()),
         ...Object.fromEntries(
-          listHarnessProviders().map((provider) => [provider.id, renderEntry(renderHarnessRulesPreview(provider.id))]),
+          listHarnessProviders().map((provider) => {
+            const { text, sources } = renderHarnessRulesPreview(provider.manifest);
+            return [provider.id, { ...renderEntry(text), sources }];
+          }),
         ),
         packages: renderEntry(renderEnabledPackageRulesPreview()),
       },

@@ -43,6 +43,8 @@ try {
 
   // ---------------------------------------------------------------- exact grants
   assert.ok(toml.includes('"~/.roborepo/scratch/**" = "write"'), "every workspace profile grants the scratch folder");
+  // Codex lets a shell write inside a granted folder that exists, but not create it under ~/.roborepo.
+  for (const grant of fixedGrants) assert.ok(fs.existsSync(grant.replace(/^~/, home).replace(/\/\*\*$/, "")), `the render makes ${grant}`);
   const grants = storeGrants(toml);
   const deliveryGrants = (dir) => ["worktrees/**", "refs/heads/**", "logs/refs/heads/**", "refs/remotes/**", "logs/refs/remotes/**", "FETCH_HEAD"].map((grant) => path.join(dir, grant));
   assert.deepEqual(grants, [

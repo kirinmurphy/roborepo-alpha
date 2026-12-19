@@ -54,7 +54,8 @@
     "telemetry-rate-limits",
     "telemetry-transcripts",
     "session-launch",
-    "paired-skill-gate"
+    "paired-skill-gate",
+    "prompt-context"
   ],
   "extensions": {
     "app": {

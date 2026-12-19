@@ -273,7 +273,8 @@ reason. It does not block completion; the user settles it in `/plan-review`, bef
 Push and hand off as [references/handoff.md](references/handoff.md) describes, from the worktree and
 without asking: push only the feature branch, never with force; the first push opens a draft pull
 request; the handoff merges the base in, pushes, updates the body, requests a review, and watches
-CI. Invoking `/plan-execute` authorizes this merge of the base into the plan's own feature branch.
+CI with `roborepo delivery ci --wait`. Once CI is green, carry on through reviewer feedback, Mark
+ready, the submit, and the final report without waiting for the user. Invoking `/plan-execute` authorizes this merge of the base into the plan's own feature branch.
 Merging the feature branch into the base stays forbidden. The pull request leaves draft only by the
 Mark ready rule, after [references/pr-feedback.md](references/pr-feedback.md) handles reviews.
 

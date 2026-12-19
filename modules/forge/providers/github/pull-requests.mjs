@@ -3,7 +3,9 @@
 // `github.com/<owner>/<name>`, so GH_HOST cannot send it to another instance. The answers keep gh's
 // field names, which the contract (modules/forge/contract.mjs) documents as the shared shape.
 import { normalizeGitRemote } from "../../../repositories/identity.mjs";
-import { describeGhFailure, githubClient, runGh } from "./client.mjs";
+import { githubCommitChecks, githubJobLog, githubPullRequestChecks, githubTimedOutJobs } from "./checks.mjs";
+import { describeGhFailure, githubClient, readJson, runGh } from "./client.mjs";
+import { githubReviewThreads } from "./review-threads.mjs";
 
 // Only the transports agents' Git is routed through: HTTPS, and SSH, which the package rewrites.
 const GITHUB_TRANSPORT = /^(?:https:\/\/github\.com\/|ssh:\/\/(?:git@)?github\.com\/|git@github\.com:)[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?$/;
@@ -95,16 +97,19 @@ export const githubPullRequests = {
   checkRunUrl: (repo, id) => `https://${repo}/actions/runs/${id}`,
 
   async repositoryInfo(cwd, repo) {
-    const info = await json(cwd, ["repo", "view", repo, "--json", "defaultBranchRef,nameWithOwner,url"]);
+    const info = await readJson(cwd, ["repo", "view", repo, "--json", "defaultBranchRef,nameWithOwner,url"]);
     return { url: info.url, fullName: info.nameWithOwner, defaultBranch: info.defaultBranchRef?.name ?? null };
   },
-  findPullRequests: (cwd, repo, branch) => json(cwd, [
-    "pr", "list", "--repo", repo, "--head", branch, "--state", "open",
-    "--json", "number,headRefName,headRefOid,baseRefName,isCrossRepository,state,url",
-  ]),
+  async findPullRequests(cwd, repo, branch, options = {}) {
+    const found = await readJson(cwd, [
+      "pr", "list", "--repo", repo, "--head", branch, "--state", "open",
+      "--json", "number,headRefName,headRefOid,baseRefName,isCrossRepository,state,url,author",
+    ], options);
+    return found.map((pr) => ({ ...pr, author: pr.author?.login ?? null }));
+  },
   async checkRun(cwd, repo, id) {
-    const run = await json(cwd, ["run", "view", id, "--repo", repo, "--json", "databaseId,headBranch,headSha,status,conclusion,url"]);
-    return { id: run.databaseId, headBranch: run.headBranch, headSha: run.headSha, status: run.status, conclusion: run.conclusion, url: run.url };
+    const run = await json(cwd, ["run", "view", id, "--repo", repo, "--json", "databaseId,headBranch,headSha,status,conclusion,url,attempt"]);
+    return { id: run.databaseId, headBranch: run.headBranch, headSha: run.headSha, status: run.status, conclusion: run.conclusion, url: run.url, attempt: run.attempt };
   },
   editBody: (cwd, repo, number, body) => runGh(cwd, ["pr", "edit", String(number), "--repo", repo, "--body-file", "-"], body),
   markReady: (cwd, repo, number) => runGh(cwd, ["pr", "ready", String(number), "--repo", repo]),
@@ -156,6 +161,11 @@ export const githubPullRequests = {
     }
     return statuses;
   },
+  pullRequestChecks: githubPullRequestChecks,
+  commitChecks: githubCommitChecks,
+  jobLog: githubJobLog,
+  timedOutJobs: githubTimedOutJobs,
+  reviewThreads: githubReviewThreads,
   async deleteBranch(cwd, repo, branch, { expectedOid = null } = {}) {
     const [host, owner, name] = repo.split("/");
     const ref = branch.split("/").map(encodeURIComponent).join("/");
