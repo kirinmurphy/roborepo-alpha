@@ -139,6 +139,12 @@ try {
   assert.deepEqual([report.state, report.seconds], ["failed", 300], "a base failure keeps waiting for the running check");
   report = await run(scene, [{ checks: macos(null) }, { at: 300, checks: macos("success") }]);
   assert.deepEqual([report.state, report.seconds], ["base-failure", 300]);
+  git(scene.checkout, "update-ref", "refs/remotes/origin/next", scene.head);
+  report = await run(scene, [{ checks: macos(null) }, { at: 300, base: "next", checks: macos("success") }]);
+  assert.deepEqual([report.state, only(report).failsOnBase], ["failed", null], "a pull request moved to another base is compared with that one");
+  scene.duringBaseRead = () => { scene.duringBaseRead = null; scene.push(); };
+  report = await run(scene, [{ checks: macos("success") }]);
+  assert.equal(report.state, "moved", "a commit made while the base is read ends the wait");
   scene.baseChecks = [];
   console.log("✓ A failure the base commit has too is reported apart, once every check is done.");
 

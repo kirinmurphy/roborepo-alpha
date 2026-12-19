@@ -509,8 +509,11 @@ export function createRoborepoPlugin(deps) {
     const cwd = info?.location?.directory ?? info?.directory ?? undefined
     if (!sessions.has(sessionID)) {
       sessions.set(sessionID, { started: Date.now() })
-      // A session that holds a note stays, so its next message can still take the note back.
-      if (sessions.size > 500) sessions.delete([...sessions].find(([id, session]) => id !== sessionID && !session.noted)?.[0])
+      // A session that holds a note goes last, so its next message can still take the note back.
+      if (sessions.size > 500) {
+        const others = [...sessions].slice(0, -1)
+        sessions.delete((others.find(([, session]) => !session.noted) ?? others[0])[0])
+      }
       await addRepoInstructions(sessionID, cwd)
       await runSidecar('SessionStart', { session_id: sessionID, cwd, source: 'startup' }, { matcher: 'startup', cwd })
     }

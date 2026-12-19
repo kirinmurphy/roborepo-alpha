@@ -81,7 +81,7 @@ export const CAPABILITY_REQUIRED_METHODS = Object.freeze({
   "background-wake": { group: "rules", methods: [] },
   // A hook can read the user's message and add text the agent sees with it, so shared code decides
   // what to say without reading one harness's format. readHookInput(text) returns { prompt,
-  // sessionId, cwd }, with the prompt as the person typed it and null for what the input leaves out;
+  // sessionId, cwd }, with the prompt as the person typed it ("" without one) and null for a missing session or folder;
   // it throws on input it cannot read. hookOutput({ context }) returns the text the hook prints.
   "prompt-context": { group: "promptContext", methods: ["readHookInput", "hookOutput"] },
 });

@@ -97,6 +97,8 @@ export async function ciReport(cwd, { wait = false, all = false, timeoutMs = DEF
     for (const check of checks) {
       judged.push(check.outcome === "failed" ? { ...check, failsOnBase: await compare(check, read), failedHeads: counts[check.key].failedHeads } : check);
     }
+    // The base's checks take a while to read, long enough for another session to push and record its own wait.
+    if (await branchCommit(cwd, branch) !== head) return finish("moved", [], read.mergeable);
     const { state, confirm } = judge({ judged, mergeable: read.mergeable, all, settled: wait && now - shownAt >= SETTLE_MS });
 
     // Two reads in a row have to agree before a pass or a conflict is believed. A pass also has to
@@ -169,11 +171,17 @@ function baseComparison({ cwd, host, target }) {
   const COMPLETED_FAILURES = new Set(["failure", "error", "timed_out"]);
   const settled = new Map();
   let commit;
+  let base = null;
   // The base commit's checks, listed once for each `read` of the pull request.
   let listedFor = null;
   let listed = [];
   return async (check, read) => {
     const key = `${check.workflow ?? ""} | ${check.name}`;
+    if (read.base !== base) {
+      settled.clear();
+      commit = null;
+      base = read.base;
+    }
     if (settled.has(key)) return settled.get(key);
     commit ??= await mergeBase(cwd, target, read.base);
     if (!commit) return null;
