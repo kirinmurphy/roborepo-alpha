@@ -17,6 +17,8 @@ export const FOLDER_SET_SHAPE = "folder-set";
 export const SCRATCH_STORE_ID = "scratch";
 export const SIDE_SESSION_NOTES_STORE_ID = "side-session-notes";
 export const TELEMETRY_COLLECTOR_STORE_ID = "telemetry-collector";
+export const CI_RECORD_STORE_ID = "delivery-ci-records";
+export const FOLLOW_UP_STORE_ID = "delivery-follow-up";
 
 const MB = 1024 * 1024;
 
@@ -146,6 +148,27 @@ export function retentionStores(stateRoot, { home = os.homedir() } = {}) {
       policy: { maxAgeDays: 14, maxBytes: 250 * MB, floorBytes: 0, keepFraction: null },
       filter: isBrowserEvidenceFile,
       description: "Screenshots, recordings, and traces captured as verification evidence.",
+    },
+    {
+      id: CI_RECORD_STORE_ID,
+      label: "Pull request CI records",
+      shape: FILE_SET_SHAPE,
+      target: path.join(stateRoot, "delivery", "ci"),
+      // One small file per pull request, rewritten on every read of a CI wait, so a file's mtime is
+      // that pull request's last activity. Pruned when a new pull request's file is written.
+      policy: { maxAgeDays: 14, maxBytes: 5 * MB, floorBytes: 0, keepFraction: null },
+      description: "What the last CI wait on each pull request learned.",
+    },
+    {
+      id: FOLLOW_UP_STORE_ID,
+      package: "pr-followup",
+      label: "Pull request follow-up records",
+      shape: FILE_SET_SHAPE,
+      target: path.join(stateRoot, "delivery", "follow-up"),
+      // One small file per pull request or branch: which session has it, and what sessions were
+      // already told. Pruned like the CI records.
+      policy: { maxAgeDays: 14, maxBytes: 5 * MB, floorBytes: 0, keepFraction: null },
+      description: "Which session follows up on each pull request, and the notes already given.",
     },
     {
       id: SCRATCH_STORE_ID,

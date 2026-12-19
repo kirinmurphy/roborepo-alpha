@@ -158,6 +158,8 @@ Each capability maps to a required adapter group and method set, defined in
 | `session-title` | `sessionTitle` | `readHookInput(text)` returns `{ prompt, title }` from a prompt hook's input (`title` null when the session has no custom title); `hookOutput({ title })` returns the text a hook prints to set that title |
 | `session-title-rename` | `sessionTitle` | No methods: the agent renames its own session with its own tool, from the `sessionTitle` that `roborepo plans report --harness <id>` returns. Requiring the `sessionTitle` group keeps a harness that cannot set any title from declaring it. A per-provider upper bound: Claude declares it for the desktop app, though Claude Code in a terminal has no rename tool, and the agent's own tool list is the last gate |
 | `paired-skill-gate` | `pairedSkillGate` | `readHookInput(text)` returns `{ command, ... }` from a pre-tool hook's input (`command` empty for a tool that runs no shell command); `loadedSkills(hookInput)` returns the skills the session has loaded, read from its transcript; `denyOutput({ reason })` returns the text a hook prints to refuse the tool call. Both read methods throw on input they cannot read, and the caller fails open. The platform side, `roborepo plans skill-gate` in `scripts/cli/plans-skill-gate.mjs` and `modules/plan-suite/skill-gate.mjs`, decides which commands are held and which skills are required |
+| `background-wake` | `rules` | No methods: an idle session resumes when a background command it started ends. Declaring it adds the rules in `globals/system/rules/capabilities/background-wake/`, which have the agent wait for CI in the background. Declare it only after seeing it happen; a per-provider upper bound, since a headless session of the same harness does not wake |
+| `prompt-context` | `promptContext` | `readHookInput(text)` returns `{ prompt, sessionId, cwd }` from a message hook's input, with the prompt as the person typed it (empty when the input has none) and `null` for a missing session or folder, and throws on input it cannot read; `hookOutput({ context })` returns the text a hook prints to show the agent `context` with that message. `promptContextAdapter` in `scripts/harnesses/prompt-context.mjs` covers harnesses that share Claude's hook shape, input and output both, and any other format needs its own adapter; a provider passes `typed` when its harness changes the prompt first (Codex's `$name`) |
 
 ### Optional groups: project inventory, agent shell, and safeguards
 
@@ -391,15 +393,23 @@ Two constraints worth knowing before editing these scripts:
 
 4. **Add rule fragments** at `globals/system/rules/<id>/` — the per-provider location the renderer
    reads by convention. Create this only if the harness needs rules the others should not get;
-   shared fragments reach every harness without it.
+   shared fragments reach every harness without it. Rules tied to a capability live in
+   `globals/system/rules/capabilities/<capability>/` and reach the harness when its manifest declares
+   that capability. Leave `background-wake` out until you have seen a background command's end wake an
+   idle session.
 
-5. **Update the Windows installer.** `scripts/install/install-windows.ps1` maintains its own
+5. **Connect the message hook** when the harness can add text to a message: declare `prompt-context`,
+   build its adapter, with `promptContextAdapter` only when the hook takes `prompt`, `session_id`, and
+   `cwd` and prints `additionalContext` as Claude's does, and add a `hooks-<id>.json` resource for the harness
+   to `globals/packages/pr-followup/package.config.json`.
+
+6. **Update the Windows installer.** `scripts/install/install-windows.ps1` maintains its own
    `$KnownHarnessIds` rather than deriving it from the manifests (every harness home is
    `~/`-relative on Windows too; deriving the list is follow-up work). `scripts/test/windows-installer-check.ps1` fails CI if
    the two drift, so this step is enforced rather than remembered. Run it locally with PowerShell
    Core (`brew install --cask powershell@preview`); it is static analysis and needs no Windows.
 
-6. **Verify:**
+7. **Verify:**
    ```bash
    npm test                       # full suite, including third-provider genericness checks
    bash scripts/doctor.sh         # manifest validity, registry construction, path coherence
@@ -421,7 +431,9 @@ hook entries. The plugin:
   so a package's `config-patch` reaches agent shells the way it reaches Claude's `env`;
 - runs the command hooks in the hooks sidecar, which uses Claude's event names plus the
   RoboRepo-only `ShellRewrite` event (the output minimizer), with Claude-shaped input on stdin.
-  So `session-title` and `telemetry-capture` reuse the existing commands unchanged.
+  So `session-title`, `prompt-context`, and `telemetry-capture` reuse the existing commands unchanged.
+  Added text goes to OpenCode as a session instruction, which stays until it is removed, so the
+  plugin clears a note on the next message.
 
 Other provider-specific pieces:
 
@@ -549,6 +561,10 @@ command its rules allow, or one rerun with `require_escalated`, still runs insid
   creates, moves, or deletes one. Each remote's `HEAD` is read-only too, because the
   protected-branch push guards read the remote's default branch from it. A reftable repository
   gets neither.
+- Every Codex render, in any repo, adds the folders of `codexSandboxWritablePaths`
+  (`scripts/harnesses/codex/index.mjs`): the scratch folder, and `~/.roborepo/delivery/ci/` and
+  `~/.roborepo/delivery/follow-up/`, where a CI wait and a pull request follow-up record what other
+  sessions must know. Nothing else under `~/.roborepo` is writable.
 
 `hooks/`, `config`, and `packed-refs` stay denied. `scripts/test/codex-plans-store-grants-check.mjs`
 pins the rendered lists.

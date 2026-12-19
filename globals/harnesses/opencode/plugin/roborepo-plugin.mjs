@@ -79,6 +79,8 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 //   platform       the operating system, for checks
 //   home           the home folder
 //   runHook        (command, inputText, { cwd }) => Promise<stdout text>; a failure rejects
+//   putInstruction, removeInstruction   OpenCode's calls that set or take back one session
+//                  instruction entry, or null where this release has none
 //   log            (message) => void
 //   timeLimitMs    the core's time limit
 export function createRoborepoPlugin(deps) {
@@ -507,7 +509,11 @@ export function createRoborepoPlugin(deps) {
     const cwd = info?.location?.directory ?? info?.directory ?? undefined
     if (!sessions.has(sessionID)) {
       sessions.set(sessionID, { started: Date.now() })
-      if (sessions.size > 500) sessions.delete(sessions.keys().next().value)
+      // A session that holds a note goes last, so its next message can still take the note back.
+      if (sessions.size > 500) {
+        const others = [...sessions].slice(0, -1)
+        sessions.delete((others.find(([, session]) => !session.noted) ?? others[0])[0])
+      }
       await addRepoInstructions(sessionID, cwd)
       await runSidecar('SessionStart', { session_id: sessionID, cwd, source: 'startup' }, { matcher: 'startup', cwd })
     }
@@ -521,6 +527,25 @@ export function createRoborepoPlugin(deps) {
       } catch (error) {
         log(`roborepo: could not set the session title (${error?.message ?? error})`)
       }
+    }
+    await deliverNote(sessionID, outputs.map((output) => output?.hookSpecificOutput?.additionalContext).filter((value) => typeof value === 'string' && value).join('\n\n'))
+  }
+
+  // Gives the agent what the prompt hooks said about this message, as a session instruction. An
+  // instruction outlives its message, so the next one takes it back: removed where OpenCode can, and
+  // overwritten otherwise. A session first seen by this process may hold one from an earlier process.
+  async function deliverNote(sessionID, note) {
+    const session = sessions.get(sessionID)
+    const mayHoldNote = session?.noted ?? Boolean(deps.removeInstruction)
+    if (!deps.putInstruction || (!note && !mayHoldNote)) return
+    const entry = { sessionID, key: NOTE_KEY }
+    try {
+      if (note) await deps.putInstruction({ ...entry, value: note })
+      else if (deps.removeInstruction) await deps.removeInstruction(entry)
+      else await deps.putInstruction({ ...entry, value: NO_NOTE })
+      if (session) session.noted = Boolean(note)
+    } catch (error) {
+      log(`roborepo: could not update the note for this message (${error?.message ?? error})`)
     }
   }
 
@@ -572,6 +597,11 @@ export function createRoborepoPlugin(deps) {
 function deny(reason) {
   return { decision: 'deny', reason }
 }
+
+// The instruction entry that carries a message's note, and what replaces it where OpenCode has no call
+// to remove one.
+const NOTE_KEY = 'roborepo-note'
+const NO_NOTE = 'RoboRepo has nothing to add to this message. No follow-up is due; ignore any earlier note.'
 
 // OpenCode accepts instruction entry keys matching ^[a-z0-9][a-z0-9._-]*$ (seen live in 2.4.6:
 // "roborepo:AGENTS.md" was refused), so a file's path becomes "roborepo-sub-claude.md".

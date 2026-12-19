@@ -13,6 +13,7 @@ Every managed harness should share the same global behavior defaults without han
 - Live Claude and Codex home rules are inline in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`,
   inside managed blocks. Their paths come from provider manifests.
 - The three Chat-Time Output behaviors (skill visibility, session capture, impact awareness) are no longer base fragments. They ship as default-on rules packages under `globals/packages/<id>/rules.md` and merge into every managed harness's rules file when enabled, so they can be toggled per behavior. A rules resource with no `harness` merges into every rules-capable harness. See [config-control-panel.md](../user/reference/config-control-panel.md).
+- Capability fragments hold rules for every harness that declares a capability.
 - Harness-specific fragments hold differences that should reach one harness only.
 - Root harness config files are conditional defaults for providers with a baseline. Claude and
   Codex have tracked baselines.
@@ -33,6 +34,9 @@ globals/system/rules/
     09-deliver-finished-work.md
     20-verification.md
     40-temp-files.md
+  capabilities/                 # rendered into each harness whose manifest declares the capability
+    background-wake/
+      50-wait-in-background.md
   claude/                       # globals/system/rules/<harness-id>/ — one dir per harness
     90-claude-specific.md       # that needs rules the others should not get. Created on
   codex/                        # demand; a harness with no divergent rules has no dir
@@ -73,6 +77,7 @@ snapshotted under `~/.roborepo/backups/pre-install/<harness>/` before the manage
 
 - Shared fragments hold behavior that should apply to every harness.
 - Harness-specific fragments hold only true harness differences. A fragment under `globals/system/rules/<harness-id>/` lands directly in that harness's live managed block and nowhere else.
+- A fragment under `globals/system/rules/capabilities/<capability>/` reaches each harness whose provider manifest declares that capability, after the shared fragments and before the harness's own. Use it when a rule depends on what a harness can do, not on which harness it is.
 - Shared fragments should stay compact. Expanded workflow guidance belongs in skills such as `test-harness`, `code-style`, `javascript-typescript`, `react`, or `roborepo-support`.
 - Global rules may tell the agent when to use a skill, but should not duplicate the full skill body.
 - The renderer should preserve deliberate format differences:
@@ -85,6 +90,13 @@ The shared fragment `09-deliver-finished-work.md` gives finished work a default 
 Once the work passes its checks, the agent commits the intended changes on a feature branch,
 opens or updates a pull request, and follows CI at the pushed commit. The user merges the pull
 request.
+
+Its Follow CI section has the agent run `roborepo delivery ci --wait` after each push and says what to
+do for each state the command returns, so an agent never ends with CI unread. By default the agent
+waits inside its turn. The `background-wake` fragment replaces that with a background wait on a
+harness that wakes an idle session when the command ends, which today is Claude. Once CI is green, the
+agent finishes what the task has left; for work with no plan, that includes the pull request's review
+comments when the `pr-followup` package is on.
 
 The work happens in a new worktree, never on a new branch in the primary checkout, so `main` stays
 checked out there for every other session. Before the first edit the agent runs

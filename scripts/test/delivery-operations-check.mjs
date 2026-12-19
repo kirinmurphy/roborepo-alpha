@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { readBodyFile, scratchRoots as scratchBodyRoots } from "../cli/guarded-file.mjs";
+import { updatePullRequest } from "../../modules/delivery/operations.mjs";
 import { requestReviews, reviewBadges } from "../../modules/delivery/review-requests.mjs";
 
 // These fixtures use a local bare repository as their remote, which RoboRepo's own Git transfers
@@ -117,8 +118,21 @@ try {
     });
     passed(runDelivery(["pr-ready"]));
     assert.deepEqual(calls().at(-1).args, ["pr", "ready", "42", "--repo", "github.com/example/project"]);
+    // retry-ci returns once the host shows the new attempt, so the last call reads the run again.
+    const reruns = () => calls().filter((call) => call.args[1] === "rerun").map((call) => call.args);
+    const rerun = ["run", "rerun", "73", "--repo", "github.com/example/project", "--failed"];
     passed(runDelivery(["retry-ci", "73"]));
-    assert.deepEqual(calls().at(-1).args, ["run", "rerun", "73", "--repo", "github.com/example/project", "--failed"]);
+    assert.deepEqual(reruns(), [rerun]);
+    assert.deepEqual(calls().at(-1).args.slice(0, 3), ["run", "view", "73"]);
+    // A run that hit a time limit is restarted, whether the host says so or calls it cancelled.
+    const jobs = (annotation) => ({ FAKE_GH_ANNOTATION: annotation });
+    passed(runDelivery(["retry-ci", "73"], [pr], { ...run, conclusion: "timed_out" }));
+    assert.equal(reruns().length, 1);
+    passed(runDelivery(["retry-ci", "73"], [pr], { ...run, conclusion: "cancelled" }, null, repository, jobs("The job has exceeded the maximum execution time of 15m0s")));
+    assert.equal(reruns().length, 1);
+    refused(runDelivery(["retry-ci", "73"], [pr], { ...run, conclusion: "cancelled" }, null, repository, jobs("The operation was canceled.")), /run conclusion is cancelled, expected failure or a time limit/);
+    assert.deepEqual(reruns(), [], "a run a person stopped is not restarted");
+    console.log("✓ retry-ci restarts a failed or timed-out run, waits for it to start, and leaves a cancelled one.");
 
     // request-review. The fake gh keeps the pull request's conversation in a state file: `pr view`
     // reads it, `pr comment` appends the request and the reviewer's configured reply.
@@ -167,7 +181,7 @@ try {
 
     // The waits, through the function with millisecond waits and the fake gh on PATH.
     const savedEnv = { PATH: process.env.PATH, FAKE_GH_LOG: process.env.FAKE_GH_LOG, FAKE_GH_STATE: process.env.FAKE_GH_STATE,
-      FAKE_GH_REPO: process.env.FAKE_GH_REPO, FAKE_GH_PRS: process.env.FAKE_GH_PRS };
+      FAKE_GH_REPO: process.env.FAKE_GH_REPO, FAKE_GH_PRS: process.env.FAKE_GH_PRS, FAKE_GH_RUN: process.env.FAKE_GH_RUN };
     Object.assign(process.env, { PATH: `${gh.dir}${path.delimiter}${savedEnv.PATH}`, FAKE_GH_LOG: gh.log, FAKE_GH_STATE: gh.state,
       FAKE_GH_REPO: JSON.stringify(repository), FAKE_GH_PRS: JSON.stringify([pr]) });
     try {
@@ -225,6 +239,14 @@ try {
       conversation({ failView: true });
       assert.deepEqual(await reviewBadges(checkout), [], "an unreachable host shows no badge");
       console.log("✓ Review badges show only for a review of the head commit, and fail open.");
+
+      // A rerun the host never shows as started is reported, so nobody waits on the old failure.
+      Object.assign(process.env, { FAKE_GH_RUN: JSON.stringify(run), FAKE_GH_RERUN_SILENT: "1" });
+      const silent = await updatePullRequest(checkout, "retry-ci", "73", { rerunWaitMs: 60, rerunPollMs: 20 });
+      assert.match(silent, /has not shown it start after/);
+      delete process.env.FAKE_GH_RERUN_SILENT;
+      fs.writeFileSync(gh.log, "");
+      assert.match(await updatePullRequest(checkout, "retry-ci", "73", { rerunWaitMs: 5_000, rerunPollMs: 20 }), /^retry-ci completed for/);
     } finally {
       for (const [key, value] of Object.entries(savedEnv)) {
         if (value === undefined) delete process.env[key];
@@ -479,7 +501,16 @@ if (args[0] === "pr" && args[1] === "list") {
   }
   process.stdout.write(process.env.FAKE_GH_PRS);
 }
-if (args[0] === "run" && args[1] === "view") process.stdout.write(process.env.FAKE_GH_RUN);
+// A rerun shows as a new attempt from the read after it, unless the test keeps it from showing.
+if (args[0] === "run" && args[1] === "view") {
+  const reran = fs.readFileSync(process.env.FAKE_GH_LOG, "utf8").includes('["run","rerun"') && !process.env.FAKE_GH_RERUN_SILENT;
+  process.stdout.write(JSON.stringify({ attempt: reran ? 2 : 1, ...JSON.parse(process.env.FAKE_GH_RUN) }));
+}
+if (args[0] === "api" && args.at(-1).includes("/jobs?")) process.stdout.write(JSON.stringify({ jobs: [{ id: 701, conclusion: "cancelled" }] }));
+if (args[0] === "api" && args.at(-1).includes("/check-runs/701/annotations?")) {
+  // The annotation that matters is on the second page.
+  process.stdout.write(JSON.stringify(args.at(-1).endsWith("page=1") ? Array(100).fill({ message: "a warning" }) : [{ message: process.env.FAKE_GH_ANNOTATION }]));
+}
 const readState = () => JSON.parse(fs.readFileSync(process.env.FAKE_GH_STATE, "utf8"));
 const writeState = (state) => fs.writeFileSync(process.env.FAKE_GH_STATE, JSON.stringify(state));
 if (args[0] === "pr" && args[1] === "view") {

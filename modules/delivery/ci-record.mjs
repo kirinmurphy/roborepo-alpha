@@ -1,0 +1,52 @@
+// What the last `roborepo delivery ci --wait` learned about a pull request, kept in the state folder
+// so another session can tell that a wait is live, and so the number of heads in a row a check has
+// failed on survives a session. One file per repo and pull request.
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { readJsonState, writeJsonStateAtomic } from "../../scripts/cli/state-paths.mjs";
+import { CI_RECORD_STORE_ID, findRetentionStore, measureFileSet } from "../retention/index.mjs";
+
+// One pull request's file name in a per-pull-request store. `repo` is `<host>/<owner>/<name>`.
+export const pullRequestFileName = (repo, number) => `${createHash("sha256").update(`${repo}#${number}`).digest("hex").slice(0, 24)}.json`;
+
+// Writes one file of a bounded per-pull-request store. A file that is new to the store is the moment
+// to drop the ones nothing has touched within the store's limit.
+export function writePullRequestFile(stateRoot, storeId, fileName, data) {
+  const store = findRetentionStore(stateRoot, storeId);
+  const file = path.join(store.target, fileName);
+  const isNew = !fs.existsSync(file);
+  writeJsonStateAtomic(file, data);
+  if (isNew) for (const old of measureFileSet({ dirPath: store.target, policy: store.policy }).files) fs.rmSync(old, { force: true });
+}
+
+const recordFile = (stateRoot, repo, number) => path.join(findRetentionStore(stateRoot, CI_RECORD_STORE_ID).target, pullRequestFileName(repo, number));
+
+// `{ head, readAt, state, checks: { <check key>: { failedHeads, head } } }`, or null.
+export function readCiRecord(stateRoot, repo, number) {
+  const record = readJsonState(recordFile(stateRoot, repo, number), null);
+  return record && typeof record.head === "string" ? record : null;
+}
+
+// A record only informs later runs, so failing to write one never fails the wait.
+export function writeCiRecord(stateRoot, repo, number, record) {
+  try {
+    writePullRequestFile(stateRoot, CI_RECORD_STORE_ID, pullRequestFileName(repo, number), record);
+  } catch {
+    // An unwritable state folder, as in some sandboxes.
+  }
+}
+
+// The failure counts after one more read at `head`. Each entry holds the newest head the check failed
+// on, so a check rerun at that head is not counted twice. A pass ends the row of failures; a check
+// that was skipped, is still running, or is missing says nothing either way.
+export function countFailedHeads(previous, head, checks) {
+  const counts = { ...previous };
+  for (const { key, outcome } of checks) {
+    if (outcome === "succeeded") delete counts[key];
+    if (outcome !== "failed") continue;
+    const before = counts[key];
+    counts[key] = { failedHeads: before ? before.failedHeads + (before.head === head ? 0 : 1) : 1, head };
+  }
+  return counts;
+}

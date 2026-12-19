@@ -1070,7 +1070,7 @@
     {
       "id": "guarded-delivery",
       "label": "Guarded feature delivery",
-      "description": "Refresh a configured remote tracking namespace, update the current feature PR body, mark it ready, rerun failed jobs for its pushed head, post the fixed review request its automated reviewer answers, fast-forward the local base branch after a merge, create a new branch in a new worktree in the repo's worktree folder, or wrap up a merged pull request: prove it landed, then remove its worktree and branches. Each command validates its target.",
+      "description": "Refresh a configured remote tracking namespace, update the current feature PR body, mark it ready, read or wait for CI at its pushed head, rerun failed jobs there, list its review comments from trusted authors, claim its follow-up, post the fixed review request its automated reviewer answers, fast-forward the local base branch after a merge, create a new branch in a new worktree in the repo's worktree folder, or wrap up a merged pull request: prove it landed, then remove its worktree and branches. Each command validates its target.",
       "kind": "commands",
       "commands": [
         [
@@ -1091,7 +1091,23 @@
         [
           "roborepo",
           "delivery",
+          "ci"
+        ],
+        [
+          "roborepo",
+          "delivery",
           "retry-ci"
+        ],
+        [
+          "roborepo",
+          "delivery",
+          "review-threads",
+          "list"
+        ],
+        [
+          "roborepo",
+          "delivery",
+          "follow-up"
         ],
         [
           "roborepo",

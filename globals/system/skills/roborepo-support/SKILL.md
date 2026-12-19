@@ -184,6 +184,7 @@ and document authoring differ from recording findings, test results, decisions, 
 ## Editing global rules / behavior
 
 - Generated global rules: edit fragments under `globals/system/rules/shared/`,
+  `globals/system/rules/capabilities/<capability>/` (every harness that declares the capability),
   `globals/system/rules/claude/`, or `globals/system/rules/codex/`, then run
   `roborepo config rules --check` (render with `scripts/build/render-rules.sh`).
 - Hooks: scripts under `globals/system/hooks/<harness>/` and `globals/harnesses/<harness>/hooks/`,

@@ -85,7 +85,8 @@ assert.deepEqual(generated.sandbox.filesystem.allowWrite, settings.sandbox.files
 
 // --- Codex: its workspace profile grants system temp itself; the home-folder entries are rendered. ---
 const codexHome = temporaryLocationGlobs(manifest, "codex").filter((glob) => glob.startsWith("~/"));
-assert.deepEqual(codexSandboxWritablePaths(manifest), codexHome);
+assert.deepEqual(codexSandboxWritablePaths(manifest), [...codexHome, "~/.roborepo/delivery/ci/**", "~/.roborepo/delivery/follow-up/**"],
+  "beside the temporary locations, Codex writes only the delivery records");
 const codexConfig = fs.readFileSync(path.join(repoRoot, "generated/codex/config.toml"), "utf8");
 for (const glob of codexHome) assert.ok(codexConfig.includes(`"${glob}" = "write"`), `Codex config writes ${glob}`);
 assert.ok(!codexConfig.includes("side-session-notes"), "the Claude app's notes folder is not granted to Codex");

@@ -12,7 +12,7 @@ import { classifyPlanId, isExternalBlocker } from "./plan-id.mjs";
 import { validatePlanNaming, readProjectNamespaces, resolvePlanNamespace } from "./naming.mjs";
 import { findDependencyCycles } from "./backlog-order.mjs";
 import { renderMarkdown } from "../../scripts/cli/markdown-render.mjs";
-import { PLANS_DIR, requireStore } from "./plan-store.mjs";
+import { PLANS_DIR, locateStore, repositoryGitDirs, requireStore } from "./plan-store.mjs";
 import { sessionTitle, titleLine } from "./session-title.mjs";
 
 // The lifecycle folders a plan can live in, from manifests/platform/plan-lifecycle.json.
@@ -75,6 +75,24 @@ export function listPlanTitles({ cwd = process.cwd() } = {}) {
     const parsed = parsePlanMarkdown(fs.readFileSync(absolutePath, "utf8"));
     return [{ plan: { id: parsed.frontmatter.id || "", title: parsed.title || path.basename(relativePath, ".md"), relativePath } }];
   });
+}
+
+// The open plan (in active/ or review/) implemented in the checkout at `cwd`, as `{ id, lifecycle }`,
+// or null. Reads files alone, like listPlanTitles, because a prompt hook calls it.
+export function openPlanOfCheckout(cwd) {
+  const store = locateStore(cwd);
+  if (!store || store.missing) return null;
+  const worktree = path.basename(repositoryGitDirs(cwd).gitDir);
+  const root = fs.realpathSync(store.root);
+  for (const lifecycle of ["active", "review"]) {
+    const files = [];
+    walkPlans(path.join(root, PLANS_DIR, lifecycle), root, files, []);
+    for (const file of files) {
+      const { frontmatter } = parsePlanMarkdown(fs.readFileSync(file, "utf8"));
+      if (typeof frontmatter.worktree === "string" && frontmatter.worktree.trim() === worktree) return { id: frontmatter.id || "", lifecycle };
+    }
+  }
+  return null;
 }
 
 // Resolves `selector` — a plan id, or a path relative to the store root (`plans/<lifecycle>/x.md`), a path relative

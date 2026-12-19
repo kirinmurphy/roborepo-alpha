@@ -1,4 +1,6 @@
 # Generated rule targets for scripts/build/render-rules.sh.
+# Each row's folders match ruleDirsFor() in scripts/cli/rules-render.mjs, which adds a folder per
+# declared capability that has one.
 # Columns: target<TAB>source_dirs_csv
-generated/claude/CLAUDE.md	globals/system/rules/shared,globals/system/rules/claude
+generated/claude/CLAUDE.md	globals/system/rules/shared,globals/system/rules/capabilities/background-wake,globals/system/rules/claude
 generated/codex/AGENTS.md	globals/system/rules/shared,globals/system/rules/codex

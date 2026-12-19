@@ -30,7 +30,9 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // protection-report.mjs; `manualSteps` (data) lists what a person sets up by hand.
   // Pull request calls take `repo` as `<host>/<owner>/<name>`. Pull requests and check runs keep
   // gh's field names as the shared shape: { number, headRefName, headRefOid, baseRefName,
-  // isCrossRepository, state ("OPEN"), url } and { id, headBranch, headSha, status, conclusion, url }.
+  // isCrossRepository, state ("OPEN"), url, author } and { id, headBranch, headSha, status, conclusion,
+  // url, attempt }, where `author` is the login that opened the pull request and `attempt` counts the
+  // run's attempts from 1.
   // readConversation(cwd, repo, number) -> { createdAt, commits: [{ oid, committedAt }], comments:
   // [{ author, body, createdAt, viewerDidAuthor }], reviews: [{ author, commit, submittedAt }] },
   // where `viewerDidAuthor` says the identity the call ran as wrote the comment and a review's
@@ -46,12 +48,28 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // request to the one that describes it (the open one, else the newest): { number, title, url,
   // checksUrl, state: "draft" | "open" | "closed" | "merged", checks: "pending" | "success" |
   // "failure" | null }, where null means no check has reported.
+  // findPullRequests(cwd, repo, branch, { env, timeoutMs }) reads as the account `env` signs in.
+  // CI at one commit. pullRequestChecks(cwd, repo, number, { env, timeoutMs }) -> { state: "OPEN" |
+  // "CLOSED" | "MERGED", head, base (branch name), mergeable: "mergeable" | "conflicting" | "unknown",
+  // checks }, read in one answer so the checks and the commit describe the same moment.
+  // commitChecks(cwd, repo, sha) -> the same check list for any commit. A check is { name, workflow,
+  // event, outcome: "succeeded" | "skipped" | "failed" | "running", conclusion (the host's own word,
+  // lowercase, null while running), url, runId, jobId, startedAt }, with null for what a check
+  // posted from outside the host's CI does not have. One check can be listed more than once.
+  // jobLog(cwd, repo, jobId) -> one finished job's output as plain text, ending at its last error when
+  // it marks one; untrusted text. timedOutJobs(cwd, repo, runId) -> the ids of the run's jobs that
+  // the host stopped at their time limit, which a host may conclude no differently from a cancel.
+  // reviewThreads(cwd, repo, number, { env, timeoutMs }) -> { author, threads: [{ id, url, path,
+  // line, resolved, comments: [remark] }], reviews: [remark], comments: [remark] }: the pull
+  // request's author and everything said on it, unfiltered. A remark is { id, author, association,
+  // viewerDidAuthor, body, createdAt, url }, oldest first, `association` being the author's
+  // standing in the repo ("OWNER", "MEMBER", "COLLABORATOR", or any other word).
   "pull-requests": {
     group: "pullRequests",
     methods: [
       "repositoryUrl", "pullRequestUrl", "checkRunUrl", "repositoryInfo", "findPullRequests", "checkRun", "editBody", "markReady",
       "rerunFailedChecks", "readConversation", "comment", "findMergedPullRequests", "commitCheckRuns", "deleteBranch",
-      "branchStatuses",
+      "branchStatuses", "pullRequestChecks", "commitChecks", "jobLog", "timedOutJobs", "reviewThreads",
     ],
   },
 });

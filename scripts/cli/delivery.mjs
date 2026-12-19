@@ -1,7 +1,15 @@
 import { createDeliveryWorktree, fetchTrackingRefs, updatePullRequest } from "../../modules/delivery/operations.mjs";
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { getHarnessProvider, hasHarnessProvider } from "../harnesses/registry.mjs";
+import { agentIdentityPackageEnabled } from "./agent-identity-package.mjs";
 import { readBodyFile } from "./guarded-file.mjs";
-import { STATE_ROOT } from "./roots.mjs";
+import { harnessArg, readHookStdin } from "./hook-command-input.mjs";
+import { STATE_ROOT, appRoot } from "./roots.mjs";
+import { followUpNote, refreshAccountNames, renewClaim } from "../../modules/delivery/follow-up.mjs";
+import { ciExitCode, ciReport, formatCiReport } from "../../modules/delivery/ci-status.mjs";
 import { requestReviews } from "../../modules/delivery/review-requests.mjs";
+import { formatReviewThreads, reviewThreadsReport } from "../../modules/delivery/review-threads.mjs";
 import { formatUpdateMain, updateMain } from "../../modules/delivery/update-main.mjs";
 import { formatPostMerge, postMerge } from "../../modules/delivery/post-merge-commands.mjs";
 import { formatWrapUp, wrapUp } from "../../modules/delivery/wrap-up.mjs";
@@ -97,6 +105,94 @@ async function postMergeCommand(args) {
   }
 }
 
+const CI_USAGE = "Usage: roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json]";
+
+// Prints one report. Exits 0 for a pass, 2 while CI is still running, and 1 for any other state or a
+// refusal.
+async function ciCommand(args) {
+  const json = args.includes("--json");
+  try {
+    const { options, positional } = parseOptions(args, { values: ["timeout"], flags: ["wait", "all", "json"] }, CI_USAGE);
+    if (positional.length > 0 || (options.timeout !== undefined && !/^[1-9][0-9]{0,5}$/.test(options.timeout))) throw new Error(CI_USAGE);
+    const report = await ciReport(process.cwd(), {
+      wait: Boolean(options.wait), all: Boolean(options.all), stateRoot: STATE_ROOT,
+      ...(options.timeout === undefined ? {} : { timeoutMs: Number(options.timeout) * 1000 }),
+    });
+    console.log(json ? JSON.stringify(report, null, 2) : formatCiReport(report));
+    process.exitCode = ciExitCode(report);
+  } catch (error) {
+    if (json) console.log(JSON.stringify({ ok: false, status: "error", reason: error.message }, null, 2));
+    else console.error(`Refused: ${error.message}`);
+    process.exitCode = 1;
+  }
+}
+
+const REVIEW_THREADS_USAGE = "Usage: roborepo delivery review-threads list [--json]";
+
+// Prints the comments an agent may read, and only a count and links for the rest. Exits 1 for a
+// refusal or error.
+async function reviewThreadsCommand(args) {
+  const json = args.includes("--json");
+  const rest = args.filter((arg) => arg !== "--json");
+  try {
+    if (rest.join(" ") !== "list") throw new Error(REVIEW_THREADS_USAGE);
+    const report = await reviewThreadsReport(process.cwd(), { stateRoot: STATE_ROOT, packageEnabled: agentIdentityPackageEnabled });
+    console.log(json ? JSON.stringify(report, null, 2) : formatReviewThreads(report));
+  } catch (error) {
+    if (json) console.log(JSON.stringify({ ok: false, status: "error", reason: error.message }, null, 2));
+    else console.error(`Refused: ${error.message}`);
+    process.exitCode = 1;
+  }
+}
+
+const FOLLOW_UP_USAGE = "Usage: roborepo delivery follow-up (--harness <id> | --claim <code>)";
+const REFRESH_ACCOUNTS = "refresh-accounts";
+
+// With `--claim`, renews a follow-up's claim and exits 1 when the pull request is taken. Otherwise it
+// is a prompt hook: it prints a note or nothing, and never fails the message it runs on.
+async function followUpCommand(args) {
+  const context = { cwd: process.cwd(), stateRoot: STATE_ROOT, packageEnabled: agentIdentityPackageEnabled };
+  if (args.includes("--claim")) {
+    try {
+      const { options, positional } = parseOptions(args, { values: ["claim"] }, FOLLOW_UP_USAGE);
+      if (positional.length > 0) throw new Error(FOLLOW_UP_USAGE);
+      const { number, limit } = await renewClaim({ ...context, code: options.claim });
+      console.log(`This session follows up on pull request ${number}.${limit}`);
+    } catch (error) {
+      console.error(`Refused: ${error.message}`);
+      process.exitCode = 1;
+    }
+    return;
+  }
+  if (args[0] === `--${REFRESH_ACCOUNTS}`) return refreshAccountNames(context).catch(() => {});
+  let output = null;
+  try {
+    const harness = harnessArg(args);
+    if (!harness || !hasHarnessProvider(harness)) return;
+    const { promptContext } = getHarnessProvider(harness).adapters;
+    output = await followUpHookOutput({ ...context, promptContext, input: readHookStdin(), refreshAccounts: refreshAccountsInBackground });
+  } catch {
+    // Nothing here may block or delay the message it rides on.
+  }
+  // A host read past its limit would keep this process, and the message, waiting.
+  process.stdout.write(output ? `${output}\n` : "", () => process.exit(0));
+}
+
+// The text the hook prints for one message, or null. `promptContext` is the harness's adapter.
+export async function followUpHookOutput({ promptContext, input, cwd, ...options }) {
+  const message = promptContext.readHookInput(input);
+  const context = await followUpNote({ ...options, ...message, cwd: message.cwd ?? cwd });
+  return context && promptContext.hookOutput({ context });
+}
+
+function refreshAccountsInBackground(cwd) {
+  const cli = path.join(appRoot, "scripts", "cli", "main.mjs");
+  const child = spawn(process.execPath, [cli, "delivery", "follow-up", `--${REFRESH_ACCOUNTS}`], { cwd, detached: true, stdio: "ignore" });
+  // A failed start arrives as an event, such as when the checkout is gone. The next message tries again.
+  child.on("error", () => {});
+  child.unref();
+}
+
 const WORKTREE_USAGE = "Usage: roborepo delivery worktree <branch> [<remote>] [--json]";
 
 // Prints one report for every outcome, refusals included, and exits 1 for a refusal or error.
@@ -122,6 +218,9 @@ export async function deliveryCommand(argv) {
   if (operation === "update-main") return updateMainCommand(argv.slice(1));
   if (operation === "post-merge") return postMergeCommand(argv.slice(1));
   if (operation === "wrap-up") return wrapUpCommand(argv.slice(1));
+  if (operation === "ci") return ciCommand(argv.slice(1));
+  if (operation === "review-threads") return reviewThreadsCommand(argv.slice(1));
+  if (operation === "follow-up") return followUpCommand(argv.slice(1));
   if (operation === "worktree") return worktreeCommand(argv.slice(1));
   try {
     const valid = extra.length === 0 && (
@@ -131,7 +230,7 @@ export async function deliveryCommand(argv) {
       || (operation === "retry-ci" && /^[1-9][0-9]*$/.test(value || "") && Number.isSafeInteger(Number(value)))
       || (operation === "request-review" && value === undefined)
     );
-    if (!valid) throw new Error("Usage: roborepo delivery fetch <remote> | post-merge (--plan <id> | --branch <name>) [--remote <name>] [--base <branch>] [--json] | pr-body <body-file> | pr-ready | retry-ci <run-id> | request-review | update-main [<remote>] [--base <branch>] [--json] | worktree <branch> [<remote>] [--json] | wrap-up [--branch <name> | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]");
+    if (!valid) throw new Error("Usage: roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json] | fetch <remote> | post-merge (--plan <id> | --branch <name>) [--remote <name>] [--base <branch>] [--json] | pr-body <body-file> | pr-ready | retry-ci <run-id> | request-review | review-threads list [--json] | update-main [<remote>] [--base <branch>] [--json] | worktree <branch> [<remote>] [--json] | wrap-up [--branch <name> | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]");
     if (operation === "request-review") {
       // Every outcome, a rate limit or refusal included, exits 0: a review that could not start
       // does not make delivery fail.

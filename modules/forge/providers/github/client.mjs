@@ -16,9 +16,9 @@ function mergedEnv(extra) {
   return merged;
 }
 
-export async function runGh(cwd, args, input = "", { timeoutMs = GIT_NETWORK_TIMEOUT_MS, env = null } = {}) {
+export async function runGh(cwd, args, input = "", { timeoutMs = GIT_NETWORK_TIMEOUT_MS, env = null, maxBuffer = 1024 * 1024 } = {}) {
   const pending = execFileAsync("gh", args, {
-    cwd, encoding: "utf8", timeout: timeoutMs, maxBuffer: 1024 * 1024,
+    cwd, encoding: "utf8", timeout: timeoutMs, maxBuffer,
     env: mergedEnv(env),
   });
   pending.child.stdin.on("error", () => {});
@@ -62,6 +62,30 @@ export function describeGhFailure(error) {
   }
   if (error?.killed || error?.signal) return new GitHubError("unavailable", "GitHub did not answer in time");
   return new GitHubError("unavailable", "GitHub could not be reached");
+}
+
+export const unreadable = () => new GitHubError("unavailable", "GitHub returned a response that could not be read");
+
+// One GraphQL read's `data`. A null variable is left out, which GraphQL reads as null. `options` are
+// runGh's.
+export async function graphql(cwd, host, query, variables, options) {
+  const args = ["api", "graphql", "--hostname", host, "-f", `query=${query}`];
+  for (const [key, value] of Object.entries(variables)) {
+    if (value !== null) args.push(typeof value === "number" ? "-F" : "-f", `${key}=${value}`);
+  }
+  return (await readJson(cwd, args, options)).data;
+}
+
+// One REST read on `host`, under runGh's options.
+export const restJson = (cwd, host, endpoint, options) => readJson(cwd, ["api", "--hostname", host, endpoint], options);
+
+// Any gh call that prints JSON, with a failure described as a GitHubError.
+export async function readJson(cwd, args, options) {
+  try {
+    return JSON.parse(await runGh(cwd, args, "", options));
+  } catch (error) {
+    throw error instanceof SyntaxError ? unreadable() : describeGhFailure(error);
+  }
 }
 
 // `--hostname` keeps every call on github.com even when GH_HOST names an Enterprise host, where a

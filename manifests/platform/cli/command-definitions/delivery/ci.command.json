@@ -1,0 +1,19 @@
+{
+  "path": [
+    "delivery",
+    "ci"
+  ],
+  "kind": "command",
+  "title": "ci",
+  "description": "Report CI for the current pull request at the pushed commit, or wait for it to finish",
+  "order": 28,
+  "usage": "roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/delivery.mjs",
+    "export": "deliveryCommand",
+    "prependArgs": [
+      "ci"
+    ]
+  }
+}

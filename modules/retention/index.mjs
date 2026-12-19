@@ -26,7 +26,9 @@ export {
   removeFolderSetEntries,
 } from "./folder-set-store.mjs";
 export {
+  CI_RECORD_STORE_ID,
   FILE_SET_SHAPE,
+  FOLLOW_UP_STORE_ID,
   FOLDER_SET_SHAPE,
   SCRATCH_STORE_ID,
   SIDE_SESSION_NOTES_STORE_ID,

@@ -1,0 +1,18 @@
+{
+  "path": [
+    "delivery",
+    "follow-up"
+  ],
+  "kind": "internal",
+  "title": "Start a pull request follow-up",
+  "description": "Prompt hook of the pr-followup package: read a harness's hook input on standard input and print a note when the branch's pull request needs attention. With --claim, renew the claim that note gave",
+  "usage": "roborepo delivery follow-up (--harness <id> | --claim <code>)",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/delivery.mjs",
+    "export": "deliveryCommand",
+    "prependArgs": [
+      "follow-up"
+    ]
+  }
+}
