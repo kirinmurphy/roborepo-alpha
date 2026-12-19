@@ -721,9 +721,15 @@ implementation if no fixture run settles it.
 - [x] Comments in the shared stylesheet and the Plans page point at the removed page — fixed (b74e0aaa)
 - [x] Five comments still describe the removed page, its guide popup or its titles — fixed (ceaa4633)
 - [x] Checks and the rename tool still name deleted page files and a dropped option — fixed (ceaa4633)
+- [x] No test fails when a skill-only setup change is wrongly taken as the marker's own — fixed (f86deeab)
+- [x] No test fails when a setup with no figure ranks first — fixed (f86deeab)
+- [x] No test fails when the JSON report's conditions are in the wrong order — fixed (f86deeab)
 
 ### Verification
 
+- Validation: ended at the soft limit, pass 8, at ceaa4633 (fresh-context subagent). Passes 4 to 8
+  found nothing blocking. Pass 8 found three untested rules and no wrong behavior; its
+  fixes, in f86deeab, were not revalidated. Each new test was shown to fail with its rule broken.
 - `github-identity-status-check` fails locally with ENOTEMPTY while removing its temp folder; it fails the same way on `origin/main` at 7033bbf3, and this branch does not change it.
 - `npm run test:portal-ui` at 8ac22074, with `main` merged in: 319 passed, none failed. Ten tests in
   `branch-protection.spec.mjs` had failed before the merge, and on the older base commit bc83a225.
