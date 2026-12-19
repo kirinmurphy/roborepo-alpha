@@ -723,9 +723,8 @@ implementation if no fixture run settles it.
 ### Verification
 
 - `github-identity-status-check` fails locally with ENOTEMPTY while removing its temp folder; it fails the same way on `origin/main` at 7033bbf3, and this branch does not change it.
-- Base failure: all ten tests in `scripts/test/portal-ui/branch-protection.spec.mjs` fail on the base
-  commit bc83a225 as well, run on the owner's machine with
-  `npm run test:portal-ui -- branch-protection.spec.mjs`. The cause is unknown.
+- `npm run test:portal-ui` at 8ac22074, with `main` merged in: 319 passed, none failed. Ten tests in
+  `branch-protection.spec.mjs` had failed before the merge, and on the older base commit bc83a225.
 - Removed-name search: the page's routes, functions and files are named only in historical notes and
   in tests that assert they are gone.
 
