@@ -88,8 +88,7 @@
     "paths": [".git/", "node_modules/", "test-results/", ".worktrees/", "rename/"],
     "historical": [
       "docs/plans/",
-      "sketches/",
-      "portal/mockups/"
+      "sketches/"
     ],
     "historicalNote": "Dated records and design artifacts stay as-written, like git history. Per user decision (Sep 2026): ALL of docs/plans is excluded, active plans included — the rename tool ignores it entirely.",
     "generated": ["generated/"],

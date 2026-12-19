@@ -267,7 +267,7 @@ valid, with zero counts.
 | `since_last_audit` | `audited_at` (null before the first audit), and the `sessions` and `tokens` captured after it. A session running across the audit adds only its later tokens |
 | `changes[]` | Per change marker not superseded: `marker_id`, `title`, `action_kind`, `scope`, `repository_id`, `effective_at`, `nearby_span` (`from`, `to`; null for an unknown scope), `overlaps` and `verdicts` |
 | `changes[].overlaps[]` | `kind` `setup` (`at`, `harness`, `packages` and `skills`, each with `added` and `removed`) or `marker` (`at`, `marker_id`, `title`), oldest first |
-| `changes[].verdicts[]` | One for the marker's `metric`, or one per watched `event_kind` when it has none: `state`, `label`, `detail` |
+| `changes[].verdicts[]` | One for the marker's `metric`, or one per watched `event_kind` when it has none: `metric` or `event_kind`, `state`, `label`, `detail`, and `count` and `minimum` while collecting |
 | `conditions[]` | Single-condition comparisons with a `relative_delta`, largest first: `dimension`, `value`, `event_kind`, the counts and rates with and without the condition |
 | `setups` | `ranked[]` (best first: `setup`, `sessions`, `tokens_per_tool_call`, `problem_rates`, `first_seen`, `last_seen`), `too_small` (`setups`, `sessions`), `unplaced`, and `changes[]` after the last audit (`at`, `harness`, `packages`, `skills`) |
 

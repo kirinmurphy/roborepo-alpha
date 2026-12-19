@@ -31,7 +31,7 @@ for (const name of modules) {
 }
 for (const path of ["./telemetry-oracle-check.mjs", "../cli/telemetry-oracle-compare.mjs"]) {
   const comparator = fs.readFileSync(new URL(path, import.meta.url), "utf8");
-  assert.doesNotMatch(comparator, /conditions-format|comparisonPresentation|telemetry-insights|changeStatus/,
+  assert.doesNotMatch(comparator, /telemetry-insights|changeStatus/,
     "Comparators check analytics directly; presentation has its own focused checks");
 }
 

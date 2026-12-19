@@ -1990,8 +1990,8 @@ if [[ -n "${pwsh_bin}" ]]; then
     "${pwsh_bin}" -File "${repo_root}/scripts/test/windows-installer-check.ps1"
 fi
 
-# Telemetry "view docs" popup: heading-slug ids, table, and mermaid-fallback extensions to the
-# shared markdown renderer (also used by Config's skill-source popup).
+# Shared markdown renderer behind the Agents page's source popup and the Plans drawer: heading-slug
+# ids, tables, and the mermaid fallback.
 assert "markdown-render: heading ids, tables, mermaid fallback" \
   node "${repo_root}/scripts/test/markdown-render-check.mjs"
 

@@ -495,7 +495,7 @@ register({
 
 // Testing's share of all captured token traffic — the comparable, unit-free framing for "how much
 // of my budget goes to tests". Report-global ratio (not per-session mean): a share only means
-// something against the whole, same denominator the waste cards and group shares use.
+// something against the whole.
 register({
   id: "test.token_share",
   label: "Testing share of all captured tokens",

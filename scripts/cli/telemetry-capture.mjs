@@ -482,9 +482,8 @@ function fileExt(filePath) {
   return ext || null;
 }
 
-// Max characters of a user prompt kept in the clear. Enough to identify what a session was about
-// ("fix the telemetry dashboard alignment") without storing whole pasted blocks. The full prompt is
-// never stored — only this leading slice plus a hash for dedup/length.
+// Max characters of a user prompt kept in the clear, in the raw capture and its export only: no
+// report shows it. The full prompt is never stored, only this leading slice, its size and a hash.
 const PROMPT_PREVIEW_CHARS = 200;
 
 function promptMetadata(input) {
@@ -492,8 +491,6 @@ function promptMetadata(input) {
   return {
     chars: prompt ? prompt.length : 0,
     hash: prompt ? hash(prompt) : null,
-    // Single-line leading slice so sessions are identifiable in the report. Newlines collapsed so
-    // it renders as one tidy title; truncation marked with an ellipsis.
     preview: prompt ? promptPreview(prompt) : null,
   };
 }

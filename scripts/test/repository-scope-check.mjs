@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The shared Portal repository scope (`?repo=<urlKey>`): how a key resolves, how the Plans
 // data routes answer for each kind of key, how a Plans snapshot narrows, and the browser
-// helpers that compose scope URLs and selector choices. The served-portal behavior (cache keys,
-// repo discovery over a real spool) is in repository-scope-portal-check.mjs.
+// helpers that compose scope URLs and selector choices. What a served portal's Plans and Agents
+// routes answer for each kind of key is in repository-scope-portal-check.mjs.
 import assert from "node:assert/strict";
 import {
   defaultRegistry, hideRepository, resolveRepositoryScope, upsertRepository,
@@ -36,7 +36,7 @@ for (const value of ["nope", hiddenKey, "Bad Key", "../etc", ALPHA, "_other"]) {
 
 // ---- Routes: scoped data for a valid key, an explicit 404 status otherwise ----
 const handlers = {
-  resolveRepositoryScope: (value, options) => resolveRepositoryScope(registry, value, options),
+  resolveRepositoryScope: (value) => resolveRepositoryScope(registry, value),
   loadPlans: (params) => ({ scopedTo: params.repositoryId }),
   refreshPlans: async (params) => ({ refreshedFor: params.repositoryId }),
 };

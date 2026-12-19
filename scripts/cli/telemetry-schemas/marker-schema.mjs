@@ -89,6 +89,8 @@ export function validateMarker(marker) {
   if (!["repository", "all", "unknown"].includes(marker.scope)) throw new Error("marker scope must be repository, all, or unknown");
   if (marker.scope === "repository" && (typeof marker.repository_id !== "string" || !/^(git|local):/.test(marker.repository_id))) throw new Error("repository marker requires canonical repository_id");
   if (marker.scope !== "repository" && marker.repository_id != null) throw new Error("repository_id requires repository scope");
+  // Markers already on disk may watch "over-testing" or carry a finding_id. Nothing writes either now,
+  // but those markers must still validate.
   validateStringArray(marker.watching_kinds, "marker watching_kinds");
   if (!Array.isArray(marker.watching_kinds) || marker.watching_kinds.some((kind) => !["spike", "loop", "read-warning", "over-testing"].includes(kind))) throw new Error("invalid watching_kinds");
   if (marker.finding_id != null && typeof marker.finding_id !== "string") throw new Error("finding_id must be a string");
