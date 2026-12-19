@@ -1,6 +1,6 @@
 ---
 id: f0jwe76j
-next_action: Every phase is built, and an independent validator is checking the work; run /plan-execute to fix what it finds and move the plan to review.
+next_action: "Review the finished work on pull request 172 with /plan-review, then merge it."
 blocked_by: []
 depends_on: ["w7vls1yk", "cngtkkqx"]
 related: ["w4n8tq2d", "h7c3pz5k", "0ji5jg0", "developer-runtime-remote-branch-status", "i5mnkm7z", "cl5aiypu", "vzgsx5vz", "permva27"]
@@ -764,10 +764,11 @@ CI on the pull request is the full gate.
       2026-12-19 at 966d9d05: the provider's `reviewThreads`, the trust filter, and the printed report over
       public pull requests of cli/cli → every comment from an author without standing was counted as
       hidden, and none of their text was printed.
-- [ ] An agent following `pr-followup` fixes a trusted review thread, replies with the commit, and resolves
-      it on GitHub. Steps: once CodeRabbit has reviewed pull request 172, work its threads by the skill.
-      Expected: each fixed thread shows the reply and is resolved. Blocked: `roborepo delivery
-      request-review` ended with "no answer within 60 s", so there is no thread yet; a review unblocks it.
+- [x] An agent following `pr-followup` fixes trusted review threads, replies with the commit, and resolves
+      them on GitHub. — Verified by agent 2026-12-19 at badad85d: CodeRabbit's threads on pull request 172,
+      worked with the skill's `gh api graphql` calls → 8 show the reply and are resolved, and 3 skipped ones
+      show the reason and stay open. `main` had not moved, so no conflict came up; `roborepo plans sync-base`
+      ran and reported up to date.
 
 ## Post-merge checks
 
@@ -845,6 +846,11 @@ None.
 - Validation: pass 2 at 966d9d05 found 0 blocking and 2 actionable findings, fixed in ad107fc6; pass 3 at
   ad107fc6 found 0 and 1, fixed in e990364b; pass 4 at e990364b found 0 and 2, fixed in ae470fe6; pass 5 at
   ae470fe6 found 0 and 3, all in docs and this plan.
+- Validation: pass 6 at 313a4b59 found one wrong section name in a doc, fixed in 6021f0a2. Validation: clean
+  on pass 7 at 6021f0a2 (fresh-context subagent).
+- badad85d came after that pass: fixes for CodeRabbit's second review and two contract comments. Only its
+  own checks and CI cover it.
+- CI passed on every job at badad85d.
 - CI at e990364b failed on ubuntu and macOS: uninstall left `~/.roborepo/delivery`. Fixed in ae470fe6.
 
 ## Decision Log
@@ -907,3 +913,8 @@ None.
 - 2026-12-19: The signed-in session check runs after the merge, not from the worktree. Alternative: a
   throwaway home with this branch's `roborepo` first on PATH. That home has no agent account, and the hook
   follows up only on a pull request a known account opened, so it would stay silent.
+- 2026-12-19: A finished CI wait still keeps automatic follow-ups quiet for 30 minutes, as designed.
+  CodeRabbit asked to end that when the wait ends. Alternative: release it at once, which lets a second
+  session start while the first acts on the result.
+- 2026-12-19: Every HTML comment in review text is cut and replaced by a note. Alternative: keep the ones
+  shown inside code, which takes a full Markdown parser to tell apart.
