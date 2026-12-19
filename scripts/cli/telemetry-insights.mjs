@@ -26,7 +26,7 @@ import { formatCount } from "./telemetry-format.mjs";
 import { OVERSIZED_RESULT_CAUSES } from "./telemetry-analysis/spikes.mjs";
 import { ACTION_MIN_SHARE } from "./telemetry-analysis/policy.mjs";
 
-export const LEVERS = Object.freeze({
+const LEVERS = Object.freeze({
   startup: "What loads on every model call",
   session: "How long a session runs",
   output: "What tool output enters context",

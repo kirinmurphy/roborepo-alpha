@@ -208,8 +208,9 @@ skills, its harness and its model. Snapshots that differ only in app version or 
 other change close by is measured along with it. Each change marker therefore lists the setup changes
 and other change markers between the 10th session before it and the 10th after it, counting only
 sessions its scope covers. For a repo's marker, another repo's marker does not count. A setup change
-made only of packages or skills the marker itself names is that change, not an overlap. Overlaps never
-alter a verdict; older changes outside the span can still blur one without being listed.
+made only of packages or skills the marker itself names, along with any skills those packages bring or
+take away, is that change, not an overlap. Overlaps never alter a verdict; older changes outside the
+span can still blur one without being listed.
 
 ## Package telemetry policies
 

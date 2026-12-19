@@ -127,8 +127,9 @@ roborepo telemetry mark --type change --action-kind long_sessions --scope all \
   --title "Compact before each step gets expensive"
 ```
 
-When the fix turns a package or skill on or off, name it with `--package` or `--skill`. Otherwise the
-next audit counts that setup change as a second one and calls the verdict mixed.
+When the fix turns a package or skill on or off, name it with `--package` or `--skill`, along
+with any other package that turned on or off with it. Otherwise the next audit counts that setup change
+as a second one and calls the verdict mixed.
 
 If the fix is already in effect, offer to run the command now. If it still has to merge or be applied
 by `roborepo update`, print the command for the user to run after that.

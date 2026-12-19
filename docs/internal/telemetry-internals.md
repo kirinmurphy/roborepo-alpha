@@ -224,7 +224,8 @@ Known limits, so they are not mistaken for bugs:
   different measurement bases (hook deltas vs. characters/4 for reads); testing counts only
   full-suite reruns with no edit since the previous test run, and failing reruns only full-suite runs
   that failed with the same signature as the failing run before.
-- Token tables skip captures with no token data; the session count includes them.
+- Token tables and the JSON report's `session_count` skip sessions with no token data. The sessions
+  behind the conditions report and its verdicts include them.
 - A shell result is linked to its command by session order, because a PreToolUse row carries the
   previous call's result. Parallel calls can misattribute, and a Codex `exec` that ran several kinds
   of command groups as `shell-mixed`. Raw commands are never stored, so operations recorded by

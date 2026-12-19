@@ -2,7 +2,7 @@
 import { hasTokens, sessionKeyOf } from "./telemetry-analysis/captures.mjs";
 
 // The tag an audit run puts on the note marker that records it.
-export const AUDIT_MARKER_TAG = "telemetry-audit";
+const AUDIT_MARKER_TAG = "telemetry-audit";
 
 // `rows` carry recomputed per-capture deltas, so a session that spans the audit adds only what it
 // used after it. With no audit recorded, everything counts and `audited_at` is null.

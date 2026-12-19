@@ -1,11 +1,9 @@
 /* Shared portal base: the single source of truth for the theme palette, the CSS reset, and the
- * common header / nav / footer / theme-toggle chrome. Every portal page
- * link this file, then add their own page-specific stylesheet on top. A new page only needs to
- * links this + its own styles.css to inherit the palette and chrome.
+ * common header / nav / footer / theme-toggle chrome. Every portal page links this file, then adds
+ * its own page-specific stylesheet on top.
  *
  * The palette is a SUPERSET of what any one page needs — unused vars cost nothing, and keeping
- * one copy means light/dark can never drift between pages. Data-viz colors that must stay fixed
- * across themes (chart series palettes) live in the telemetry app.js as JS constants, not here.
+ * one copy means light/dark can never drift between pages.
  */
 :root {
   color-scheme: dark;

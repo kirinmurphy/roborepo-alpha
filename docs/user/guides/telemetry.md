@@ -94,8 +94,9 @@ not an answer.
 
 ## Without an agent
 
-`roborepo telemetry report` prints the same actions and figures in the terminal, and
-`roborepo telemetry report --format json` prints the document the audit reads. See the
+`roborepo telemetry report` prints the same actions and the usage figures in the terminal. Setups,
+what happened since the last audit, and the verdict on each change are only in
+`roborepo telemetry report --format json`, the document the audit reads. See the
 [Telemetry Service Reference](../reference/telemetry.md) for its fields, and for capture, retention and
 privacy.
 
