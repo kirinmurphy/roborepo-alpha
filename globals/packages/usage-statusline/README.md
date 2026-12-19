@@ -75,7 +75,7 @@ all ANSI and prints the exact same text.
 ## Claude desktop app
 
 The desktop app has no status line to draw into, so the package installs a small Claude plugin
-(`claude/context-row/`) that draws one row above the prompt once context reaches 20%:
+(`claude/context-row/`) that draws one row above the prompt once context reaches 20% of the model's window:
 
 ```text
 Context 42% · 5h: 18% · Weekly: 90% (19% debt)
@@ -86,8 +86,12 @@ and fragment modules (`claude/context-row/lib/`, installed beside the terminal c
 so their numbers, pacing and severity colors match the terminal exactly. They are left out when no
 rate limit is reported (an API-key session).
 
-The context figure uses the same context severity colors as the terminal (above); the row appears
-at the first of them, 20%. The close button at the right
+The context figure is the one in the app's own Context panel: the share of the **auto-compact window**,
+which can be smaller than the model's window. At 300K tokens in a 1M model that compacts at 400K, the
+row says 75%. The terminal status line says 30%, because its payload carries only the model's window.
+
+Colors follow the share of the model's full window, at the same severity thresholds as the terminal
+(above), so 75% is yellow in that example; the row appears at the first of them, 20%. The close button at the right
 of the row hides it until context reaches the next color, or until it comes back after dropping to a
 lower color (a compaction or a cleared session).
 

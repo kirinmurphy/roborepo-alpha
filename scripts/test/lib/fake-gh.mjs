@@ -7,6 +7,7 @@
 //             | "actions-off" (runs endpoint answers 404) | "runs-error" (runs endpoint answers 502)
 //             | "workflows-rate-limited" (the workflow folder read answers 403 for a rate limit)
 //             | "workflows-error" (the workflow folder read answers 502)
+//             | "workflow-text-error" (reading one workflow file answers 502; the folder still lists)
 //             | "classic-refused" (classic protection answers 403 with the upgrade message)
 //             | "classic-rate-limited" (classic protection answers 403 for a rate limit)
 //             | "user-unauthorized" (calls as the user, without GH_CONFIG_DIR, answer 401)
@@ -38,6 +39,9 @@
 //   workflowFiles  optional repo paths in the default branch's `.github/workflows/` folder, served by
 //             the contents endpoint (default: every workflow's path). A path in a subfolder lists as
 //             that folder; an empty list answers 404, as GitHub does for a missing folder
+//   workflowTexts  optional { [workflow path]: its text }, served base64-encoded by the blob endpoint
+//             under the `sha` the folder listing gives the file (default: "on: pull_request"). null
+//             answers 404, for a file GitHub cannot find; "" answers with empty content
 import fs from "node:fs";
 import path from "node:path";
 
@@ -69,6 +73,13 @@ export function createFakeGh(root) {
   fake.clearCalls();
   fake.setState(fakeGitHubState());
   return fake;
+}
+
+// `env` without the caller's own gh sign-in. Agent shells export one, and the fake honors it ahead of
+// the fixture's account, as gh does.
+export function withoutGhSignIn(env) {
+  const { GH_CONFIG_DIR, GH_TOKEN, GITHUB_TOKEN, ...rest } = env;
+  return rest;
 }
 
 // The state and log helpers for a fake created elsewhere, located by the `env` it was given. A
@@ -261,18 +272,30 @@ const workflowOf = (run) => run.workflow ?? 1;
 const workflowsFolder = ".github/workflows";
 const workflowList = () => (state.workflows || [...new Set(state.runs.map(workflowOf))].map((id) => ({ id, state: "active" })))
   .map((workflow) => ({ path: workflowsFolder + "/" + workflow.id + ".yml", ...workflow }));
+const workflowPaths = () => state.workflowFiles || workflowList().map((workflow) => workflow.path);
+// Stands in for a file's content hash: unique per path, and readable back from a blob request.
+const blobSha = (file) => Buffer.from(file, "utf8").toString("hex");
 // The contents endpoint lists a folder's direct children, with a subfolder as one "dir" entry.
 if (route === "contents/" + workflowsFolder && method === "GET") {
   if (state.failure === "workflows-rate-limited") httpError(403, "API rate limit exceeded for user ID 1.");
   if (state.failure === "workflows-error") httpError(502, "Server Error");
-  const files = state.workflowFiles || workflowList().map((workflow) => workflow.path);
   const entries = new Map();
-  for (const file of files.filter((file) => file.startsWith(workflowsFolder + "/"))) {
+  for (const file of workflowPaths().filter((file) => file.startsWith(workflowsFolder + "/"))) {
     const [name, ...rest] = file.slice(workflowsFolder.length + 1).split("/");
-    entries.set(name, { name, path: workflowsFolder + "/" + name, type: rest.length ? "dir" : "file" });
+    entries.set(name, { name, path: workflowsFolder + "/" + name, type: rest.length ? "dir" : "file", sha: blobSha(workflowsFolder + "/" + name) });
   }
   if (entries.size === 0) httpError(404, "Not Found");
   reply([...entries.values()]);
+}
+const blob = route.match(/^git\\/blobs\\/([0-9a-f]+)$/);
+if (blob && method === "GET") {
+  if (state.failure === "workflow-text-error") httpError(502, "Server Error");
+  const file = workflowPaths().find((file) => blobSha(file) === blob[1]);
+  const text = (state.workflowTexts || {})[file];
+  if (text === null || !file) httpError(404, "Not Found");
+  // GitHub wraps the base64 text in lines of 60 characters.
+  const encoded = Buffer.from(text ?? "on: pull_request", "utf8").toString("base64").replace(/(.{60})/g, "$1\\n");
+  reply({ sha: blob[1], encoding: "base64", content: encoded });
 }
 
 const actionsRoute = /^actions\\//.test(route);

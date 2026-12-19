@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { buildCallArgs } from "../cli/command-call-args.mjs";
 import { loadCommandCatalog } from "../cli/command-catalog.mjs";
 import { resolveCommand } from "../cli/command-resolver.mjs";
-import { createFakeGh, fakeGitHubState } from "./lib/fake-gh.mjs";
+import { createFakeGh, fakeGitHubState, withoutGhSignIn } from "./lib/fake-gh.mjs";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 
 if (process.platform === "win32") {
@@ -36,12 +36,10 @@ try {
   const gh = createFakeGh(root);
   const checkout = clone("checkout", "git@github.com:example/project.git");
   const env = {
-    ...process.env, ...gh.env, HOME: path.join(root, "home"), ROBOREPO_STATE_ROOT: stateRoot, ROBOREPO_SYSTEM_CA_BUNDLE: systemCa,
+    ...withoutGhSignIn(process.env), ...gh.env, HOME: path.join(root, "home"), ROBOREPO_STATE_ROOT: stateRoot, ROBOREPO_SYSTEM_CA_BUNDLE: systemCa,
     PATH: `${gh.dir}${path.delimiter}${process.env.PATH}`, ROBOREPO_SKIP_NODE_RELEASE_CHECK: "1", ROBOREPO_SKIP_PROTECTION_CHECK: "1",
   };
   delete env.ROBOREPO_SKIP_AGENT_IDENTITY_CHECK;
-  // A token exported in the caller's shell would outrank the fixture's sign-in in fake gh.
-  for (const name of ["GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN"]) delete env[name];
   const node = (script, args, extraEnv = {}) => spawnSync(process.execPath, [path.join(repoRoot, script), ...args], { cwd: checkout, env: { ...env, ...extraEnv }, encoding: "utf8" });
   const line = () => node("scripts/cli/forge-identity.mjs", ["--doctor"]);
   const doctor = (extraEnv = {}) => spawnSync("bash", [path.join(repoRoot, "scripts/doctor.sh"), "--verbose"], { cwd: checkout, env: { ...env, ...extraEnv }, encoding: "utf8" });
