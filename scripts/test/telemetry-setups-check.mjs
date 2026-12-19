@@ -81,6 +81,13 @@ function testTiesGoToTheLargerGroup() {
   assert.deepEqual(report.setups.ranked.map(({ setup }) => setup.packages[0]), ["zzz", "aaa"]);
 }
 
+function testASetupWithNoFigureRanksLast() {
+  const uncounted = snapshot(["aaa"], []), counted = snapshot(["zzz"], []);
+  const withoutToolCalls = sessions(0, 12, uncounted).map((row) => ({ ...row, session: { ...row.session, tool_calls: 0 } }));
+  const report = analyzeTelemetry([...withoutToolCalls, ...sessions(12, 10, counted)], { snapshots: [uncounted, counted] });
+  assert.deepEqual(report.setups.ranked.map(({ setup, tokens_per_tool_call }) => [setup.packages[0], tokens_per_tool_call]), [["zzz", 1000], ["aaa", null]]);
+}
+
 function testModelComesFromTheCapturesThatNameOne() {
   const setup = snapshot(["p1"], []);
   const report = analyzeTelemetry([...sessions(0, 9, setup), ...session(9, setup, { models: [undefined, "model-a"] })], { snapshots: [setup] });
@@ -176,13 +183,19 @@ function testOverlapScope() {
 }
 
 function testOwnSetupChangeIsNotAnOverlap() {
-  const before = snapshot(["p1"], []), after = snapshot(["p1", "new-package"], ["its-skill"]);
-  const events = [...sessions(0, 5, before), ...sessions(5, 5, after)];
+  const before = snapshot(["p1"], []);
   const at = new Date(Date.parse(hour(5)) - 60_000).toISOString();
-  const overlaps = (fields) => overlapsOf(analyzeTelemetry(events, { snapshots: [before, after], markers: [marker("m", at, fields)] }), "m").length;
-  assert.equal(overlaps({ packages: ["new-package"] }), 0, "a marker that names the package it records is that change");
-  assert.equal(overlaps({ packages: ["p1"] }), 1);
-  assert.equal(overlaps({}), 1);
+  const overlaps = (after, fields) => overlapsOf(analyzeTelemetry([...sessions(0, 5, before), ...sessions(5, 5, after)],
+    { snapshots: [before, after], markers: [marker("m", at, fields)] }), "m").length;
+
+  const packageAndSkill = snapshot(["p1", "new-package"], ["its-skill"]);
+  assert.equal(overlaps(packageAndSkill, { packages: ["new-package"] }), 0, "a marker that names the package it records is that change");
+  assert.equal(overlaps(packageAndSkill, { packages: ["p1"] }), 1);
+  assert.equal(overlaps(packageAndSkill, {}), 1);
+
+  const skillOnly = snapshot(["p1"], ["new-skill"]);
+  assert.equal(overlaps(skillOnly, { skills: ["new-skill"] }), 0, "so is one that names the only skill that changed");
+  assert.equal(overlaps(skillOnly, {}), 1, "a skill change the marker does not name is measured along with it");
 }
 
 function testVerdictsWithAndWithoutAnAction() {
@@ -205,6 +218,7 @@ function testVerdictsWithAndWithoutAnAction() {
 testGroupsByPackagesSkillsHarnessAndModel();
 testRanksOnlyGroupsWithEnoughSessions();
 testTiesGoToTheLargerGroup();
+testASetupWithNoFigureRanksLast();
 testModelComesFromTheCapturesThatNameOne();
 testUnplacedSessions();
 testProblemRates();

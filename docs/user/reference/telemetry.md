@@ -230,10 +230,12 @@ policies yet.
 
 ## CLI report
 
-`roborepo telemetry report` prints, in order: the actions (each with its tokens at stake and status,
-and for a To do action its suggested change), data-quality warnings, read warnings, recent markers, experiment
-readiness, usage windows, testing efficiency, cost breakdowns, the exploratory midpoint regression,
-loops, sessions, spikes, and raw contributor tables.
+`roborepo telemetry report` prints, in order: the actions (each with its tokens at stake and
+status, and for a To do action its suggested change), data-quality warnings, read warnings, Codex
+provider rate limits, event counts by repo and tool, recent markers, experiment readiness, usage
+windows, spike causes, testing efficiency, cost breakdowns, what is different in spikes, the
+exploratory midpoint regression, loops, sessions, spikes, raw contributor tables, and spike against
+normal captures. A section with nothing to show is usually left out.
 
 | Option | Effect |
 | --- | --- |

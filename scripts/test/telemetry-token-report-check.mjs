@@ -577,7 +577,6 @@ function testJsonReportCarriesTheDocumentedFields() {
   assert.deepEqual(document.changes.map((change) => [change.marker_id, change.action_kind, change.scope, change.verdicts[0].state]),
     [["mark_00000000000000bb", "long_sessions", "all", "worked"]], "the audit's own marker is not a change");
   assert.deepEqual(Object.keys(document.setups), ["ranked", "too_small", "unplaced", "changes"]);
-  assert.ok(document.conditions.every((comparison) => comparison.relative_delta != null));
 
   // Only setup changes after the last audit are listed.
   const changes = [{ at: BEFORE_MARK }, { at: AFTER_MARK }];
@@ -586,6 +585,10 @@ function testJsonReportCarriesTheDocumentedFields() {
   assert.deepEqual(reportDocument(report, { captureEnabled: true }).setups.changes, [changes[1]]);
   report.since_last_audit.audited_at = null;
   assert.deepEqual(reportDocument(report, { captureEnabled: true }).setups.changes, changes, "a first audit lists them all");
+
+  report.conditions.comparisons = [0.1, null, -0.6, 0.3].map((relative_delta) => ({ relative_delta }));
+  assert.deepEqual(reportDocument(report, { captureEnabled: true }).conditions.map((comparison) => comparison.relative_delta), [-0.6, 0.3, 0.1],
+    "largest difference first, in either direction, without those that have none");
 }
 
 // Captures hold the start of each prompt. What reads the report has no use for it.
