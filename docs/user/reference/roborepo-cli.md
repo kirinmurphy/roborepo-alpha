@@ -585,15 +585,44 @@ main after it merges.
 
 | Command | Operation |
 | --- | --- |
+| `roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json]` | Report what CI says about the current branch's open PR at the local commit, or with `--wait` wait until it has a result |
 | `roborepo delivery fetch <remote>` | Refresh heads under `refs/remotes/<remote>/` using a configured remote name |
 | `roborepo delivery pr-body <body-file>` | Replace the current branch's open PR body with a UTF-8 file in a temp directory or the scratch folder |
 | `roborepo delivery pr-ready` | Mark that PR ready for review |
-| `roborepo delivery retry-ci <run-id>` | Rerun failed jobs in a completed, failed run at that PR head |
+| `roborepo delivery retry-ci <run-id>` | Rerun failed jobs in a completed, failed or timed-out run at that PR head |
 | `roborepo delivery request-review` | Ask each automated reviewer installed on that PR (CodeRabbit today) for a review, once per head commit or again when the last request did not start one, and print how it answered |
+| `roborepo delivery review-threads list [--json]` | List that PR's unresolved review threads, reviews, and comments from trusted authors, and only count the rest |
 | `roborepo delivery update-main [<remote>] [--base <branch>] [--json]` | Fast-forward the local default branch, or the branch `--base` names, to `<remote>/<branch>` (remote `origin` by default), from any worktree of the repo |
 | `roborepo delivery worktree <branch> [<remote>] [--json]` | Create `<branch>` in a new worktree at `<worktree folder>/<branch>`, started from `<remote>/<default>` with no upstream (remote `origin` by default), and print its path and Git worktree name. Refuses a branch that exists locally or on the remote, and a folder that exists |
 | `roborepo delivery post-merge (--plan <id> \| --branch <name>) [--remote <name>] [--base <branch>] [--json]` | After a pull request merges and `update-main` ran: prove the merge landed, check CI, and run the repo's post-merge commands |
 | `roborepo delivery wrap-up [--branch <name> \| --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]` | After a pull request merges: update main, prove the merge landed, check CI, stop the worktree's dev servers, and remove the remote branch, worktree, and local branch |
+
+`ci` describes one commit: the local head, at the branch's one open PR. `--wait` reads every 30
+seconds and ends at the first final state, or after `--timeout` (90 minutes by default). It ends at
+the first failure; `--all` waits for every check instead. A pass or a conflict counts only once a
+second read agrees. Checks an automated reviewer posts, such as CodeRabbit's, are left out.
+
+| State | Meaning | Exit |
+| --- | --- | --- |
+| `passed` | Every check passed or was skipped, at this commit | 0 |
+| `pending` | CI was still running when the timeout ended, or when `ci` looked without `--wait` | 2 |
+| `failed` | A check failed. Each one comes with its link, whether the base branch fails it too (`failsOnBase`, `null` when that could not be told), how many commits in a row it has failed on (`failedHeads`), and the end of its log | 1 |
+| `base-failure` | Every check that failed also fails on the base branch | 1 |
+| `conflicting` | The PR conflicts with its base branch | 1 |
+| `no-checks` | No check started within two minutes of the push | 1 |
+| `moved` | The branch or the PR is no longer at the commit the command started with | 1 |
+| `closed` | The PR merged or closed | 1 |
+
+A log excerpt is the last 60 lines before the failure, for at most five failed checks. It is
+untrusted output from the build.
+
+`review-threads list` returns the text of a comment only when its author is the repo's owner, a member
+of its organization, a collaborator, the PR's author, or an automated reviewer RoboRepo knows
+(CodeRabbit today). For anyone else it prints a count and links, because an agent may read the result
+with no person choosing the comment first. Hidden HTML comments are removed, and a reviewer's own
+status posts are left out. `answered` marks a thread the agent replied to last. The command needs the
+[GitHub agent identity](#github-agent-identity) and refuses without it: when agents act as you, your
+comments and their replies look the same.
 
 `request-review` applies a reviewer only when it has already commented on the PR, so a repo turns
 one on by installing it; on a PR opened under a minute ago it waits up to 20 seconds for that first
@@ -696,6 +725,7 @@ close it.
 
 ```sh
 roborepo delivery fetch origin
+roborepo delivery ci --wait
 roborepo delivery pr-body /tmp/pr-body.md
 roborepo delivery pr-ready
 ```
@@ -704,7 +734,9 @@ GitHub operations require one matching HTTPS or SSH GitHub fetch and push reposi
 current branch's configured upstream remote. Its upstream branch must match the current local
 branch. The branch must differ from GitHub's default branch, and exactly one open PR must match
 the local head commit, branch, and repository. Fork PRs fail validation. A retry also verifies the
-run ID, repository URL, branch, head commit, completion state, and failure result.
+run ID, repository URL, branch, head commit, completion state, and that the run failed or a job in it
+ran out of time. It exits once GitHub shows the new attempt, or after a minute with a message that it
+has not appeared yet.
 
 Fetch accepts a configured remote name that forms a valid tracking-ref namespace. Its
 explicit refspec and empty refmap keep updates within that remote's tracking namespace. Tags

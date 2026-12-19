@@ -373,6 +373,34 @@ The panel renders these sections:
   command, then every shipped default, listed open by category. Delete reverts to the manifest
   default, or removes the entry outright when it was user-added and has no default.
 
+### PR follow-up
+
+**PR Follow-up** (`pr-followup`), in Dev Lifecycle, is off by default. It adds a skill and one hook on
+your messages, in every harness RoboRepo manages.
+
+| What | Behavior |
+| --- | --- |
+| The `pr-followup` skill | Finishes the current branch's pull request: waits for CI, fixes failures and conflicts, then fixes or answers unresolved review comments. Ask for it in your own words, such as "get this PR green" |
+| The message hook | When the branch's pull request has a failed check, a conflict, a check still running, or review threads waiting for an answer, it adds a short note to your message so the agent picks the pull request up after doing what you asked |
+
+Agents never merge, approve, or close the pull request.
+
+The hook looks only at a pull request that you or your agents' GitHub account opened, on a branch that
+is not protected, at the commit you have checked out. Plan commands, forks, and unpushed commits get
+no note. One session has a pull request at a time, for 30 minutes after its last activity, and each
+session hears about one occasion once. The hook reads the host at most once a minute per branch, with
+a limit of three seconds, and says nothing when the host is slow or unreachable.
+
+On a branch that belongs to an open plan, the automatic start does less: in `active/` it settles CI
+and conflicts but leaves review comments to the plan commands, and in `review/` it pushes nothing.
+
+Review comments are read only with the **GitHub agent identity** on
+([`review-threads list`](roborepo-cli.md#guarded-feature-delivery)). Without it, the package still
+handles CI and conflicts.
+
+Turn it on with the toggle or `roborepo package enable pr-followup`; turning it off removes the skill
+and the hook.
+
 ### Case study folder
 
 Turning on the case-study package (`/case-study`) while no case study folder is set opens a dialog
@@ -459,7 +487,7 @@ These default-allow behaviors cover the named workflow operations.
 
 | Behavior | Covered commands |
 | --- | --- |
-| `guarded-delivery` | `delivery fetch`, `delivery pr-body`, `delivery pr-ready`, `delivery retry-ci`, `delivery request-review`, `delivery update-main`, `delivery worktree`, `delivery wrap-up` |
+| `guarded-delivery` | `delivery ci`, `delivery fetch`, `delivery follow-up`, `delivery pr-body`, `delivery pr-ready`, `delivery retry-ci`, `delivery request-review`, `delivery review-threads list`, `delivery update-main`, `delivery worktree`, `delivery wrap-up` |
 | `plan-lifecycle` | `plans sync-base`, `plans stop-servers` |
 | `plan-store-commands` | Named plan-store reads, writes, lifecycle transitions, and checks, including `plans validate` and `plans repair` |
 | `scratch-folders` | `scratch <name>` |

@@ -197,7 +197,8 @@ Bash chain:
 
 - `minimize-bash-output.mjs` — normalizes the command (strips a redundant leading
   `cd <cwd> &&`, auto-allows a short list of known-safe read-only / repo-maintenance
-  commands, denies `--watch`/`--verbose`/`--debug` flags, and tail-pipes noisy
+  commands, denies `--watch`/`--verbose`/`--debug` flags (naming `roborepo delivery ci --wait` for
+  `gh pr checks --watch`), and tail-pipes noisy
   `lint`/`typecheck`/`build` output) so results stay small and don't flood context.
   Each rewrite is also an approval, so it is kept narrow: a rewrite applies only when a build, lint,
   or typecheck runner is the command's program (`pnpm build`, `npx tsc`), never when one is merely
@@ -238,6 +239,24 @@ the desktop app (Claude Code 2.1.330). `scripts/test/worktree-entry-trust-hook-c
 installed copy as a subprocess against fixture repos.
 
 ---
+
+#### Pull request follow-up — UserPromptSubmit
+
+`roborepo delivery follow-up --harness <id>` (package `pr-followup`) runs on every message in Claude,
+Codex, and OpenCode. The decision is in `modules/delivery/follow-up.mjs`; each harness's
+`prompt-context` adapter translates input and output.
+
+- **Cheap first.** Local state decides most messages: the branch, the remote, a live claim or CI wait,
+  and a plan command. Only then does it ask the host, with one three-second limit, and it keeps the
+  answer, a failed read included, for a minute.
+- **One session per pull request.** A note carries a claim code, good for 30 minutes.
+  `--claim <code>` renews it when the follow-up starts and exits 1 when another session has the pull
+  request. A running `delivery ci --wait` holds the pull request too.
+- **No host text.** The agent reads the note as an instruction, so it holds only RoboRepo's words, the
+  pull request number, and a count.
+- **Records** are one file per branch under `~/.roborepo/delivery/follow-up/`, beside the CI wait's
+  records in `~/.roborepo/delivery/ci/`. Both are retention stores: 14 days, 5 MB.
+- **Any error is silent,** so a message is never blocked.
 
 ### Reference notes
 
@@ -310,7 +329,8 @@ Codex **does** minimize shell output via a PreToolUse hook, parallel to Claude's
 Codex's shell tool (`exec_command` / `shell` / `local_shell`): it appends
 a filter that keeps the last 120 lines, marks a trim, and exits with the command's own status
 to noisy build/lint/typecheck commands, forces
-`tsc --pretty false`, and denies `--watch`/`--verbose`/`--debug` flags. Codex
+`tsc --pretty false`, and denies `--watch`/`--verbose`/`--debug` flags, with the same pointer as
+Claude's for `gh pr checks --watch`. Codex
 PreToolUse hooks support the same `hookSpecificOutput { permissionDecision,
 updatedInput }` protocol as Claude (verified against the Codex wire schema) and
 receive the same `tool_name` / `tool_input` fields, so the rewrite/deny logic is
@@ -503,7 +523,7 @@ the permission render fills the rest (`opencodePluginOptions`).
 | `permission.evaluate` `external_directory` | Each folder as one core request, a read for the `read`, `glob`, and `grep` tools and a write otherwise (or when the call is unknown); a `*` resource is denied unless `repo-write-boundary` is `allow` |
 | `permission.evaluate` `grep` | Refuses a search of one secret file or folder |
 | `tool.execute.after` | Drops matches in secret files from a `grep` result; sidecar `PostToolUse` hooks |
-| `session.prompt` | On a session's first prompt: repo instructions, then sidecar `SessionStart`. Every prompt: sidecar `UserPromptSubmit`; a returned `sessionTitle` is applied with `session.update` |
+| `session.prompt` | On a session's first prompt: repo instructions, then sidecar `SessionStart`. Every prompt: sidecar `UserPromptSubmit`; a returned `sessionTitle` is applied with `session.update`, and returned `additionalContext` becomes the session instruction `roborepo-note`, cleared on the next message without one |
 | `session.experimental.idle` | Sidecar `Stop` (not for background sessions) |
 
 **Raise rules.** The plugin never answers `ask`: it cannot tell a person from an unattended

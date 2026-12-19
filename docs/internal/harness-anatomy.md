@@ -44,6 +44,7 @@ impact awareness, skill visibility — moved out of base rules into default-on C
 packages; see [rules-parity-and-layering.md](rules-parity-and-layering.md).)
 
 **Parity model:** generated from shared fragments under `globals/system/rules/shared/`, plus
+fragments for each capability a harness declares (`globals/system/rules/capabilities/<capability>/`) and
 harness-only fragments under `globals/system/rules/claude/` and `globals/system/rules/codex/`.
 Claude and Codex have tracked snapshots. Edit the source fragments, not the rendered files. (Why a generator:
 [explained.md Step 2](harnesses-explained.md#step-2--bridging-a-cosmetic-gap-global-rules).)

@@ -352,14 +352,16 @@ reruns the checks the merge touched, pushes, and updates the pull request with a
 description. Because the code is now complete, it asks the pull request's automated reviewer
 (CodeRabbit, when it is installed on the repo) for a review with `roborepo delivery
 request-review`, once per head commit; a rate limit or refusal is reported, not retried on a
-timer, and the next run of the command asks again. It then waits for CI on that commit in the background, which is usually long enough
-for the review to finish. Before deciding whether the pull request leaves draft, `/plan-execute`
+timer, and the next run of the command asks again. It then waits for CI on that commit with `roborepo delivery ci --wait`, in the background where the
+harness wakes the session when the command ends and in the same turn elsewhere, which is usually long
+enough for the review to finish. Before deciding whether the pull request leaves draft, `/plan-execute`
 handles the reviewer's comments the way `/plan-review` does: it verifies each against the code,
 fixes the valid ones in their own commits, and reports every outcome in the conversation, so
 `/plan-review` receives code whose review feedback is already handled. A review still running at
 that point is reported and reaches `/plan-review` instead. A failing check it can fix is
 fixed and pushed again, up to three times per check; a check still failing after that keeps a
 finished plan in `active/` instead of moving it to review, with the failure recorded as a blocker.
+A run that timed out is restarted once.
 When fixing review findings, the plan stays in `review/` and the blocker is reported. A failure the base branch has too, or a
 repository with no CI checks, is named in the report and never counted as passing. The pull request
 leaves draft only when CI passed at its head commit, the validator ended clean rather than at a pass
@@ -370,6 +372,14 @@ only ever goes from the base into the plan's branch; merging the pull request st
 conflict that needs a decision outside the plan, or a base it cannot fast-forward, is reported
 under Needs you. When the fetch fails, the merge uses the last fetched copy of the base, and the
 report's Base line says so.
+
+Once CI passes, the command finishes its remaining steps without waiting for a message from you. It
+stops at your decisions: approval in `/plan-review`, and the merge.
+
+With the [PR Follow-up](../../../reference/config-control-panel.md#pr-follow-up) package on, a message
+you send on a plan's branch can also start a follow-up when its pull request needs one. While the plan
+is in `active/`, that follow-up settles CI and conflicts only. While it is in `review/`, it pushes
+nothing, so the commit you are reviewing stays the same, and names `/plan-review` for the fix.
 
 Worktrees go where you confirmed in `/plan-suite-init`. In Claude and Codex, entering a worktree of
 the repo in that folder needs no approval; any other target still asks once. The run then works
