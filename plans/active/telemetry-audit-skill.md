@@ -716,6 +716,9 @@ implementation if no fixture run settles it.
 - [x] The cohort filter keeps a time range nothing applies — fixed (cd759280)
 - [x] Two report fields only the removed page read remain — fixed (cd759280)
 - [x] Comments and a skill name a removed formatter and a removed telemetry warm-up — fixed (cd759280)
+- [x] The user guide says the terminal report prints everything the audit shows — fixed (b74e0aaa)
+- [x] The internals doc says the report's session count includes sessions with no token data — fixed (b74e0aaa)
+- [x] Comments in the shared stylesheet and the Plans page point at the removed page — fixed (b74e0aaa)
 
 ### Verification
 
