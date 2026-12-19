@@ -767,11 +767,14 @@ CI on the pull request is the full gate.
       answer comes first, then the session runs `roborepo delivery follow-up --claim <code>` and reports on
       CI. Needs a person: it takes a signed-in account in each harness, which an agent must not copy into a
       test home.
-- [ ] An untrusted author's comment on a real pull request is counted and never shown. Steps: from a GitHub
-      account with no access to the repo, comment on a test pull request, then run
-      `roborepo delivery review-threads list` on its branch. Expected: "Not shown, from authors with no
-      standing in this repo: 1" with the link, and none of the comment's text. Automated tests cover the
-      rule. Needs a person: it takes a second GitHub account with no access to the repo.
+- [x] Untrusted authors' comments on real pull requests are counted and never shown. — Verified by agent
+      2026-12-19 at 966d9d05: the provider's `reviewThreads`, the trust filter, and the printed report over
+      public pull requests of cli/cli → every comment from an author without standing was counted as
+      hidden, and none of their text was printed.
+- [ ] An agent following `pr-followup` fixes a trusted review thread, replies with the commit, and resolves
+      it on GitHub. Steps: once CodeRabbit has reviewed pull request 172, work its threads by the skill.
+      Expected: each fixed thread shows the reply and is resolved. Blocked: `roborepo delivery
+      request-review` ended with "no answer within 60 s", so there is no thread yet; a review unblocks it.
 
 ## Post-merge checks
 
@@ -819,6 +822,26 @@ CI on the pull request is the full gate.
 ## Open questions
 
 None.
+
+## Review
+
+### Findings
+
+- [x] One look at CI skipped its confirming read on a slow host — fixed (966d9d05)
+- [x] The two minutes a first check gets ran from the command's start, not from when the host showed the commit — fixed (966d9d05)
+- [x] Failing host reads could outlast the wait's timeout — fixed (966d9d05)
+- [x] The message hook's process could outlive its three-second limit — fixed (966d9d05)
+- [x] Codex's sandbox could not create the delivery record folders — fixed (966d9d05)
+- [x] A second note in one session replaced the claim code of the first — fixed (966d9d05)
+- [x] The hook asked the host before it checked another session's claim, unlike its docs — fixed (966d9d05)
+- [x] The skill's live run was neither done nor listed — fixed: listed under Not tested until a review thread exists
+- [x] The untrusted-comment check was left to a person though an agent could run it — fixed: run at 966d9d05
+- [x] No test covered the defects above — fixed (966d9d05); three of the new cases were seen to fail on the old code
+
+### Verification
+
+- Validation: pass 1 at a235e40d (fresh-context subagent) found 1 blocking and 9 actionable findings.
+- CI passed on every job at 61a6962a.
 
 ## Decision Log
 
