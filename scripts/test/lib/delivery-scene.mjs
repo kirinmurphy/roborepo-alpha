@@ -1,0 +1,101 @@
+// A feature branch with an open pull request on a synthetic Git host, for checks of the delivery
+// commands that read CI and review comments. The checkout is a real repository; the host is a test
+// provider for forge.example.test whose answers follow a timeline, and the clock is injected, so a
+// wait of two hours runs in milliseconds and no real host is named.
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { ForgeError } from "../../../modules/forge/index.mjs";
+import { fakeManifest, makeFakeProvider } from "../fixtures/forge-fake-provider/index.mjs";
+
+const IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+
+export function git(cwd, ...args) {
+  const result = spawnSync("git", [...IDENTITY, ...args], { cwd, encoding: "utf8" });
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+// One check in the forge contract's shape. `outcome` follows from the conclusion unless given.
+export function check(name, conclusion = "success", extra = {}) {
+  const outcomes = { success: "succeeded", skipped: "skipped", neutral: "skipped" };
+  return {
+    name, workflow: "CI", event: "pull_request", conclusion, outcome: conclusion === null ? "running" : outcomes[conclusion] ?? "failed",
+    url: `https://forge.example.test/runs/${name}`, runId: "71", jobId: "701", startedAt: "2026-01-01T00:00:00Z", ...extra,
+  };
+}
+export const running = (name, extra) => check(name, null, extra);
+
+export function makeScene(root, { branch = "feature/ci" } = {}) {
+  const checkout = path.join(root, "checkout");
+  const stateRoot = path.join(root, "state");
+  fs.mkdirSync(root, { recursive: true });
+  git(root, "init", "-q", "-b", "main", checkout);
+  git(checkout, "commit", "-q", "--allow-empty", "-m", "Base");
+  const base = git(checkout, "rev-parse", "HEAD");
+  git(checkout, "remote", "add", "origin", "https://forge.example.test/example/project.git");
+  git(checkout, "update-ref", "refs/remotes/origin/main", base);
+  git(checkout, "switch", "-q", "-c", branch);
+  git(checkout, "config", `branch.${branch}.remote`, "origin");
+  git(checkout, "config", `branch.${branch}.merge`, `refs/heads/${branch}`);
+
+  const scene = {
+    checkout, stateRoot, base, branch, start: Date.parse("2026-01-01T00:00:00Z"), now: 0, calls: [],
+    // Adds a commit and, as a push does, moves the remote-tracking branch to it.
+    push() {
+      git(checkout, "commit", "-q", "--allow-empty", "-m", "Change");
+      scene.head = git(checkout, "rev-parse", "HEAD");
+      git(checkout, "update-ref", `refs/remotes/origin/${branch}`, scene.head);
+      return scene.head;
+    },
+    // What the host answers: the newest entry whose `at` (seconds since the run began) has passed.
+    timeline: [], baseChecks: [], pullRequests: null, attempts: {}, timedOut: [], logs: {}, threads: null,
+  };
+  scene.push();
+  const called = (name, value) => { scene.calls.push(name); return value; };
+  const frame = () => scene.timeline.filter((entry) => (entry.at ?? 0) * 1000 <= scene.now - scene.began).at(-1) ?? {};
+  scene.pullRequest = (patch = {}) => ({
+    number: 160, headRefName: branch, headRefOid: scene.head, baseRefName: "main", isCrossRepository: false, state: "OPEN",
+    url: "https://forge.example.test/example/project/pull/160", author: "agent-bot", ...patch,
+  });
+  const unused = () => { throw new Error("the delivery scene does not implement this host call"); };
+  const pullRequests = {
+    repositoryUrl: (repo) => `https://${repo}`,
+    pullRequestUrl: (repo, number) => `https://${repo}/pull/${number}`,
+    checkRunUrl: (repo, id) => `https://${repo}/runs/${id}`,
+    repositoryInfo: async () => called("repositoryInfo", { url: "https://forge.example.test/example/project", fullName: "example/project", defaultBranch: "main" }),
+    async findPullRequests(_cwd, _repo, _branch, options = {}) {
+      called("findPullRequests");
+      scene.lastOptions = options;
+      if (scene.hang) await new Promise((resolve) => { setTimeout(resolve, scene.hang); });
+      if (scene.hostError) throw new ForgeError("unavailable", scene.hostError);
+      return scene.pullRequests ?? [scene.pullRequest()];
+    },
+    async pullRequestChecks() {
+      called("pullRequestChecks");
+      const { error, state = "OPEN", head = scene.head, mergeable = "mergeable", checks = [] } = frame();
+      if (error) throw new ForgeError("unavailable", error);
+      return { state, head, base: "main", mergeable, checks };
+    },
+    commitChecks: async (_cwd, _repo, sha) => called("commitChecks", sha === base ? scene.baseChecks : []),
+    checkRun: async (_cwd, _repo, id) => called("checkRun", { id, attempt: scene.attempts[id] ?? 1, status: "completed" }),
+    timedOutJobs: async () => called("timedOutJobs", scene.timedOut),
+    async jobLog(_cwd, _repo, jobId) {
+      called("jobLog");
+      if (scene.logs[jobId] === undefined) throw new ForgeError("unavailable", "the log is gone");
+      return scene.logs[jobId];
+    },
+    reviewThreads: async () => called("reviewThreads", { author: "agent-bot", threads: [], reviews: [], comments: [], ...scene.threads }),
+    ...Object.fromEntries(["editBody", "markReady", "rerunFailedChecks", "readConversation", "comment", "findMergedPullRequests",
+      "commitCheckRuns", "deleteBranch", "branchStatuses"].map((name) => [name, unused])),
+  };
+  const provider = makeFakeProvider({
+    manifest: { ...fakeManifest, capabilities: [...fakeManifest.capabilities, "pull-requests"] }, adapters: { pullRequests },
+  });
+  scene.providers = [provider];
+  scene.clock = { now: () => scene.start + scene.now, sleep: async (ms) => { scene.now += ms; await scene.onSleep?.(); } };
+  // Every timeline counts from the moment the command under test starts.
+  scene.begin = () => { scene.began = scene.now; scene.calls = []; };
+  scene.begin();
+  return scene;
+}

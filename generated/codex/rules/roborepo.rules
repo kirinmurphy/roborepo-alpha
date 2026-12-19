@@ -139,6 +139,7 @@ prefix_rule(pattern=["roborepo", "git", "worktrees", "discard"], decision="promp
 prefix_rule(pattern=["roborepo", "delivery", "fetch"], decision="allow")
 prefix_rule(pattern=["roborepo", "delivery", "pr-body"], decision="allow")
 prefix_rule(pattern=["roborepo", "delivery", "pr-ready"], decision="allow")
+prefix_rule(pattern=["roborepo", "delivery", "ci"], decision="allow")
 prefix_rule(pattern=["roborepo", "delivery", "retry-ci"], decision="allow")
 prefix_rule(pattern=["roborepo", "delivery", "request-review"], decision="allow")
 prefix_rule(pattern=["roborepo", "delivery", "update-main"], decision="allow")

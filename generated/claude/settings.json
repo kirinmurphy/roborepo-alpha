@@ -81,6 +81,7 @@
       "Bash(roborepo delivery fetch:*)",
       "Bash(roborepo delivery pr-body:*)",
       "Bash(roborepo delivery pr-ready:*)",
+      "Bash(roborepo delivery ci:*)",
       "Bash(roborepo delivery retry-ci:*)",
       "Bash(roborepo delivery request-review:*)",
       "Bash(roborepo delivery update-main:*)",

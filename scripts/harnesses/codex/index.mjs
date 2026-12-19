@@ -29,9 +29,12 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // Writable for every checkout, unlike the per-repository plans-store grants: the manifest's
 // temporaryLocations that Codex can reach and that sit under the home folder. Codex's `:workspace`
 // profile already lets shells write the workspace, $TMPDIR, and /tmp, but nothing under the home
-// folder; Codex accepts `write` only on an exact path or a trailing `/**`.
+// folder; Codex accepts `write` only on an exact path or a trailing `/**`. Beside them, the records
+// `roborepo delivery ci --wait` and `roborepo delivery follow-up` keep: without them one session
+// cannot tell that another is already on the pull request.
+const DELIVERY_RECORDS = ["~/.roborepo/delivery/ci/**", "~/.roborepo/delivery/follow-up/**"];
 export function codexSandboxWritablePaths(manifest) {
-  return temporaryLocationGlobs(manifest, "codex").filter((glob) => glob.startsWith("~/"));
+  return [...temporaryLocationGlobs(manifest, "codex").filter((glob) => glob.startsWith("~/")), ...DELIVERY_RECORDS];
 }
 const manifestPath = path.resolve(here, "..", "..", "..", "globals", "harnesses", "codex", "provider.json");
 const codexManifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));

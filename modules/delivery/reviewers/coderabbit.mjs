@@ -62,6 +62,8 @@ export const coderabbitReviewer = Object.freeze({
   id: "coderabbit",
   label: "CodeRabbit",
   requestText: REQUEST_TEXT,
+  // The check it posts on a commit, which is never part of CI.
+  checkName: "CodeRabbit",
   // Shown in a plan session's title while reviewActive holds.
   badge: "🐇",
   assess,

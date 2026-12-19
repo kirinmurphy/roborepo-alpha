@@ -13,6 +13,8 @@ extends = ":workspace"
 
 [permissions.managed-workspace.filesystem]
 "~/.roborepo/scratch/**" = "write"
+"~/.roborepo/delivery/ci/**" = "write"
+"~/.roborepo/delivery/follow-up/**" = "write"
 "~/.ssh/**" = "deny"
 "~/.aws/**" = "deny"
 "~/.gnupg/**" = "deny"

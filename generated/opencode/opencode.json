@@ -257,6 +257,7 @@
           "0c40031e09",
           "1b242b3047",
           "8ed73f9941",
+          "1e298e17fa",
           "ada5a418e0",
           "cb9667f79c",
           "c384ac2dcc",
@@ -1070,6 +1071,11 @@
     {
       "action": "shell",
       "resource": "roborepo delivery pr-ready *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo delivery ci *",
       "effect": "allow"
     },
     {
