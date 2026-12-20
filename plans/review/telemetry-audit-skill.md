@@ -761,6 +761,8 @@ setup ranking and the `/telemetry-audit` skill in its own `telemetry-audit` pack
 
 - Approval: the user replied "Approve d45a3621" in the /plan-review session on 2026-12-20.
 - Absorbing commit: 8a549220ff602d8b559b3a348f733803ffd59c7f
+- Close: CI passed on `main` at 8a549220 (run 50685507548, conclusion success); it stands in for
+  the completion gate.
 - Close: pull request 171 merged as 8a549220, whose tree is identical to the approved commit
   d45a3621 (both 6844ba73), so the clean review pass at d45a3621 covers the landed code unchanged.
 - Close: `roborepo plans approval` → fresh, no authored commits after approval; `roborepo plans
