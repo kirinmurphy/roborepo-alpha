@@ -34,7 +34,7 @@ thin composition root; commands are declared as JSON under
 | `scripts/cli/first-run-routing.mjs` | decides whether a bare `roborepo` enters `init`; pure function of (argv, phase, tty) |
 | `scripts/cli/telemetry.mjs` | `web`, `telemetry install\|enable\|disable\|status\|report\|export\|backup\|purge\|capture` |
 | `scripts/harnesses/transcript-locate.mjs`, `scripts/harnesses/transcript-parse.mjs` | harness-neutral transcript search and parsing for telemetry capture; each provider adapter supplies its own transcript root and filename rule |
-| `scripts/cli/telemetry-analyze.mjs` | sessions, spikes, spike causes, token contributors, usage windows, spike-vs-normal |
+| `scripts/cli/telemetry-analyze.mjs` | the report object: ranked actions, setups, change verdicts, sessions, spikes, token contributors, usage windows |
 | `scripts/cli/portal-server.mjs` + `portal/` | loopback-only web portal routes and static assets |
 | `scripts/cli/protect.mjs` | `protect`: argument parsing, the printed report, exit codes, and doctor's one-line form (`--doctor`, run directly by `scripts/doctor.sh`) |
 | `scripts/cli/paths.mjs` | shared `repoRoot` / `sharedSkillsDir` |
@@ -128,8 +128,9 @@ See [Portal Architecture](portal-architecture.md) for page, route, and mutation-
 ## Telemetry Capture Internals
 
 The capture hooks are package-owned (`globals/packages/telemetry/hooks-{claude,codex}.json`).
-Enabling the telemetry package through the portal or CLI installs the hooks and writes
-`~/.roborepo/telemetry/state.json {enabled:true}` in the same operation.
+Enabling the telemetry package through the portal or CLI installs the hooks, turns on the
+`telemetry-audit` package with it, and writes `~/.roborepo/telemetry/state.json {enabled:true}` in the
+same operation.
 Each `<harness>.jsonl` spool is capped at ~25 MB: when exceeded, the oldest records are dropped and
 the newest ~70% kept. Cursors live under `~/.roborepo/telemetry/collector/`: transcript parse offsets
 and `delta_tokens` totals, one per session and transcript, and per-session phase-inference activity,
@@ -140,11 +141,11 @@ MCP tool attribution (`mcpServerOf()` in `scripts/harnesses/transcript-parse.mjs
 the prefixed wire name (`mcp__<server>__<tool>`). A bare tool name with no prefix is attributed to
 the native group.
 
-For demos and dashboard development, `node scripts/cli/telemetry-seed-demo.mjs` writes synthetic
+For demos, `node scripts/cli/telemetry-seed-demo.mjs` writes synthetic
 sessions to a dedicated `spool/demo.jsonl`, picked up alongside real spools; rerun with `--clear` to
 remove it. It never touches the real `claude.jsonl` / `codex.jsonl` spools.
 
-The capture record schema, markers, experiments, and API routes are documented in
+The capture record schema, markers, experiments, and the JSON report are documented in
 [Telemetry](../user/reference/telemetry.md).
 
 ## Git host calls

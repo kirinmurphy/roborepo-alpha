@@ -365,7 +365,8 @@ The panel renders these sections:
   `/case-study` row asks for a folder when it turns on; see [Case study folder](#case-study-folder).
 - **Integrations** — optional connections between RoboRepo and supported tools.
 - **Monitoring** — the last package section: packages that observe agent activity and usage,
-  **Usage Statusline**. Manage Telemetry from **Settings** or **Tokens**.
+  **Usage Statusline** and **`/telemetry-audit`**. Turning the audit on also turns on token tracking,
+  which you otherwise manage from **Settings**.
 - **Permissions** — its own tab, after the three package tabs: flat behavior and command
   buckets. Named behaviors and arbitrary commands can be set to `allow`, `ask`, `deny`, or reset to
   the manifest default. They render as one merged list split by authorship rather than by kind:
@@ -431,7 +432,7 @@ raise the prompt that `case-study config` raises for an agent.
    in a terminal).
 2. The panel shows the current state of each section.
 3. Toggle a package or skill. The change is written to your live harness config and the panel
-   refreshes. Token tracking is controlled from Settings and the Tokens page. If the change left a
+   refreshes. Token tracking is controlled from Settings. If the change left a
    RoboRepo Codex hook awaiting review, one card offers to open Codex's review; a bulk change gets
    one card for the whole batch. A CLI-only installation gets no card, because Codex asks at
    startup. See [Codex Hooks](codex-hooks.md#trusting-roborepos-hooks).

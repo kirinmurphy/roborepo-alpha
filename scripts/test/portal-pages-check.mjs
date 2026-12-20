@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Portal routing manifest check.
 //
-// PAGES order defines the global nav (Home, Agents, Plans, Tokens, Runtime, Settings).
+// PAGES order defines the global nav (Home, Agents, Plans, Runtime, Settings).
 // This check pins the manifest invariants that a future routing refactor could silently break:
 // canonical paths, exactly one default page, and the nav order that theme.js renders from
 // window.PORTAL_MANIFEST.
@@ -24,7 +24,6 @@ const EXPECTED = [
   { path: "/", id: "home", title: "Repos", dir: "home", default: true },
   { path: "/agents", id: "config", title: "Agents", dir: "config" },
   { path: "/plans", id: "plans", title: "Plans", dir: "plans" },
-  { path: "/tokens", id: "tokens", title: "Tokens", dir: "tokens" },
   { path: "/runtime", id: "developer-runtime", title: "Runtime", dir: "developer-runtime" },
   { path: "/settings", id: "settings", title: "Settings", dir: "settings" },
 ];
@@ -76,26 +75,18 @@ assert.deepEqual(
   "only Runtime and Settings are secondary (menu-only) pages",
 );
 
-// The shared repository scope: exactly Plans, Tokens, and Agents read and keep ?repo=, and
-// only Tokens offers Activity outside listed repos. Nav composition reads these flags from the
-// browser manifest, so they must cross into it unchanged.
+// The shared repository scope: exactly Plans and Agents read and keep ?repo=. Nav composition
+// reads this flag from the browser manifest, so it must cross into it unchanged.
 assert.deepEqual(
   PAGES.filter((p) => p.repositoryScope).map((p) => p.id),
-  ["config", "plans", "tokens"],
-  "only Agents, Plans, and Tokens are scope-aware",
+  ["config", "plans"],
+  "only Agents and Plans are scope-aware",
 );
-assert.deepEqual(
-  PAGES.filter((p) => p.outsideActivityScope).map((p) => p.id),
-  ["tokens"],
-  "only Tokens offers Activity outside listed repos",
-);
-assert.ok(
-  PAGES.every((p) => !p.outsideActivityScope || p.repositoryScope),
-  "a page offering outside activity must be scope-aware",
-);
+assert.equal(PAGES.some((p) => "outsideActivityScope" in p), false, "no page offers activity outside listed repos");
+assert.equal(PAGES.some((p) => p.path === "/tokens"), false, "there is no Tokens page");
 
-assert.equal(PAGES.length, 6, "dynamic detail must not enter the six-item navigation manifest");
-assert.equal(PAGE_ROUTES.length, 7, "page-route table adds only the parked dynamic route");
+assert.equal(PAGES.length, 5, "dynamic detail must not enter the five-item navigation manifest");
+assert.equal(PAGE_ROUTES.length, 6, "page-route table adds only the parked dynamic route");
 // No compatibility route: the old Agents URL is not a page or a redirect.
 assert.equal(matchPortalPage("/config"), null, "the old Agents URL /config is gone");
 assert.equal(matchPortalPage("/agents")?.page.id, "config");
@@ -142,6 +133,10 @@ assert.deepEqual(JSON.parse(inlineJson), { routeParams: { urlKey: "</script><scr
     assert.equal(page.headers["content-security-policy"], "frame-ancestors 'none'", "a portal page refuses to render in a frame");
     assert.equal(page.headers["x-frame-options"], "DENY", "and says so to browsers that only read X-Frame-Options");
 
+    for (const gone of ["/tokens", "/api/data", "/api/session", "/api/tokens/mock", "/api/telemetry/guide", "/api/telemetry/markers", "/api/telemetry/experiments", "/api/telemetry/analysis"]) {
+      assert.equal((await request(gone)).status, 404, `GET ${gone} is not a route`);
+    }
+
     const llm = await request("/api/insights-llm");
     assert.equal(llm.status, 404, "GET /api/insights-llm is not a route");
     assert.equal(llmCalls, 0, "and runs no AI CLI");
@@ -153,7 +148,7 @@ assert.deepEqual(JSON.parse(inlineJson), { routeParams: { urlKey: "</script><scr
 
     // A mutation from another local origin stops at the origin check; the portal's own origin
     // gets past it and stops at the token check instead.
-    const post = (origin) => request("/api/telemetry/markers", { method: "POST", headers: { Origin: origin, "Content-Length": "0" } });
+    const post = (origin) => request("/api/config/packages", { method: "POST", headers: { Origin: origin, "Content-Length": "0" } });
     for (const origin of [`http://127.0.0.1:${actual + 1}`, "http://localhost", "http://localhost:3000", "https://example.com"]) {
       const refused = await post(origin);
       assert.equal(refused.status, 403);

@@ -46,12 +46,9 @@ The first `roborepo web` also runs one-time machine setup. After that, use eithe
 
 ## Portal
 
-
 ```sh
 roborepo web
 ```
-
-![The portal home page: navigation and the four areas — Agents, Plans, Tokens, and Runtime](docs/images/portal-home.png)
 
 ---
 
@@ -67,7 +64,7 @@ Repository-aware data can include:
 | Branch         | Running apps | Plans               |
 | Commit         | Ports / URLs | Plan lifecycle      |
 | Dirty state    | Health       | Agent configuration |
-| Ahead / behind | Docker       | Token activity      |
+| Ahead / behind | Docker       | Branch protection   |
 | Worktrees      | CPU / memory | Sessions            |
  
 ---
@@ -139,8 +136,10 @@ Telemetry is **local and opt-in**.
 
 ```sh
 roborepo telemetry enable
-roborepo web
 ```
+
+Then, in an agent session, run `/telemetry-audit`. It reports where your tokens go, whether your last
+changes helped, and how your setups compare, then helps you fix the problem you pick.
 
 Track:
 
@@ -155,15 +154,13 @@ Track:
 flowchart LR
   Session["Agent Session"] -->|hooks record| Capture["Local Telemetry"]
   Capture -->|aggregates into| Metrics["Tokens / Tools / Time"]
-  Metrics -->|feed| Portal["Tokens Portal"]
+  Metrics -->|feed| Audit["/telemetry-audit"]
 
-  Marker["Change Marker"] -->|splits| Portal
-  Portal -->|shows| Compare["Before / After"]
+  Marker["Change Marker"] -->|splits| Metrics
+  Audit -->|shows| Compare["Before / After"]
 ```
 
-![The Tokens page: identifiable waste this week and all time, and a ranked action item](docs/images/tokens.png)
-
-[Tokens page user guide →](docs/user/guides/telemetry.md)
+[Telemetry audit guide →](docs/user/guides/telemetry.md)
 
 ---
 

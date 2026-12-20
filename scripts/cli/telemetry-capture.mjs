@@ -7,7 +7,7 @@ import { TELEMETRY_COLLECTOR_STORE_ID, findRetentionStore, measureFileSet, measu
 // Direct leaf-module import, not getHarnessProvider(...).adapters.transcripts.parse: this hot
 // PreToolUse/PostToolUse path must not pay to load either provider's full adapter module (root
 // config, permissions, MCP, etc.) just to append one JSONL line. The registry dispatch is for
-// on-demand callers (portal session drill-down) that already pay for a heavier import graph.
+// on-demand callers that already pay for a heavier import graph.
 import { mcpServerOf, transcriptStats, transcriptName } from "../harnesses/transcript-parse.mjs";
 import { classifyCommand, failureSignature, SHELL_TOOL_NAMES } from "./telemetry-classify.mjs";
 import { generateCaptureId } from "./telemetry-schemas/capture-schema-v3.mjs";
@@ -456,7 +456,7 @@ function toolMetadata(input) {
   const name = input.tool_name || input.toolName || input.tool || null;
   const command = typeof toolInput.command === "string" ? toolInput.command : null;
   const mcpServer = mcpServerOf(name);
-  // For MCP tools the wire name is `mcp__<server>__<tool>`; expose the bare tool so the dashboard
+  // For MCP tools the wire name is `mcp__<server>__<tool>`; expose the bare tool so the report
   // can attribute spikes to a specific call (e.g. get_context_bundle) instead of just the server.
   const mcpTool = mcpServer && typeof name === "string" ? name.split("__").slice(2).join("__") || null : null;
   // File path of a Read/Write/Edit-style tool, if any. Path itself is content-sensitive so it is
@@ -482,9 +482,8 @@ function fileExt(filePath) {
   return ext || null;
 }
 
-// Max characters of a user prompt kept in the clear. Enough to identify what a session was about
-// ("fix the telemetry dashboard alignment") without storing whole pasted blocks. The full prompt is
-// never stored — only this leading slice plus a hash for dedup/length.
+// Max characters of a user prompt kept in the clear, in the raw capture and its export only: no
+// report shows it. The full prompt is never stored, only this leading slice, its size and a hash.
 const PROMPT_PREVIEW_CHARS = 200;
 
 function promptMetadata(input) {
@@ -492,8 +491,6 @@ function promptMetadata(input) {
   return {
     chars: prompt ? prompt.length : 0,
     hash: prompt ? hash(prompt) : null,
-    // Single-line leading slice so sessions are identifiable in the dashboard. Newlines collapsed so
-    // it renders as one tidy title; truncation marked with an ellipsis.
     preview: prompt ? promptPreview(prompt) : null,
   };
 }

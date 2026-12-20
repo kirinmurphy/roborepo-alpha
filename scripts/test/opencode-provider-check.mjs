@@ -386,7 +386,7 @@ if (!sqlite) {
   db.close();
   assert.equal(locateOpencodeSession("ses_1", { dbPath }), dbPath, "locate finds the session's database");
   assert.equal(locateOpencodeSession("ses_missing", { dbPath }), null);
-  const { stats, title } = parseOpencodeSession(dbPath, { sessionId: "ses_1", mcpServers: ["docs"] });
+  const { stats } = parseOpencodeSession(dbPath, { sessionId: "ses_1", mcpServers: ["docs"] });
   assert.deepEqual(stats.tokens, { input: 1000, output: 250, cache_creation: 40, cache_read: 300, total: 1590 }, "tokens come from session_v2, reasoning counted as output");
   assert.equal(stats.model, "opencode/big-pickle");
   assert.equal(stats.details.cost_usd, 0.25, "with the session's cost");
@@ -396,7 +396,6 @@ if (!sqlite) {
   assert.equal(stats.context_tokens, 1300, "the latest reported call's input, cache reads, and cache writes");
   assert.deepEqual(stats.tools, { Bash: 1, mcp__docs__find: 1 }, "tools are counted under the names captures use");
   assert.deepEqual([stats.mcp_calls, stats.mcp_servers], [1, { docs: 1 }], "and MCP calls by server");
-  assert.equal(title, "Fix the thing");
 
   // A database without session_part counts tool parts the messages' content keeps.
   const older = path.join(tmp, "older.db");
@@ -418,7 +417,6 @@ if (!sqlite) {
   d.close();
   const empty = parseOpencodeSession(drifted, { sessionId: "ses_1" });
   assert.equal(empty.stats.tokens.total, 0, "a missing column gives empty stats");
-  assert.equal(empty.title, null);
   assert.equal(parseOpencodeSession(path.join(tmp, "missing.db"), { sessionId: "ses_1" }).stats.tokens.total, 0, "a missing database gives empty stats");
 
   // A capture hook the plugin runs names no transcript file; capture reads the session's tokens

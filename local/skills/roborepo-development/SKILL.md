@@ -236,10 +236,9 @@ Everything else (the two symlink levels, the layer table) lives in
   Runtime's web snapshot (`buildSnapshot` in `scripts/cli/developer-runtime.mjs`) follows the same
   marker: outside dev mode it also drops running fixture listeners, which never pass through the
   registry filter.
-- **`web --detach` cold starts are slow.** The portal warms telemetry/developer-runtime views before it
-  binds — measured ~29s on a normal dev checkout. `waitForPortalReady` allows 60s for that; do not
-  "tidy" it back down to a few seconds or every cold detached start fails while the child goes on
-  to bind moments later.
+- **`web --detach` cold starts are slow.** A cold start has measured ~29s on a normal dev
+  checkout. `waitForPortalReady` allows 60s for that; do not "tidy" it back down to a
+  few seconds or every cold detached start fails while the child goes on to bind moments later.
 - **Resolve before killing when starting a portal.** Both `serveCommand`'s foreground path and
   `startDetachedPortal` call `resolvePortalPort` FIRST and only `killExistingServer` after the reuse
   branch has declined. The detached path used to kill first, which made its reuse branch dead code:

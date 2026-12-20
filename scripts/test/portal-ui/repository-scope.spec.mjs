@@ -1,13 +1,13 @@
 // The shared repository scope in the browser: the selector's sub-header row, `?repo=` surviving
-// navigation between Plans, Tokens, and Agents (and dropping for the rest), browser history, the
-// unavailable state, Tokens' Activity outside listed repos, the scoped Agents repo inspector, the Manage
-// repositories action row, and Home's scoped Token Warnings link. Two throwaway repositories with
+// navigation between Plans and Agents (and dropping for the rest), browser history, the
+// unavailable state, the scoped Agents repo inspector, and the Manage
+// repositories action row. Two throwaway repositories with
 // real plan files run through the real hermetic server.
 import crypto from "node:crypto";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { createPlanFixture } from "../lib/plan-git-fixture.mjs";
-import { removeFixtureContents, addRepositorySource, patchHomeOverview, removeRepositorySources, roboRepoCard } from "./helpers.mjs";
+import { removeFixtureContents, addRepositorySource, removeRepositorySources } from "./helpers.mjs";
 
 // Unique per worker: a retried worker registers fresh folders, and removing a source never forgets
 // the repositories it found, so fixed names would collide with the previous worker's records.
@@ -109,12 +109,11 @@ test("the header, its repo row, and Plans' lifecycle row stay pinned together wh
   expect(Math.abs(pinned.lifecycle.top - pinned.header.bottom)).toBeLessThanOrEqual(1);
 });
 
-test("the scope travels between Plans, Tokens, and Agents and drops for Runtime, Settings, and Home", async ({ page }) => {
+test("the scope travels between Plans and Agents and drops for Runtime, Settings, and Home", async ({ page }) => {
   await page.goto(`/plans?repo=${ALPHA}`);
   await expect(selector(page)).toHaveAccessibleName(`Repo: ${ALPHA}`);
   const nav = page.locator("#nav");
   await expect(nav.locator("> a", { hasText: "Agents" })).toHaveAttribute("href", `/agents?repo=${ALPHA}`);
-  await expect(nav.locator("> a", { hasText: "Tokens" })).toHaveAttribute("href", `/tokens?repo=${ALPHA}`);
   await expect(nav.locator("> a", { hasText: "Repos" })).toHaveAttribute("href", "/");
   await expect(page.locator(".portal-logo a")).toHaveAttribute("href", "/");
   await page.getByRole("button", { name: "More pages" }).click();
@@ -123,11 +122,9 @@ test("the scope travels between Plans, Tokens, and Agents and drops for Runtime,
   await expect(menu.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
   await page.keyboard.press("Escape");
 
-  await nav.locator("> a", { hasText: "Tokens" }).click();
-  await expect(page).toHaveURL(new RegExp(`/tokens\\?repo=${ALPHA}$`));
-  await expect(selector(page)).toHaveAccessibleName(`Repo: ${ALPHA}`);
   await page.locator("#nav > a", { hasText: "Agents" }).click();
   await expect(page).toHaveURL(new RegExp(`/agents\\?repo=${ALPHA}$`));
+  await expect(selector(page)).toHaveAccessibleName(`Repo: ${ALPHA}`);
   await page.getByRole("button", { name: "More pages" }).click();
   await page.locator("#nav-more-panel").getByRole("link", { name: "Runtime" }).click();
   await expect(page).toHaveURL(/\/runtime$/);
@@ -228,25 +225,17 @@ test("an unavailable scope never shows all repositories and clears to All with p
   await expect(page.getByRole("heading", { name: "Repo unavailable" })).toBeVisible();
   // The machine-wide Agent Config (packages and permissions) is left out; the repo has its own.
   await expect(page.locator(".packages-intro")).toHaveCount(0);
-
-  // The hermetic machine shows Tokens' demo report, which no route resolves; the selector decides.
-  await page.goto("/tokens?repo=no-such-repo");
-  await expect(page.getByRole("heading", { name: "Repo unavailable" })).toBeVisible();
-  await expect(page.locator("#tokenscontent")).toBeHidden();
 });
 
-test("Activity outside listed repos is a Tokens-only scope", async ({ page }) => {
+test("the former outside-activity key is an unavailable scope, never a selector choice", async ({ page }) => {
   await page.goto("/plans");
   await selector(page).click();
   await expect(page.getByRole("option", { name: "Activity outside listed repos" })).toHaveCount(0);
 
-  await page.goto("/tokens");
-  await chooseScope(page, "Activity outside listed repos");
-  expect(scopeParam(page)).toBe("_other");
-  // The hermetic machine shows the demo report, which no scope filters; the page says so.
-  await expect(page.getByText("It is not filtered by the selected repo.")).toBeVisible();
-  await expect(page.locator("#nav > a", { hasText: "Plans" })).toHaveAttribute("href", "/plans");
-  await page.locator("#nav > a", { hasText: "Plans" }).click();
+  await page.goto("/plans?repo=_other");
+  await expect(page.getByRole("heading", { name: "Repo unavailable" })).toBeVisible();
+  await expect(page.getByText("Alpha high plan")).toHaveCount(0);
+  await page.getByRole("button", { name: "Show all repos" }).click();
   await expect(page).toHaveURL(/\/plans$/);
   await expect(selector(page)).toHaveAccessibleName("Repo: All repos");
 });
@@ -469,26 +458,6 @@ test("a repository with no plans shows plain copy and View All Repos, not a pane
   expect(scopeParam(page)).toBeNull();
 });
 
-test("Tokens shows the empty splash for a repository with no captures, not an empty report", async ({ page }) => {
-  const demo = await (await page.request.get("/api/tokens/mock")).json();
-  const claude = { id: "claude", displayName: "Claude Code", confidence: "confirmed" };
-  await page.route("**/api/settings", (route) => route.fulfill({ json: {
-    telemetry: { enabled: true, captureAvailable: true },
-    harnesses: { supported: [claude], detected: [claude], active: [claude] },
-  } }));
-  await page.route((url) => url.pathname === "/api/data", (route) => route.fulfill({
-    json: { ...demo, capture_count: new URL(route.request().url()).searchParams.has("repo") ? 0 : 1 },
-  }));
-  await page.goto("/tokens");
-  await expect(page.locator("#tokenscontent")).toBeVisible();
-  await chooseScope(page, ALPHA);
-  await expect(page.getByRole("heading", { name: `No token data yet for ${ALPHA}` })).toBeVisible();
-  await expect(page.locator("#tokenscontent")).toBeHidden();
-  await chooseScope(page, "All repos");
-  await expect(page.locator("#tokens-no-data")).toBeHidden();
-  await expect(page.locator("#tokenscontent")).toBeVisible();
-});
-
 test("Manage Repos opens the dialog without changing the selected repository", async ({ page }) => {
   await page.goto(`/agents?repo=${ALPHA}`);
   await selector(page).click();
@@ -498,22 +467,6 @@ test("Manage Repos opens the dialog without changing the selected repository", a
   expect(scopeParam(page)).toBe(ALPHA);
   await page.keyboard.press("Escape");
   await expect(selector(page)).toHaveAccessibleName(`Repo: ${ALPHA}`);
-});
-
-test("Home's Token Warnings link opens Tokens scoped to that repository", async ({ page }) => {
-  await patchHomeOverview(page, (data) => {
-    const repository = data.repositories.find((candidate) => candidate.displayName === "RoboRepo");
-    repository.domains.tokens = { status: "available", data: {
-      warningCount: 3,
-      warnings: Array.from({ length: 3 }, (_, index) => ({ kind: "spike", model: "gpt-5-codex", at: "2026-09-24T12:00:00.000Z", severity: "high", sessionId: `s${index}`, harness: "codex" })),
-    } };
-  });
-  await page.goto("/");
-  // The link lives in the Tokens shortcut's hover panel.
-  await roboRepoCard(page).locator(".repository-shortcut.is-warning .repository-shortcut-link").hover();
-  await roboRepoCard(page).getByRole("link", { name: "all activity", exact: true }).click();
-  await expect(page).toHaveURL(/\/tokens\?repo=[a-z0-9-]+$/);
-  await expect(selector(page)).toHaveAccessibleName("Repo: RoboRepo");
 });
 
 test("Plans filters draft in a popup: Update stays disabled until something changes, Cancel discards", async ({ page }) => {
@@ -571,8 +524,8 @@ test("moving between scoped pages never flashes an unavailable repo in the selec
       if (trigger) window.__selectorLabels.push(trigger.textContent.trim());
     }).observe(document, { childList: true, subtree: true, characterData: true });
   });
-  await page.locator("#nav > a", { hasText: "Tokens" }).click();
-  await expect(page).toHaveURL(new RegExp(`/tokens\\?repo=${ALPHA}$`));
+  await page.locator("#nav > a", { hasText: "Agents" }).click();
+  await expect(page).toHaveURL(new RegExp(`/agents\\?repo=${ALPHA}$`));
   await expect(selector(page)).toHaveAccessibleName(`Repo: ${ALPHA}`);
   const labels = await page.evaluate(() => window.__selectorLabels);
   expect(labels.length).toBeGreaterThan(0);

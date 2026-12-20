@@ -19,7 +19,6 @@ const portalDir = path.resolve(process.argv[2] || path.join(here, "..", "..", "p
 // deliberately does not cover.
 const ALLOWED = new Map([
   ["shared/base.css|.page-splash-title|font-size|34", "display headline on the first-run splash"],
-  ["tokens/styles.css|.waste-pct|font-size|44", "display number, the page's headline figure"],
 ]);
 
 const SPACING = /(^|[;{\s])((?:padding|margin)(?:-[a-z-]+)?|gap|row-gap|column-gap)\s*:\s*([^;{}]+)/g;

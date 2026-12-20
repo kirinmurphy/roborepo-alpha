@@ -599,10 +599,25 @@ async function applyInOrder(ids, catalog, run) {
   return blocked;
 }
 
-// Enable records one selected root, then applies every package in its required closure,
-// dependencies first. Dependencies become effective without being recorded as roots, so they
-// turn off with the last selected package that requires them. Re-applying an already-effective
-// dependency is idempotent and repairs a missing resource. Returns:
+// The telemetry audit reads what telemetry captures, so the two turn on together and telemetry
+// turns the audit off with it; the audit alone can be off. Its manifest `requires` telemetry, which
+// by itself would leave telemetry on only as a dependency and turn it off with the audit.
+const TELEMETRY = "telemetry";
+const TELEMETRY_AUDIT = "telemetry-audit";
+
+// The package to select along with `pkgId`, or null. Re-enabling a telemetry that is already
+// selected keeps an audit the user turned off off.
+function pairedSelection(pkgId, catalog, registry = readEnabledPackagesRegistry()) {
+  const partner = { [TELEMETRY]: TELEMETRY_AUDIT, [TELEMETRY_AUDIT]: TELEMETRY }[pkgId];
+  if (!partner || !catalog.some((pkg) => pkg.id === partner && pkg.selectable)) return null;
+  const keptOff = pkgId === TELEMETRY && selectedRootIds(catalog, registry).includes(TELEMETRY) && registry.disabled.includes(partner);
+  return keptOff ? null : partner;
+}
+
+// Enable records one selected root (two for telemetry and its audit), then applies every package in
+// the required closure, dependencies first. Dependencies become effective without being recorded as
+// roots, so they turn off with the last selected package that requires them. Re-applying an
+// already-effective dependency is idempotent and repairs a missing resource. Returns:
 //   { ok, outcomes[], recommendations[], setup[], changedPackageIds[] }
 // `setup` lists the setup steps (package-setup.mjs) that the enabled packages still need.
 // `changed` (optional) collects the ids whose resources were applied.
@@ -619,11 +634,14 @@ export async function enablePackage(rest, changed = new Set()) {
     migrateBareIdPackageStateWithReport();
   }
 
-  const order = requiredClosure(catalog, [pkg.id]);
+  const paired = pairedSelection(pkg.id, catalog);
+  const selected = [pkg.id, ...(paired ? [paired] : [])];
+  const order = requiredClosure(catalog, selected);
   warnUnavailableRequirements(order, catalog);
   if (dryRun) {
     console.log(`[dry-run] would enable: ${pkg.label}`);
     console.log(`  [dry-run] mark package selected in registry`);
+    if (paired) console.log(`  [dry-run] mark ${paired} selected in registry`);
     for (const id of order) {
       if (id !== pkg.id) console.log(`  [dry-run] would enable included package: ${id}`);
       await applyPackageComponents(catalog.find((p) => p.id === id), { dryRun: true });
@@ -632,7 +650,8 @@ export async function enablePackage(rest, changed = new Set()) {
   }
 
   console.log(`enabling: ${pkg.label}`);
-  setPackageEnabled(pkg.id, true, loadPackageCatalog({ includeUnavailable: true }));
+  const fullCatalog = loadPackageCatalog({ includeUnavailable: true });
+  for (const id of selected) setPackageEnabled(id, true, fullCatalog);
   const blocked = await applyInOrder(order, catalog, async (target) => {
     if (target.id !== pkg.id) console.log(`enabling included package: ${target.label}`);
     changed.add(target.id);
@@ -876,7 +895,7 @@ export async function reconcileEnabledPackages(rest = []) {
     migrateBareIdPackageStateWithReport();
   }
   const catalog = loadPackageCatalog({ includeUnavailable: true });
-  const enabledIds = effectiveEnabledIds(catalog);
+  const enabledIds = effectiveEnabledIds(catalog, selectAuditForExistingTelemetry(catalog, { dryRun }));
   const known = new Set(catalog.map((pkg) => pkg.id));
   // A retired or renamed package can sit in either registry list or the applied record. All are
   // dropped, not moved to `disabled`: the catalog no longer has the package, so there is nothing
@@ -931,6 +950,18 @@ export async function reconcileEnabledPackages(rest = []) {
     for (const id of retired) removeLockRecord(id);
   }
   return [...changedPackageIds];
+}
+
+// An install that selected telemetry before the audit package existed gets the audit, once: it is
+// then selected, and someone who turns it off is in `disabled`. Returns the registry to reconcile.
+function selectAuditForExistingTelemetry(catalog, { dryRun }) {
+  const registry = readEnabledPackagesRegistry();
+  const chosen = [...registry.packages, ...registry.disabled].includes(TELEMETRY_AUDIT);
+  if (chosen || !loadPackageCatalog().some((pkg) => pkg.id === TELEMETRY_AUDIT) || !selectedRootIds(catalog, registry).includes(TELEMETRY)) return registry;
+  console.log(`${dryRun ? "[dry-run] would select" : "select"} ${TELEMETRY_AUDIT}: telemetry is on`);
+  if (dryRun) return withPackageSelection(catalog, registry, TELEMETRY_AUDIT, true);
+  setPackageEnabled(TELEMETRY_AUDIT, true, catalog);
+  return readEnabledPackagesRegistry();
 }
 
 export function adoptLivePackages({ dryRun = false } = {}) {
@@ -988,6 +1019,7 @@ function removeMcpPreset(presetId, dryRun) {
 //   - a package effective only because a parent requires it has no root to remove, so it is
 //     refused; --cascade deselects those parents first and it turns off with them
 //   - --cascade on a root that a parent also requires deselects those parents too
+//   - telemetry takes its audit with it, unless another selected package keeps telemetry on
 // Returns { ok, outcomes[], keptOnBy[], changedPackageIds[] }. `changed` (optional) collects the ids
 // whose resources were removed.
 export async function disablePackage(rest, changed = new Set()) {
@@ -1005,7 +1037,8 @@ export async function disablePackage(rest, changed = new Set()) {
   // later set `selectable: false`); disable is the only way to remove that root.
   if (!pkg.selectable && !isRoot) throw notSelectableError(pkg, catalog, "disable");
   const keepers = rootsRequiring(catalog, pkg.id, roots);
-  if (!isRoot && keepers.length && !cascade) {
+  const pairedOff = pkg.id === TELEMETRY && keepers.length === 1 && keepers[0] === TELEMETRY_AUDIT;
+  if (!isRoot && keepers.length && !cascade && !pairedOff) {
     throw new PackageMutationError(
       `cannot disable ${pkg.id}; it is on because selected packages include it: ${keepers.join(", ")}\n` +
       `rerun with --cascade to disable them too`,
@@ -1017,7 +1050,7 @@ export async function disablePackage(rest, changed = new Set()) {
     migrateBareIdPackageStateWithReport();
   }
 
-  const deselect = [...(isRoot || !keepers.length ? [pkg.id] : []), ...(cascade ? keepers : [])];
+  const deselect = [...(isRoot || pairedOff || !keepers.length ? [pkg.id] : []), ...(cascade || pairedOff ? keepers : [])];
   const registry = readEnabledPackagesRegistry();
   const nextRegistry = deselect.reduce((next, id) => withPackageSelection(catalog, next, id, false), registry);
   const before = effectiveEnabledIds(catalog, registry);

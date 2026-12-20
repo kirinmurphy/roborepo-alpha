@@ -12,7 +12,7 @@ These docs are for people installing and using the RoboRepo package.
 | Use the CLI | [RoboRepo CLI Commands](reference/roborepo-cli.md) |
 | Understand exact install collision behavior | [Config Collision Handling](reference/config-collision-handling.md) |
 | Write, implement, and close plans | [Plan Suite Walkthrough](guides/plan/lifecycle/plan-suite.md) |
-| Investigate token usage and recorded changes | [Tokens Page User Guide](guides/telemetry.md) |
+| Find out where tokens go and whether changes helped | [Telemetry Audit Guide](guides/telemetry.md) |
 | Know which agent CLIs RoboRepo manages | [Supported Harnesses](guides/harnesses/supported-harnesses.md) |
 
 ## Reference

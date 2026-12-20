@@ -217,12 +217,6 @@ const ICONS = {
     viewBox: "0 0 16 16",
     body: `<rect x="3" y="2.5" width="10" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3" /><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" d="M5.3 8.1l2 2 3.6-4" />`,
   },
-  // Tokens: a coin — a token unit — with a raised rim and a "T" struck in its face. Drawn on a 24 grid
-  // so the rim and the letter stay distinct at the small steps instead of blurring into one circle.
-  tokens: {
-    viewBox: "0 0 24 24",
-    body: `<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.7" /><circle cx="12" cy="12" r="6.3" fill="none" stroke="currentColor" stroke-width="1.1" /><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" d="M9.3 9.4h5.4M12 9.4v5.4" />`,
-  },
   // Runtime: a bare `>_` prompt — the dev-server / local process side of the portal. No terminal
   // frame, so the prompt fills the box and reads at the same weight as its neighbors.
   runtime: {

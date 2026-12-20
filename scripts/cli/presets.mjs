@@ -365,7 +365,7 @@ export async function presetsIntro(args) {
       break;
     case "telemetry": {
       const result = await mutatePackage("telemetry", true);
-      console.log(result.ok ? "\nTelemetry enabled. View it with: roborepo web" : `\nFailed to enable telemetry: ${result.message}`);
+      console.log(result.ok ? "\nTelemetry enabled. Once some sessions have run, use /telemetry-audit or: roborepo telemetry report" : `\nFailed to enable telemetry: ${result.message}`);
       break;
     }
     case "done":

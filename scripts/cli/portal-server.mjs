@@ -14,7 +14,6 @@ import { packagesRoutes } from "./portal-routes-packages.mjs";
 import { maintenanceRoutes } from "./portal-routes-maintenance.mjs";
 import { plansRoutes } from "./portal-routes-plans.mjs";
 import { developerRuntimeRoutes } from "./portal-routes-developer-runtime.mjs";
-import { telemetryRoutes } from "./portal-routes-telemetry.mjs";
 import { repositoriesRoutes } from "./portal-routes-repositories.mjs";
 import { usageRoutes } from "./portal-routes-usage.mjs";
 import { settingsRoutes } from "./portal-routes-settings.mjs";
@@ -37,7 +36,6 @@ const API_ROUTE_TABLES = [
   settingsRoutes,
   foldersRoutes,
   workspaceRoutes,
-  telemetryRoutes,
 ];
 validateRouteTables(API_ROUTE_TABLES);
 
@@ -81,23 +79,12 @@ const STATIC_TYPES = {
 // `icon` labels the page in the header's ⋮ menu. `secondary` pages are lower-priority destinations
 // that live only in that menu; the rest sit in the header bar until the viewport gets narrow, when
 // every page moves into the menu.
-// `repositoryScope` pages show the shared repository selector and read and keep `?repo=`;
-// `outsideActivityScope` adds its Activity outside listed repos choice. Nav links carry the scope
-// only between repositoryScope pages (portal/shared/repository-scope.js).
+// `repositoryScope` pages show the shared repository selector and read and keep `?repo=`. Nav links
+// carry the scope only between repositoryScope pages (portal/shared/repository-scope.js).
 export const PAGES = [
   { path: "/", id: "home", title: "Repos", icon: "home", dir: "home", default: true },
   { path: "/agents", id: "config", title: "Agents", icon: "agents", dir: "config", repositoryScope: true },
   { path: "/plans", id: "plans", title: "Plans", icon: "plans", dir: "plans", repositoryScope: true },
-  // The token report owns /tokens (id/dir keep the tokens module paths).
-  {
-    path: "/tokens",
-    id: "tokens",
-    title: "Tokens",
-    icon: "tokens",
-    dir: "tokens",
-    repositoryScope: true,
-    outsideActivityScope: true,
-  },
   {
     path: "/runtime",
     id: "developer-runtime",
@@ -115,14 +102,13 @@ export const PAGE_ROUTES = [
 ].map((page) => ({ ...page, segments: page.path.split("/").filter(Boolean) }));
 // Shape shared by /api/portal/status and the browser-injected manifest so both can never drift.
 const pageManifest = () =>
-  PAGES.map(({ path, id, title, icon, secondary, repositoryScope, outsideActivityScope }) => ({
+  PAGES.map(({ path, id, title, icon, secondary, repositoryScope }) => ({
     path,
     id,
     title,
     ...(icon ? { icon } : {}),
     ...(secondary ? { secondary } : {}),
     ...(repositoryScope ? { repositoryScope } : {}),
-    ...(outsideActivityScope ? { outsideActivityScope } : {}),
   }));
 
 export function serializeInlineJson(value) {
@@ -237,7 +223,6 @@ export function startPortalServer(handlers) {
     console.log(
       `runtime:         http://${LOOPBACK}:${actualPort}/runtime`,
     );
-    console.log(`tokens dashboard:    http://${LOOPBACK}:${actualPort}/tokens`);
     console.log("(Ctrl-C to stop)");
     handlers.onListening?.(actualPort);
   });

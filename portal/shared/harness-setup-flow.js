@@ -1,5 +1,5 @@
 // Runs the portal's harness check and remembers its outcome so the rebuilt banner can report it.
-// Pages rebuild the banner after a check (Home and Tokens by refetching, Agents on its next
+// Pages rebuild the banner after a check (Home by refetching, Agents on its next
 // snapshot), so the outcome lives in sessionStorage for a short window rather than on the element.
 //
 // Setup finishes on its own: when the banner shows a harness that is installed and launched but

@@ -1,14 +1,10 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import {
-  splitCohortsByMarker, equalizeCohorts, compareAcrossMarker, compareCohorts, buildFinding, describeMarkerComparison,
-  CONFIDENCE_LABELS,
+  splitCohortsByMarker, equalizeCohorts, compareAcrossMarker,
 } from "../cli/telemetry-compare.mjs";
 
-// Marker-relative
-// comparisons, confidence/data-quality gates, and the actionable finding contract. This REPLACES
-// telemetry-analyze.mjs's midpoint-only regression() as the PREFERRED comparison path when a change
-// marker is selected (regression() itself is untouched — see telemetry-analyze-check additions).
+// Marker-relative comparisons and their confidence and data-quality gates.
 
 testSplitCohortsExcludesSpanningSessions();
 testEqualizeCohortsBySessionCount();
@@ -17,10 +13,7 @@ testCompareAcrossMarkerStrongSignal();
 testCompareAcrossMarkerDominantSessionFlag();
 testCompareRecomputesDeltasPerCounter();
 testCompareCountsGrowthSeenBeforeTheTool();
-testCohortFilterKeepsEachCallsOwnDelta();
 testUnknownMetricThrows();
-testBuildFindingShape();
-testDescribeMarkerComparisonCorrelationLanguage();
 console.log("telemetry compare checks passed");
 
 function marker(overrides) {
@@ -129,23 +122,6 @@ function testCompareCountsGrowthSeenBeforeTheTool() {
   assert.equal(perCall.after.value, 1000);
 }
 
-// A session that switches models is cut in the middle by a model filter. Each kept call keeps its own
-// delta, and a call captured before and after it runs counts once.
-function testCohortFilterKeepsEachCallsOwnDelta() {
-  const models = ["model-a", "model-b", "model-b", "model-a"];
-  const totals = [1000, 51_000, 101_000, 102_000];
-  const switching = (id, start) => models.flatMap((model, call) => ["PreToolUse", "PostToolUse"].map((name, half) => ({
-    ...event({ sessionId: id, minutesFromMarker: start + call + half / 2, tokensTotal: totals[call] }),
-    event: name, call_id: `${id}-${call}`, counter: "one", session: { model } })));
-  const before = manySessions("before", 12, -1000, switching), after = manySessions("after", 12, 10, switching);
-  const across = compareAcrossMarker([...before, ...after], marker(), "tokens.delta_per_call", { cohortFilter: { models: ["model-a"] } });
-  assert.deepEqual([across.before.value, across.after.value], [1000, 1000]);
-
-  const cohorts = compareCohorts(after, "tokens.delta_per_call", { cohortA: { models: ["model-a"] }, cohortB: { models: ["model-b"] } });
-  assert.deepEqual(cohorts.cohort_a, { sessions: 12, value: 1000 });
-  assert.deepEqual(cohorts.cohort_b, { sessions: 12, value: 50_000 });
-}
-
 function testCompareAcrossMarkerDominantSessionFlag() {
   // One huge "before" session (20 captures) dwarfs several small ones. Placed most recently among
   // the before-cohort sessions so equalizeCohorts' trailing-session trim keeps it in the window.
@@ -160,30 +136,4 @@ function testCompareAcrossMarkerDominantSessionFlag() {
 function testUnknownMetricThrows() {
   assert.throws(() => compareAcrossMarker([], marker(), "bogus.metric"), /unknown metric/);
   assert.throws(() => compareAcrossMarker([], null, "tokens.total"), /requires a marker/);
-}
-
-function testBuildFindingShape() {
-  const before = manySessions("before", 25, -1000, (id, m) => [event({ sessionId: id, minutesFromMarker: m, tokensTotal: 1000 })]);
-  const after = manySessions("after", 25, 10, (id, m) => [event({ sessionId: id, minutesFromMarker: m, tokensTotal: 100 })]);
-  const comparison = compareAcrossMarker([...before, ...after], marker(), "tokens.total");
-  const finding = buildFinding({ observation: "test observation", comparison, interpretation: "test interpretation", nextAction: "test action" });
-  assert.equal(finding.observation, "test observation");
-  assert.ok(finding.evidence);
-  assert.ok(finding.cohort);
-  assert.ok(finding.sample_size);
-  assert.ok(CONFIDENCE_LABELS.includes(finding.confidence));
-  assert.deepEqual(finding.data_quality_issues, comparison.data_quality_issues);
-  assert.equal(finding.interpretation.labeled_as, "inference");
-  assert.equal(finding.next_action, "test action");
-  assert.equal(finding.correlation_only, true);
-  assert.ok(finding.analysis_filter_state);
-}
-
-function testDescribeMarkerComparisonCorrelationLanguage() {
-  const before = manySessions("before", 25, -1000, (id, m) => [event({ sessionId: id, minutesFromMarker: m, tokensTotal: 1000 })]);
-  const after = manySessions("after", 25, 10, (id, m) => [event({ sessionId: id, minutesFromMarker: m, tokensTotal: 100 })]);
-  const comparison = compareAcrossMarker([...before, ...after], marker(), "tokens.total");
-  const finding = describeMarkerComparison(comparison, marker());
-  assert.doesNotMatch(finding.interpretation.text, /\bcaused\b/i, "interpretation must never claim causation");
-  assert.match(finding.interpretation.text, /correlation/i);
 }

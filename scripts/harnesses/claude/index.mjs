@@ -29,7 +29,7 @@ import { mcpRemove, mcpAddServer, mcpRemoveServer, mcpList } from "./mcp.mjs";
 import { hooksWriteRemove } from "./hooks-withdraw.mjs";
 import { transcriptStats } from "../transcript-parse.mjs";
 import { jsonConfigEdit } from "../config-edit/json.mjs";
-import { locateTranscriptIn, extractHeavyTurns, transcriptTitle } from "../transcript-locate.mjs";
+import { locateTranscriptIn } from "../transcript-locate.mjs";
 
 const PACKAGES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "globals", "packages");
 
@@ -93,17 +93,9 @@ function locate(sessionId) {
 // transcriptStats tolerates either harness's entry shape by design (a session's transcript should
 // only ever contain its own harness's shape, but the shared parser stays format-tolerant as a
 // safety net rather than trusting the caller's harness id blindly) — both providers share this
-// same parser rather than each owning a harness-pure copy. includeHeavyTurns is opt-in: the hot
-// capture path (every PreToolUse/PostToolUse) never sets it, since extractHeavyTurns/transcriptTitle
-// do a full non-incremental re-read that only the on-demand session drill-down needs.
-function parse(transcriptPath, { sessionId, collectorDir, includeHeavyTurns = false } = {}) {
-  const stats = transcriptStats(transcriptPath, { sessionId, collectorDir });
-  if (!includeHeavyTurns) return { stats, heavyTurns: null, title: null };
-  return {
-    stats,
-    heavyTurns: extractHeavyTurns(transcriptPath, { limit: 8 }),
-    title: transcriptTitle(transcriptPath),
-  };
+// same parser rather than each owning a harness-pure copy.
+function parse(transcriptPath, { sessionId, collectorDir } = {}) {
+  return { stats: transcriptStats(transcriptPath, { sessionId, collectorDir }) };
 }
 
 const stubGroups = stubAdapterGroups("claude", {
