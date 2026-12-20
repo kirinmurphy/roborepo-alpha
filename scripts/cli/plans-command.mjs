@@ -299,7 +299,16 @@ async function plansReportCommand(args) {
   console.log(result.statusLine);
   for (const step of result.nextSteps) console.log(`\nNext step${step.label ? `, ${step.label}` : ""}:\n\n${step.prompt}`);
   if (result.record.length) console.log(`\n${result.record.join("\n")}`);
+  // Agents often drop --json, so the marked title is printed here too. Its label differs from the
+  // `Session title:` line inside a next-step prompt, which names the next session, not this one.
+  if (typeof result.sessionTitle === "string") console.log(`\n${RENAME_LABEL} ${result.sessionTitle}`);
+  else if (session?.renames && session.currentTitle === null) console.log(`\n${MISSING_TITLE_HINT}`);
 }
+
+const RENAME_LABEL = "Rename this session to:";
+// A harness that can rename its session, run without the title to mark: say how to get the mark,
+// since the report cannot read the session's title itself.
+const MISSING_TITLE_HINT = "Session title not marked: run this report again with --current-title=\"<this session's current title>\" to get the marked title.";
 
 // Exit status: 0 when the plan's branch landed on the base branch, 1 otherwise. Read-only.
 async function plansLandedCommand(args) {

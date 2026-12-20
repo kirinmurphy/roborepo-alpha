@@ -268,6 +268,17 @@ try {
   assert.equal(roborepo(["plans", "report", "back0001", "--command", "plan-promote", "--harness", "claude", "--current-title=old", "--current-title", "--json"], { cwd: root }).status, 2,
     "an earlier inline title does not excuse a later one with no value");
 
+  // Text output carries the marked title too, since agents often run the report without --json.
+  const reportText = (...extra) => roborepo(["plans", "report", "back0001", "--command", "plan-promote", ...extra], { cwd: root }).stdout;
+  assert.match(reportText("--harness", "claude", "--current-title", stageTitle), /\nRename this session to: ⛔ \/plan-promote: Back\n/,
+    "the text report names the marked title");
+  assert.match(reportText("--harness", "claude"), /Session title not marked: run this report again with --current-title=/,
+    "a renaming harness without a current title is told how to get the mark");
+  for (const extra of [[], ["--harness", "codex", "--current-title", stageTitle], ["--harness", "claude", "--current-title", "My retry work"]]) {
+    const text = reportText(...extra);
+    assert.ok(!text.includes("Rename this session to:") && !text.includes("Session title not marked"), `no title line for ${extra.join(" ") || "no harness"}`);
+  }
+
   // Badges come from the plan's own worktree, even when the report runs in the primary checkout.
   {
     const snapshot = buildRepositoryPlanSnapshot({ cwd: root });
