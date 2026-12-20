@@ -1,6 +1,6 @@
 ---
 id: 06w0gvq2
-next_action: Review is complete at d45a3621; approve that commit with /plan-review, then merge pull request 171 and run /plan-close
+next_action:
 blocked_by: []
 depends_on: []
 related: ["j5rvawzh", "nl40n9vr", "u8211thb", "k8mngttv", "f0j4j8y2", "nt33p9jn", "57sy12d1", "rtkmc8kf"]
