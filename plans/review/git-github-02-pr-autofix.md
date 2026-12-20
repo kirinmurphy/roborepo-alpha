@@ -776,9 +776,12 @@ CI on the pull request is the full gate.
       Expected: when CI passes, the session reports it and finishes its remaining steps with no
       message from the user. Needs the merge: `roborepo update` installs the new rules from the merged
       base.
-- [ ] The same kind of change in Codex. Expected: the session waits in its turn and reports the CI
+- [x] The same kind of change in Codex. Expected: the session waits in its turn and reports the CI
       result at the pushed commit before it ends. Needs the merge: Codex reads the rules installed from
-      the merged base.
+      the merged base. — Verified by agent 2026-12-19 at 08a1fe80: `codex exec` (0.175.0) with a small change
+      and no mention of CI → it opened pull request 173, ran `roborepo delivery ci --wait` three times in one
+      turn (pending, pending, passed at be5bab48), then reported the pass and ended. Its first two waits were
+      refused: a push inside Codex's sandbox could not record the branch's remote, which Codex worked around.
 - [ ] A signed-in session in each of Claude, Codex, and OpenCode answers an unrelated question first, and
       then follows up. Steps: run `roborepo update` and `roborepo package enable pr-followup`. On a feature
       branch whose open pull request the agent account made, with a check failing or running and no CI wait
