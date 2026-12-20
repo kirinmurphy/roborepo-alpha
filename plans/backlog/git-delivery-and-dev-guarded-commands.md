@@ -1,10 +1,10 @@
 ---
 id: w4n8tq2d
-next_action: Review and merge pull request 172 (Agents Watch and Fix Their Own Pull Requests on Any Harness, f0jwe76j), then run /plan-promote on this plan again; this plan extends the review-thread command that pull request adds.
+next_action: Run /plan-execute. Start with the push guard changes, then add `review-threads reply` and `resolve` beside the `list` command that pull request 172 merged.
 blocked_by: []
 depends_on: [1byrqfpb, f0jwe76j]
 related: [h7c3pz5k, qkbk9i19, kqgr1d65, developer-runtime-remote-branch-status]
-reviewed_commit: 7033bbf3b732ba29e83809bf4ee87d265c107bbf
+reviewed_commit: a2e089ba4cbd1c1ffa05f6f586f61f4dd7f324bc
 worktree:
 case_study: write
 ---
@@ -145,7 +145,7 @@ print(json.dumps({k:d.get(k) for k in ('a','b')},indent=1))"
 | Move Repeated Agent Steps into Commands (1byrqfpb) | completed | Landed: its counter measures this plan, and its split of the `dev` ask lets `dev` helpers be allowed |
 | Plan-Store Commands for Lighter Plan Skills (h7c3pz5k) | backlog | Its `plans handoff` calls this plan's `delivery pr-open` and [[f0jwe76j]]'s `delivery ci --wait` |
 | One Command Wraps Up Every Merged Pull Request (qkbk9i19) | completed | Landed |
-| GitHub Integration Part 02 (f0jwe76j) | review | Unmerged dependency, pull request 172. Only `review-threads reply` and `resolve`, and the skill text that calls them, need it; it does not change the push guard. It builds `delivery ci`, which this plan first listed, and `delivery review-threads list`. Its `pr-followup` skill answers threads with raw `gh api`; this plan adds `reply` and `resolve` and switches it to them |
+| GitHub Integration Part 02 (f0jwe76j) | review | Landed dependency: pull request 172 merged as 08a1fe80; the plan awaits its post-merge trials and `/plan-close`, which does not block this one. Only `review-threads reply` and `resolve`, and the skill text that calls them, need it; it does not change the push guard. It builds `delivery ci`, which this plan first listed, and `delivery review-threads list`. Its `pr-followup` skill answers threads with raw `gh api`; this plan adds `reply` and `resolve` and switches it to them |
 | GitHub Integration Part 03 (developer-runtime-remote-branch-status) | backlog | Its PR and CI lookup is a forge read like `delivery ci`. Both belong in `modules/forge/providers/github/pull-requests.mjs` (that plan still names `modules/forge/github.mjs`, which no longer exists); whichever lands first adds the method |
 | A current server is running whenever a plan is ready to review (kqgr1d65) | backlog | Its `plans serve` can call the `web --detach` and `web stop` this plan allow-lists |
 
@@ -340,12 +340,8 @@ The guard changes come first: they remove the most prompts and need nothing from
   `review-threads list` and the `pr-followup` skill in pull request 172 answer by thread.
 - 2026-12-19: Held in backlog until pull request 172 merges. Splitting the push guard changes into
   their own plan, which needs nothing from it, is open for the owner.
-
-## Open questions
-
-- Should the push guard changes ship in their own plan instead of waiting for [[f0jwe76j]]?
-  Recommended: no. That pull request has passed CI and waits only for the owner's review, so merging it
-  unblocks the whole plan. Split only if that review will take days.
+- 2026-12-20: Pull request 172 merged, so the push guard changes stay in this plan; the split question
+  is closed. The `review-threads` code on main matches what this plan extends.
 
 ## Documentation impact
 
