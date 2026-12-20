@@ -1,6 +1,6 @@
 ---
 id: f0jwe76j
-next_action: "Pull request 172 is merged. Run the live trials under Post-merge checks, then finish /plan-close."
+next_action: "The automatic follow-up post-merge check failed: Claude and OpenCode followed up before answering the user. Fix the note in a new pull request, then rerun that check and /plan-close."
 blocked_by: []
 depends_on: ["w7vls1yk", "cngtkkqx"]
 related: ["w4n8tq2d", "h7c3pz5k", "0ji5jg0", "developer-runtime-remote-branch-status", "i5mnkm7z", "cl5aiypu", "vzgsx5vz", "permva27"]
@@ -793,6 +793,18 @@ CI on the pull request is the full gate.
       hook first. Expected: the answer comes first, then the session runs
       `roborepo delivery follow-up --claim <code>` and reports on CI. Needs the merge: the hook and the claim
       run the installed `roborepo` with its saved agent account, and that install comes from the merged base.
+      Failed 2026-12-20 at 08a1fe80, on pull request 173 with its CI restarted before each run, one tool at a
+      time (`claude -p`, `opencode run`, `codex exec`, each asked "what does this repo do?"):
+      - Every tool's session got the note, claimed the pull request, and reported on CI. Only one session held it
+        at a time.
+      - Codex answered the question first, then followed up. Its last reply still said CI was running: it ended
+        its turn after about 15 minutes of waiting instead of waiting for the result.
+      - Claude read the README for the answer, then followed up, and never answered the question. Its only
+        reply was the pull request report.
+      - OpenCode claimed the pull request before it answered, said "I've answered your question" while it
+        waited, and wrote the answer only after the 45-minute CI wait ended.
+      Needs: the note to make the agent reply to the user's request before it starts the follow-up, through a
+      new pull request, then this check again.
 
 ## Documentation impact
 
