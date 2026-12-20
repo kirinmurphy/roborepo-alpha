@@ -5,12 +5,23 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 // The rest of this repo derives the directory this way.
 import { fileURLToPath } from "node:url";
-import { loadPackageCatalog, validatePackageCatalog, webLinks } from "../cli/package-catalog.mjs";
-import { loadSlashCommandPlan } from "../cli/slash-commands.mjs";
-import { readConfigSnapshot } from "../cli/config.mjs";
-import { buildOnboardSteps } from "../cli/presets.mjs";
 import { MULTI_SKILL_IDS, MULTI_SKILL_PACKAGE_ID, writeMultiSkillPackage } from "./fixtures/multi-skill-package.mjs";
 import { makeSourceRoots, runModules, writeReplaceOverride, writeRulesPackage } from "./fixtures/package-sources.mjs";
+
+// An empty throwaway home, so the user's own installed and workspace packages never reach the catalog.
+// The CLI modules resolve their roots when they load, so they are imported after this is set.
+const home = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-package-catalog-home-"));
+process.on("exit", () => fs.rmSync(home, { recursive: true, force: true }));
+process.env.HOME = home;
+process.env.ROBOREPO_STATE_ROOT = path.join(home, ".roborepo");
+// Unset rather than pointed at the home: the child processes below inherit this environment and
+// derive their workspace from their own state root.
+delete process.env.ROBOREPO_WORKSPACE_ROOT;
+
+const { loadPackageCatalog, validatePackageCatalog, webLinks } = await import("../cli/package-catalog.mjs");
+const { loadSlashCommandPlan } = await import("../cli/slash-commands.mjs");
+const { readConfigSnapshot } = await import("../cli/config.mjs");
+const { buildOnboardSteps } = await import("../cli/presets.mjs");
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 
