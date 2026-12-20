@@ -624,10 +624,17 @@ implementation if no fixture run settles it.
 
 ## Post-merge checks
 
-- [ ] On a machine that had telemetry on before the merge, run `roborepo update`, then
+- [x] On a machine that had telemetry on before the merge, run `roborepo update`, then
       `roborepo package status telemetry-audit`, then `/telemetry-audit` in a new session. Expected: the
       package reads as on without having been enabled by hand, and the audit prints its report from
       real captures. Needs the merge: `roborepo update` installs the package from the merged base.
+      — Verified by agent 2026-12-20 at 8a549220ff602d8b559b3a348f733803ffd59c7f: `roborepo update`
+      (via `roborepo delivery post-merge`) → "changed: enabled packages", "added skill
+      telemetry-audit (+claude, codex, opencode)"; `roborepo package status telemetry-audit` →
+      "telemetry-audit: enabled"; the `/telemetry-audit` skill was then listed in the closing session,
+      and `roborepo telemetry report --format json`, the report the skill reads, → exit 0 from real
+      captures: 164 sessions, 7 actions, `since_last_audit.audited_at` null. The skill's final step was
+      not run, so no audit marker was recorded and the user's first audit still counts from the start.
 
 ## Documentation impact
 
@@ -678,6 +685,13 @@ implementation if no fixture run settles it.
 - **Explanations sound sure about thin data.** Mitigation: the skill reads `status` and
   `unmeasured_reason` rather than judging size itself, and says "associated with", never "caused
   by", as `telemetry-marker` does.
+
+## Completion summary
+
+Closed 2026-12-20. Pull request 171 merged as 8a549220. The Tokens page, its routes and Home's token
+warnings are gone; `roborepo telemetry report --format json`, `mark --action-kind` and `--scope`,
+setup ranking and the `/telemetry-audit` skill in its own `telemetry-audit` package replace them.
+`roborepo update` turned the audit on for this machine, where telemetry was already on.
 
 ## Review
 
@@ -746,6 +760,13 @@ implementation if no fixture run settles it.
   package-catalog-harness, telemetry-audit-concepts, skill-structure, telemetry-oracle.
 
 - Approval: the user replied "Approve d45a3621" in the /plan-review session on 2026-12-20.
+- Absorbing commit: 8a549220ff602d8b559b3a348f733803ffd59c7f
+- Close: pull request 171 merged as 8a549220, whose tree is identical to the approved commit
+  d45a3621 (both 6844ba73), so the clean review pass at d45a3621 covers the landed code unchanged.
+- Close: `roborepo plans approval` → fresh, no authored commits after approval; `roborepo plans
+  validate` → no findings; `roborepo plans landed` → landed at 8a549220.
+- Close: docs of record under Documentation impact were checked in review at d45a3621 and landed
+  unchanged.
 
 ### Result
 - Status: complete
