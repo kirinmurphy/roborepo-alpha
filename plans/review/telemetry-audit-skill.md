@@ -750,6 +750,11 @@ implementation if no fixture run settles it.
 - Reviewed implementation commit: d45a3621bfa9281c3ac56b20596ef21e3ce47aaa
 - Base commit: a2e089ba4cbd1c1ffa05f6f586f61f4dd7f324bc
 
+### Approval
+- Decision: approved
+- Reviewed implementation commit: d45a3621bfa9281c3ac56b20596ef21e3ce47aaa
+- Confirmed by: human
+
 ## Decision Log
 
 - Capture still stores the first 200 characters of each prompt, though no report shows them. Stopping
