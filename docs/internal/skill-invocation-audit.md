@@ -4,8 +4,8 @@
 
 ## Summary
 
-- Shared skills: 23
-- Package skill resources: 23
+- Shared skills: 24
+- Package skill resources: 24
 - Static findings: 6
 - Unknown manifest entries: none
 
