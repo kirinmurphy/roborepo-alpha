@@ -1,6 +1,6 @@
 ---
 id: 06w0gvq2
-next_action: Run /plan-review on draft pull request 171 (CI passed at f86deeab); judge how the audit reads, then approve
+next_action: Review is complete at d45a3621; approve that commit with /plan-review, then merge pull request 171 and run /plan-close
 blocked_by: []
 depends_on: []
 related: ["j5rvawzh", "nl40n9vr", "u8211thb", "k8mngttv", "f0j4j8y2", "nt33p9jn", "57sy12d1", "rtkmc8kf"]
@@ -616,10 +616,11 @@ implementation if no fixture run settles it.
 
 ## Not tested
 
-- [ ] The audit's explanations read well. In a new session with telemetry on, run `/telemetry-audit`.
+- [x] The audit's explanations read well. In a new session with telemetry on, run `/telemetry-audit`.
       Expected: each top problem says in plain words what is wrong, why it costs tokens, how big it is
       and what to change, and no line claims one thing caused another. Needs a person: judging whether
-      an explanation is clear is a matter of taste.
+      an explanation is clear is a matter of taste. — Confirmed by the user 2026-12-20: "Reads well"
+      (judged the audit run from the worktree at d45a3621 on the owner's real captures)
 
 ## Post-merge checks
 
@@ -745,7 +746,7 @@ implementation if no fixture run settles it.
   package-catalog-harness, telemetry-audit-concepts, skill-structure, telemetry-oracle.
 
 ### Result
-- Status: pending
+- Status: complete
 - Reviewed implementation commit: d45a3621bfa9281c3ac56b20596ef21e3ce47aaa
 - Base commit: a2e089ba4cbd1c1ffa05f6f586f61f4dd7f324bc
 
