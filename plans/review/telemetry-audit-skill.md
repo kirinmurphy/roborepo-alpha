@@ -735,6 +735,19 @@ implementation if no fixture run settles it.
   `branch-protection.spec.mjs` had failed before the merge, and on the older base commit bc83a225.
 - Removed-name search: the page's routes, functions and files are named only in historical notes and
   in tests that assert they are gone.
+- Review: `main` (a2e089ba) merged cleanly into the branch (24b9da03). The merge left the generated
+  skill invocation audit stale; it was regenerated in d45a3621.
+- Review: CI passed at d45a3621 (check on ubuntu-latest and macos-latest, windows-installer).
+- Review: Validator pass 1 at d45a3621 (fresh-context subagent) was clean. It revalidated the pass 8
+  tests from f86deeab and the "CLI report" paragraph. It reran the removed-name search: no hits outside
+  historical notes and tests that assert removal. Focused checks passed: telemetry-setups,
+  telemetry-token-report, telemetry-marker-cli, package-lifecycle, package-catalog,
+  package-catalog-harness, telemetry-audit-concepts, skill-structure, telemetry-oracle.
+
+### Result
+- Status: pending
+- Reviewed implementation commit: d45a3621bfa9281c3ac56b20596ef21e3ce47aaa
+- Base commit: a2e089ba4cbd1c1ffa05f6f586f61f4dd7f324bc
 
 ## Decision Log
 
