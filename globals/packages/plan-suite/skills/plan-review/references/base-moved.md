@@ -26,8 +26,10 @@ run the rest. Bring the base in and renew the evidence without asking first:
    | `stale`, `authoredCommits` empty | The approved commit left the branch's first-parent history (a reset or force-push), so the report is the full comparison | Review every path in `review.changedPaths` (or `git diff --name-only <approved commit> <tip>`) as in step 3, and fix its **fix** findings. |
    | `missing` or `not-approved` | The human has not approved yet; judge by `review.state` instead | `review` `fresh`: every merge was clean, so keep the Result and run the overlap pass as in the `fresh` row. `review` `stale`: run a Validator pass scoped to `review.changedPaths`, fix its **fix** findings, and record a new Result in step 5. |
 
-4. Push the feature branch and wait for CI at the new head, by the Watch CI procedure in
-   [`../../plan-execute/references/handoff.md`](../../plan-execute/references/handoff.md).
+4. Push the feature branch and wait for CI at the new head with `roborepo delivery ci --wait`, by the
+   Watch CI procedure in
+   [`../../plan-execute/references/handoff.md`](../../plan-execute/references/handoff.md). Once it is
+   green, go on to the next step without waiting to be told.
 5. Record a `### Verification` line with `roborepo plans save`, naming the sync, the tests rerun, and
    CI's result, each at the full tip commit. `/plan-close` refuses without it: after a clean merge it
    is the only evidence that the merged result passes. When the review is stale, also record a new

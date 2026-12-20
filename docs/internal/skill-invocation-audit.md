@@ -40,6 +40,7 @@ Keep shared `SKILL.md` frontmatter portable; use package-backed checks before ad
 | `plan-review` | manual | high | true | none | Keep manual-only or command-gated. |
 | `plan-close` | manual | high | true | side-effect keyword | Keep manual-only or command-gated. |
 | `plan-archive` | manual | high | true | none | Keep manual-only or command-gated. |
+| `pr-followup` | auto | medium | false | none | Keep trigger narrow; add near-miss tests. |
 | `quick-change-close` | manual | high | true | none | Keep manual-only or command-gated. |
 | `dumb-it-down` | auto | medium | true | none | Keep trigger narrow; add near-miss tests. |
 | `merged-pr-wrapup` | auto | medium | false | none | Keep trigger narrow; add near-miss tests. |

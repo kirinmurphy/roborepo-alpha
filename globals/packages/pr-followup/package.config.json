@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "pr-followup",
+  "label": "PR Follow-up",
+  "description": "Agents finish their own pull requests: wait for CI, fix what fails, and answer unresolved review comments from people the repo trusts. Any session on the branch picks the pull request up at your next message. Agents never merge.",
+  "lifecycle": "optional",
+  "presentation": {
+    "category": "skills-dev-lifecycle",
+    "order": 15
+  },
+  "resources": [
+    {
+      "type": "skill",
+      "id": "pr-followup",
+      "source": "skills/pr-followup",
+      "invocation": "auto",
+      "risk": "medium"
+    },
+    {
+      "type": "hooks",
+      "source": "hooks-claude.json",
+      "harness": "claude"
+    },
+    {
+      "type": "hooks",
+      "source": "hooks-codex.json",
+      "harness": "codex"
+    },
+    {
+      "type": "hooks",
+      "source": "hooks-opencode.json",
+      "harness": "opencode"
+    }
+  ]
+}

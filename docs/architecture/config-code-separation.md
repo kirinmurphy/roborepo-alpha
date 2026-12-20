@@ -22,7 +22,7 @@ behavior: parsing, validation, prompting, linking, copying, pruning, and reporti
 | Managed home paths | `manifests/platform/manifest.tsv` | `install/main.sh`, `install-harness.sh`, `install-windows.ps1`, `doctor.sh` |
 | Required repo files | `manifests/platform/source-files.tsv` | `doctor.sh` |
 | Agent permission behaviors | `manifests/inventory/agent-permissions.json` | `scripts/build/render-agent-permissions.mjs`, `install/main.sh`, `doctor.sh` |
-| Agent rules | `globals/system/rules/{shared,claude,codex}/` | `scripts/build/render-rules.sh` |
+| Agent rules | `globals/system/rules/{shared,capabilities,claude,codex}/` | `scripts/build/render-rules.sh` |
 | Rule render targets | `manifests/platform/rule-targets.tsv` | `scripts/build/render-rules.sh` |
 | CLI menu/usage catalog | `manifests/platform/cli-commands.json` | `scripts/cli/main.mjs` |
 | MCP presets | `manifests/inventory/mcp-presets.json` | `scripts/cli/mcp.mjs` |

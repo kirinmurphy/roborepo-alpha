@@ -10,7 +10,8 @@ another protected branch checked out; a hook refuses both. Isolate work in a wor
 Ask before creating a branch or worktree, even to isolate work or to commit. Delivering finished
 work (Deliver Finished Work) authorizes exactly one new worktree and its branch, without asking.
 Invoking a workflow that explicitly creates its own worktree, such as `/plan-execute`, authorizes
-that worktree under the workflow's directory policy. Follow the selected delivery procedure for
+that worktree under the workflow's directory policy. Merging the base branch into a pull request's
+own feature branch needs no approval either (Follow CI). Follow the selected delivery procedure for
 other work and retain the harness approval for any other worktree creation or checkout changes.
 
 Once work belongs in a worktree, whether you created it or the user named it, move the session into

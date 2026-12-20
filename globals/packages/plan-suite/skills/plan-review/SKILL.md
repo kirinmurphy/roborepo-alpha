@@ -160,7 +160,7 @@ of it. The human's review is the independent check; this step makes sure they re
   a clean pass nor a loop that ended at a pass limit was submitted without validation; record that.
 - Read the repository's CI result for the reviewed commit, from its forge when available. Run the
   canonical completion gate locally, once, only when no CI result exists for that commit; a CI run
-  still in progress is waited for, not reproduced locally. Run the
+  still in progress is waited for with `roborepo delivery ci --wait`, not reproduced locally. Run the
   plan's own tests. Record each command or CI run and its result.
 - For each failure, read the base branch's CI result for the base commit; when it has none, rerun
   the failing check on the base branch. A failure is a **base failure** only when that evidence
@@ -428,7 +428,8 @@ On agreement:
 
 Every review run that commits to the feature branch (the base merge or fixes) pushes it as each
 commit lands, so the work never lives only on this machine and CI runs on what the
-human is asked to approve. Push, open the draft, watch CI, and mark ready exactly as the shared
+human is asked to approve. Once CI is green, finish the review and present it without waiting to be
+told. Push, open the draft, watch CI, and mark ready exactly as the shared
 reference [`../plan-execute/references/handoff.md`](../plan-execute/references/handoff.md) describes in its Push, Watch CI, and Mark ready sections; its Hand off section is
 `/plan-execute`'s, since this skill synchronizes the base in step 2. The review lifecycle stands
 when a push is refused: report the exact command under Needs you.

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { capabilityHostNames, forgeProviderById, providerForRemoteUrl } from "../forge/index.mjs";
 import { runGitProcess } from "../repositories/git-exec.mjs";
@@ -8,8 +9,9 @@ import { resolveWorktreeFolder } from "../repositories/worktree-folder.mjs";
 
 // Delivery refuses any remote that no forge provider with pull requests parses before it reaches a
 // host call; the provider that parsed the remote makes every call that follows.
-const pullRequestProvider = (url) => {
-  const found = providerForRemoteUrl(url);
+// `options.providers` (here and below) is the registry's own test seam.
+const pullRequestProvider = (url, options) => {
+  const found = providerForRemoteUrl(url, options);
   return found?.provider.manifest.capabilities.includes("pull-requests") ? found : null;
 };
 
@@ -148,7 +150,7 @@ function refuseMismatches(summary, checks) {
   if (failed.length > 0) throw new Error(`${summary}: ${failed.join("; ")}`);
 }
 
-async function localDeliveryTarget(cwd) {
+export async function localDeliveryTarget(cwd, options) {
   const symbolic = await runGitProcess(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
   // `symbolic-ref --quiet` exits 1 only for a detached HEAD; anything else is a repository error.
   if (symbolic.code === 1) throw new Error("HEAD is detached; delivery needs a checked-out feature branch");
@@ -172,9 +174,9 @@ async function localDeliveryTarget(cwd) {
   }
   const fetchUrls = await git(cwd, ["remote", "get-url", "--all", remote]);
   const pushUrls = await git(cwd, ["remote", "get-url", "--push", "--all", remote]);
-  const fetched = pullRequestProvider(fetchUrls);
-  const pushed = pullRequestProvider(pushUrls);
-  const hosts = capabilityHostNames("pull-requests");
+  const fetched = pullRequestProvider(fetchUrls, options);
+  const pushed = pullRequestProvider(pushUrls, options);
+  const hosts = capabilityHostNames("pull-requests", options);
   refuseMismatches(`Remote ${remote} must resolve to one matching ${hosts} fetch and push repository`, [
     [Boolean(fetched), `its fetch URL is not one ${hosts} repository URL`],
     [Boolean(pushed), `its push URL is not one ${hosts} repository URL`],
@@ -186,7 +188,7 @@ async function localDeliveryTarget(cwd) {
   return { branch, head, remote, upstream, fetchUrls, pushUrls, repo, providerId: fetched.provider.id };
 }
 
-export const pullRequestsOf = (target) => forgeProviderById(target.providerId).adapters.pullRequests;
+export const pullRequestsOf = (target, options) => forgeProviderById(target.providerId, options).adapters.pullRequests;
 
 // Host reads can take long enough for another session to change the selected repository, so a
 // write rereads the local target first.
@@ -200,11 +202,12 @@ export async function requireUnchangedTarget(cwd, target) {
 }
 
 // The one open pull request for the checked-out feature branch, refused unless its repository,
-// branch, and head commit match the pushed work.
-export async function currentPullRequest(cwd) {
-  const target = await localDeliveryTarget(cwd);
+// branch, and head commit match the pushed work. With `checkHead` false the caller compares the head
+// itself, as a wait does while the host catches up with a push.
+export async function currentPullRequest(cwd, { providers, checkHead = true } = {}) {
+  const target = await localDeliveryTarget(cwd, { providers });
   const { repo, branch, head } = target;
-  const host = pullRequestsOf(target);
+  const host = pullRequestsOf(target, { providers });
   const ownerRepo = repo.slice(repo.indexOf("/") + 1);
   const repoInfo = await host.repositoryInfo(cwd, repo);
   const repositoryUrl = host.repositoryUrl(repo);
@@ -224,14 +227,19 @@ export async function currentPullRequest(cwd) {
     [pr.state === "OPEN", `state is ${pr.state}, expected OPEN`],
     [pr.isCrossRepository === false, "head is in another repository"],
     [pr.headRefName === branch, `head branch is ${pr.headRefName}, expected ${branch}`],
-    [pr.headRefOid === head, `head commit is ${pr.headRefOid}, expected pushed head ${head}`],
+    [!checkHead || pr.headRefOid === head, `head commit is ${pr.headRefOid}, expected pushed head ${head}`],
     [Boolean(pr.baseRefName) && pr.baseRefName !== branch, `base branch ${pr.baseRefName} must differ from ${branch}`],
     [pr.url?.toLowerCase() === host.pullRequestUrl(repo, pr.number), `url is ${pr.url}, expected ${host.pullRequestUrl(repo, pr.number)}`],
   ]);
   return { pr, target };
 }
 
-export async function updatePullRequest(cwd, operation, value) {
+// How long a restarted run gets to show on the host as started again.
+const RERUN_WAIT_MS = 60_000;
+const RERUN_POLL_MS = 2_000;
+
+// The CLI passes no options; tests pass short waits.
+export async function updatePullRequest(cwd, operation, value, { rerunWaitMs = RERUN_WAIT_MS, rerunPollMs = RERUN_POLL_MS } = {}) {
   if (!["pr-body", "pr-ready", "retry-ci"].includes(operation)) throw new Error(`Disallowed delivery operation: ${JSON.stringify(operation)}`);
   if (operation === "retry-ci" && (!/^[1-9][0-9]*$/.test(value || "") || !Number.isSafeInteger(Number(value)))) {
     throw new Error("Expected a numeric workflow run ID");
@@ -240,8 +248,11 @@ export async function updatePullRequest(cwd, operation, value) {
   const { pr, target } = await currentPullRequest(cwd);
   const { repo, branch, head } = target;
   const host = pullRequestsOf(target);
+  let run;
   if (operation === "retry-ci") {
-    const run = await host.checkRun(cwd, repo, value);
+    run = await host.checkRun(cwd, repo, value);
+    // A host can conclude a run that hit its time limit as cancelled. One a person stopped stays stopped.
+    const timedOut = run.conclusion === "timed_out" || (run.conclusion === "cancelled" && (await host.timedOutJobs(cwd, repo, value)).length > 0);
     const runUrl = host.checkRunUrl(repo, value);
     refuseMismatches("Workflow run must be a failed completed run for this repository and current PR head", [
       [String(run.id) === value, `run id is ${run.id}, expected ${value}`],
@@ -249,7 +260,7 @@ export async function updatePullRequest(cwd, operation, value) {
       [run.headSha === head, `run commit is ${run.headSha}, expected pushed head ${head}`],
       [run.url?.toLowerCase() === runUrl, `run url is ${run.url}, expected ${runUrl}`],
       [run.status === "completed", `run status is ${run.status}, expected completed`],
-      [run.conclusion === "failure", `run conclusion is ${run.conclusion}, expected failure`],
+      [run.conclusion === "failure" || timedOut, `run conclusion is ${run.conclusion}, expected failure or a time limit`],
     ]);
   }
   await requireUnchangedTarget(cwd, target);
@@ -259,6 +270,15 @@ export async function updatePullRequest(cwd, operation, value) {
     await host.markReady(cwd, repo, pr.number);
   } else {
     await host.rerunFailedChecks(cwd, repo, value);
+    // Until the host shows the new attempt, a wait for CI would read the failure just retried.
+    const deadline = Date.now() + rerunWaitMs;
+    let started = false;
+    while (!started && Date.now() < deadline) {
+      await sleep(rerunPollMs);
+      const current = await host.checkRun(cwd, repo, value).catch(() => run);
+      started = current.attempt > run.attempt || current.status !== "completed";
+    }
+    if (!started) return `retry-ci asked for a rerun of run ${value} for ${pr.url} at ${head}, but the host has not shown it start after ${Math.round(rerunWaitMs / 1000)} s. Check the run before waiting for CI`;
   }
   return `${operation} completed for ${pr.url} at ${head}`;
 }

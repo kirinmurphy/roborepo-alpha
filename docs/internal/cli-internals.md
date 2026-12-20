@@ -169,7 +169,31 @@ and the error mapping live in one place per provider.
 | `modules/forge/providers/github/` | The GitHub provider: `client.mjs` (the `gh` runner and REST calls, mapping a failed call to an HTTP answer or `unavailable`; this includes the reads of the default branch's `.github/workflows/` folder and of each workflow file's text, which limit required checks to workflows that name the `pull_request` event, plus code scanning's default setup), `agent-identity.mjs` and `agent-identity-guide.mjs` (token, scopes, `hosts.yml`, collaborator access, CA bundle, author file, setup pages), `protection.mjs` and `protection-policy.mjs` (rulesets, classic protection, Actions-derived required checks), `pull-requests.mjs` (the calls `roborepo delivery` makes) |
 
 `modules/delivery/operations.mjs` finds the remote's provider with `repository.parseRemote` and
-calls its `pull-requests` methods. Two of those methods exist for review requests:
+calls its `pull-requests` methods.
+
+These serve `roborepo delivery ci`, `retry-ci`, and `review-threads list`:
+
+| Method | Returns |
+| --- | --- |
+| `pullRequestChecks` | The pull request's state, head, base, whether it merges cleanly, and every check at the head. |
+| `commitChecks` | The same checks for one commit of the base branch |
+| `jobLog` | One finished job's output, ending at its last error when it marks one |
+| `timedOutJobs` | The run's jobs the host stopped at their time limit |
+| `reviewThreads` | Review threads, reviews, and conversation comments, each author with their standing in the repo |
+
+| Module under `modules/delivery/` | Owns |
+| --- | --- |
+| `ci-status.mjs` | The states, the wait loop, the base comparison, and log excerpts. It keys a check by workflow, event, and job, so one job name run by two events is two checks. It takes its clock and providers as arguments, so tests run without waiting |
+| `ci-record.mjs` | One record per pull request: the last read of a live wait, and how many commits in a row each check has failed on |
+| `review-threads.mjs` | The trust rule for comment text |
+| `agent-account.mjs` | The agent's own account, or null when agents act as the user |
+| `follow-up.mjs` | The message hook's decision and the claim ([Hooks Internals](hooks-internals.md#pull-request-follow-up--userpromptsubmit)) |
+
+GitHub reports a job that ran out of time as `cancelled`, the same as one a person stopped. Only the
+job's annotation tells them apart, so the GitHub provider reads it, and `retry-ci` accepts a cancelled
+run only when a job in it timed out.
+
+Two more methods exist for review requests:
 `readConversation` returns a pull request's opened time, its commits with their commit times, and
 its conversation comments (author, body, time, and whether the calling identity wrote it), its
 submitted reviews (author, the commit each was submitted on, and time), and

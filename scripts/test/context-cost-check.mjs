@@ -33,6 +33,7 @@ const REPO = "/fixture-repo";
 function makeFixture() {
   const files = new Map([
     [`${REPO}/globals/system/rules/shared/00-base.md`, "# Base rules\n\nAlways be sensible.\n"],
+    [`${REPO}/globals/system/rules/capabilities/background-wake/50-wait.md`, "# Waiting\n\nA rule for harnesses that wake.\n"],
     [`${REPO}/globals/system/rules/claude/10-claude.md`, "# Claude extras\n\nClaude-only rule.\n"],
     [`${REPO}/globals/system/rules/codex/10-codex.md`, "# Codex extras\n\nCodex-only rule with more words in it.\n"],
     [`${REPO}/pkgs/alpha/rules.md`, "## Alpha\n\nAlpha rule fragment shared by both harnesses.\n"],
@@ -54,7 +55,8 @@ function makeFixture() {
     // Mirrors renderContent: preamble + system fragments + enabled package fragments.
     renderRules(harness, enabledIds) {
       const parts = ["# Generated Harness Rules", ""];
-      const dirs = [`${REPO}/globals/system/rules/shared`, `${REPO}/globals/system/rules/${harness}`];
+      const capabilityDirs = harness === "claude" ? [`${REPO}/globals/system/rules/capabilities/background-wake`] : [];
+      const dirs = [`${REPO}/globals/system/rules/shared`, ...capabilityDirs, `${REPO}/globals/system/rules/${harness}`];
       for (const dir of dirs) {
         for (const file of deps.listDir(dir)) parts.push(files.get(`${dir}/${file}`).trimEnd(), "");
       }

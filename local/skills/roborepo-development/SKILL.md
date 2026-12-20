@@ -111,7 +111,8 @@ Everything else (the two symlink levels, the layer table) lives in
   `scripts/cli/skill-lib.mjs` (`listSourceSkills`, `ensureSymlink`, `linkLocalSkills`, `writeZip`).
   Don't re-derive the "what is a skill" rule or hand-roll `ln`/`symlink` logic.
 - **Generated outputs are not editable.** Baseline rules under `generated/<provider>/` come from
-  `globals/system/rules/shared/` and provider-specific fragments via
+  `globals/system/rules/shared/`, `globals/system/rules/capabilities/<capability>/` (for each harness
+  that declares the capability), and provider-specific fragments via
   `scripts/build/render-rules.sh`; `scripts/cli/rules-render.mjs` adds enabled package fragments
   when rendering live home rules. Agent permission outputs are rendered from
   `manifests/inventory/agent-permissions.json` by `scripts/build/render-agent-permissions.mjs`.

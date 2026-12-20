@@ -66,6 +66,14 @@ Inspection never adopts, deletes, rewrites, or flattens native metadata. Use it 
 whether to edit native config, run `roborepo skill adopt <name>`, or refresh managed links with
 `roborepo skill sync-global`.
 
+## Finishing A Pull Request
+
+The optional `pr-followup` skill takes the current branch's pull request as far as it can go without
+you: CI green, conflicts settled, and trusted review comments fixed or answered. Ask for it in your own
+words, such as "follow up on this PR"; it has no slash command. Its package also starts it from your
+next message when the pull request needs it. See
+[PR follow-up](config-control-panel.md#pr-follow-up).
+
 ## Trigger Fixtures
 
 `roborepo skill triggers --check` is a deterministic guard for invocation policy. Each package

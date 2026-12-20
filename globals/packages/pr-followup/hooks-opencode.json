@@ -1,0 +1,13 @@
+{
+  "UserPromptSubmit": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "roborepo delivery follow-up --harness opencode"
+        }
+      ]
+    }
+  ]
+}

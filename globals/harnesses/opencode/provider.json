@@ -37,7 +37,8 @@
     "config-edit",
     "telemetry-capture",
     "telemetry-transcripts",
-    "session-title"
+    "session-title",
+    "prompt-context"
   ],
   "extensions": {
     "app": {

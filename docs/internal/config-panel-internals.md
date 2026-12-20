@@ -80,7 +80,8 @@ and the paths creating and committing in a worktree write, with protected branch
 concrete `workspace_roots`, so the Codex provider materializes the path instead of using a glob for
 every repository under `~/.worktrees`. Separately from that per-repository output, every Codex render
 adds `codexSandboxWritablePaths` (`scripts/harnesses/codex/index.mjs`): the manifest's
-`temporaryLocations` for Codex under the home folder, today `~/.roborepo/scratch/**`.
+`temporaryLocations` for Codex under the home folder, today `~/.roborepo/scratch/**`, and the two
+folders of delivery records, `~/.roborepo/delivery/ci/**` and `~/.roborepo/delivery/follow-up/**`.
 
 ## Web endpoints
 

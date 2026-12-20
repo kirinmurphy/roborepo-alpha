@@ -16,6 +16,7 @@ import {
 } from "../harnesses/permissions-render.mjs";
 import { loadPermissionWorkspaceRootsForCwd } from "../harnesses/permission-workspace-roots.mjs";
 import { runsUnsupportedVersion } from "../harnesses/discovery.mjs";
+import { CI_RECORD_STORE_ID, FOLLOW_UP_STORE_ID, findRetentionStore } from "../../modules/retention/index.mjs";
 
 // Orchestration + manifest loading for agent-permission rendering. The pure render core
 // (resolveBehaviors, renderClaudeSettings, renderCodexConfig, ...) lives in
@@ -218,8 +219,11 @@ export function renderPermissionsTo(
 
   // The rendered sandboxes list ~/.roborepo/scratch as writable. Claude on Linux and WSL2 can skip
   // a writable path that does not exist when the sandbox starts, so the folder is made here, before
-  // any session, rather than left to the first `roborepo scratch` call.
-  if (touched.length) fs.mkdirSync(path.join(baseDir, ".roborepo", "scratch"), { recursive: true });
+  // any session, rather than left to the first `roborepo scratch` call. The delivery records' folders
+  // are made for the same reason: a sandbox that may write inside them may not create them.
+  const stateRoot = path.join(baseDir, ".roborepo");
+  const records = [CI_RECORD_STORE_ID, FOLLOW_UP_STORE_ID].map((id) => findRetentionStore(stateRoot, id).target);
+  if (touched.length) for (const dir of [path.join(stateRoot, "scratch"), ...records]) fs.mkdirSync(dir, { recursive: true });
 
   return { touched };
 }
