@@ -772,10 +772,14 @@ CI on the pull request is the full gate.
 
 ## Post-merge checks
 
-- [ ] In the Claude desktop app with Auto-fix on, a change with no plan is pushed and its turn ends.
+- [x] In the Claude desktop app with Auto-fix on, a change with no plan is pushed and its turn ends.
       Expected: when CI passes, the session reports it and finishes its remaining steps with no
       message from the user. Needs the merge: `roborepo update` installs the new rules from the merged
-      base.
+      base. — Verified by agent 2026-12-20 at 08a1fe80: a desktop session asked for a small change with no
+      mention of CI opened pull request 174, started `roborepo delivery ci --wait` in the background, and ended
+      its turn at 23:22 UTC. With no message from anyone, it woke when CI passed at 00:03 and reported the pass
+      and its remaining steps. Auto-fix stayed off: the app refused it on a pull request the bot account
+      opened. The user decided on 2026-12-20 that the check counts without it.
 - [x] The same kind of change in Codex. Expected: the session waits in its turn and reports the CI
       result at the pushed commit before it ends. Needs the merge: Codex reads the rules installed from
       the merged base. — Verified by agent 2026-12-19 at 08a1fe80: `codex exec` (0.175.0) with a small change
@@ -882,6 +886,9 @@ None.
 
 ## Decision Log
 
+- 2026-12-20: The Claude post-merge check counts without Auto-fix on. Owner's decision. The app turns
+  Auto-fix on only for a pull request the user's own GitHub account opened, and agents open theirs as the
+  bot account. Alternative: repeat it on a pull request the user opens.
 - 2026-12-18: Agent's decisions while building the command:
   - Checks are read with GraphQL, which names the event that ran a workflow. A push run and a pull
     request run with one job name are therefore two checks, and neither hides the other's failure.
