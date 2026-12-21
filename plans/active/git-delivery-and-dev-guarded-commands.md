@@ -293,10 +293,10 @@ The guard changes come first: they remove the most prompts and need nothing from
 
 ## Not tested
 
-- [ ] Open this plan's own draft pull request with `roborepo delivery pr-open --body-file <file>` after a
+- [x] Open this plan's own draft pull request with `roborepo delivery pr-open --body-file <file>` after a
       plain `git push -u origin guarded-delivery-dev-commands`. Expected: GitHub shows a draft pull
       request into `main`, and a second `pr-open` refuses with the open pull request's link. The
-      checks ran only against a synthetic forge, so `gh pr create`'s real output is unproven.
+      checks ran only against a synthetic forge, so `gh pr create`'s real output is unproven. — Verified by agent 2026-12-21 at b9d1feb7: `node scripts/cli/main.mjs delivery pr-open --title … --body-file …` → opened draft PR 180 into `main`; a second `pr-open` → `Refused: … already has an open pull request: …/pull/180`, exit 1
 - [ ] On this plan's pull request, answer one trusted review thread with
       `roborepo delivery review-threads reply <thread id> --body-file <file>`, then
       `roborepo delivery review-threads resolve <thread id>`. Expected: the reply appears in that thread
