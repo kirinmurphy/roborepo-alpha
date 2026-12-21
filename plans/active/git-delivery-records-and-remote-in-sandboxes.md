@@ -1,7 +1,7 @@
 ---
 id: 4s526aq4
-next_action: "Run /plan-execute to build the Claude grant and the claim's exit 2; nothing is built yet. The Codex remote fallback waits until the Codex repo-aware sandbox plan (jwm5udx3) merges, then a re-run of the Codex push trial decides whether it is still needed."
-blocked_by: []
+next_action: "Changes 1 and 2 are built on the draft pull request. Once the Codex repo-aware sandbox plan (jwm5udx3) merges, run /plan-execute: it merges the base in and re-runs the Codex push trial under change 3's gate, then drops or builds the tracking-ref fallback."
+blocked_by: ["jwm5udx3"]
 depends_on: []
 related: ["f0jwe76j", "jwm5udx3"]
 reviewed_commit: 8a549220ff602d8b559b3a348f733803ffd59c7f
@@ -190,32 +190,32 @@ Changes 1 and 2 depend on no other plan and go first. Change 3 waits behind its 
 
 **Claude grant (change 1)**
 
-- [ ] Add a failing case to `scripts/test/claude-sandbox-projection-check.mjs`: the default render's
+- [x] Add a failing case to `scripts/test/claude-sandbox-projection-check.mjs`: the default render's
       `allowWrite` lists `~/.roborepo/delivery/ci` and `~/.roborepo/delivery/follow-up`, and a
       render with `write-scope` at `ask` lists neither.
-- [ ] Move `DELIVERY_RECORDS` to a new module, `scripts/harnesses/delivery-records.mjs`, that
+- [x] Move `DELIVERY_RECORDS` to a new module, `scripts/harnesses/delivery-records.mjs`, that
       exports the two folders as `~/` paths; `codexSandboxWritablePaths` appends `/**` to each.
-- [ ] Add the folders to `allowWrite` in `claudeSandboxSettings`
+- [x] Add the folders to `allowWrite` in `claudeSandboxSettings`
       (`scripts/harnesses/claude/sandbox-settings.mjs`), under the `write-scope` condition, and
       update the comment above `CLAUDE_SANDBOX_WRITABLE_PATHS`.
-- [ ] Extend `scripts/test/claude-sandbox-enforcement-check.mjs` so a sandboxed command writes a file
+- [x] Extend `scripts/test/claude-sandbox-enforcement-check.mjs` so a sandboxed command writes a file
       in each record folder and fails to write elsewhere under `~/.roborepo`.
 
 **Claim exit 2 (change 2)**
 
-- [ ] Add a failing case to `scripts/test/delivery-follow-up-check.mjs`: with the follow-up store
+- [x] Add a failing case to `scripts/test/delivery-follow-up-check.mjs`: with the follow-up store
       folder unwritable, `--claim` exits 2 with the new message; a claim another session holds still
       exits 1 with `Refused:`.
-- [ ] In `renewClaim` (`modules/delivery/follow-up.mjs`), catch an `EPERM`, `EACCES`, or `EROFS`
+- [x] In `renewClaim` (`modules/delivery/follow-up.mjs`), catch an `EPERM`, `EACCES`, or `EROFS`
       error from `updateRecord` and rethrow it as an error with a distinct `code` (for example
       `RECORD_UNWRITABLE`) that keeps the original code for the message; have `followUpCommand` (`scripts/cli/delivery.mjs`)
       print the new message and exit 2 for it. Update the comment above `followUpCommand`.
-- [ ] Add the exit 2 row to `globals/packages/pr-followup/skills/pr-followup/SKILL.md` and its
+- [x] Add the exit 2 row to `globals/packages/pr-followup/skills/pr-followup/SKILL.md` and its
       assertion to `scripts/test/pr-followup-skill-check.mjs`.
 
 **Codex remote fallback (change 3, gated)**
 
-- [ ] Once [[jwm5udx3]] has merged, merge the base in and re-run the Codex trial the gate describes.
+- [ ] Blocked by [[jwm5udx3]] (see Open Questions). Once [[jwm5udx3]] has merged, merge the base in and re-run the Codex trial the gate describes.
       Record the result in the Decision Log, then drop change 3 or continue.
 - [ ] If continuing: add failing cases to `scripts/test/delivery-operations-check.mjs` for a branch
       with only a tracking ref, with none, with two remotes, and with a disagreeing setting.
@@ -224,7 +224,7 @@ Changes 1 and 2 depend on no other plan and go first. Change 3 waits behind its 
 
 **Finish**
 
-- [ ] Update the three `docs/internal/` files marked for change under Documentation impact (the
+- [x] Update the three `docs/internal/` files marked for change under Documentation impact (the
       skill was updated with change 2).
 - [ ] Run the checks under Validation; skip the change 3 row if change 3 was dropped.
 
@@ -278,6 +278,13 @@ Touching harness config and permissions puts this in the install and harness tie
 | Let Codex write Git's `config` file | A write there could make Git run code outside the sandbox, which [[f0jwe76j]]'s grants rule out |
 | Have Codex push from outside its sandbox | Depends on an escalation the agent must remember, and [[jwm5udx3]] is changing how Codex approves those |
 
+## Open Questions
+
+- Change 3 waits on [[jwm5udx3]], which was still in review and unmerged on 2026-12-21. This is the
+  gate the Decision Log records, not a new decision: nothing to choose until that plan merges. Blocks
+  the three change 3 tasks, the change 3 Validation row, and the final "Run the checks under
+  Validation" task. Unblocked by: [[jwm5udx3]] merging, then the Codex push trial re-run.
+
 ## Decision Log
 
 - 2026-12-20: Claude's sandbox may write the two delivery record folders, matching Codex. User's
@@ -290,3 +297,11 @@ Touching harness config and permissions puts this in the install and harness tie
   as a safety net for any harness.
 - 2026-12-21: The Claude grant follows the scratch folders' condition (`write-scope` is `allow`), so a
   user who set writes outside the repo to `ask` or `deny` keeps the records unwritable.
+- 2026-12-21: The git hook trust chain (`globals/system/git-hooks/chain.sh`) now treats the two
+  delivery record folders like scratch: a worktree there does not run the repo's hooks for an agent
+  Git command. Its rule is that a trusted worktree sits outside every folder a session's sandbox may
+  write, and the grant made these folders such a folder for Claude (Codex already had it, unlisted).
+  Alternative: leave the list as it was, which breaks that rule. Narrowing trust only, so decided.
+- 2026-12-21: The pr-followup skill lists the claim's three exits in a small table rather than a
+  sentence in the existing row, so exit 2's instruction (rerun on its own, report if it fails again)
+  has its own row as the plan asked. The note's text in `noteText` is unchanged.
