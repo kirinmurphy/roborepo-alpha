@@ -1,6 +1,6 @@
 ---
 id: jwm5udx3
-next_action: Run /plan-execute on this plan to build it; the design choices are settled and the plan was checked against the code at the reviewed commit.
+next_action: Read the validation loop findings in ## Review, fix any still open, then hand off the pull request and submit the plan for review.
 blocked_by: []
 depends_on: []
 related: ["ia1q1z9", "4zyo2woj", "qqiklnvo", "w4n8tq2d", "permva27", "8bjltk2n", "f0jwe76j", "x29i67oz", "r7zlk6zh", "pvgx8oh7"]
@@ -339,76 +339,76 @@ No supported way to add grants to a running session was found. Codex 0.175.0 has
 
 ### 1. Fix the standalone `plans init` bug
 
-- [ ] Add a failing check in which the scaffold's temp folder cannot be removed.
-- [ ] Make cleanup in `createRemoteBranch` unable to replace a success or the original Git error.
-- [ ] Confirm a retry after a partial first run connects to the existing branch.
+- [x] Add a failing check in which the scaffold's temp folder cannot be removed.
+- [x] Make cleanup in `createRemoteBranch` unable to replace a success or the original Git error.
+- [x] Confirm a retry after a partial first run connects to the existing branch.
 
 ### 2. Approve guarded commands
 
-- [ ] Add a native check that pins the two folders Codex gives the hook, since condition 4 rests on it.
-- [ ] Extend `permission-check.mjs` with the six conditions, using the snapshot modules named above. No
+- [x] Add a native check that pins the two folders Codex gives the hook, since condition 4 rests on it.
+- [x] Extend `permission-check.mjs` with the six conditions, using the snapshot modules named above. No
       TOML parser is in the snapshot, so read trust with a small line reader, from `CODEX_HOME` when it
       is set, and stay silent on any entry it cannot read.
-- [ ] Stop rendering Codex `allow` rules for the three behaviors, `git push`, and `commit-code`, in
+- [x] Stop rendering Codex `allow` rules for the three behaviors, `git push`, and `commit-code`, in
       `renderCodexRules` (`scripts/harnesses/permissions-render.mjs`). Leave `ask` and `deny` rules and
       other harnesses unchanged. Re-render `generated/codex/` with
       `node scripts/build/render-agent-permissions.mjs`.
-- [ ] Give `codex-rules-migration.mjs` the fixed list of retired rule lines, and test an upgrade from a
+- [x] Give `codex-rules-migration.mjs` the fixed list of retired rule lines, and test an upgrade from a
       `default.rules` that still holds them.
-- [ ] Rename the hook's label in `globals/harnesses/codex/hooks-codex.json` from "verified push approval"
+- [x] Rename the hook's label in `globals/harnesses/codex/hooks-codex.json` from "verified push approval"
       to "verified command approval", with its description, and re-render `generated/codex/hooks.json`.
       The label is part of the definition the user trusts, so Codex asks them to review the hook's wider
       power.
-- [ ] Move `git()` in `modules/plan-suite/index.mjs` to `runGitProcessSync`. It is the one plan read that
+- [x] Move `git()` in `modules/plan-suite/index.mjs` to `runGitProcessSync`. It is the one plan read that
       skips the hardened Git runner, and it now runs outside the write limits.
-- [ ] Change the checks that expect the old rules or label: `agent-permission-defaults-check.mjs`,
+- [x] Change the checks that expect the old rules or label: `agent-permission-defaults-check.mjs`,
       `codex-command-permission-check.mjs`, `github-agent-identity-render-check.mjs`,
       `github-agent-identity-package-check.mjs`, and `shared-target-rows-check.mjs`.
-- [ ] Make `plans init` check the fetched worktree folder before creating the worktree, when the Codex
+- [x] Make `plans init` check the fetched worktree folder before creating the worktree, when the Codex
       provider's environment variable shows Codex is running it.
-- [ ] Report "always allow" rules that cover these commands in `doctor`.
+- [x] Report "always allow" rules that cover these commands in `doctor`.
 
 ### 3. Report blocked commands
 
-- [ ] Add the shared access check in `modules/repositories/` and the advice in the Codex provider, with
+- [x] Add the shared access check in `modules/repositories/` and the advice in the Codex provider, with
       the text and JSON forms above.
-- [ ] Keep the offline behavior of the `plans` commands as the table above states.
-- [ ] Replace the advice in `modules/delivery/operations.mjs` to run `roborepo update`.
+- [x] Keep the offline behavior of the `plans` commands as the table above states.
+- [x] Replace the advice in `modules/delivery/operations.mjs` to run `roborepo update`.
 
 ### 4. Commit and edit in a worktree
 
-- [ ] Add `roborepo delivery commit` in its own module under `modules/delivery/`, with the refusals above,
+- [x] Add `roborepo delivery commit` in its own module under `modules/delivery/`, with the refusals above,
       its wiring in `scripts/cli/delivery.mjs`, its definition in
       `manifests/platform/cli/command-definitions/delivery/`, and its `guarded-delivery` entry. Read the
       message file with the guarded reader `pr-body` uses (`scripts/cli/guarded-file.mjs`).
-- [ ] Print how to open the new worktree as a session after `roborepo delivery worktree`.
+- [x] Print how to open the new worktree as a session after `roborepo delivery worktree`.
 
 ### 5. Remove the per-repo profile
 
-- [ ] Delete `delivery-grants.mjs` and `plans-store-grants.mjs` from `scripts/harnesses/codex/`, with
+- [x] Delete `delivery-grants.mjs` and `plans-store-grants.mjs` from `scripts/harnesses/codex/`, with
       the `writablePaths` and `readOnlyPaths` adapter methods, their handling in
       `scripts/cli/permissions-render.mjs`, the renderer's `readOnlyPaths` option, and
       `codex-plans-store-grants-check.mjs` with its entry in `scripts/test/check-groups.json`. No other
       provider defines either method. Keep the renderer's `writablePaths`, which carries the fixed
       `~/.roborepo` grants.
-- [ ] Have the Codex adapter's `trustWorktreeFolder` return no folders. With the two methods above
+- [x] Have the Codex adapter's `trustWorktreeFolder` return no folders. With the two methods above
       gone, `rendersPerRepository` then treats Codex as folder-independent and `doctor` compares it.
       Keep `scripts/harnesses/permission-workspace-roots.mjs`, the default for other harnesses.
-- [ ] Test that an update removes grants an older version wrote and keeps the user's own lines. The
+- [x] Test that an update removes grants an older version wrote and keeps the user's own lines. The
       renderer already replaces the tables it owns.
 
 ### 6. Apply the credential decision
 
-- [ ] Render the chosen Codex patterns, and test each remaining pattern for folder deletion. Update
+- [x] Render the chosen Codex patterns, and test each remaining pattern for folder deletion. Update
       `codex-credential-projection-check.mjs` and `codex-credential-enforcement-check.mjs`, which pin
       today's list.
-- [ ] State the Codex difference in the Config panel's credential row.
+- [x] State the Codex difference in the Config panel's credential row.
 
 ### 7. Update agent instructions
 
-- [ ] Rewrite `globals/system/rules/codex/90-codex-specific.md`: request escalation for guarded
+- [x] Rewrite `globals/system/rules/codex/90-codex-specific.md`: request escalation for guarded
       commands, work in the worktree, use `roborepo delivery commit`.
-- [ ] Remove the "run `roborepo update` from this repository" step from `plan-suite-init`. A search of the
+- [x] Remove the "run `roborepo update` from this repository" step from `plan-suite-init`. A search of the
       other plan skills and the shared rules found no second copy. Re-render `generated/codex/AGENTS.md`, and
       update the checks that pin the old text: `agent-workflow-rules-check.mjs` and
       `plan-suite-skills-check.mjs`.
@@ -496,6 +496,22 @@ Settled while checking the plan against the code on 2026-12-19, each open to cha
 | The hook's label changes, so Codex asks for one review | The hook gains power the user has not seen |
 | Plan changes still commit locally when the network is off | A plan run in Codex must be able to continue offline |
 
+Made during implementation on 2026-12-20, each open to change:
+
+| Decision | Alternatives considered | Why this one |
+| --- | --- | --- |
+| The approval decision lives in a new platform module, `modules/repositories/command-approval.mjs`, which the hook loads from the snapshot | Writing it inside the Codex hook | Names no harness, so another harness's hook can reuse it; the snapshot already carries `modules/repositories` |
+| Escalation advice comes from a new optional `sandbox` adapter group (`commandEnvironment`, `remoteBlock`, `advice`) | A Codex branch in the preflight | Platform code never names a harness |
+| The network and SSH checks run only for commands that move Git data (`delivery fetch`, `worktree`, `update-main`, `wrap-up`, `plans init`) | Every command that contacts a host, `gh` calls included | `gh` reaches GitHub over HTTPS through the agent identity's allowed hosts, and its own error is already clear |
+| A remote on this machine (a path or `file:` URL) skips the network and SSH checks | Treating every remote alike | It needs no network; found by the native check |
+| `plans init` checks the fetched worktree folder only when no `--worktree-root` is given | Checking it always | The hook never approves a folder flag, so a run with one was approved by the user |
+| A personal deny rule makes the hook answer deny | Staying silent | Silence would let Codex ask the user, who already said no |
+| `plans repair` gets the blocked message too, saying Codex asks the user; the trust step is skipped for commands the hook never approves | No preflight for repair | A blocked repair otherwise fails partway with a bare Git error |
+| `*.pem` becomes `key.pem`, `privkey.pem`, `private.pem`, `private-key.pem`, `private_key.pem`, `server.key.pem`, `server-key.pem`, `client-key.pem`, `id_rsa.pem`, `id_ed25519.pem`; `.env.*.local` becomes the four environment names already in the list | A shorter or longer list | The common names for private keys; `cert.pem` stays out as a public bundle |
+| A filename wildcard with no Codex replacement is rendered as written, and the projection check fails on one in the shipped manifest | Refusing to render | A personal pattern must not break an update; protection wins over folder deletion |
+| A provider states how it renders a row differently through `safeguards.describe(rows).notes`, shown as the row's harness note | A new adapter method | The row already shows per-harness notes from the safeguard floor |
+| `delivery worktree` prints a `Next:` line naming the folder to open as a session | Printing a harness command | Platform output names no harness |
+
 ## Documentation impact
 
 | Document | Update |
@@ -510,6 +526,42 @@ Settled while checking the plan against the code on 2026-12-19, each open to cha
 | `docs/user/guides/plan/lifecycle/plan-suite.md` | How a Codex plan save reaches the remote |
 | `docs/user/reference/roborepo-cli.md` | `roborepo delivery commit` and the blocked message |
 | `local/skills/roborepo-development/SKILL.md` | Codex steps under "Letting agents run an action without approval" |
+
+## Not tested
+
+- [x] Guarded commands pass in two repos with one install and no update between, a sandboxed run
+      stops with the blocked message, `delivery commit` lands, a raw escalated `git commit` is not
+      approved, and `plans init` creates a store. — Verified by agent 2026-12-20 at 0a9b8647: `node scripts/test/codex-guarded-commands-native-check.mjs` (Codex CLI
+      0.175.0) → passed for both repos.
+- [x] Codex passes the command's folder as the hook input's `cwd` and starts the hook in the
+      session's folder. — Verified by agent 2026-12-20 at 0a9b8647: `node scripts/test/codex-hook-folders-check.mjs`
+      → passed.
+- [x] Every Codex credential path is unreadable sandboxed, and a workspace folder can be renamed and
+      deleted. — Verified by agent 2026-12-20 at 0a9b8647: `node scripts/test/codex-credential-enforcement-check.mjs`
+      → passed, both profiles, 59 files each.
+- [ ] Approved fetch, store push, and feature push against a hosted remote. Steps: in a Codex session
+      on a disposable GitHub repo with the GitHub agent identity on, run `roborepo delivery worktree
+      feat-x` with escalation, commit with `roborepo delivery commit`, then `git push origin feat-x`.
+      Expected: no prompt for the worktree and commit, and the push goes through the push guard.
+      Needs a person: the push guard refuses an agent's push to a local remote, and a hosted test
+      repo with the bot's access must be created by the user.
+- [ ] A Codex desktop session shows no prompt for an approved command, and asks once to review the
+      relabelled hook. Steps: after `roborepo update`, open a trusted repo in the Codex app, review
+      the "Verified command approval" hook in Settings → Hooks, then ask the agent to run
+      `roborepo delivery worktree feat-y`. Expected: one hook review, then the command runs with no
+      prompt. Needs a person: the desktop app's review and prompts are UI an agent cannot drive.
+- [ ] An SSH remote under Codex stops with the SSH message before any change. Steps: in a Codex
+      session on a repo whose `origin` is `git@github.com:...`, run `roborepo delivery fetch origin`.
+      Expected: "Blocked: the remote, which uses SSH" and a `Next: User:` line. Needs a person: it
+      needs a real SSH key and a hosted repo; the message itself is covered by
+      `sandbox-preflight-check.mjs`.
+- [ ] Linux. Steps: run the three native checks above on Linux with Codex installed. Expected: each
+      passes or exits 2 as unavailable. Blocked: no Linux machine with Codex is available to this
+      session; a Linux host or container with Codex would unblock it.
+- [ ] `roborepo delivery wrap-up` as an approved command. Steps: after a pull request merges, in a
+      Codex session in the repo's primary checkout, run `roborepo delivery wrap-up --branch <name>`
+      with escalation. Expected: no prompt, and the worktree and branches are removed. Needs a
+      person: it needs a merged pull request on a hosted remote.
 
 ## Post-merge checks
 
