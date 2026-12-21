@@ -350,10 +350,13 @@ The guard changes come first: they remove the most prompts and need nothing from
 - [x] A guarded call could hide `--accept-repo` in a word the shell fills in (`$'--accept-repo'`, `$A`, a glob) and skip its ask — fixed (d4d0620b)
 - [x] hooks-internals and the evidence script's header said origin is read only when files differ — fixed (d4d0620b)
 
+- [x] The Claude hooks reference still told agents to open pull requests and answer threads with raw `gh` — fixed (2730f4c4)
+
 ### Verification
 - Validation pass 1 at b9d1feb7 (fresh-context subagent): 3 actionable `fix` findings, fixed in 9eb181e8
 - Validation pass 2 at 9eb181e8 (fresh-context subagent): 1 blocking and 4 actionable `fix` findings, fixed in b0cbfa17
 - Validation pass 3 at b0cbfa17 (fresh-context subagent): 2 actionable `fix` findings, fixed in d4d0620b
+- Validation pass 4 at d4d0620b (fresh-context subagent): 1 actionable `fix` finding, fixed in 2730f4c4
 
 ## Decision Log
 
