@@ -425,7 +425,7 @@ try {
     const app = path.join(tmp, "merged-app");
     for (const entry of POLICY_ENTRIES) fs.cpSync(path.join(repoRoot, entry), path.join(app, entry), { recursive: true });
     const hostedGit = (...args) => {
-      const result = spawnSync("git", ["-C", app, ...args], { encoding: "utf8", env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: path.join(tmp, "no-gitconfig") } });
+      const result = spawnSync("git", ["-C", app, ...args], { encoding: "utf8", env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: path.join(tmp, "no-gitconfig"), GIT_AUTHOR_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.com", GIT_COMMITTER_NAME: "Fixture", GIT_COMMITTER_EMAIL: "fixture@example.com" } });
       assert.equal(result.status, 0, result.stderr);
       return result.stdout.trim();
     };
@@ -505,6 +505,14 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       assert.equal(decision(command), "ask", `an option the hook cannot read asks: ${command}`);
     }
     assert.equal(decision("roborepo update 2>&1 | grep -i 'err*'"), "defer", "a single-quoted pattern is plain text");
+    // A call that only names a guarded command runs nothing it guards: unchanged files defer.
+    for (const command of [
+      'grep -rn "roborepo update" docs',
+      'git commit -m "Run roborepo update after merge"',
+      'sed -n 1,5p "docs/roborepo update.md"',
+      "ls $HOME; echo roborepo delivery post-merge",
+    ]) assert.equal(decision(command), "defer", `a mention of a guarded command needs no prompt: ${command}`);
+    assert.equal(decision("bash -c 'roborepo update; cat evil.json > manifests/inventory/agent-permissions.json'"), "ask", "an update run through a shell is still checked");
     // A mention of `web` beside an update is not a portal launch, and must not hide the update.
     fs.writeFileSync(manifest, original.replace('"bucket": "deny"', '"bucket": "ask"'));
     assert.equal(decision("roborepo update"), "ask", "an unmerged change asks");

@@ -3538,13 +3538,21 @@ function classifyPolicyApply(text) {
     new RegExp(`${command.map((word) => `\\b${word}\\b`).join('[\\s\\S]*')}(?!-)`).test(words))
     .filter((command) => command.join(' ') !== 'roborepo web' || launchesPortal()).at(-1)?.join(' ')
   if (!guarded) return null
-  const shared = classifySharedCall(text, guarded)
-  if (shared) return shared
-  // The guard reads the call's words as written, so a word the shell fills in could hide an option
-  // it would answer differently, such as `$'--accept-repo'` or `--accept-r?po`. Only single-quoted
-  // text is plain; a `$`, backtick, backslash, or glob anywhere else asks.
-  const unread = withoutComments(text).replace(/(^|[^$])'[^']*'/g, '$1Q').match(/[$`\\*?[]/)
-  if (unread) return askPolicy(guarded, `options this hook cannot read (the call holds \`${unread[0]}\`)`)
+  // The shared-call and unread-word asks are for a call that runs the guarded command, or could run
+  // it through a shell. A call that only names it (`grep -rn "roborepo update" docs`, a commit
+  // message) gets the digest comparison alone, so it asks only when the permission files changed.
+  const guardedWords = guarded.split(' ')
+  const runsGuarded = mayRunShellText(text) ||
+    launchedCommands(text).some((command) => guardedWords.every((word, i) => command[i] === word))
+  if (runsGuarded) {
+    const shared = classifySharedCall(text, guarded)
+    if (shared) return shared
+    // The guard reads the call's words as written, so a word the shell fills in could hide an option
+    // it would answer differently, such as `$'--accept-repo'` or `--accept-r?po`. Only single-quoted
+    // text is plain; a `$`, backtick, backslash, or glob anywhere else asks.
+    const unread = withoutComments(text).replace(/(^|[^$])'[^']*'/g, '$1Q').match(/[$`\\*?[]/)
+    if (unread) return askPolicy(guarded, `options this hook cannot read (the call holds \`${unread[0]}\`)`)
+  }
   const stateDir = process.env.ROBOREPO_STATE_ROOT || path.join(os.homedir(), '.roborepo')
   let applied = null
   try {

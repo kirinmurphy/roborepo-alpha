@@ -79,7 +79,7 @@ process.exit(process.argv[2] === "setup" ? 3 : 0);\n`);
     args: ["init", "--yes"], home: path.join(folder, "home"), state: path.join(folder, "state"), cwd: path.join(folder, "work"),
     stdin: false, stdout: false, claude: null, codex: null,
   }, "HOME, the state root, and the working folder are under scratch/<name>, no terminal is attached, and no variable points back at a real harness home");
-  for (const subcommand of ["uninstall", "update", "git", undefined]) {
+  for (const subcommand of ["update", "uninstall", "git", undefined]) {
     await assert.rejects(runSandboxHome({ name: "home-b", subcommand, store, cli }), /sandbox-home runs only init or setup/, `subcommand ${subcommand}`);
   }
   assert.ok(!fs.existsSync(path.join(store.target, "home-b")), "a refused subcommand creates nothing");

@@ -141,10 +141,13 @@ post-merge`, and `roborepo web` (`POLICY_GUARDED_COMMANDS`; for `web` it reads `
 the forge's `defaultBranchFiles` for the default branch's file list. The call runs when every policy path on disk matches that list by Git blob id, the two sets of
 paths are equal, no file is a link on either side, and `origin` still names the recorded repository.
 Anything else asks: a missing record, a different origin, a failed or truncated answer. An
-`--accept-repo` update always asks and names both repositories. `unsharedCompanion` lets `update`
-and `web` share a call only with a `cd`, an output redirect, and a `head`, `tail`, `cat`, or `grep`
-reading the output, and a call whose words hold a `$`, backtick, backslash, or glob outside single
-quotes asks, since the hook cannot read the options they become.
+`--accept-repo` update always asks and names both repositories. When the call runs the guarded
+command, or could run it through a shell (`mayRunShellText`), two more rules apply:
+`unsharedCompanion` lets `update` and `web` share a call only with a `cd`, an output redirect, and a
+`head`, `tail`, `cat`, or `grep` reading the output, and a call whose words hold a `$`, backtick,
+backslash, or glob outside single quotes asks, since the hook cannot read the options they become. A
+call that only names the command, such as `grep -rn "roborepo update" docs`, gets the file comparison
+alone.
 
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
 spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is
