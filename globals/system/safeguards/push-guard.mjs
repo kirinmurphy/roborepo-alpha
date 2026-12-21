@@ -3540,6 +3540,11 @@ function classifyPolicyApply(text) {
   if (!guarded) return null
   const shared = classifySharedCall(text, guarded)
   if (shared) return shared
+  // The guard reads the call's words as written, so a word the shell fills in could hide an option
+  // it would answer differently, such as `$'--accept-repo'` or `--accept-r?po`. Only single-quoted
+  // text is plain; a `$`, backtick, backslash, or glob anywhere else asks.
+  const unread = withoutComments(text).replace(/(^|[^$])'[^']*'/g, '$1Q').match(/[$`\\*?[]/)
+  if (unread) return askPolicy(guarded, `options this hook cannot read (the call holds \`${unread[0]}\`)`)
   const stateDir = process.env.ROBOREPO_STATE_ROOT || path.join(os.homedir(), '.roborepo')
   let applied = null
   try {

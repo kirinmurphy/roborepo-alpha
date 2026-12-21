@@ -500,6 +500,11 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "roborepo update && echo $(cat x)",
       "roborepo delivery post-merge --branch x | tail -5",
     ]) assert.equal(decision(command), "ask", `a call that could write a permission file after the check asks: ${command}`);
+    // A word the shell fills in could become --accept-repo, so it asks even with nothing changed.
+    for (const command of ["roborepo update $'--accept-repo'", "roborepo update $A", "roborepo update --accept-r?po", "roborepo update \\--accept-repo"]) {
+      assert.equal(decision(command), "ask", `an option the hook cannot read asks: ${command}`);
+    }
+    assert.equal(decision("roborepo update 2>&1 | grep -i 'err*'"), "defer", "a single-quoted pattern is plain text");
     // A mention of `web` beside an update is not a portal launch, and must not hide the update.
     fs.writeFileSync(manifest, original.replace('"bucket": "deny"', '"bucket": "ask"'));
     assert.equal(decision("roborepo update"), "ask", "an unmerged change asks");

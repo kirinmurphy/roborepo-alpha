@@ -135,15 +135,16 @@ so a push refusal found in the same command keeps its own reason.
 
 **Merged permission files.** `classifyPolicyApply` guards `roborepo update`, `roborepo delivery
 post-merge`, and `roborepo web` (`POLICY_GUARDED_COMMANDS`; for `web` it reads `launchedCommands`, so
-`web stop` and a mention do not count). When files under `POLICY_ENTRIES` differ from
-`applied-policy.json`, `mergedPolicyProblem` runs `modules/forge/policy-evidence.mjs` from the hook
-snapshot, which reads `origin` and asks the forge's `defaultBranchFiles` for the default branch's file
-list. The call runs when every policy path on disk matches that list by Git blob id, the two sets of
+`web stop` and a mention do not count). On every such call whose record names a repository,
+`mergedPolicyProblem` runs `modules/forge/policy-evidence.mjs` from the hook snapshot to read
+`origin`; only when files under `POLICY_ENTRIES` differ from `applied-policy.json` does it also ask
+the forge's `defaultBranchFiles` for the default branch's file list. The call runs when every policy path on disk matches that list by Git blob id, the two sets of
 paths are equal, no file is a link on either side, and `origin` still names the recorded repository.
 Anything else asks: a missing record, a different origin, a failed or truncated answer. An
 `--accept-repo` update always asks and names both repositories. `unsharedCompanion` lets `update`
 and `web` share a call only with a `cd`, an output redirect, and a `head`, `tail`, `cat`, or `grep`
-reading the output.
+reading the output, and a call whose words hold a `$`, backtick, backslash, or glob outside single
+quotes asks, since the hook cannot read the options they become.
 
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
 spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is

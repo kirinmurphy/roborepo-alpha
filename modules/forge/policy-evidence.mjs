@@ -1,6 +1,6 @@
-// What the push guard learns from the Git host before `roborepo update` applies permission files that
-// differ from the last update: which repo the application folder's origin names, and the files on the
-// recorded repo's default branch. Agents cannot merge pull requests, so a permission file that matches
+// What the push guard learns from the Git host before `roborepo update`, `web`, or `delivery
+// post-merge` runs: on every call, which repo the application folder's origin names; and, when
+// permission files differ from the last update, the files on the recorded repo's default branch. Agents cannot merge pull requests, so a permission file that matches
 // the default branch on the host was approved by the owner's merge.
 //
 // The guard imports only Node built-ins and never loads code from the application folder, which an
