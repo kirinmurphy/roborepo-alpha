@@ -259,6 +259,8 @@ const STATE_LINES = {
 export function formatCiReport(report) {
   const lines = [`${report.state}: ${STATE_LINES[report.state]} (${report.pullRequest.url} at ${report.head})`];
   if (report.state === "passed" && report.mergeable === "unknown") lines.push("note: the host has not said whether the pull request conflicts");
+  // Agents read "still running" as an answer and end their turn; the wait is not over until CI has a result.
+  if (report.state === "pending") lines.push("next: CI has no result yet. Run `roborepo delivery ci --wait` again; do not end the follow-up on pending");
   for (const check of report.failing) {
     const facts = [
       check.conclusion, check.timedOut && "hit its time limit", check.timedOut === null && "could not tell whether it hit its time limit", check.runId && `run ${check.runId}`, check.attempt && `attempt ${check.attempt}`,

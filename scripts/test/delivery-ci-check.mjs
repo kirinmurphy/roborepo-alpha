@@ -191,6 +191,7 @@ try {
 
   report = await run(scene, [{ checks: [running("linux")] }], { timeoutMs: 300_000 });
   assert.deepEqual([report.state, report.exit, report.seconds], ["pending", 2, 300]);
+  assert.match(formatCiReport(report), /^next: CI has no result yet\. Run `roborepo delivery ci --wait` again/m, "a pending report says to wait again");
   report = await run(scene, [{ checks: [running("linux")] }]);
   assert.equal(report.seconds, 5400, "the default timeout is 90 minutes");
 
