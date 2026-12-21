@@ -45,9 +45,11 @@ try {
   // Home reads every worktree branch's pull request. Review requests read a pull request's conversation and post to it, and a post-merge wrap-up
   // finds the merged pull request, reads its commit's CI, and deletes its branch. The CI wait reads a
   // pull request's checks, the base commit's, a failed job's log, and which jobs hit a time limit.
+  // Review-thread replies and resolves read the thread first, and `pr-open` opens the pull request.
   const pullRequestManifest = { ...fakeManifest, capabilities: [...fakeManifest.capabilities, "pull-requests"] };
   for (const method of ["readConversation", "comment", "findMergedPullRequests", "commitCheckRuns", "deleteBranch", "branchStatuses",
-    "pullRequestChecks", "commitChecks", "jobLog", "timedOutJobs", "reviewThreads"]) {
+    "pullRequestChecks", "commitChecks", "jobLog", "timedOutJobs", "reviewThreads", "reviewThread", "replyToThread", "resolveThread",
+    "createPullRequest"]) {
     const { [method]: _missing, ...pullRequests } = githubProvider.adapters.pullRequests;
     assert.throws(() => makeFakeProvider({ manifest: pullRequestManifest, adapters: { pullRequests } }),
       new RegExp(`requires adapters\\.pullRequests\\.${method} to be a function`));

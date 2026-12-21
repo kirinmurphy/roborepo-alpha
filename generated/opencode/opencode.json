@@ -168,6 +168,7 @@
           "c460cd1ff2",
           "b2202ffb25",
           "5ea4aba3e0",
+          "c2f43db9c4",
           "7b00511eb3",
           "bc900a4593",
           "647bbbfcc6",
@@ -255,8 +256,10 @@
           "f0c1053e6c",
           "155f459cf9",
           "0c40031e09",
+          "3111844601",
           "1b242b3047",
           "8ed73f9941",
+          "e8778bab26",
           "1e298e17fa",
           "ada5a418e0",
           "02ee9a112e",
@@ -266,6 +269,7 @@
           "47e0c3dc51",
           "ce0ce9df33",
           "a11d732d10",
+          "ffa8022a8c",
           "45a1b9c7e0",
           "d9cdacef8c",
           "01dabb3836",
@@ -281,6 +285,7 @@
           "740b6b8286",
           "bc0eb5ffa7",
           "9304fe4c9c",
+          "182a8b6862",
           "ad53544d37",
           "e54993bf03",
           "5b9ec4a617",
@@ -296,6 +301,9 @@
           "0cd7203cfc",
           "421268350a",
           "1498ac9e62",
+          "d5d69982d2",
+          "920f732f6f",
+          "f60084f6a2",
           "0eddda8ad3",
           "01e10a7655",
           "8ddafc8c5c",
@@ -628,6 +636,11 @@
     {
       "action": "shell",
       "resource": "roborepo scratch *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo web *",
       "effect": "allow"
     },
     {
@@ -1067,12 +1080,22 @@
     },
     {
       "action": "shell",
+      "resource": "roborepo delivery move-edits *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
       "resource": "roborepo delivery pr-body *",
       "effect": "allow"
     },
     {
       "action": "shell",
       "resource": "roborepo delivery pr-ready *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo delivery pr-open *",
       "effect": "allow"
     },
     {
@@ -1118,6 +1141,11 @@
     {
       "action": "shell",
       "resource": "roborepo plans stop-servers *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo dev git-fixture *",
       "effect": "allow"
     },
     {
@@ -1197,6 +1225,11 @@
     },
     {
       "action": "shell",
+      "resource": "roborepo git worktrees discard-preview *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
       "resource": "roborepo skill audit --check *",
       "effect": "allow"
     },
@@ -1268,6 +1301,21 @@
     {
       "action": "shell",
       "resource": "roborepo delivery review-threads list *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo delivery review-threads reply *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo delivery review-threads resolve *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo dev sandbox-home run *",
       "effect": "allow"
     }
   ],

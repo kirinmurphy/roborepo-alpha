@@ -266,7 +266,12 @@ Everything else (the two symlink levels, the layer table) lives in
 ## Letting agents run an action without approval
 
 When an automated step keeps stopping for approval, do not allow the raw command. Follow this
-pattern; `roborepo delivery worktree` and `roborepo delivery update-main` are worked examples.
+pattern. Worked examples: `roborepo delivery worktree` and `update-main`; `delivery pr-open`, which
+checks the pushed head instead of pushing, so every push stays a plain `git push` the push guard
+reads; `delivery review-threads reply` and `resolve`, which replace looped `gh api` calls the hook
+cannot read; `delivery move-edits`, which drops its stash entry only after a clean apply; and
+`dev git-fixture` and `dev sandbox-home run`, which stay inside the sandbox and write only under
+scratch.
 
 1. Wrap the action in a `roborepo` command that checks its inputs and refuses unsafe states. An
    allow rule matches text; it cannot check where a command writes or what state it starts from.
@@ -294,6 +299,11 @@ beside it changes nothing: Claude's ask rule outranks its allow rule. Split the 
 behavior, the read-only ones (check forms as `<command> --check`) in an allow behavior, and add each
 read-only one to `REVIEWED_READ_ONLY` in `agent-permission-defaults-check.mjs`. A writing form that
 shares a check's prefix stays in neither and prompts by default.
+
+When the read-only half of a command is a mode of the writing one (a preview flag), give it its own
+verb instead: `git worktrees discard-preview` prints the receipt and the exact `discard` command,
+and `discard` keeps only its apply form and its ask. Both harnesses match a rule by whole words, so
+the ask on `discard` does not reach `discard-preview`; the defaults check proves it.
 
 ## The `roborepo` CLI (the single consumer front door)
 
@@ -341,9 +351,9 @@ Subcommands, grouped by category:
   verify the tracked generated baselines (development checkout).
 - `web` / `web stop` / `telemetry ...` / `runtime` — local portal, telemetry capture/reporting, and
   the Runtime service.
-- `dev start|stop|status`, `dev fixture start|stop|status` (`cli/dev.mjs`) — development-checkout-only
-  tooling, gated by `requireDevelopmentCheckout()`. See the `dev` namespace note above before adding
-  to it.
+- `dev start|stop|status`, `dev fixture start|stop|status` (`cli/dev.mjs`), `dev git-fixture` and
+  `dev sandbox-home run` (`cli/dev-scratch.mjs`) — development-checkout-only tooling, gated by
+  `requireDevelopmentCheckout()`. See the `dev` namespace note above before adding to it.
 - `update`/`uninstall`/`doctor` — lifecycle verbs that dispatch to the existing scripts. `update`
   re-runs `scripts/install/main.sh`; in package mode it aliases to `config apply`.
 - `maintenance doctor|repair|repair local-config|repair skill-links|stores|portal-pids|uninstall|version`

@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// `roborepo delivery review-threads list`: the text of trusted authors' comments is returned, an
-// untrusted author's never is, and the agent's own replies count for nothing but context. The host is
-// a synthetic provider.
+// `roborepo delivery review-threads list`, `reply`, and `resolve`: the text of trusted authors'
+// comments is returned, an untrusted author's never is, and the agent's own replies count for nothing
+// but context. A reply or resolve writes only to a thread on this pull request, as the agent's
+// account. The host is a synthetic provider.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { formatReviewThreads, reviewThreadsReport, trustedFeedback } from "../../modules/delivery/review-threads.mjs";
+import { formatReviewThreads, reviewThreadsReport, trustedFeedback, writeReviewThread } from "../../modules/delivery/review-threads.mjs";
+import { readBodyFile } from "../cli/guarded-file.mjs";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { makeScene } from "./lib/delivery-scene.mjs";
 
@@ -102,7 +104,48 @@ try {
     await assert.rejects(read(setUp()), /only as the agent's own Fake Forge account.*roborepo git fake-forge setup/, label);
     assert.ok(!scene.calls.includes("reviewThreads"), `${label}: nothing is read`);
   }
+  console.log("✓ Comments are read as the agent's own account, and refused without one.");
+
+  // ---- replying and resolving ----
+  const writes = makeScene(path.join(root, "writes"));
+  writes.hostThreads = { T1: {}, T2: { resolved: true }, OTHER_PR: { number: 99 }, OTHER_REPO: { repo: "example/elsewhere" } };
+  const write = (threadId, action, options = {}) => writeReviewThread(writes.checkout, threadId, action,
+    { stateRoot: writes.stateRoot, packageEnabled: () => true, providers: writes.providers, ...options });
+  const replied = await write("T1", "reply", { body: "Fixed in abc" });
+  assert.deepEqual([replied.status, replied.thread, replied.pullRequest.number], ["replied", "T1", 160]);
+  assert.deepEqual(writes.threadWrites.map(({ action, threadId, body }) => [action, threadId, body]), [["reply", "T1", "Fixed in abc"]]);
+  assert.ok(writes.threadWrites[0].env.FAKE_FORGE_CONFIG_DIR, "the reply is posted as the agent's account");
+  assert.equal((await write("T1", "resolve")).status, "resolved");
+  assert.equal((await write("T2", "resolve")).status, "already-resolved");
+  assert.deepEqual(writes.threadWrites.map(({ action, threadId }) => [action, threadId]), [["reply", "T1"], ["resolve", "T1"]],
+    "an already resolved thread is not written again");
+  console.log("✓ A reply and a resolve land on the named thread as the agent's account.");
+
+  writes.threadWrites = [];
+  for (const [label, threadId, action, options, pattern] of [
+    ["a thread on another pull request", "OTHER_PR", "resolve", {}, /Thread OTHER_PR is not a review thread on .*pull\/160; take the id from `roborepo delivery review-threads list`/],
+    ["a thread in another repo", "OTHER_REPO", "reply", { body: "x" }, /Thread OTHER_REPO is not a review thread/],
+    ["an id that names no thread", "MISSING", "resolve", {}, /Thread MISSING is not a review thread/],
+    ["an id with a space", "T1 T2", "resolve", {}, /Expected a thread id as `roborepo delivery review-threads list` prints it/],
+    ["an empty reply", "T1", "reply", { body: "  \n" }, /The reply body is empty/],
+    ["its package is off", "T1", "reply", { body: "x", packageEnabled: () => false }, /answered only as the agent's own Fake Forge account.*roborepo git fake-forge setup/],
+  ]) {
+    writes.calls = [];
+    await assert.rejects(write(threadId, action, options), pattern, label);
+    assert.ok(!writes.calls.includes("replyToThread") && !writes.calls.includes("resolveThread"), `${label}: nothing is written`);
+  }
+  writes.account = null;
+  writes.calls = [];
+  await assert.rejects(write("T1", "resolve"), /resolved only as the agent's own Fake Forge account/, "no account is signed in");
+  assert.ok(!writes.calls.includes("reviewThread"), "without an account the thread is not even read");
+  assert.deepEqual(writes.threadWrites, []);
+  const outside = path.join(writes.checkout, "reply.md");
+  fs.writeFileSync(outside, "Reply");
+  fs.mkdirSync(writes.stateRoot, { recursive: true });
+  assert.throws(() => readBodyFile(outside, { roots: [fs.realpathSync(writes.stateRoot)], label: "Reply body file" }),
+    /^Error: Reply body file must be inside a system temp directory or the scratch folder/,
+    "a reply body outside the temp and scratch folders is refused, as a pull request body is");
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }
-console.log("✓ Comments are read as the agent's own account, and refused without one.");
+console.log("✓ A thread off this pull request, a bad id, an empty reply, a body file outside the temp folders, and a missing agent account are refused.");

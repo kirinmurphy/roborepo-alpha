@@ -1,0 +1,95 @@
+#!/usr/bin/env node
+// `roborepo delivery move-edits`: edits to the named paths move into a linked worktree of the same
+// repo and leave the source; nothing else moves. The stash entry is dropped only after a clean apply,
+// a failed apply keeps it and names it, and another session's stash entries are never touched.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { moveEdits } from "../../modules/delivery/move-edits.mjs";
+import { isolateGitConfig } from "./lib/git-config.mjs";
+
+const IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+function git(cwd, ...args) {
+  const result = spawnSync("git", [...IDENTITY, ...args], { cwd, encoding: "utf8" });
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
+  return result.stdout.trim();
+}
+const read = (file) => fs.readFileSync(file, "utf8");
+const stashes = (cwd) => git(cwd, "stash", "list", "--format=%gs").split("\n").filter(Boolean);
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-move-edits-"));
+isolateGitConfig(root);
+try {
+  let count = 0;
+  // A primary checkout with two committed files and a linked worktree on a feature branch.
+  const scene = () => {
+    count += 1;
+    const main = path.join(root, `repo-${count}`);
+    const linked = path.join(root, `linked-${count}`);
+    git(root, "init", "-q", "-b", "main", main);
+    fs.writeFileSync(path.join(main, "a.txt"), "a\n");
+    fs.writeFileSync(path.join(main, "keep.txt"), "keep\n");
+    git(main, "add", ".");
+    git(main, "commit", "-q", "-m", "Base");
+    git(main, "worktree", "add", "-q", "-b", "feature", linked);
+    return { main, linked };
+  };
+
+  const { main, linked } = scene();
+  fs.writeFileSync(path.join(main, "a.txt"), "a changed\n");
+  fs.mkdirSync(path.join(main, "new"));
+  fs.writeFileSync(path.join(main, "new", "b.txt"), "b\n");
+  fs.writeFileSync(path.join(main, "keep.txt"), "someone else's edit\n");
+  git(main, "stash", "push", "-q", "-m", "another session's entry", "--", "keep.txt");
+  fs.writeFileSync(path.join(main, "keep.txt"), "someone else's edit\n");
+  const report = await moveEdits(main, { to: linked, paths: ["a.txt", "new/b.txt"] });
+  assert.deepEqual([report.ok, report.status, report.paths], [true, "moved", ["a.txt", "new/b.txt"]]);
+  assert.deepEqual([read(path.join(linked, "a.txt")), read(path.join(linked, "new", "b.txt"))], ["a changed\n", "b\n"], "the edits arrive in the target");
+  assert.equal(read(path.join(main, "a.txt")), "a\n", "a moved edit leaves the source");
+  assert.ok(!fs.existsSync(path.join(main, "new", "b.txt")), "a moved new file leaves the source");
+  assert.equal(read(path.join(main, "keep.txt")), "someone else's edit\n", "an edit to a path not named stays put");
+  assert.deepEqual(stashes(main), ["On main: another session's entry"], "the move's entry is dropped, and another session's is kept");
+  const fromSubfolder = scene();
+  fs.writeFileSync(path.join(fromSubfolder.main, "a.txt"), "from below\n");
+  fs.mkdirSync(path.join(fromSubfolder.main, "sub"));
+  assert.equal((await moveEdits(path.join(fromSubfolder.main, "sub"), { to: fromSubfolder.linked, paths: ["../a.txt"] })).paths[0], "a.txt",
+    "paths are read from the working folder");
+  console.log("✓ Edits to the named paths move into the linked worktree and leave the source; other edits and stash entries stay.");
+
+  for (const [label, setUp, options, pattern] of [
+    ["a path with no changes", () => {}, (s) => ({ to: s.linked, paths: ["keep.txt"] }), /keep\.txt has no uncommitted changes here/],
+    ["a target that is no worktree", () => {}, (s) => ({ to: root, paths: ["a.txt"] }), /is not a linked worktree of this repo/],
+    ["the main checkout as target", () => {}, (s) => ({ to: s.main, paths: ["a.txt"], from: s.linked }), /is not a linked worktree of this repo/],
+    ["a target with its own edit to the path", (s) => fs.writeFileSync(path.join(s.linked, "a.txt"), "theirs\n"), (s) => ({ to: s.linked, paths: ["a.txt"] }),
+      /already has uncommitted changes to a\.txt/],
+    ["a path outside the checkout", () => {}, (s) => ({ to: s.linked, paths: ["../elsewhere.txt"] }), /is not inside this checkout/],
+    ["no paths", () => {}, (s) => ({ to: s.linked, paths: [] }), /Expected at least one path after --/],
+  ]) {
+    const refused = scene();
+    fs.writeFileSync(path.join(refused.main, "a.txt"), "mine\n");
+    if (label === "the main checkout as target") fs.writeFileSync(path.join(refused.linked, "a.txt"), "mine\n");
+    setUp(refused);
+    const { from, ...input } = options(refused);
+    await assert.rejects(moveEdits(from ?? refused.main, input), pattern, label);
+    assert.deepEqual(stashes(refused.main), [], `${label}: nothing is stashed`);
+    assert.equal(read(path.join(from ?? refused.main, "a.txt")), "mine\n", `${label}: the edit stays where it was`);
+  }
+  console.log("✓ A path with no changes, a target that is not a linked worktree, and a target with its own edits to a named path are refused before anything moves.");
+
+  const conflict = scene();
+  fs.writeFileSync(path.join(conflict.linked, "a.txt"), "feature line\n");
+  git(conflict.linked, "commit", "-q", "-am", "Feature edit");
+  fs.writeFileSync(path.join(conflict.main, "a.txt"), "main line\n");
+  const failed = await moveEdits(conflict.main, { to: conflict.linked, paths: ["a.txt"] });
+  assert.deepEqual([failed.ok, failed.status], [false, "apply-failed"]);
+  assert.match(failed.reason, /did not apply cleanly .* kept in stash entry [0-9a-f]{40} \("roborepo-move-edits-/);
+  assert.match(failed.reason, /run `git stash apply [0-9a-f]{40}` there/);
+  assert.equal(stashes(conflict.main).length, 1, "a failed apply keeps the stash entry");
+  assert.equal(git(conflict.main, "rev-parse", "stash@{0}"), failed.stash.oid, "the kept entry is the one reported");
+  assert.equal(git(conflict.main, "show", `${failed.stash.oid}:a.txt`), "main line", "the kept entry holds the edit");
+  console.log("✓ A failed apply keeps the stash entry and names it.");
+} finally {
+  fs.rmSync(root, { recursive: true, force: true });
+}

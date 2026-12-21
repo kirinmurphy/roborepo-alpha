@@ -324,11 +324,11 @@ try {
       assert.deepEqual(scratchRoots, [fs.realpathSync(scratchRoot)], "a home's real scratch folder is a body root");
       // The read itself, through the location check, with that home's scratch folder as the only
       // root: a scratch body is read, and a file elsewhere in the state root is refused.
-      assert.equal(readBodyFile(scratchBody, scratchRoots), body, "a body in the scratch folder is read");
+      assert.equal(readBodyFile(scratchBody, { roots: scratchRoots }), body, "a body in the scratch folder is read");
       const stateBody = path.join(outsideHome, ".roborepo", "telemetry", "body.md");
       fs.mkdirSync(path.dirname(stateBody), { recursive: true });
       fs.writeFileSync(stateBody, body);
-      assert.throws(() => readBodyFile(stateBody, scratchRoots), /inside a system temp directory or the scratch folder/,
+      assert.throws(() => readBodyFile(stateBody, { roots: scratchRoots }), /inside a system temp directory or the scratch folder/,
         "a body elsewhere in ~/.roborepo/ is refused");
       const homeEnv = { HOME: outsideHome, USERPROFILE: outsideHome };
       refused(runDelivery(["pr-body", scratchBody], [pr], run, null, repository, homeEnv), /inside a system temp directory or the scratch folder/);

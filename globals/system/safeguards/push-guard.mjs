@@ -3442,7 +3442,7 @@ const POLICY_ENTRIES = [
   'generated/opencode/opencode.json',
   'generated/opencode/hooks.json',
 ]
-const POLICY_GUARDED_COMMANDS = [['roborepo', 'update'], ['roborepo', 'delivery', 'post-merge']]
+const POLICY_GUARDED_COMMANDS = [['roborepo', 'update'], ['roborepo', 'delivery', 'post-merge'], ['roborepo', 'web']]
 
 function policyFileDigests(appRoot) {
   const digests = {}
@@ -3494,12 +3494,36 @@ function launchedCommands(text) {
 // The commands agents may run without a prompt that fast-forward the local base branch.
 const BASE_MOVING_COMMANDS = [['roborepo', 'delivery', 'update-main'], ['roborepo', 'delivery', 'wrap-up'], ['roborepo', 'plans', 'sync-base']]
 
-function classifySharedCall(text) {
+function classifySharedCall(text, guarded) {
   const commands = launchedCommands(text)
   const runs = (expected) => commands.some((words) => expected.every((word, i) => words[i] === word))
   if (commands.length > 1 && runs(['roborepo', 'delivery', 'post-merge'])) return askSeparateCall('roborepo delivery post-merge', 'another command')
   const movesBase = BASE_MOVING_COMMANDS.find(runs)
   if (movesBase && runs(['roborepo', 'update'])) return askSeparateCall('roborepo update', `\`${movesBase.join(' ')}\``)
+  const other = guarded === 'roborepo delivery post-merge' ? null : unsharedCompanion(text, commands)
+  return other ? askSeparateCall(guarded, other) : null
+}
+
+// What a call that runs `roborepo update` (or `roborepo web`) runs beside it that could write a
+// permission file after the check, as words to show, or null. Agents run `roborepo update 2>&1 | tail
+// -15`, so these are fine: `cd` to a plain path, `2>&1`, a redirect to /dev/null, and a pipe into
+// `head`, `tail`, `grep`, or `cat` that names no file. Anything else could write one:
+// `roborepo update | cat evil.json > manifests/inventory/agent-permissions.json`.
+function unsharedCompanion(text, commands) {
+  const masked = withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, 'Q')
+  if (/\$\(|`|<\(|>\(|<<|\n/.test(masked.trim())) return 'a substitution, heredoc, or second line'
+  const redirects = masked.replace(/(\d*|&)([<>]+)&?\s*/g, (match) => match.replace(/\s+$/, '')).match(/(?:\d+|&)?[<>]+&?[^\s;&|]*/g) ?? []
+  const strange = redirects.find((redirect) => !/^(?:\d?>&\d|(?:\d|&)?>\/dev\/null)$/.test(redirect))
+  if (strange) return `the redirect \`${strange}\``
+  for (const [program, ...args] of commands) {
+    if (program === 'roborepo' && ['update', 'web'].includes(args[0])) continue
+    if (program === 'cd' && args.length === 1 && /^[A-Za-z0-9._/~-]+$/.test(args[0])) continue
+    const operands = args.filter((arg) => !arg.startsWith('-'))
+    const countValue = ['head', 'tail'].includes(program) && args.some((arg, i) => arg === '-n' && operands[0] === args[i + 1]) ? 1 : 0
+    if (['head', 'tail', 'cat'].includes(program) && operands.length === countValue) continue
+    if (program === 'grep' && operands.length === 1) continue
+    return `\`${[program, ...args].join(' ')}\``
+  }
   return null
 }
 
@@ -3509,7 +3533,10 @@ function classifyPolicyApply(text) {
   const guarded = POLICY_GUARDED_COMMANDS.filter((command) =>
     new RegExp(`${command.map((word) => `\\b${word}\\b`).join('[\\s\\S]*')}(?!-)`).test(words)).at(-1)?.join(' ')
   if (!guarded) return null
-  const shared = classifySharedCall(text)
+  // `web` is a common word, so for it the call must run the portal: `roborepo web` with any options,
+  // and never `roborepo web stop`, which applies nothing.
+  if (guarded === 'roborepo web' && !launchedCommands(text).some(([program, verb, next]) => program === 'roborepo' && verb === 'web' && next !== 'stop')) return null
+  const shared = classifySharedCall(text, guarded)
   if (shared) return shared
   const stateDir = process.env.ROBOREPO_STATE_ROOT || path.join(os.homedir(), '.roborepo')
   let applied = null
@@ -3521,13 +3548,108 @@ function classifyPolicyApply(text) {
   if (!applied || typeof applied.appRoot !== 'string' || !applied.files || typeof applied.files !== 'object') {
     return askPolicy(guarded, 'the agent permission policy, and there is no record of the policy last applied to compare it with')
   }
+  if (/(?:^|\s)--accept-repo\b/.test(words)) return askAcceptRepo(guarded, applied, stateDir)
   const current = policyFileDigests(applied.appRoot)
   const changed = [...new Set([...Object.keys(applied.files), ...Object.keys(current)])]
     .filter((file) => applied.files[file] !== current[file])
     .sort()
-  if (changed.length === 0) return null
   const shown = changed.slice(0, 5).join(', ') + (changed.length > 5 ? `, and ${changed.length - 5} more` : '')
-  return askPolicy(guarded, `agent permission changes not yet approved, in ${shown}`)
+  // A record from before repos were recorded: compare with the last update alone.
+  if (!Object.hasOwn(applied, 'repository')) return changed.length === 0 ? null : askPolicy(guarded, `agent permission changes not yet approved, in ${shown}`)
+  const problem = mergedPolicyProblem(applied, changed, stateDir)
+  return problem ? askPolicy(guarded, `${problem}${changed.length ? `, in ${shown}` : ''}`) : null
+}
+
+// --- Permission files the owner merged --------------------------------------------------------
+// Agents cannot merge pull requests, so a permission file that reached the default branch on the
+// host was approved by the owner's merge, and an update that applies exactly those files needs no
+// prompt. GitHub is the only evidence: the guard asks it for the recorded repo's file list and
+// computes each blob id from the bytes on disk. It reads no local Git data for this, because an agent
+// can rewrite remote-tracking refs, objects, replace refs, and the config that decides where Git
+// connects. The recorded repo changes only through `roborepo update --accept-repo`, which asks.
+//
+// The lookup needs the forge provider, and the guard imports only Node built-ins, so it runs
+// modules/forge/policy-evidence.mjs as a child process from the hook snapshot, never from the
+// application folder an agent can edit. Any failure asks.
+const EVIDENCE_TIMEOUT_MS = 15_000
+
+function policyEvidence(stateDir, appRoot, repository) {
+  const script = path.join(stateDir, 'hook-snapshot', 'modules', 'forge', 'policy-evidence.mjs')
+  if (!fs.existsSync(script)) return { error: 'the installed hooks predate the merged-policy check' }
+  try {
+    const answer = JSON.parse(execFileSync(process.execPath, [script, appRoot, ...(repository ? [repository] : [])], {
+      encoding: 'utf8', timeout: EVIDENCE_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024,
+    }))
+    return answer && typeof answer === 'object' ? answer : { error: 'an unreadable answer' }
+  } catch (error) {
+    return { error: error?.killed ? 'no answer in time' : 'the lookup failed' }
+  }
+}
+
+const describeRepository = (repository) => repository ?? 'no hosted repo'
+
+// Why the call must ask, or null when it may run: the origin names the recorded repo, and either
+// nothing changed or every permission file matches that repo's default branch.
+function mergedPolicyProblem(applied, changed, stateDir) {
+  const recorded = applied.repository ?? null
+  const evidence = policyEvidence(stateDir, applied.appRoot, changed.length && recorded ? recorded : null)
+  if (!Object.hasOwn(evidence, 'origin')) return `agent permission changes it could not check against the merged default branch (${evidence.error})`
+  if ((evidence.origin ?? null) !== recorded) {
+    return `agent permission changes from ${describeRepository(evidence.origin)}, while RoboRepo trusts merged changes only from ${describeRepository(recorded)}`
+  }
+  if (changed.length === 0) return null
+  if (!recorded) return 'agent permission changes not yet approved'
+  const disk = policyFilesOnDisk(applied.appRoot)
+  if (disk.links.length) return `agent permission changes through a symbolic link (${disk.links[0]}), which a merge cannot vouch for`
+  if (evidence.error || !evidence.files || typeof evidence.files !== 'object') return `agent permission changes it could not check against ${recorded} (${evidence.error ?? 'no file list'})`
+  if (evidence.truncated) return `agent permission changes it could not check: GitHub left files out of ${recorded}'s file list`
+  const merged = Object.entries(evidence.files).filter(([file]) => POLICY_ENTRIES.some((entry) => file === entry || file.startsWith(`${entry}/`)))
+  const local = Object.keys(disk.files)
+  const differs = [...new Set([...local, ...merged.map(([file]) => file)])].sort().find((file) => {
+    const remote = evidence.files[file]
+    return !remote || !disk.files[file] || remote.mode === '120000' || remote.sha !== gitBlobId(disk.files[file])
+  })
+  return differs ? `agent permission changes that differ from ${recorded}'s default branch (${differs})` : null
+}
+
+// Every file under POLICY_ENTRIES as its absolute path, keyed like policyFileDigests, and the
+// entries that are symbolic links, which are not followed.
+function policyFilesOnDisk(appRoot) {
+  const files = {}
+  const links = []
+  const visit = (absolute, relative) => {
+    let stat
+    try {
+      stat = fs.lstatSync(absolute)
+    } catch {
+      return
+    }
+    if (stat.isSymbolicLink()) links.push(relative)
+    else if (stat.isDirectory()) for (const name of fs.readdirSync(absolute).sort()) visit(path.join(absolute, name), `${relative}/${name}`)
+    else if (stat.isFile()) files[relative] = absolute
+  }
+  for (const entry of POLICY_ENTRIES) visit(path.join(appRoot, entry), entry)
+  return { files, links }
+}
+
+// The Git blob id of a file's bytes, as Git and GitHub compute it.
+function gitBlobId(file) {
+  const bytes = fs.readFileSync(file)
+  return crypto.createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')
+}
+
+// `roborepo update --accept-repo` changes which repo's merges install without a prompt, so it always
+// asks, naming both.
+function askAcceptRepo(command, applied, stateDir) {
+  const evidence = policyEvidence(stateDir, applied.appRoot, null)
+  const before = Object.hasOwn(applied, 'repository') ? describeRepository(applied.repository) : 'nothing recorded'
+  const after = Object.hasOwn(evidence, 'origin') ? describeRepository(evidence.origin) : 'a repo this hook could not read'
+  const detail = `\`${command} --accept-repo\` would make merged permission changes from ${after} install without a prompt, in place of ${before}`
+  return {
+    decision: 'ask',
+    reason: `roborepo: ${detail}. Approve only if ${after} is the repo you merge RoboRepo changes into.`,
+    refusal: { lead: `roborepo: ${detail}`, scope: '', instead: `Run \`${command} --accept-repo\` yourself.` },
+  }
 }
 
 function stricter(a, b) {

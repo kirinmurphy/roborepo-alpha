@@ -1,0 +1,51 @@
+// What the push guard learns from the Git host before `roborepo update` applies permission files that
+// differ from the last update: which repo the application folder's origin names, and the files on the
+// recorded repo's default branch. Agents cannot merge pull requests, so a permission file that matches
+// the default branch on the host was approved by the owner's merge.
+//
+// The guard imports only Node built-ins and never loads code from the application folder, which an
+// agent can edit, so it runs this file from the hook snapshot as a child process:
+//
+//   node <snapshot>/modules/forge/policy-evidence.mjs <appRoot> [<repo>]
+//
+// With a repo (`<host>/<owner>/<name>`) it also lists that repo's default branch. It prints one JSON
+// object, { origin, files, truncated } or { origin, error }, and exits 0; `origin` is the repo the
+// origin remote names, or null for none or one no forge provider serves.
+import { execFileSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+import { providerForHost, providerForRemoteUrl } from "./registry.mjs";
+
+// The repo `appRoot`'s origin remote names, as `<host>/<owner>/<name>`, or null. Reads the configured
+// URL as written: what matters is which repo it names, never where Git would connect.
+export function originRepository(appRoot) {
+  let url;
+  try {
+    url = execFileSync("git", ["-C", appRoot, "config", "--get", "remote.origin.url"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return null;
+  }
+  const parsed = providerForRemoteUrl(url);
+  return parsed?.provider ? `${parsed.host}/${parsed.repo}` : null;
+}
+
+// The files on `repo`'s default branch, from its provider: { branch, truncated, files }.
+export async function defaultBranchFiles(repo, options = {}) {
+  const provider = providerForHost(String(repo).split("/")[0]);
+  if (!provider) throw new Error(`no provider serves ${repo}`);
+  return provider.adapters.repository.defaultBranchFiles(process.cwd(), repo, options);
+}
+
+async function main([appRoot, repo]) {
+  const answer = { origin: originRepository(appRoot) };
+  if (repo) {
+    try {
+      const { truncated, files } = await defaultBranchFiles(repo);
+      Object.assign(answer, { truncated, files });
+    } catch (error) {
+      answer.error = String(error?.message || error);
+    }
+  }
+  process.stdout.write(JSON.stringify(answer));
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await main(process.argv.slice(2));

@@ -40,11 +40,10 @@ const commands = commandsIn(skill);
 assert.ok(commands.length > 8, "the skill's commands were found");
 for (const command of commands) assert.equal(refusal(command), null, `the skill's command ${refusal(command)}: ${command}`);
 assert.ok(commands.includes("roborepo delivery review-threads list --json"), "comments are read through the trust filter");
-assert.deepEqual(
-  commands.filter((command) => /^gh\b/.test(command)).map((command) => /\{ (\w+)\(input/.exec(command)?.[1]).sort(),
-  ["addPullRequestReviewThreadReply", "resolveReviewThread"],
-  "the only host calls the skill writes itself answer and resolve a thread",
-);
+assert.deepEqual(commands.filter((command) => /^gh\b/.test(command)), [], "the skill makes no host call of its own");
+for (const command of ["roborepo delivery review-threads reply <thread id> --body-file <file>", "roborepo delivery review-threads resolve <thread id>"]) {
+  assert.ok(commands.includes(command), `threads are answered through the delivery commands: ${command}`);
+}
 
 const text = skill.replace(/\s+/g, " ");
 for (const phrase of [

@@ -64,6 +64,7 @@ export const fakeRepository = {
   },
   repository: unused("repository"),
   fileUrl: unused("fileUrl"),
+  defaultBranchFiles: unused("defaultBranchFiles"),
 };
 
 // `adapters` replaces adapter groups, so a check can build a provider that lacks a method.

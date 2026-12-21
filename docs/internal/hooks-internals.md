@@ -116,6 +116,35 @@ and with the quotes deleted, so a script string such as `sh -c 'git pus?'` or
 backtick, or `=`, is refused. A heredoc body's `\$(…)` is text, not a substitution. `scanPushes` runs
 it on nested scripts and on quoted words a script may run (`echo 'gi? push' | sh`).
 
+Words a program other than a shell reads are read strictly. When `readsWordsAsCode` finds such a
+reader (`PATTERN_READERS`: `awk`, `sed`, `grep`, `jq`, and an interpreter's inline-code option such
+as `python3 -c` or `node -e`) and `mayRunShellText` finds nothing that runs shell text (a shell, a
+script or command runner, `env -S`, a program from a variable or a path, process substitution, an
+interpreter reading a script), `globbedGitPush` runs in `'strict'` mode: `mayExpandTo` then needs at
+least one literal letter of `git` and of `push` in a place that matches them (letters in a bracket
+count, a flat brace list is read as its alternatives, and a leading `^` matches nothing on its own).
+That keeps `awk '/^## Non-goals/'` and `grep -E '^[a-z]+:'` from being read as spelled pushes, while
+`[g][i][t] [p][u][s][h] | bash` and `{g,}i{t,} {p,}ush | bash` still read under the loose rule.
+
+Two refusals replace asks. A delete whose path starts with a variable the guard cannot read
+(`classifyDelete`) is denied where it would ask, in a protected checkout or outside the sandbox, with
+`refuseVariableDelete`'s fix: write the path out, or use `roborepo scratch <name> --fresh`. A heredoc
+body that unbalances the quotes in a command that could push, delete, or merge is denied with
+`refuseHeredocBody`'s fix: write the file with the file tool. That refusal is applied last in `decide`,
+so a push refusal found in the same command keeps its own reason.
+
+**Merged permission files.** `classifyPolicyApply` guards `roborepo update`, `roborepo delivery
+post-merge`, and `roborepo web` (`POLICY_GUARDED_COMMANDS`; for `web` it reads `launchedCommands`, so
+`web stop` and a mention do not count). When files under `POLICY_ENTRIES` differ from
+`applied-policy.json`, `mergedPolicyProblem` runs `modules/forge/policy-evidence.mjs` from the hook
+snapshot, which reads `origin` and asks the forge's `defaultBranchFiles` for the default branch's file
+list. The call runs when every policy path on disk matches that list by Git blob id, the two sets of
+paths are equal, no file is a link on either side, and `origin` still names the recorded repository.
+Anything else asks: a missing record, a different origin, a failed or truncated answer. An
+`--accept-repo` update always asks and names both repositories. `unsharedCompanion` lets `update`
+and `web` share a call only with a `cd`, an output redirect, and a `head`, `tail`, `cat`, or `grep`
+reading the output.
+
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
 spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is
 not trusted to allow on its own: shell grammar has more spellings than it models, and each one it

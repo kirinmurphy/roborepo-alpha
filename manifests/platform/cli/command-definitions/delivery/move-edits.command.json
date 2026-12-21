@@ -1,0 +1,19 @@
+{
+  "path": [
+    "delivery",
+    "move-edits"
+  ],
+  "kind": "command",
+  "title": "move-edits",
+  "description": "Move uncommitted edits to the named paths into another linked worktree of this repo",
+  "order": 45,
+  "usage": "roborepo delivery move-edits --to <worktree> [--json] -- <path>…",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/delivery.mjs",
+    "export": "deliveryCommand",
+    "prependArgs": [
+      "move-edits"
+    ]
+  }
+}

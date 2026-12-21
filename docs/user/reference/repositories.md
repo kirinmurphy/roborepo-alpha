@@ -447,9 +447,12 @@ stays protected. An ignored parent is searched for artifacts; the entire parent 
 Preview exactly what would be lost before approving removal:
 
 ```sh
-roborepo git worktrees discard <branch-or-name> --scope all --json
+roborepo git worktrees discard-preview <branch-or-name> --scope all --json
 roborepo git worktrees discard <branch-or-name> --receipt <receipt> --apply --json
 ```
+
+The preview deletes nothing, so agents run it without a prompt; it prints the `discard` command
+that applies its receipt. `discard` itself deletes, refuses without a receipt, and still prompts.
 
 Use `--scope leftovers` to require landed committed work, or `--plan <id>` to select that scope
 for a closed plan. `/plan-close` and `/quick-change-close` never discard: through

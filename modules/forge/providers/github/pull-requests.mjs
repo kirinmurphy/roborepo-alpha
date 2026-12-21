@@ -5,7 +5,8 @@
 import { normalizeGitRemote } from "../../../repositories/identity.mjs";
 import { githubCommitChecks, githubJobLog, githubPullRequestChecks, githubTimedOutJobs } from "./checks.mjs";
 import { describeGhFailure, githubClient, readJson, runGh } from "./client.mjs";
-import { githubReviewThreads } from "./review-threads.mjs";
+import { githubDefaultBranchFiles } from "./default-branch-files.mjs";
+import { githubReplyToThread, githubResolveThread, githubReviewThread, githubReviewThreads } from "./review-threads.mjs";
 
 // Only the transports agents' Git is routed through: HTTPS, and SSH, which the package rewrites.
 const GITHUB_TRANSPORT = /^(?:https:\/\/github\.com\/|ssh:\/\/(?:git@)?github\.com\/|git@github\.com:)[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?$/;
@@ -24,6 +25,7 @@ export const githubRepository = {
   parseRemote,
   repository: (context, repo) => githubClient.repository(context, repo),
   fileUrl: ({ host, repo }, ref, filePath) => `https://${host}/${repo}/blob/${encodeSegments(ref)}/${encodeSegments(filePath)}`,
+  defaultBranchFiles: githubDefaultBranchFiles,
 };
 
 // Escapes each `/`-separated part on its own, so a `#` or `?` in a name stays part of the path
@@ -111,6 +113,14 @@ export const githubPullRequests = {
     const run = await json(cwd, ["run", "view", id, "--repo", repo, "--json", "databaseId,headBranch,headSha,status,conclusion,url,attempt"]);
     return { id: run.databaseId, headBranch: run.headBranch, headSha: run.headSha, status: run.status, conclusion: run.conclusion, url: run.url, attempt: run.attempt };
   },
+  // `gh pr create` prints the new pull request's URL; the number is read from it.
+  async createPullRequest(cwd, repo, { head, base, title, body, draft }) {
+    const url = (await runGh(cwd, ["pr", "create", "--repo", repo, "--head", head, "--base", base, "--title", title, "--body-file", "-",
+      ...(draft ? ["--draft"] : [])], body)).trim().split("\n").at(-1);
+    const number = Number(/\/pull\/([0-9]+)$/.exec(url)?.[1]);
+    if (!Number.isSafeInteger(number)) throw new Error("gh did not print the new pull request's URL");
+    return { number, url };
+  },
   editBody: (cwd, repo, number, body) => runGh(cwd, ["pr", "edit", String(number), "--repo", repo, "--body-file", "-"], body),
   markReady: (cwd, repo, number) => runGh(cwd, ["pr", "ready", String(number), "--repo", repo]),
   rerunFailedChecks: (cwd, repo, id) => runGh(cwd, ["run", "rerun", id, "--repo", repo, "--failed"]),
@@ -166,6 +176,9 @@ export const githubPullRequests = {
   jobLog: githubJobLog,
   timedOutJobs: githubTimedOutJobs,
   reviewThreads: githubReviewThreads,
+  reviewThread: githubReviewThread,
+  replyToThread: githubReplyToThread,
+  resolveThread: githubResolveThread,
   async deleteBranch(cwd, repo, branch, { expectedOid = null } = {}) {
     const [host, owner, name] = repo.split("/");
     const ref = branch.split("/").map(encodeURIComponent).join("/");

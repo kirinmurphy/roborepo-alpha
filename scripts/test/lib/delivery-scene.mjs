@@ -52,6 +52,9 @@ export function makeScene(root, { branch = "feature/ci" } = {}) {
     // `account` is the agent's own account on the host; null means agents act as the user.
     account: { login: "agent-bot", user: "project-owner" },
     timeline: [], baseChecks: [], pullRequests: null, attempts: {}, timedOut: [], logs: {}, threads: null,
+    // Review threads the host knows by id ({ number, repo, resolved }), the writes made to them, and
+    // the pull requests opened.
+    hostThreads: {}, threadWrites: [], opened: [],
   };
   scene.push();
   const called = (name, value) => { scene.calls.push(name); return value; };
@@ -104,6 +107,23 @@ export function makeScene(root, { branch = "feature/ci" } = {}) {
     async reviewThreads(_cwd, _repo, _number, options = {}) {
       scene.lastOptions = options;
       return called("reviewThreads", { author: "agent-bot", threads: [], reviews: [], comments: [], ...scene.threads });
+    },
+    async reviewThread(_cwd, _repo, threadId, options = {}) {
+      scene.lastOptions = options;
+      const found = scene.hostThreads[threadId];
+      return called("reviewThread", found ? { id: threadId, number: 160, repo: "example/project", resolved: false, ...found } : null);
+    },
+    async replyToThread(_cwd, _repo, threadId, body, options = {}) {
+      scene.threadWrites.push({ action: "reply", threadId, body, env: options.env });
+      return called("replyToThread", { url: `https://forge.example.test/example/project/pull/160#reply-${scene.threadWrites.length}` });
+    },
+    async resolveThread(_cwd, _repo, threadId, options = {}) {
+      scene.threadWrites.push({ action: "resolve", threadId, env: options.env });
+      return called("resolveThread", { resolved: true });
+    },
+    async createPullRequest(_cwd, repo, request) {
+      scene.opened.push({ repo, ...request });
+      return called("createPullRequest", { number: 161, url: "https://forge.example.test/example/project/pull/161" });
     },
     ...Object.fromEntries(["editBody", "markReady", "rerunFailedChecks", "readConversation", "comment", "findMergedPullRequests",
       "commitCheckRuns", "deleteBranch", "branchStatuses"].map((name) => [name, unused])),

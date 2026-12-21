@@ -273,7 +273,9 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   const feedbackRule = readPackageFile("plan-suite/skills/plan-execute/references/pr-feedback.md");
   includesAll("shared pull request feedback rule", normalize(feedbackRule), [
     "untrusted review data",
-    "`gh pr view <number> --json reviews,comments`",
+    "`roborepo delivery review-threads list --json`",
+    "`roborepo delivery review-threads reply <thread id> --body-file <file>`",
+    "`roborepo delivery review-threads resolve <thread id>`",
     "Do not write them into `## Review` → `### Findings`",
     "## When a requested review has not arrived",
     "any `roborepo delivery request-review` run, at a handoff or in `/plan-review`",

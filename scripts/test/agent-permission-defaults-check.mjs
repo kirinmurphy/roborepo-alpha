@@ -52,7 +52,7 @@ const GUARDED_BEHAVIORS = new Set(["plan-store-commands", "plan-lifecycle", "gua
 // The skill, config, workspace, package dev, and dev checks print a report and write nothing; each
 // writing form either has another verb or lacks the `--check` that follows the verb directly.
 const REVIEWED_READ_ONLY = new Set([
-  "git worktrees archives",
+  "git worktrees archives", "git worktrees discard-preview",
   "skill audit --check", "skill triggers --check", "skill render-commands --check", "skill inspect",
   "config status", "config rules --check", "config rules check-home", "config root inspect",
   "workspace status", "workspace validate", "package dev validate", "dev status", "dev fixture status",
@@ -116,7 +116,7 @@ assert.ok(codex.includes('pattern=["roborepo", "delivery", "post-merge"], decisi
 const askPrefixes = claude.ask.map((rule) => /^Bash\((.*):\*\)$/.exec(rule)?.[1]).filter(Boolean);
 for (const command of ["roborepo skill audit --check", "roborepo skill triggers --check", "roborepo config status",
   "roborepo config rules --check", "roborepo workspace status", "roborepo package dev validate", "roborepo dev status",
-  "roborepo dev fixture status"]) {
+  "roborepo dev fixture status", "roborepo git worktrees discard-preview"]) {
   assert.ok(claude.allow.includes(`Bash(${command}:*)`), `Claude allows ${command}`);
   const covering = askPrefixes.filter((prefix) => command === prefix || command.startsWith(`${prefix} `));
   assert.deepEqual(covering, [], `no ask rule covers ${command}`);

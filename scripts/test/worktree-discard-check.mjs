@@ -236,25 +236,35 @@ try {
     fs.mkdirSync(path.dirname(planFile(stage)), { recursive: true });
     fs.writeFileSync(planFile(stage), planText);
   }
-  const discardCommand = (cwd, ...args) => spawnSync(process.execPath, [cli, "git", "worktrees", "discard", ...args], {
+  const worktreesCommand = (verb) => (cwd, ...args) => spawnSync(process.execPath, [cli, "git", "worktrees", verb, ...args], {
     cwd, encoding: "utf8", env: { ...process.env, ROBOREPO_STATE_ROOT: planFixture.stateRoot },
   });
+  const discardCommand = worktreesCommand("discard");
+  const previewCommand = worktreesCommand("discard-preview");
   const subdir = path.join(planFixture.work, "nested");
   fs.mkdirSync(subdir);
   fs.writeFileSync(path.join(subdir, "leftover"), "local work");
-  const currentCheckout = discardCommand(subdir, "feature", "--scope", "all", "--json");
+  // The preview is its own command and deletes nothing; discard needs a receipt and names the preview.
+  const noReceipt = discardCommand(planFixture.mainPath, "feature", "--scope", "all", "--json");
+  assert.equal(noReceipt.status, 1);
+  assert.match(noReceipt.stderr, /discard deletes only with a receipt: run `roborepo git worktrees discard-preview/);
+  assert.match(previewCommand(planFixture.mainPath, "feature", "--receipt", "x", "--apply").stderr, /discard-preview deletes nothing/);
+  assert.ok(fs.existsSync(planFixture.work), "neither form removed the worktree");
+  const currentCheckout = previewCommand(subdir, "feature", "--scope", "all", "--json");
   assert.equal(currentCheckout.status, 1, currentCheckout.stderr);
   assert.match(currentCheckout.stdout, /current or main checkout/);
   planStage("active");
-  const activePreview = discardCommand(planFixture.mainPath, "--plan", "abc12345", "--json");
+  const activePreview = previewCommand(planFixture.mainPath, "--plan", "abc12345", "--json");
   assert.equal(activePreview.status, 1);
   assert.match(activePreview.stderr, /plan must be completed/);
   planStage("completed");
-  const planPreview = discardCommand(planFixture.mainPath, "--plan", "abc12345", "--json");
+  const planPreview = previewCommand(planFixture.mainPath, "--plan", "abc12345", "--json");
   assert.equal(planPreview.status, 0, planPreview.stderr || planPreview.stdout);
-  const { receipt, scope } = JSON.parse(planPreview.stdout);
+  const { receipt, scope, discardCommand: printed } = JSON.parse(planPreview.stdout);
   assert.ok(receipt);
   assert.equal(scope, "leftovers");
+  assert.equal(printed, `roborepo git worktrees discard --plan abc12345 --receipt ${receipt} --apply`, "the preview prints the exact discard command");
+  assert.ok(fs.existsSync(planFixture.work), "the preview deleted nothing");
   planStage("active");
   const activeApply = discardCommand(planFixture.mainPath, "--plan", "abc12345", "--receipt", receipt, "--apply", "--json");
   assert.equal(activeApply.status, 1);

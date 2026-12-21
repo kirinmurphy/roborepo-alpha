@@ -1,0 +1,101 @@
+// `roborepo delivery move-edits --to <worktree> -- <paths…>`: moves uncommitted edits to named paths
+// from this checkout into another linked worktree of the same repo, the step Deliver Finished Work
+// takes when an agent's edits landed in the primary checkout. Which paths are the agent's own stays
+// the caller's judgment; this command moves exactly the paths it is given.
+//
+// The stash stack is shared by every worktree and every session, so the entry is found by its unique
+// message and handled by its commit id, never by position, and it is dropped only after a clean apply.
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { runGitProcess } from "../repositories/git-exec.mjs";
+
+async function git(cwd, args) {
+  const result = await runGitProcess(cwd, args);
+  if (!result.ok) throw new Error((result.stderr || result.error || `git ${args[0]} failed`).trim());
+  return result.stdout;
+}
+
+const realpath = (target) => {
+  try {
+    return fs.realpathSync(target);
+  } catch {
+    return null;
+  }
+};
+
+// The repo's worktrees as `git worktree list --porcelain` names them, the main worktree first.
+async function worktrees(cwd) {
+  return (await git(cwd, ["worktree", "list", "--porcelain"])).split("\n\n").map((block) => block.split("\n"))
+    .map((lines) => ({
+      path: lines.find((line) => line.startsWith("worktree "))?.slice("worktree ".length),
+      bare: lines.includes("bare"),
+    }))
+    .filter((entry) => entry.path);
+}
+
+// Each path relative to the checkout's top, refused when it leaves the checkout.
+function repoPaths(top, cwd, paths) {
+  return paths.map((given) => {
+    const relative = path.relative(top, path.resolve(cwd, given));
+    if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
+      throw new Error(`Path ${JSON.stringify(given)} is not inside this checkout`);
+    }
+    return relative.split(path.sep).join("/");
+  });
+}
+
+const changedPaths = async (cwd, paths) => (await git(cwd, ["status", "--porcelain=v1", "--untracked-files=all", "--", ...paths.map((entry) => `:(literal)${entry}`)])).trim();
+
+export async function moveEdits(cwd, { to, paths, now = Date.now }) {
+  if (!to) throw new Error("Expected --to <worktree>");
+  if (!Array.isArray(paths) || paths.length === 0) throw new Error("Expected at least one path after --");
+  const top = (await git(cwd, ["rev-parse", "--show-toplevel"])).trim();
+  // Git prints the top with links resolved, so the working folder is compared the same way.
+  const named = repoPaths(top, realpath(cwd) ?? cwd, paths);
+
+  const list = await worktrees(cwd);
+  const destination = realpath(path.resolve(cwd, to));
+  const linked = list.slice(1).filter((entry) => !entry.bare).map((entry) => realpath(entry.path));
+  if (!destination || !linked.includes(destination)) throw new Error(`${to} is not a linked worktree of this repo; list them with \`git worktree list\``);
+  if (destination === realpath(top)) throw new Error(`${to} is this checkout; name the worktree the edits go to`);
+
+  for (const entry of named) {
+    if (!(await changedPaths(top, [entry]))) throw new Error(`${entry} has no uncommitted changes here; name only paths that hold the edits to move`);
+  }
+  const busy = [];
+  for (const entry of named) if (await changedPaths(destination, [entry])) busy.push(entry);
+  if (busy.length > 0) throw new Error(`The target worktree already has uncommitted changes to ${busy.join(", ")}; commit or move them there first`);
+
+  const tag = `roborepo-move-edits-${now()}-${crypto.randomBytes(4).toString("hex")}`;
+  await git(top, ["stash", "push", "--include-untracked", "-m", tag, "--", ...named.map((entry) => `:(literal)${entry}`)]);
+  const stash = await findStash(top, tag);
+  if (!stash) throw new Error(`git stash reported no entry for ${tag}; nothing was moved`);
+
+  const applied = await runGitProcess(destination, ["stash", "apply", stash.oid]);
+  if (!applied.ok) {
+    return {
+      ok: false, status: "apply-failed", stash: { oid: stash.oid, message: tag }, from: top, to: destination, paths: named,
+      reason: `The edits did not apply cleanly in ${destination}. They are kept in stash entry ${stash.oid} ("${tag}"): resolve the target worktree, then run \`git stash apply ${stash.oid}\` there, and drop the entry once it applies`,
+      detail: (applied.stderr || applied.error || "").trim(),
+    };
+  }
+  // The entry's position can change between the push and now; re-find it by its id before dropping.
+  const current = await findStash(top, tag);
+  if (current?.oid === stash.oid) await git(top, ["stash", "drop", current.ref]);
+  return { ok: true, status: "moved", from: top, to: destination, paths: named };
+}
+
+async function findStash(cwd, tag) {
+  const lines = (await git(cwd, ["stash", "list", "--format=%H %gd %gs"])).split("\n").filter(Boolean);
+  for (const line of lines) {
+    const [oid, ref, ...subject] = line.split(" ");
+    if (subject.join(" ").endsWith(`: ${tag}`)) return { oid, ref };
+  }
+  return null;
+}
+
+export function formatMoveEdits(report) {
+  if (report.ok) return `Moved edits to ${report.paths.length} path${report.paths.length === 1 ? "" : "s"} into ${report.to}:\n${report.paths.map((entry) => `  ${entry}`).join("\n")}`;
+  return [report.reason, report.detail].filter(Boolean).join("\n");
+}

@@ -81,6 +81,9 @@ nothing in it (a quoted delimiter such as `<<'EOF'`, or no `$(…)` or backticks
 commit message, pull request body, or written file that mentions `git push` asks nothing, and every
 other body is read like the rest of the command.
 
+A heredoc body that unbalances the quotes the hook reads, in a command that could also push, delete,
+or merge (`cat > f.mjs <<'EOF'` … `node f.mjs && gh pr view 1`), is denied: the denial says to write
+the file with the harness's file-writing tool, then run the rest of the command on its own.
 A script fed to an interpreter or shell through a heredoc (`python3 - <<'EOF'`, `node <<EOF`,
 `bash <<EOF`) is denied when its body mentions a push the hook cannot check, or unbalances the
 quotes the hook reads in a command that could also push, delete, or merge. The denial says to write the script to a file in the scratch
@@ -88,8 +91,15 @@ folder and run it by path (`python3 <file>`), or to make a file edit with the Ed
 any push out of the script as a `git push` command of its own. A heredoc script that does neither
 still runs as before. Only the command's one heredoc counts, read as the
 script by an interpreter given no script path and no inline code: a body read as input
-(`python3 tool.py <<EOF`, `python3 -c … <<EOF`), or a command with a second heredoc, asks about
-unbalanced quotes and gets the general denial for a push it mentions.
+(`python3 tool.py <<EOF`, `python3 -c … <<EOF`), or a command with a second heredoc, gets the
+write-the-file denial for unbalanced quotes and the general denial for a push it mentions.
+
+A pattern a program other than a shell reads (`awk`, `sed`, `grep`, `jq`, `python3 -c`,
+`node -e`) counts as a spelled push only when it holds a literal letter of `git` and of `push` where
+those names would match (letters inside brackets and brace lists count), so `awk '/^## Non-goals/'`
+or `grep -E '^[a-z]+:'` asks nothing. When the same command also runs a shell, `eval`, `source`,
+`xargs`, or a script file, every glob or brace that could match `git` and `push` counts, as before:
+`echo '[g][i][t] [p][u][s][h]' | bash` is still denied.
 
 These denials replace prompts, so an agent restates the push instead of waiting for you:
 
@@ -255,7 +265,8 @@ which on `main` is the one you most want intact. The same hook adds that check:
 | A checkout or worktree on a feature branch | Runs, no prompt |
 | A checkout with a protected branch checked out, including its `.git` folder | Asks (Codex: denied) |
 | A folder holding such a checkout up to two levels down | Asks (Codex: denied) |
-| A path the shell expands | Judged by its literal part: `$TMPDIR/x` is temp, `/repo/src/*` is `/repo/src`; a word that starts with an expansion (`"$f"`, `*.log`) is judged by the folder the command runs in |
+| A path the shell expands | Judged by its literal part: `$TMPDIR/x` is temp, `/repo/src/*` is `/repo/src`; a word that starts with a glob (`*.log`) is judged by the folder the command runs in |
+| A path that starts with a variable the hook cannot read (`rm -rf "$S"`, `rm "$f"` in a loop) | Runs in a checkout on a feature branch. Denied where it would otherwise ask (a checkout with a protected branch checked out, or outside the sandbox), with the fix: write the path out, or take an empty folder from `roborepo scratch <name> --fresh` and skip the delete |
 
 It recognizes `rm`, `rmdir`, `unlink`, `find … -delete` or `-exec rm`, `xargs rm`, `git rm`,
 `git clean -f`, `git reset --hard`, `git restore` of the working tree, and `git stash drop` or
