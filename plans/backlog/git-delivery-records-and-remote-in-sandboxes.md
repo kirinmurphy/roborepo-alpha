@@ -1,11 +1,12 @@
 ---
 id: 4s526aq4
-next_action: Run /plan-promote to confirm the design against the current code and prepare the checklist; nothing has been built yet.
+next_action: "Run /plan-execute to build the Claude grant and the claim's exit 2; nothing is built yet. The Codex remote fallback waits until the Codex repo-aware sandbox plan (jwm5udx3) merges, then a re-run of the Codex push trial decides whether it is still needed."
 blocked_by: []
 depends_on: []
 related: ["f0jwe76j", "jwm5udx3"]
 reviewed_commit: 8a549220ff602d8b559b3a348f733803ffd59c7f
 worktree:
+case_study: skip
 ---
 
 # Pull Request Follow-ups Work From Inside Claude's and Codex's Sandboxes
@@ -30,7 +31,8 @@ This plan makes three changes:
 1. Claude's sandbox may write the two delivery record folders, as Codex's already does.
 2. A claim that cannot write its record says so and exits 2, apart from a real refusal.
 3. When the branch's remote is not recorded, the delivery commands take it from the one remote that
-   holds the branch.
+   holds the branch. This change waits for [[jwm5udx3]], which changes how Codex runs `git push`,
+   and is built only if Codex's push still leaves the remote unrecorded once that plan has merged.
 
 ## Context
 
@@ -82,6 +84,18 @@ Every delivery command that finds the current pull request goes through it: `del
 hook, claim, and account refresh in `modules/delivery/follow-up.mjs`.
 In the trial, Codex wrote the setting itself with `git config --worktree` after two refused waits.
 
+This describes `main` at `8a549220`. The open Codex plan [[jwm5udx3]] (in review, not merged) deletes
+`delivery-grants.mjs`: Codex's profile then grants no repo's `.git`, and `git push` stops having an
+`allow` rule, so the agent requests escalation and the permission hook approves a push the push
+guard verified. Two consequences, neither checked yet:
+
+- An escalated `git push -u` runs with fewer limits and can probably write the branch's remote
+  itself, so the failure would not happen.
+- A push that stays sandboxed can no longer write `refs/remotes/**` either, so there would be no
+  tracking ref for change 3 to read.
+
+Either way change 3 may have nothing to fix once [[jwm5udx3]] lands, which is why it waits for it.
+
 ### What stays as it is
 
 - OpenCode completed its claim and wait in the same trial, so this plan changes nothing for it.
@@ -93,7 +107,7 @@ In the trial, Codex wrote the setting itself with `git config --worktree` after 
 - A Claude session's claim and CI wait keep their records, however the agent writes the call.
 - A claim that fails to write its record is never reported as "another session has it".
 - A branch pushed from inside Codex's sandbox works with every delivery command, with no settings
-  change by hand.
+  change by hand. After [[jwm5udx3]] merges this may already be true; change 3 covers it only if not.
 
 ## Non-goals
 
@@ -118,7 +132,9 @@ folders.
 | Codex writable paths | Scratch, the two record folders | Unchanged, read from the shared list |
 
 The grant applies only where `claudeSandboxSettings` renders a sandbox, under the same conditions as
-the scratch folders.
+the scratch folders: the `shell-sandbox` behavior is on and the `write-scope` behavior is `allow`.
+With `write-scope` set to `ask` or `deny` the user wants writes outside the repo to stop, so the
+records stay unwritable there too and a chained claim gets the exit 2 path from change 2.
 
 **Risk accepted:** a sandboxed command can now write a claim record in Claude, as it already can in
 Codex. The worst it can do is make a session skip a follow-up, or follow up on one another session
@@ -133,12 +149,22 @@ holds. Both are recoverable, and the push guard still checks every push.
 | No follow-up was given for the branch, another session holds the pull request, a CI wait is already watching it, or the lock wait times out | `Refused: <reason>`, as today | 1 |
 | The record or its lock cannot be created or written | `Could not write the follow-up record (<error code>). Run this command again on its own, outside the sandbox.` | 2 |
 
-Only a filesystem error from the record's own folder takes the second row, so a host or Git error
-keeps exit 1. The `pr-followup` skill gets a row for exit 2: run the claim once more on its own, and
+Only a filesystem error (`EPERM`, `EACCES`, or `EROFS`) from the record's own folder takes the
+second row, so a host or Git error keeps exit 1. Today that error is thrown by `mkdirSync` or
+`openSync` in `acquireExclusiveLock` (`scripts/cli/exclusive-lock.mjs`), or by the atomic write in
+`writePullRequestFile` (`modules/delivery/ci-record.mjs`), and `followUpCommand` turns it into
+`Refused:`. The `pr-followup` skill gets a row for exit 2: run the claim once more on its own, and
 report it if the retry fails too. The note's text in `noteText` names exit 1 as a refusal and needs
 no change.
 
 ### 3. The remote comes from the tracking ref when it is not recorded
+
+**Gate:** build this only after [[jwm5udx3]] has merged, and only if a re-run of the Codex trial on
+the merged base still fails. In that re-run a `codex exec` session pushes a new branch the way the
+merged rules tell it to, then runs `roborepo delivery ci --wait`. If the wait runs, drop this change,
+its tests, and its post-merge check, and record that in the Decision Log. If it refuses with
+`No branch.<branch>.remote is configured` and the tracking ref exists, build the design below.
+If it fails some other way, stop and ask the user, because this design no longer fits.
 
 When `branch.<branch>.remote` and `branch.<branch>.merge` are both unset, `localDeliveryTarget`
 lists the remotes that hold a `refs/remotes/<remote>/<branch>` tracking ref:
@@ -157,26 +183,56 @@ one the tracking ref gave. Recording the same remote changes nothing the command
 
 ## Implementation plan
 
-- [ ] Add a regression test for each failure first: a chained Claude claim render without the grant,
-      a claim whose record folder is unwritable, and a branch whose remote is not recorded.
-- [ ] Move the delivery record list to a shared harness module; Codex reads it from there.
-- [ ] Add the two folders to Claude's `allowWrite` in `scripts/harnesses/claude/sandbox-settings.mjs`.
-- [ ] Give `renewClaim` and `followUpCommand` the exit 2 path for record write failures.
-- [ ] Add the exit 2 row to the `pr-followup` skill.
-- [ ] Add the tracking ref fallback and its two refusals to `localDeliveryTarget`.
+Changes 1 and 2 depend on no other plan and go first. Change 3 waits behind its gate.
+
+**Claude grant (change 1)**
+
+- [ ] Add a failing case to `scripts/test/claude-sandbox-projection-check.mjs`: the default render's
+      `allowWrite` lists `~/.roborepo/delivery/ci` and `~/.roborepo/delivery/follow-up`, and a
+      render with `write-scope` at `ask` lists neither.
+- [ ] Move `DELIVERY_RECORDS` to a new harness-neutral module in `scripts/harnesses/` that exports
+      the two folders; `codexSandboxWritablePaths` builds its `/**` globs from it.
+- [ ] Add the folders to `allowWrite` in `claudeSandboxSettings`
+      (`scripts/harnesses/claude/sandbox-settings.mjs`), under the `write-scope` condition, and
+      update the comment above `CLAUDE_SANDBOX_WRITABLE_PATHS`.
+- [ ] Extend `scripts/test/claude-sandbox-enforcement-check.mjs` so a sandboxed command writes a file
+      in each record folder and fails to write elsewhere under `~/.roborepo`.
+
+**Claim exit 2 (change 2)**
+
+- [ ] Add a failing case to `scripts/test/delivery-follow-up-check.mjs`: with the follow-up store
+      folder unwritable, `--claim` exits 2 with the new message; a claim another session holds still
+      exits 1 with `Refused:`.
+- [ ] Mark a filesystem error from the record folder in `renewClaim`
+      (`modules/delivery/follow-up.mjs`), and have `followUpCommand` (`scripts/cli/delivery.mjs`)
+      print the new message and exit 2 for it. Update the comment above `followUpCommand`.
+- [ ] Add the exit 2 row to `globals/packages/pr-followup/skills/pr-followup/SKILL.md` and its
+      assertion to `scripts/test/pr-followup-skill-check.mjs`.
+
+**Codex remote fallback (change 3, gated)**
+
+- [ ] Once [[jwm5udx3]] has merged, merge the base in and re-run the Codex trial the gate describes.
+      Record the result in the Decision Log, then drop change 3 or continue.
+- [ ] If continuing: add failing cases to `scripts/test/delivery-operations-check.mjs` for a branch
+      with only a tracking ref, with none, with two remotes, and with a disagreeing setting.
+- [ ] Add the fallback and its two refusals to `localDeliveryTarget`
+      (`modules/delivery/operations.mjs`).
+
+**Finish**
+
 - [ ] Update the docs listed under Documentation impact.
-- [ ] Run `roborepo update` from the merged base and settle the post-merge checks.
+- [ ] Run the checks under Validation.
 
 ## Validation
 
 | Behavior | Check |
 | --- | --- |
-| Claude's rendered sandbox lists both record folders; Codex's paths are unchanged | `scripts/test/claude-sandbox-projection-check.mjs`, `scripts/test/codex-plans-store-grants-check.mjs` |
-| A sandboxed Claude command can write the record folders and nothing else under `~/.roborepo` | `scripts/test/claude-sandbox-enforcement-check.mjs` |
-| A claim with an unwritable record folder exits 2 with the new message; a taken pull request still exits 1 | `scripts/test/delivery-follow-up-check.mjs` |
-| The skill's table names exit 2 | `scripts/test/pr-followup-skill-check.mjs` |
-| A branch with only a tracking ref resolves to that remote; none or two refuse with their messages; a disagreeing setting still refuses | `scripts/test/delivery-operations-check.mjs` |
-| Codex's rendered writable paths still end with the two record folders | `scripts/test/temporary-locations-check.mjs`, which pins them today |
+| Claude's rendered sandbox lists both record folders when `write-scope` is `allow`, and neither otherwise | `node scripts/test/claude-sandbox-projection-check.mjs` |
+| Codex's rendered writable paths still end with the two record folders, now read from the shared list | `node scripts/test/temporary-locations-check.mjs`, which pins them today |
+| A sandboxed Claude command can write the record folders and nothing else under `~/.roborepo` | `node scripts/test/claude-sandbox-enforcement-check.mjs`: an explicit macOS probe through a signed-in `claude -p`, not in CI. Run it by hand from an ordinary terminal and record the result |
+| A claim with an unwritable record folder exits 2 with the new message; a taken pull request still exits 1 | `node scripts/test/delivery-follow-up-check.mjs` |
+| The skill's table names exit 2 | `node scripts/test/pr-followup-skill-check.mjs` |
+| Only if change 3 is built: a branch with only a tracking ref resolves to that remote; none or two refuse with their messages; a disagreeing setting still refuses | `node scripts/test/delivery-operations-check.mjs` |
 
 Touching harness config and permissions puts this in the install and harness tier: the tests above,
 `roborepo doctor`, and CI's full gate on the pull request.
@@ -187,9 +243,10 @@ Touching harness config and permissions puts this in the install and harness tie
       chained with another command, such as `roborepo delivery follow-up --claim <code>; echo done`.
       Expected: the claim succeeds inside the sandbox. Needs the merge: `roborepo update` installs
       the new `allowWrite` entries into `~/.claude/settings.json` from the merged base.
-- [ ] A `codex exec` session pushes a new branch with `git push -u` inside its sandbox, then runs
-      `roborepo delivery ci --wait`. Expected: the wait runs on the first try, with no `git config`
-      by hand. Needs the merge: the installed `roborepo` command runs the merged delivery code.
+- [ ] Only if change 3 was built: a `codex exec` session pushes a new branch inside its sandbox, then
+      runs `roborepo delivery ci --wait`. Expected: the wait runs on the first try, with no
+      `git config` by hand. Needs the merge: the installed `roborepo` command runs the merged
+      delivery code.
 
 ## Documentation impact
 
@@ -205,8 +262,8 @@ Touching harness config and permissions puts this in the install and harness tie
 
 | Plan | State | What it means here |
 | --- | --- | --- |
-| GitHub Integration Part 02: Agents Watch and Fix Their Own Pull Requests on Any Harness ([[f0jwe76j]]) | In review | Its trials found both failures. Its follow-up check stays open for a separate note fix, not for this plan |
-| Codex runs RoboRepo's plan and delivery commands in whichever trusted repo it has open ([[jwm5udx3]]) | Active | It keeps the fixed `~/.roborepo` grants, these folders included, and edits `scripts/harnesses/codex/index.mjs` too, so whichever merges second merges the other's changes in |
+| GitHub Integration Part 02: Agents Watch and Fix Their Own Pull Requests on Any Harness ([[f0jwe76j]]) | Landed dependency: merged in #172, still in review for a separate note fix | Its trials found both failures, and its Codex record grant is the one this plan shares with Claude. Its open follow-up check is for the note's wording, not for this plan |
+| Codex runs RoboRepo's plan and delivery commands in whichever trusted repo it has open ([[jwm5udx3]]) | Unlanded, in review | Keeps the fixed `~/.roborepo` grants, these folders included. It also deletes `scripts/harnesses/codex/delivery-grants.mjs` and `scripts/test/codex-plans-store-grants-check.mjs`, has `git push` run escalated, and edits `scripts/harnesses/codex/index.mjs`. Whichever merges second merges the other's changes in. Change 3 waits for it (see its gate) |
 
 ## Alternatives considered
 
@@ -222,3 +279,9 @@ Touching harness config and permissions puts this in the install and harness tie
   decision. Alternative: no grant, with an exit 2 message and a skill rule to run the claim on its own.
 - 2026-12-20: An unrecorded branch remote comes from the one remote holding the branch's tracking ref.
   Alternatives: let Codex write Git's `config` file, or push from outside its sandbox.
+- 2026-12-21: The tracking ref fallback waits for [[jwm5udx3]] to merge, then a re-run of the Codex
+  push trial decides whether to build it. User's decision. That plan changes how Codex runs
+  `git push`, so the failure may no longer happen. Alternatives: drop the fallback, or build it now
+  as a safety net for any harness.
+- 2026-12-21: The Claude grant follows the scratch folders' condition (`write-scope` is `allow`), so a
+  user who set writes outside the repo to `ask` or `deny` keeps the records unwritable.
