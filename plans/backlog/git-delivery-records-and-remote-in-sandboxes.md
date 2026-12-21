@@ -26,7 +26,8 @@ when the command ran inside the agent's sandbox:
 Both agents recovered on their own, but only by stepping outside what RoboRepo told them to do. An
 agent that follows the `pr-followup` skill exactly stops at the first failure and never follows up.
 
-This plan makes three changes:
+This plan makes two changes now and holds a third for later (the delivery records are defined
+under Terms below):
 
 1. Claude's sandbox may write the two delivery record folders, as Codex's already does.
 2. A claim that cannot write its record says so and exits 2, apart from a real refusal.
@@ -45,6 +46,8 @@ This plan makes three changes:
 | Delivery records | Files under `~/.roborepo/delivery/ci/` (what the last CI wait learned) and `~/.roborepo/delivery/follow-up/` (which session holds each pull request). Both are retention stores in `modules/retention/registry.mjs`: 14 days, 5 MB |
 | Claim | `roborepo delivery follow-up --claim <code>`: a session takes the pull request a RoboRepo note named, so only one session follows up at a time |
 | Branch remote | `branch.<branch>.remote` and `branch.<branch>.merge` in Git's settings, which `git push -u` writes |
+| `shell-sandbox`, `write-scope` | Permission behaviors in a harness's `provider.json`. `shell-sandbox` turns the OS sandbox on; `write-scope` says whether writes outside the repo are allowed, asked about, or denied. Claude's scratch folders are granted only while `write-scope` is `allow` |
+| Follow-up hook | The prompt hook `roborepo delivery follow-up` (no `--claim`), which prints the note telling a session to follow up on a pull request |
 | Tracking ref | `refs/remotes/<remote>/<branch>`, the local copy of where a remote's branch points, which every push and fetch updates |
 
 ### Claude: a chained call stays in the sandbox
@@ -190,8 +193,8 @@ Changes 1 and 2 depend on no other plan and go first. Change 3 waits behind its 
 - [ ] Add a failing case to `scripts/test/claude-sandbox-projection-check.mjs`: the default render's
       `allowWrite` lists `~/.roborepo/delivery/ci` and `~/.roborepo/delivery/follow-up`, and a
       render with `write-scope` at `ask` lists neither.
-- [ ] Move `DELIVERY_RECORDS` to a new harness-neutral module in `scripts/harnesses/` that exports
-      the two folders; `codexSandboxWritablePaths` builds its `/**` globs from it.
+- [ ] Move `DELIVERY_RECORDS` to a new module, `scripts/harnesses/delivery-records.mjs`, that
+      exports the two folders as `~/` paths; `codexSandboxWritablePaths` appends `/**` to each.
 - [ ] Add the folders to `allowWrite` in `claudeSandboxSettings`
       (`scripts/harnesses/claude/sandbox-settings.mjs`), under the `write-scope` condition, and
       update the comment above `CLAUDE_SANDBOX_WRITABLE_PATHS`.
@@ -203,8 +206,9 @@ Changes 1 and 2 depend on no other plan and go first. Change 3 waits behind its 
 - [ ] Add a failing case to `scripts/test/delivery-follow-up-check.mjs`: with the follow-up store
       folder unwritable, `--claim` exits 2 with the new message; a claim another session holds still
       exits 1 with `Refused:`.
-- [ ] Mark a filesystem error from the record folder in `renewClaim`
-      (`modules/delivery/follow-up.mjs`), and have `followUpCommand` (`scripts/cli/delivery.mjs`)
+- [ ] In `renewClaim` (`modules/delivery/follow-up.mjs`), catch an `EPERM`, `EACCES`, or `EROFS`
+      error from `updateRecord` and rethrow it as an error with a distinct `code` (for example
+      `RECORD_UNWRITABLE`) that keeps the original code for the message; have `followUpCommand` (`scripts/cli/delivery.mjs`)
       print the new message and exit 2 for it. Update the comment above `followUpCommand`.
 - [ ] Add the exit 2 row to `globals/packages/pr-followup/skills/pr-followup/SKILL.md` and its
       assertion to `scripts/test/pr-followup-skill-check.mjs`.
@@ -220,8 +224,8 @@ Changes 1 and 2 depend on no other plan and go first. Change 3 waits behind its 
 
 **Finish**
 
-- [ ] Update the docs listed under Documentation impact.
-- [ ] Run the checks under Validation.
+- [ ] Update the four docs marked for change under Documentation impact.
+- [ ] Run the checks under Validation; skip the change 3 row if change 3 was dropped.
 
 ## Validation
 
