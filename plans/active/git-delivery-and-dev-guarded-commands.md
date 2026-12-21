@@ -319,6 +319,9 @@ The guard changes come first: they remove the most prompts and need nothing from
       on a branch with a pull request. Expected: no permission prompt for any of them, and
       `roborepo git worktrees discard <name> --receipt <r> --apply` still prompts. Needs the merge: the
       installed allow rules and hook come from the merged base.
+- [ ] After the merge, the first `roborepo update` prints "Merged permission changes install without a
+      prompt from: <repo>". Expected: `github.com/kirinmurphy/roborepo-alpha`. Needs the merge: the
+      first update records the repo through the guard installed before this change, which cannot name it.
 
 ## Risks
 
@@ -344,9 +347,13 @@ The guard changes come first: they remove the most prompts and need nothing from
 - [x] Snapshot comments said a merged policy change still prompts — fixed (b0cbfa17)
 - [x] The review-threads Not tested entry gave no reason it is open — fixed (Blocked reason recorded)
 
+- [x] A guarded call could hide `--accept-repo` in a word the shell fills in (`$'--accept-repo'`, `$A`, a glob) and skip its ask — fixed (d4d0620b)
+- [x] hooks-internals and the evidence script's header said origin is read only when files differ — fixed (d4d0620b)
+
 ### Verification
 - Validation pass 1 at b9d1feb7 (fresh-context subagent): 3 actionable `fix` findings, fixed in 9eb181e8
 - Validation pass 2 at 9eb181e8 (fresh-context subagent): 1 blocking and 4 actionable `fix` findings, fixed in b0cbfa17
+- Validation pass 3 at b0cbfa17 (fresh-context subagent): 2 actionable `fix` findings, fixed in d4d0620b
 
 ## Decision Log
 
