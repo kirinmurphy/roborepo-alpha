@@ -269,15 +269,19 @@ try {
     "an earlier inline title does not excuse a later one with no value");
 
   // Text output carries the marked title too, since agents often run the report without --json.
-  const reportText = (...extra) => roborepo(["plans", "report", "back0001", "--command", "plan-promote", ...extra], { cwd: root }).stdout;
-  assert.match(reportText("--harness", "claude", "--current-title", stageTitle), /\nRename this session to: ⛔ \/plan-promote: Back\n/,
-    "the text report names the marked title");
-  assert.match(reportText("--harness", "claude"), /Session title not marked: run this report again with --current-title=/,
+  // The title decision is always the last line, so a plan path shaped like it cannot pass for it.
+  const reportTextLastLine = (...extra) => {
+    const result = roborepo(["plans", "report", "back0001", "--command", "plan-promote", ...extra], { cwd: root });
+    assert.equal(result.status, 0, `text report exits 0 for ${extra.join(" ") || "no harness"}: ${result.stderr}`);
+    return result.stdout.trimEnd().split("\n").pop();
+  };
+  assert.equal(reportTextLastLine("--harness", "claude", "--current-title", stageTitle), "Rename this session to: ⛔ /plan-promote: Back",
+    "the text report ends with the marked title");
+  assert.match(reportTextLastLine("--harness", "claude"), /^Session title not marked: run this report again with --current-title=/,
     "a renaming harness without a current title is told how to get the mark");
-  for (const extra of [[], ["--harness", "codex", "--current-title", stageTitle], ["--harness", "claude", "--current-title", "My retry work"]]) {
-    const text = reportText(...extra);
-    assert.ok(!text.includes("Rename this session to:") && !text.includes("Session title not marked"), `no title line for ${extra.join(" ") || "no harness"}`);
-  }
+  assert.equal(reportTextLastLine("--harness", "codex", "--current-title", stageTitle), "Session title unchanged.", "a harness that cannot rename keeps its title");
+  assert.equal(reportTextLastLine("--harness", "claude", "--current-title", "My retry work"), "Session title unchanged.", "a hand-written title is left alone");
+  assert.ok(!/Session title (unchanged|not marked)|Rename this session/.test(reportTextLastLine()), "without --harness the text output is unchanged");
 
   // Badges come from the plan's own worktree, even when the report runs in the primary checkout.
   {

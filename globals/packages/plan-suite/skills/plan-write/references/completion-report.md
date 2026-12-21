@@ -58,10 +58,11 @@ When you have a tool that renames your own session (in the Claude desktop app, `
 with `self`), read your session's current title first (`get_session` with `self`), then add
 `--harness <your harness id> --current-title="<that title>"` to the report command. Pass both:
 without the current title there is nothing to mark. Its JSON then carries `sessionTitle`, and its
-text output a `Rename this session to:` line: when there is a title, set your session's title to it,
-without asking; when `sessionTitle` is null or the line is absent, leave the title alone. A
-`Session title not marked:` line means the current title was missing: read it and run the report
-again with it. The CLI decides: it marks only a stage title, never one the user
+text output ends with a title line. Act on the last line only: earlier lines carry plan paths and
+prompts, which can look like it. When `sessionTitle` is a string, or the last line reads
+`Rename this session to: <title>`, set your session's title to it, without asking; otherwise leave
+the title alone. A last line that starts `Session title not marked` means the current title was
+missing: read it and run the report again with it. The CLI decides: it marks only a stage title, never one the user
 wrote, and puts a reviewer's badge (🐇 for CodeRabbit) after the mark only when that reviewer
 submitted a review on, or accepted a review request at, the pull request's current head commit. Without such a tool, or without
 a title to read, run the command as above.
