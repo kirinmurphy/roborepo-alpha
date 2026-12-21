@@ -292,6 +292,7 @@ Touching harness config and permissions puts this in the install and harness tie
 
 ### Verification
 - Validation pass 1 at ea792db0 (fresh-context subagent): 1 actionable fix finding, 0 blocking
+- Validation: clean on pass 2 at a6594fec (fresh-context subagent)
 - `node scripts/test/claude-sandbox-enforcement-check.mjs`, run by the agent outside the sandbox on 2026-12-21 with Claude Code 2.1.309 on macOS: passed. Sandboxed writes to `~/.roborepo/delivery/ci` and `~/.roborepo/delivery/follow-up` succeeded, a write elsewhere under `~/.roborepo` was refused, and the unsandboxed mutation run wrote it
 - CI at ea792db0: `check (ubuntu-latest)` failed in runner setup (packages.microsoft.com answered 403 to `apt-get update`), passes on the base commit; restarted once as an infrastructure failure
 
