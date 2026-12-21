@@ -67,7 +67,7 @@ export async function commitPaths(cwd, { message, paths, isSecret = () => false 
   // committed as if named.
   const files = [];
   for (const entry of unique) {
-    if (!fs.statSync(path.join(checkout, entry), { throwIfNoEntry: false })?.isDirectory()) {
+    if (!fs.lstatSync(path.join(checkout, entry), { throwIfNoEntry: false })?.isDirectory()) {
       files.push(entry);
       continue;
     }
@@ -140,9 +140,10 @@ async function protectedBranchReason(checkout, branch) {
 function checkoutPath(checkout, cwd, raw) {
   if (typeof raw !== "string" || !raw || raw.startsWith("-")) return { error: `Expected a path, got ${JSON.stringify(String(raw ?? ""))}` };
   const absolute = path.resolve(cwd, raw);
-  // The nearest existing folder, resolved, catches a symlink out of the checkout; a deleted file has no
-  // realpath of its own.
-  let existing = absolute;
+  // Only the folders above the named path are resolved: that catches a folder symlink out of the
+  // checkout, while a named symlink stays the link Git commits, not its target. The nearest existing
+  // folder is used because a deleted file's folder may be gone too.
+  let existing = path.dirname(absolute);
   while (!fs.existsSync(existing) && path.dirname(existing) !== existing) existing = path.dirname(existing);
   const resolved = path.join(fs.realpathSync(existing), path.relative(existing, absolute));
   const relative = path.relative(checkout, resolved);

@@ -91,6 +91,13 @@ try {
   assert.equal(git(root, "status", "--porcelain", "--", "docs"), "", "nothing under the folder is left behind");
   fs.symlinkSync(tmp, path.join(root, "escape"));
   refused(commit(root, ["escape/hook-ran"]), /outside this checkout/, "a symlink out of the checkout");
+  // A named symlink is committed as the link, never as the file it points to.
+  write(root, "src/target.txt", "target, edited\n");
+  fs.symlinkSync("target.txt", path.join(root, "src", "pointer"));
+  committed(commit(root, ["src/pointer"]), "a symlink inside the checkout");
+  assert.deepEqual(git(root, "show", "--name-only", "--format=", "HEAD").split("\n"), ["src/pointer"], "only the link is committed");
+  assert.equal(git(root, "cat-file", "-p", "HEAD:src/pointer"), "target.txt", "the commit stores the link");
+  fs.rmSync(path.join(root, "src", "target.txt"));
 
   // ---- a commit Git refuses leaves a new file untracked again
   write(root, "src/fresh.txt", "fresh\n");
