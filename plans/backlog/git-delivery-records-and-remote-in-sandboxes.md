@@ -49,8 +49,8 @@ This plan makes three changes:
 
 `delivery` is one of Claude's excluded commands, so `roborepo delivery follow-up --claim <code>` on
 its own runs outside the sandbox and works. Claude matches the exclusion against the whole call,
-though, and the trial session added `; echo "exit=$?"`. That call stayed sandboxed. Claude's sandbox
-writes only `~/.npm` and the home-folder scratch locations (`CLAUDE_SANDBOX_WRITABLE_PATHS` and
+though, and the trial session added `; echo "exit=$?"`. That call stayed sandboxed. Under the home folder, Claude's sandbox
+writes only `~/.npm` and the scratch locations (`CLAUDE_SANDBOX_WRITABLE_PATHS` and
 `homeTemporaryLocations` in `scripts/harnesses/claude/sandbox-settings.mjs`), so the lock file write
 failed.
 
@@ -78,8 +78,8 @@ pushes the branch and updates its tracking ref, but cannot save the branch's rem
 
 `localDeliveryTarget` in `modules/delivery/operations.mjs` reads that setting and refuses without it.
 Every delivery command that finds the current pull request goes through it: `delivery ci`,
-`review-threads list`, `request-review`, `pr-body` and `pr-ready`, and the follow-up hook and claim
-in `modules/delivery/follow-up.mjs`.
+`retry-ci`, `review-threads list`, `request-review`, `pr-body` and `pr-ready`, and the follow-up
+hook, claim, and account refresh in `modules/delivery/follow-up.mjs`.
 In the trial, Codex wrote the setting itself with `git config --worktree` after two refused waits.
 
 ### What stays as it is
@@ -130,7 +130,7 @@ holds. Both are recoverable, and the push guard still checks every push.
 
 | Failure | Message | Exit |
 | --- | --- | --- |
-| The pull request is taken, the note's code does not match, or the lock wait times out | `Refused: <reason>`, as today | 1 |
+| No follow-up was given for the branch, another session holds the pull request, a CI wait is already watching it, or the lock wait times out | `Refused: <reason>`, as today | 1 |
 | The record or its lock cannot be created or written | `Could not write the follow-up record (<error code>). Run this command again on its own, outside the sandbox.` | 2 |
 
 Only a filesystem error from the record's own folder takes the second row, so a host or Git error
@@ -151,8 +151,9 @@ lists the remotes that hold a `refs/remotes/<remote>/<branch>` tracking ref:
 
 Every check after that stays: the remote must exist in the settings, and its fetch and push URLs must
 name one repository on a supported Git host. A setting that exists but disagrees with the branch
-still refuses, because someone set it on purpose. `requireUnchangedTarget` compares the same fields,
-so a remote recorded while a command runs shows up as a change, as it does today.
+still refuses, because someone set it on purpose. `requireUnchangedTarget` compares the resolved
+fields, so a remote recorded while a command runs counts as a change only when it differs from the
+one the tracking ref gave. Recording the same remote changes nothing the command acts on.
 
 ## Implementation plan
 
@@ -175,7 +176,7 @@ so a remote recorded while a command runs shows up as a change, as it does today
 | A claim with an unwritable record folder exits 2 with the new message; a taken pull request still exits 1 | `scripts/test/delivery-follow-up-check.mjs` |
 | The skill's table names exit 2 | `scripts/test/pr-followup-skill-check.mjs` |
 | A branch with only a tracking ref resolves to that remote; none or two refuse with their messages; a disagreeing setting still refuses | `scripts/test/delivery-operations-check.mjs` |
-| Both providers read the one shared list | `scripts/test/temporary-locations-check.mjs`, which pins Codex's list today |
+| Codex's rendered writable paths still end with the two record folders | `scripts/test/temporary-locations-check.mjs`, which pins them today |
 
 Touching harness config and permissions puts this in the install and harness tier: the tests above,
 `roborepo doctor`, and CI's full gate on the pull request.
@@ -195,6 +196,7 @@ Touching harness config and permissions puts this in the install and harness tie
 | Doc | Update |
 | --- | --- |
 | `docs/internal/harness-provider-interface.md` | The Claude sandbox list gains the two record folders, and the Codex paragraph names the shared list |
+| `docs/internal/config-panel-internals.md` | Claude's `filesystem.allowWrite` row gains the two folders, and the Codex paragraph names the shared list |
 | `docs/internal/hooks-internals.md` | Follow-up records: sandboxed Claude and Codex commands may write them; a claim exits 2 when it cannot |
 | `globals/packages/pr-followup/skills/pr-followup/SKILL.md` | The exit 2 row |
 | `docs/user/guides/harnesses/supported-harnesses.md` | No change: it describes the delivery rule, not where its records live |
