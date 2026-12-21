@@ -574,7 +574,8 @@ write Git data. No provider grants per-repository Git paths for them. Instead:
 
 The only paths Codex's profile grants are the same for every checkout: `codexSandboxWritablePaths` in
 `scripts/harnesses/codex/index.mjs` (the manifest's `temporaryLocations` for Codex under the home
-folder, today `~/.roborepo/scratch/**`) is merged into every Codex render, so the tracked
+folder, today `~/.roborepo/scratch/**`, plus the delivery records `~/.roborepo/delivery/ci/**` and
+`~/.roborepo/delivery/follow-up/**`) is merged into every Codex render, so the tracked
 `generated/codex/config.toml` carries it, the way Claude's sandbox lists `~/.npm` and its own
 home-folder temporary locations.
 
