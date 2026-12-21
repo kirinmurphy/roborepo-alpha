@@ -536,10 +536,14 @@ Made during implementation on 2026-12-20, each open to change:
 - [x] The fetch error in shared delivery code named Codex — fixed (d849d3ee)
 - [x] No check covered a reftable repo — fixed (d849d3ee)
 - [x] The Linux and SSH `## Not tested` reasons did not hold — fixed (d849d3ee)
+- [x] `delivery commit` given a folder did not check the files under it for credentials — fixed (54546c1f)
+- [x] The blocked message for `delivery commit` dropped the paths from the command it shows — fixed (54546c1f)
+- [x] `plans init` with a folder flag was told the hook approves it — fixed (54546c1f)
 
 ### Verification
 
 - Validation pass 1 at 0a9b8647 (fresh-context subagent): 4 actionable `fix` findings, no blocking
+- Validation pass 2 at d849d3ee (fresh-context subagent): 3 actionable `fix` findings, no blocking
 
 ## Not tested
 
