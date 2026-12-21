@@ -204,9 +204,8 @@ whether its reviewer is installed and has been asked since the head commit, retu
 that request was rate-limited, refused, or unanswered for 60 seconds, so the command asks again;
 `classifyReply` reads its answer,
 and `requestText` is the fixed comment posted. A provider with a `badge` also has
-`reviewActive(conversation, { head, headCommittedAt })`, true when its review is running or ran on
-the head commit (`headCommittedAt` is null when the host's commit list omits the head); the read-only `reviewBadges` collects those badges for `roborepo plans report`'s
-session title. Adding a reviewer adds one module to the `PROVIDERS`
+`reviewed(conversation)`, true once it has reviewed the pull request at any commit; the read-only `reviewBadges` collects those badges for `roborepo plans report`'s
+session title, and says when the Git host could not be reached so the report can ask for a plain rerun. Adding a reviewer adds one module to the `PROVIDERS`
 list; adding a Git host gives it the two forge methods.
 
 `branchStatuses` serves the portal's Home rows: one query per repo returns each worktree branch's pull

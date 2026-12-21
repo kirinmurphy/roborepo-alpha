@@ -299,9 +299,15 @@ async function plansReportCommand(args) {
   if (result.record.length) console.log(`\n${result.record.join("\n")}`);
   // The title decision is the last line whenever a harness is named: earlier lines carry plan paths
   // and prompts, which a repo controls and could shape like this line, so the agent acts on the
-  // last line only. Its label differs from the
-  // `Session title:` line inside a next-step prompt, which names the next session, not this one.
-  if (session) console.log(`\n${sessionTitleLine(result.sessionTitle, session)}`);
+  // last line only. Its label differs from the `Session title:` line inside a next-step prompt,
+  // which names the next session, not this one.
+  if (!session) return;
+  // When the Git host was unavailable, a note goes just before the title line: a piped or chained
+  // command loses the sandbox exemption `roborepo plans *` has, and the title would silently lack its
+  // reviewer badges. A plan path shaped like the note can at most cause one harmless rerun.
+  const unread = result.badgesUnreadReason;
+  if (unread) console.log(`\nReviewer badges not read: ${unread}. If this report was piped or chained, run it once more as a plain command of its own and use that run's last line.`);
+  console.log(`${unread ? "" : "\n"}${sessionTitleLine(result.sessionTitle, session)}`);
 }
 
 function sessionTitleLine(title, session) {
