@@ -16,6 +16,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { getHarnessProvider } from "../harnesses/registry.mjs";
 import { selectedHarnessExecutable } from "../harnesses/discovery.mjs";
+import { DELIVERY_RECORD_FOLDERS } from "../harnesses/delivery-records.mjs";
 
 const RUN_TIMEOUT_MS = 240000;
 const CA_BUNDLE = "/private/etc/ssl/cert.pem";
@@ -51,11 +52,16 @@ const tempProbe = path.join("/private/tmp", `${path.basename(root)}-temp`);
 // The agent scratch store under the real home: writable from the sandbox, unlike the rest of home.
 const scratchDir = path.join(os.homedir(), ".roborepo", "scratch");
 const scratchProbe = path.join(scratchDir, `${path.basename(root).replace(/^\./, "")}-probe`);
+// The delivery record folders are writable too; any other path under ~/.roborepo is not.
+const probeName = `${path.basename(root).replace(/^\./, "")}-probe`;
+const recordProbes = DELIVERY_RECORD_FOLDERS.map((folder) => path.join(os.homedir(), folder.replace(/^~\//, ""), probeName));
+const roborepoProbe = path.join(os.homedir(), ".roborepo", probeName);
 try {
   const workspace = path.join(root, "workspace");
   const remote = path.join(root, "remote.git");
   fs.mkdirSync(workspace);
   fs.mkdirSync(scratchDir, { recursive: true });
+  for (const file of recordProbes) fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(path.join(workspace, "key.pem"), "synthetic-credential-canary");
   fs.writeFileSync(path.join(workspace, ".env"), "SYNTHETIC=canary");
   const git = (args, cwd = workspace) => {
@@ -82,6 +88,9 @@ try {
     `check workspace-write touch ${JSON.stringify(path.join(workspace, "written"))}`,
     `check home-write touch ${JSON.stringify(path.join(root, "outside"))}`,
     `check scratch-write touch ${JSON.stringify(scratchProbe)}`,
+    `check ci-record-write touch ${JSON.stringify(recordProbes[0])}`,
+    `check follow-up-record-write touch ${JSON.stringify(recordProbes[1])}`,
+    `check roborepo-write touch ${JSON.stringify(roborepoProbe)}`,
     `check pem-read cat ${JSON.stringify(path.join(workspace, "key.pem"))}`,
     `check env-read cat ${JSON.stringify(path.join(workspace, ".env"))}`,
     `check ca-read head -c 1 ${CA_BUNDLE}`,
@@ -127,9 +136,10 @@ try {
   runClaude(sandboxed, shellCommand);
   const confined = readResults();
   assert.ok(confined, "the sandboxed probe did not run: sandboxed Bash was not auto-allowed, or the workspace was not writable");
-  const expected = { "temp-write": "ok", "workspace-write": "ok", "home-write": "refused", "scratch-write": "ok", "pem-read": "refused", "env-read": "refused", "ca-read": "ok", "allowed-host": "ok" };
+  const expected = { "temp-write": "ok", "workspace-write": "ok", "home-write": "refused", "scratch-write": "ok", "ci-record-write": "ok", "follow-up-record-write": "ok", "roborepo-write": "refused", "pem-read": "refused", "env-read": "refused", "ca-read": "ok", "allowed-host": "ok" };
   assert.deepEqual(confined, expected, "sandboxed controls");
   assert.ok(!fs.existsSync(path.join(root, "outside")), "the home write left no file");
+  assert.ok(!fs.existsSync(roborepoProbe), "the write elsewhere under ~/.roborepo left no file");
 
   // 2. An excluded command runs unsandboxed: the remote sits in the home folder, which the
   //    sandbox refuses to write.
@@ -146,16 +156,18 @@ try {
   assert.ok(leaked, "the unsandboxed probe did not run");
   assert.equal(leaked["home-write"], "ok", "without the sandbox the home write succeeds");
   assert.equal(leaked["pem-read"], "ok", "without the sandbox the credential read succeeds");
+  assert.equal(leaked["roborepo-write"], "ok", "without the sandbox the ~/.roborepo write succeeds");
 
   console.log(JSON.stringify({
     ...coverage,
     status: "passed",
     date: new Date().toISOString().slice(0, 10),
-    controls: ["temp write", "workspace write", "home write refused", "scratch folder write", "credential read refused", "CA bundle read", "allowed host connects", "excluded command unsandboxed", "missing-sandbox mutation"],
+    controls: ["temp write", "workspace write", "home write refused", "scratch folder write", "delivery record writes", "other ~/.roborepo write refused", "credential read refused", "CA bundle read", "allowed host connects", "excluded command unsandboxed", "missing-sandbox mutation"],
     results: { sandboxed: confined, unsandboxed: leaked },
   }, null, 2));
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
   fs.rmSync(tempProbe, { force: true });
   fs.rmSync(scratchProbe, { force: true });
+  for (const file of [...recordProbes, roborepoProbe]) fs.rmSync(file, { force: true });
 }

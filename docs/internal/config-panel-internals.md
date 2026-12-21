@@ -81,7 +81,8 @@ concrete `workspace_roots`, so the Codex provider materializes the path instead 
 every repository under `~/.worktrees`. Separately from that per-repository output, every Codex render
 adds `codexSandboxWritablePaths` (`scripts/harnesses/codex/index.mjs`): the manifest's
 `temporaryLocations` for Codex under the home folder, today `~/.roborepo/scratch/**`, and the two
-folders of delivery records, `~/.roborepo/delivery/ci/**` and `~/.roborepo/delivery/follow-up/**`.
+folders of delivery records, `~/.roborepo/delivery/ci/**` and `~/.roborepo/delivery/follow-up/**`,
+from the list Claude's sandbox shares (`scripts/harnesses/delivery-records.mjs`).
 
 ## Web endpoints
 
@@ -320,7 +321,7 @@ printout, and onboarding label those rows "Claude only".
 | `read-secrets` deny | `filesystem.allowRead` = `readableExceptions` |
 | Each `network-hosts` behavior, allow / ask / deny | its `hosts` joined to `network.allowedDomains` / nothing / `network.deniedDomains` |
 | Defaults | `reach-allowed-hosts` allow; `reach-claude-log-upload` deny, so a `claude` command run from a sandboxed shell does not prompt for the program's Datadog log address |
-| Provider constants | `excludedCommands`, `filesystem.allowWrite: ["~/.npm"]` plus the home-folder `temporaryLocations`, `network.allowLocalBinding: false` |
+| Provider constants | `excludedCommands`, `filesystem.allowWrite: ["~/.npm"]` plus, while `write-scope` is `allow`, the home-folder `temporaryLocations` and the delivery record folders `~/.roborepo/delivery/ci` and `~/.roborepo/delivery/follow-up`, `network.allowLocalBinding: false` |
 
 `excludedCommands` names individual `roborepo` subcommands rather than the whole CLI: the plans
 store, delivery, the read-only GitHub identity check (`git github status`, and its alias `github status`), linked worktrees, the web

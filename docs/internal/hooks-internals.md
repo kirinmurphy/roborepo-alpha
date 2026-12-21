@@ -252,12 +252,17 @@ Codex, and OpenCode. The decision is in `modules/delivery/follow-up.mjs`; each h
   included, for a minute.
 - **One session per pull request.** A note carries a claim code, good for 30 minutes.
   `--claim <code>` renews it when the follow-up starts and exits 1 when another session has the pull
-  request. Its answer says again what an open plan's branch allows, since the plan can have moved
+  request. It exits 2, with `Could not write the follow-up record (<code>)`, when the record or its
+  lock cannot be written (`EPERM`, `EACCES`, `EROFS`), so a sandbox refusal is never read as a taken
+  pull request. Its answer says again what an open plan's branch allows, since the plan can have moved
   since the note. A running `delivery ci --wait` holds the pull request too.
 - **No host text.** The agent reads the note as an instruction, so it holds only RoboRepo's words, the
   pull request number, and a count.
 - **Records** are one file per branch under `~/.roborepo/delivery/follow-up/`, beside the CI wait's
-  records in `~/.roborepo/delivery/ci/`. Both are retention stores: 14 days, 5 MB.
+  records in `~/.roborepo/delivery/ci/`. Both are retention stores: 14 days, 5 MB. Sandboxed Claude
+  (while `write-scope` is `allow`) and Codex shells may write both folders, and nothing else under
+  `~/.roborepo` (`scripts/harnesses/delivery-records.mjs`), so a chained claim or CI wait still keeps
+  its record.
 - **Any error is silent,** so a message is never blocked.
 
 ### Reference notes
@@ -665,7 +670,7 @@ edits. So for the ten hooks those commands fire (`pre-push`, `pre-merge-commit`,
 | --- | --- |
 | The real path of the Git common directory is a line of `roborepo-trusted-git-hooks` beside the agent hooks folder (`~/.claude/roborepo-trusted-git-hooks`, `~/.config/opencode/roborepo/roborepo-trusted-git-hooks`) | `roborepo git trust` writes it, outside the sandbox and behind a prompt; agents cannot write a harness home. One entry covers every worktree |
 | The checkout's top level is a `worktree` entry of `git worktree list --porcelain -z` (real paths compared), and neither side holds a newline | A `.git` file or link can name any Git directory; Git builds that list only from the common directory and each worktree's own record |
-| The top level is outside the folders every session's sandbox may write: `/tmp`, `/private/tmp`, `/var/folders`, `/private/var/folders`, `<home>/.roborepo/scratch`, `<home>/Library/Application Support/Claude/side-session-notes` | An agent in another session could create or recreate a recorded worktree there. `agent-git-hook-trust-check.mjs` keeps the list covering the manifest's `temporaryLocations` |
+| The top level is outside the folders every session's sandbox may write: `/tmp`, `/private/tmp`, `/var/folders`, `/private/var/folders`, `<home>/.roborepo/scratch`, `<home>/Library/Application Support/Claude/side-session-notes`, `<home>/.roborepo/delivery/ci`, `<home>/.roborepo/delivery/follow-up` | An agent in another session could create or recreate a recorded worktree there. `agent-git-hook-trust-check.mjs` keeps the list covering the manifest's `temporaryLocations` and the delivery record folders |
 
 `<home>` is the folder two levels above the hooks folder, with `..` applied before links are
 resolved, so a linked `~/.claude` still yields the real home folder. A missing or unreadable trust

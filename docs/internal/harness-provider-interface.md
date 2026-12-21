@@ -562,9 +562,10 @@ command its rules allow, or one rerun with `require_escalated`, still runs insid
   protected-branch push guards read the remote's default branch from it. A reftable repository
   gets neither.
 - Every Codex render, in any repo, adds the folders of `codexSandboxWritablePaths`
-  (`scripts/harnesses/codex/index.mjs`): the scratch folder, and `~/.roborepo/delivery/ci/` and
-  `~/.roborepo/delivery/follow-up/`, where a CI wait and a pull request follow-up record what other
-  sessions must know. Nothing else under `~/.roborepo` is writable.
+  (`scripts/harnesses/codex/index.mjs`): the scratch folder, and the delivery record folders
+  `~/.roborepo/delivery/ci/` and `~/.roborepo/delivery/follow-up/` from the list Claude shares
+  (`scripts/harnesses/delivery-records.mjs`), where a CI wait and a pull request follow-up record
+  what other sessions must know. Nothing else under `~/.roborepo` is writable.
 
 `hooks/`, `config`, and `packed-refs` stay denied. `scripts/test/codex-plans-store-grants-check.mjs`
 pins the rendered lists.
@@ -576,8 +577,10 @@ neither.
 Writable paths that hold for every checkout are not adapter output: `codexSandboxWritablePaths` in
 `scripts/harnesses/codex/index.mjs` (the manifest's `temporaryLocations` for Codex under the home
 folder, today `~/.roborepo/scratch/**`) is merged into every Codex render, so the tracked
-`generated/codex/config.toml` carries it, the way Claude's sandbox lists `~/.npm` and its own
-home-folder temporary locations.
+`generated/codex/config.toml` carries it, the way Claude's sandbox lists `~/.npm` and, while
+`write-scope` is `allow`, its own home-folder temporary locations and the same two delivery record
+folders. Claude needs them because it matches `excludedCommands` against the whole call: a chained
+`roborepo delivery follow-up --claim <code>; echo` stays sandboxed.
 
 Claude renders a sandbox too, but implements neither method. Its `permissions.render` sets the
 `sandbox` key of `settings.json` from `scripts/harnesses/claude/sandbox-settings.mjs`, and

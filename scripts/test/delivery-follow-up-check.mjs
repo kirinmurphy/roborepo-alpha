@@ -415,7 +415,24 @@ if [ "$1" = pr ]; then cat pulls.json; else echo page >> calls; sleep 1; cat pag
   assert.equal(granted.status, 0, granted.stderr);
   assert.match(granted.stdout, /follows up on pull request 160\. .*open plan in review\/: push nothing/, "the command prints what the plan allows");
   assert.notEqual(claimTime(), givenAt);
-  console.log("✓ The hook command never fails a message, a claim prints the plan's limit, and a refused one exits 1.");
+  // A record folder the claim cannot write, as inside a sandbox that does not grant it, is not a
+  // refusal: it exits 2 and says to run the claim on its own.
+  const renewedAt = claimTime();
+  fs.chmodSync(path.dirname(claimFile), 0o555);
+  try {
+    const unwritable = claim();
+    assert.equal(unwritable.status, 2, unwritable.stderr);
+    assert.match(unwritable.stderr, /^Could not write the follow-up record \((EACCES|EPERM|EROFS)\)\. Run this command again on its own, outside the sandbox\.\n$/);
+  } finally {
+    fs.chmodSync(path.dirname(claimFile), 0o755);
+  }
+  assert.equal(claimTime(), renewedAt, "a claim that could not write left the record as it was");
+  // A pull request another session holds is still a refusal.
+  fs.writeFileSync(claimFile, JSON.stringify({ claim: { code: "other", number: 160, at: new Date().toISOString() } }));
+  const taken = claim();
+  assert.equal(taken.status, 1);
+  assert.match(taken.stderr, /^Refused: another session follows up on pull request 160/);
+  console.log("✓ The hook command never fails a message, a claim prints the plan's limit, a refused one exits 1, and one that cannot write its record exits 2.");
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

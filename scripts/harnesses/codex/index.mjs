@@ -17,6 +17,7 @@ import { mergeCodexConfig, normalizeRootConfigContent, withdrawCodexConfig } fro
 import { resolveBehaviors, resolveArbitraryCommands, renderCodexConfig, temporaryLocationGlobs } from "../permissions-render.mjs";
 import { codexPlansStoreWritablePaths } from "./plans-store-grants.mjs";
 import { codexDeliveryGitGrants } from "./delivery-grants.mjs";
+import { DELIVERY_RECORD_FOLDERS } from "../delivery-records.mjs";
 import { addCodexMcpBlock, removeCodexMcpBlock, codexHasMcp, listCodexMcpServers } from "../mcp-codex-toml.mjs";
 import { transcriptStats, privacySafeRateLimits } from "../transcript-parse.mjs";
 import { tomlConfigEdit } from "../config-edit/toml.mjs";
@@ -30,12 +31,13 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // Writable for every checkout, unlike the per-repository plans-store grants: the manifest's
 // temporaryLocations that Codex can reach and that sit under the home folder. Codex's `:workspace`
 // profile already lets shells write the workspace, $TMPDIR, and /tmp, but nothing under the home
-// folder; Codex accepts `write` only on an exact path or a trailing `/**`. Beside them, the records
-// `roborepo delivery ci --wait` and `roborepo delivery follow-up` keep: without them one session
-// cannot tell that another is already on the pull request.
-const DELIVERY_RECORDS = ["~/.roborepo/delivery/ci/**", "~/.roborepo/delivery/follow-up/**"];
+// folder; Codex accepts `write` only on an exact path or a trailing `/**`. Beside them, the delivery
+// record folders shared with Claude (delivery-records.mjs).
 export function codexSandboxWritablePaths(manifest) {
-  return [...temporaryLocationGlobs(manifest, "codex").filter((glob) => glob.startsWith("~/")), ...DELIVERY_RECORDS];
+  return [
+    ...temporaryLocationGlobs(manifest, "codex").filter((glob) => glob.startsWith("~/")),
+    ...DELIVERY_RECORD_FOLDERS.map((folder) => `${folder}/**`),
+  ];
 }
 const manifestPath = path.resolve(here, "..", "..", "..", "globals", "harnesses", "codex", "provider.json");
 const codexManifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));

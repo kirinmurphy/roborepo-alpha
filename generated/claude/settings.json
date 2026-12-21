@@ -371,7 +371,9 @@
       "allowWrite": [
         "~/.npm",
         "~/.roborepo/scratch",
-        "~/Library/Application Support/Claude/side-session-notes"
+        "~/Library/Application Support/Claude/side-session-notes",
+        "~/.roborepo/delivery/ci",
+        "~/.roborepo/delivery/follow-up"
       ],
       "allowRead": [
         "/private/etc/ssl/cert.pem",

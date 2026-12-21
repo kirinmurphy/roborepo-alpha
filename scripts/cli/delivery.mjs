@@ -6,7 +6,7 @@ import { agentIdentityPackageEnabled } from "./agent-identity-package.mjs";
 import { readBodyFile } from "./guarded-file.mjs";
 import { harnessArg, readHookStdin } from "./hook-command-input.mjs";
 import { STATE_ROOT, appRoot } from "./roots.mjs";
-import { followUpNote, refreshAccountNames, renewClaim } from "../../modules/delivery/follow-up.mjs";
+import { followUpNote, RECORD_UNWRITABLE, refreshAccountNames, renewClaim } from "../../modules/delivery/follow-up.mjs";
 import { ciExitCode, ciReport, formatCiReport } from "../../modules/delivery/ci-status.mjs";
 import { requestReviews } from "../../modules/delivery/review-requests.mjs";
 import { formatReviewThreads, reviewThreadsReport } from "../../modules/delivery/review-threads.mjs";
@@ -148,7 +148,8 @@ async function reviewThreadsCommand(args) {
 const FOLLOW_UP_USAGE = "Usage: roborepo delivery follow-up (--harness <id> | --claim <code>)";
 const REFRESH_ACCOUNTS = "refresh-accounts";
 
-// With `--claim`, renews a follow-up's claim and exits 1 when the pull request is taken. Otherwise it
+// With `--claim`, renews a follow-up's claim, exits 1 when the pull request is taken, and exits 2 when
+// the record cannot be written (a chained call left in Claude's sandbox, say). Otherwise it
 // is a prompt hook: it prints a note or nothing, and never fails the message it runs on.
 async function followUpCommand(args) {
   const context = { cwd: process.cwd(), stateRoot: STATE_ROOT, packageEnabled: agentIdentityPackageEnabled };
@@ -159,8 +160,13 @@ async function followUpCommand(args) {
       const { number, limit } = await renewClaim({ ...context, code: options.claim });
       console.log(`This session follows up on pull request ${number}.${limit}`);
     } catch (error) {
-      console.error(`Refused: ${error.message}`);
-      process.exitCode = 1;
+      if (error.code === RECORD_UNWRITABLE) {
+        console.error(`Could not write the follow-up record (${error.cause.code}). Run this command again on its own, outside the sandbox.`);
+        process.exitCode = 2;
+      } else {
+        console.error(`Refused: ${error.message}`);
+        process.exitCode = 1;
+      }
     }
     return;
   }
