@@ -261,7 +261,7 @@ Codex, and OpenCode. The decision is in `modules/delivery/follow-up.mjs`; each h
 - **Records** are one file per branch under `~/.roborepo/delivery/follow-up/`, beside the CI wait's
   records in `~/.roborepo/delivery/ci/`. Both are retention stores: 14 days, 5 MB. Sandboxed Claude
   (while `write-scope` is `allow`) and Codex shells may write both folders, and nothing else under
-  `~/.roborepo` (`scripts/harnesses/delivery-records.mjs`), so a chained claim or CI wait still keeps
+  `~/.roborepo` beside the scratch folder (`scripts/harnesses/delivery-records.mjs`), so a chained claim or CI wait still keeps
   its record.
 - **Any error is silent,** so a message is never blocked.
 
