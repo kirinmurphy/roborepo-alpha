@@ -141,13 +141,15 @@ post-merge`, and `roborepo web` (`POLICY_GUARDED_COMMANDS`; for `web` it reads `
 the forge's `defaultBranchFiles` for the default branch's file list. The call runs when every policy path on disk matches that list by Git blob id, the two sets of
 paths are equal, no file is a link on either side, and `origin` still names the recorded repository.
 Anything else asks: a missing record, a different origin, a failed or truncated answer. An
-`--accept-repo` update always asks and names both repositories. When the call may run `roborepo`
-(it holds `roborepo` as a word of its own in any command it launches, could run shell text per
-`mayRunShellText`, or spans lines or defines an alias or function), two more rules apply:
+`--accept-repo` update always asks and names both repositories. When the call may run the guarded
+command (a command it launches holds its words in order, skipping option words, as `runsWords`
+reads them: `roborepo --no-presets-onboard update` and `find -exec roborepo update` both count; or
+it could run shell text per `mayRunShellText`; or it spans lines or defines an alias or function),
+two more rules apply:
 `unsharedCompanion` lets `update` and `web` share a call only with a `cd`, an output redirect, and a
 `head`, `tail`, `cat`, or `grep` reading the output, and a call whose words hold a `$`, backtick,
 backslash, or glob outside single quotes asks, since the hook cannot read the options they become. A
-call that only names the command, such as `grep -rn "roborepo update" docs`, gets the file comparison
+call that only names the command, such as `grep -rn "roborepo update" docs` or `roborepo plans show x | grep update`, gets the file comparison
 alone.
 
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option

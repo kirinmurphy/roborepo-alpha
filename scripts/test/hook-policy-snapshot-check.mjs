@@ -13,7 +13,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   APPLIED_POLICY_FILENAME, HOOK_SNAPSHOT_DIRNAME, HOOK_SNAPSHOT_ENTRIES, POLICY_ENTRIES, POLICY_GUARDED_COMMANDS,
   hookSnapshotDir, pathResolvedAppRoot, policyFileDigests, recordedRepository, relocateAppliedPolicy, setRecordedRepository, writeHookSnapshot,
@@ -419,6 +419,17 @@ try {
     assert.equal(pathResolvedAppRoot(npmPrefix), fs.realpathSync(path.join(npmPrefix, "node_modules", "roborepo")), "an npm shim names the package installed beside it");
   }
 
+  // The evidence script runs main only when run directly; importing it from code read on stdin, as
+  // the clean-machine sandbox does, leaves argv[1] as `-`, which is not a path.
+  {
+    const imported = spawnSync(process.execPath, ["--input-type=module", "-"], {
+      input: `await import(${JSON.stringify(pathToFileURL(path.join(repoRoot, "modules/forge/policy-evidence.mjs")).href)}); console.log("imported");`,
+      encoding: "utf8",
+    });
+    assert.equal(imported.status, 0, imported.stderr);
+    assert.equal(imported.stdout.trim(), "imported", "importing the evidence script runs nothing");
+  }
+
   // --- Permission files the owner merged install without a prompt --------------------------------
   // The recorded repo's default branch on GitHub is the evidence: a fake `gh` serves its file list.
   {
@@ -511,6 +522,16 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       'git commit -m "Run roborepo update after merge"',
       'sed -n 1,5p "docs/roborepo update.md"',
       'ls $HOME; echo "roborepo delivery post-merge"',
+      // Another roborepo subcommand beside the word `update` runs nothing the guard checks.
+      "roborepo plans show w4n8tq2d --local | grep -n update",
+      "roborepo doctor; git log --oneline -5 | grep update",
+      "roborepo scratch update",
+      "roborepo package status update",
+      "roborepo plans save w4n8tq2d --file /private/tmp/update.md",
+      'roborepo delivery pr-body --body-file /private/tmp/notes.md --title "Docs update"',
+      "grep -rn roborepo docs | grep update",
+      // The CLI drops this legacy flag before dispatch; alone in its call it is a plain update.
+      "roborepo --no-presets-onboard update",
     ]) assert.equal(decision(command), "defer", `a mention of a guarded command needs no prompt: ${command}`);
     // A run the CLI still dispatches, however it is spelled, keeps both asks.
     for (const command of [

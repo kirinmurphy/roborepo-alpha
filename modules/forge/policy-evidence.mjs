@@ -50,6 +50,14 @@ async function main([appRoot, repo]) {
 }
 
 // Node gives import.meta.url with links resolved, and the guard runs this script by a path that may
-// pass through one (a state root under /tmp on macOS), so compare real paths.
-const entry = process.argv[1] ? pathToFileURL(fs.realpathSync(process.argv[1])).href : "";
+// pass through one (a state root under /tmp on macOS), so compare real paths. When it is imported,
+// argv[1] names the importer, or `-` for code read from stdin, which may not exist as a path.
+function entryUrl(argPath) {
+  try {
+    return argPath ? pathToFileURL(fs.realpathSync(argPath)).href : "";
+  } catch {
+    return "";
+  }
+}
+const entry = entryUrl(process.argv[1]);
 if (import.meta.url === entry) await main(process.argv.slice(2));

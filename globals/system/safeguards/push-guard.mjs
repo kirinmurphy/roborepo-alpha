@@ -3527,7 +3527,7 @@ function unsharedCompanion(text, commands) {
   const strange = redirects.find((redirect) => !/^(?:\d?>&\d|(?:\d|&)?>\/dev\/null)$/.test(redirect))
   if (strange) return `the redirect \`${strange}\``
   for (const [program, ...args] of commands) {
-    if (program === 'roborepo' && ['update', 'web'].includes(args[0])) continue
+    if (program === 'roborepo' && ['update', 'web'].includes(args.find((arg) => !arg.startsWith('-')))) continue
     if (program === 'cd' && args.length === 1 && /^[A-Za-z0-9._/~-]+$/.test(args[0])) continue
     const operands = args.filter((arg) => !arg.startsWith('-'))
     const countValue = ['head', 'tail'].includes(program) && args.some((arg, i) => arg === '-n' && operands[0] === args[i + 1]) ? 1 : 0
@@ -3549,12 +3549,14 @@ function classifyPolicyApply(text) {
     new RegExp(`${command.map((word) => `\\b${word}\\b`).join('[\\s\\S]*')}(?!-)`).test(words))
     .filter((command) => command.join(' ') !== 'roborepo web' || launchesPortal()).at(-1)?.join(' ')
   if (!guarded) return null
-  // The shared-call and unread-word asks are for a call that may run `roborepo`: one that holds it as
-  // a word of its own anywhere it launches, could run shell text, or spans lines or defines an alias or
-  // function. A call that names the command only inside a quoted phrase (`grep -rn "roborepo update"
-  // docs`, a commit message) gets the digest comparison alone, so it asks only when files changed.
+  // The shared-call and unread-word asks are for a call that may run the guarded command: one that
+  // launches its words in order (`runsWords`), could run shell text, or spans lines or defines an alias
+  // or function. A call that names it only inside a quoted phrase (`grep -rn "roborepo update" docs`, a
+  // commit message) or runs another subcommand (`roborepo plans show x | grep update`) gets the digest
+  // comparison alone, so it asks only when the permission files changed.
+  const guardedWords = guarded.split(' ')
   const runsGuarded = mayRunShellText(text) || /\n|\b(?:alias|function)\b|\(\)/.test(withoutComments(text).trim()) ||
-    launchedCommands(text).some((command) => command.some((word) => programName(word) === 'roborepo'))
+    launchedCommands(text).some((command) => runsWords(command, guardedWords))
   if (runsGuarded) {
     const shared = classifySharedCall(text, guarded)
     if (shared) return shared
