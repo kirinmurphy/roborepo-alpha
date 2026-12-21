@@ -539,11 +539,15 @@ Made during implementation on 2026-12-20, each open to change:
 - [x] `delivery commit` given a folder did not check the files under it for credentials — fixed (54546c1f)
 - [x] The blocked message for `delivery commit` dropped the paths from the command it shows — fixed (54546c1f)
 - [x] `plans init` with a folder flag was told the hook approves it — fixed (54546c1f)
+- [x] `delivery commit` passed paths to Git as pathspecs, so `:` or a glob committed more than named, past the credential check — fixed (70795569)
+- [x] `delivery commit` given a tracked folder left its new files out — fixed (70795569)
+- [x] The Codex hooks reference left out the worktree-folder condition — fixed (70795569)
 
 ### Verification
 
 - Validation pass 1 at 0a9b8647 (fresh-context subagent): 4 actionable `fix` findings, no blocking
 - Validation pass 2 at d849d3ee (fresh-context subagent): 3 actionable `fix` findings, no blocking
+- Validation pass 3 at 54546c1f (fresh-context subagent): 1 blocking and 2 actionable `fix` findings
 
 ## Not tested
 
