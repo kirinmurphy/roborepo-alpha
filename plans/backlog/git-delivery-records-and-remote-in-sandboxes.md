@@ -224,7 +224,8 @@ Changes 1 and 2 depend on no other plan and go first. Change 3 waits behind its 
 
 **Finish**
 
-- [ ] Update the four docs marked for change under Documentation impact.
+- [ ] Update the three `docs/internal/` files marked for change under Documentation impact (the
+      skill was updated with change 2).
 - [ ] Run the checks under Validation; skip the change 3 row if change 3 was dropped.
 
 ## Validation
