@@ -292,12 +292,15 @@ The archive record names the kept branch. Archiving still removes nothing unless
 
 ## Post-merge checks
 
-- [ ] The first wrap-up in this repo removes the marker-only folders, `plans-close-case-study`,
-      and the two prunable registrations. If GitHub Integration Part 02 (f0jwe76j) is still
-      unclosed, it keeps `git-github-02-pr-autofix` and names `/plan-close f0jwe76j`. Expected:
-      `git worktree list` no longer shows them, and no marker-only folder remains under
-      `.claude/worktrees/` or `~/.worktrees/roborepo/`. Needs the merge: the sweep runs from the
-      installed CLI, which `roborepo update` builds from the merged base.
+- [ ] The first wrap-up in this repo removes whatever landed worktrees, prunable registrations,
+      and marker-only folders exist by then. The leftovers listed in Context were removed by hand on
+      2026-12-21, so first record the counts of each with a dry run (`roborepo git worktrees
+      cleanup`) and a search for unregistered folders with no files. Any worktree an unclosed plan
+      owns is kept, and its row names `/plan-close <id>`. Expected: none of the recorded items
+      remain in `git worktree list`, and no marker-only folder remains under `.claude/worktrees/` or
+      `~/.worktrees/roborepo/`. If there were none to record, the check passes on a row that reports
+      nothing removed and no error. Needs the merge: the sweep runs from the installed CLI, which
+      `roborepo update` builds from the merged base.
 - [ ] A `delivery worktree` run in this repo, with at least 10 linked worktrees, finishes its sweep
       in under 5 s and reports how many it skipped. Expected: under 5 s, because the 3 s budget can
       be exceeded only by the one landing proof already running (up to about 1.8 s measured) and by
