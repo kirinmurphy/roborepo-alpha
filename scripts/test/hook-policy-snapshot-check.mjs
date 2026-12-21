@@ -500,6 +500,18 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "roborepo update && echo $(cat x)",
       "roborepo delivery post-merge --branch x | tail -5",
     ]) assert.equal(decision(command), "ask", `a call that could write a permission file after the check asks: ${command}`);
+    // A mention of `web` beside an update is not a portal launch, and must not hide the update.
+    fs.writeFileSync(manifest, original.replace('"bucket": "deny"', '"bucket": "ask"'));
+    assert.equal(decision("roborepo update"), "ask", "an unmerged change asks");
+    for (const command of ["roborepo update 2>&1 | grep web", "roborepo update && echo web", "roborepo update # web", "roborepo delivery post-merge --branch web"]) {
+      assert.equal(decision(command), "ask", `a local edit still asks when the call mentions web: ${command}`);
+    }
+    merge();
+    // The guard runs the evidence script from the snapshot; a state root reached through a link
+    // still gets an answer.
+    const linkedState = path.join(tmp, "linked-merged-state");
+    fs.symlinkSync(mergedState, linkedState);
+    assert.equal(decision("roborepo update", { ROBOREPO_STATE_ROOT: linkedState }), "defer", "merged files need no prompt through a linked state root");
     assert.equal(decision("roborepo update", { FAKE_GH_FAIL: "1" }), "ask", "no answer from GitHub asks");
     assert.equal(decision("roborepo update", { FAKE_GH_TRUNCATED: "1" }), "ask", "a truncated file list asks");
     // A rewritten local ref or object changes nothing: the guard reads only GitHub's list.
@@ -553,6 +565,27 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
     assert.equal(decision("roborepo web --detach"), "ask", "web --detach asks with no record of the last update");
     assert.equal(decision("roborepo web stop"), "defer", "and web stop still does not");
     fs.writeFileSync(manifest, original);
+  }
+
+  // --- An install with no Git remote (npm) records no repo and compares with the last update ----
+  {
+    const app = path.join(tmp, "npm-app");
+    for (const entry of POLICY_ENTRIES) fs.cpSync(path.join(repoRoot, entry), path.join(app, entry), { recursive: true });
+    const npmState = path.join(tmp, "npm-state");
+    fs.mkdirSync(npmState);
+    writeHookSnapshot(app, npmState);
+    assert.deepEqual(recordedRepository(npmState), { recorded: true, repository: null }, "no remote records no repo");
+    const npmDecision = (command) => {
+      const result = spawnSync(process.execPath, [HOOKS.claudePush], {
+        input: JSON.stringify({ cwd: project, tool_name: "Bash", tool_input: { command } }), encoding: "utf8", env: { ...env, ROBOREPO_STATE_ROOT: npmState },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim() ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision : "defer";
+    };
+    assert.equal(npmDecision("roborepo update"), "defer", "an unchanged install runs without a prompt");
+    const npmManifest = path.join(app, "manifests/inventory/agent-permissions.json");
+    fs.writeFileSync(npmManifest, fs.readFileSync(npmManifest, "utf8").replace('"bucket": "deny"', '"bucket": "allow"'));
+    assert.equal(npmDecision("roborepo update"), "ask", "a changed file asks, with no repo to check it against");
   }
 
   // --- With no snapshot a hook has no policy, whatever else names a checkout --------------------

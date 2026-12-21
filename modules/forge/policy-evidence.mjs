@@ -12,6 +12,7 @@
 // object, { origin, files, truncated } or { origin, error }, and exits 0; `origin` is the repo the
 // origin remote names, or null for none or one no forge provider serves.
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { providerForHost, providerForRemoteUrl } from "./registry.mjs";
 
@@ -48,4 +49,7 @@ async function main([appRoot, repo]) {
   process.stdout.write(JSON.stringify(answer));
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await main(process.argv.slice(2));
+// Node gives import.meta.url with links resolved, and the guard runs this script by a path that may
+// pass through one (a state root under /tmp on macOS), so compare real paths.
+const entry = process.argv[1] ? pathToFileURL(fs.realpathSync(process.argv[1])).href : "";
+if (import.meta.url === entry) await main(process.argv.slice(2));

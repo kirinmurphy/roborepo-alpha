@@ -3530,12 +3530,14 @@ function unsharedCompanion(text, commands) {
 function classifyPolicyApply(text) {
   const words = text.replace(/\\\n/g, '').replace(/['"\\{}]/g, '')
   // The last word ends there: `roborepo delivery update-main` is not `roborepo update`.
+  // `web` is a common word, so it counts only when the call runs the portal: `roborepo web` with any
+  // options, and never `roborepo web stop`, which applies nothing. Dropping it before the pick keeps
+  // a mention of `web` from hiding an `update` or `post-merge` in the same call.
+  const launchesPortal = () => launchedCommands(text).some(([program, verb, next]) => program === 'roborepo' && verb === 'web' && next !== 'stop')
   const guarded = POLICY_GUARDED_COMMANDS.filter((command) =>
-    new RegExp(`${command.map((word) => `\\b${word}\\b`).join('[\\s\\S]*')}(?!-)`).test(words)).at(-1)?.join(' ')
+    new RegExp(`${command.map((word) => `\\b${word}\\b`).join('[\\s\\S]*')}(?!-)`).test(words))
+    .filter((command) => command.join(' ') !== 'roborepo web' || launchesPortal()).at(-1)?.join(' ')
   if (!guarded) return null
-  // `web` is a common word, so for it the call must run the portal: `roborepo web` with any options,
-  // and never `roborepo web stop`, which applies nothing.
-  if (guarded === 'roborepo web' && !launchedCommands(text).some(([program, verb, next]) => program === 'roborepo' && verb === 'web' && next !== 'stop')) return null
   const shared = classifySharedCall(text, guarded)
   if (shared) return shared
   const stateDir = process.env.ROBOREPO_STATE_ROOT || path.join(os.homedir(), '.roborepo')

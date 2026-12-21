@@ -11,9 +11,10 @@
 // Nothing that runs on every CLI call may write it: an allowed command would then copy an agent's
 // edits in with no prompt. Agents may run `roborepo update` without a prompt, so it records what it
 // applied (APPLIED_POLICY_FILENAME), and the push guard hook asks before an update while the
-// policy in the application folder differs from that record. So in a development checkout, an
-// edit to the manifest, a hook-loaded module, or a permission hook reaches the installed hooks
-// after the next `roborepo update`, which prompts for it.
+// policy in the application folder differs from that record, unless every changed file matches
+// the recorded GitHub repo's default branch. So in a development checkout, an edit to the
+// manifest, a hook-loaded module, or a permission hook reaches the installed hooks after the next
+// `roborepo update`, which prompts for it until the edit is merged.
 //
 // The folder mirrors the application folder's layout, so a hook resolves the same relative paths
 // under it. Hooks carry their own copy of the folder name and paths (they import only Node
@@ -80,9 +81,10 @@ export const APPLIED_POLICY_FILENAME = "applied-policy.json";
 // The commands agents may run without a prompt that apply the policy: they reach recordAppRoot,
 // `delivery post-merge` through the `roborepo update` RoboRepo's `.roborepo/post-merge.json` lists, and
 // `web` through the first-run setup it shares with `init` (`web stop` applies nothing). The
-// push guard asks before one of them while the policy differs from the applied record, so a merge
-// that leaves the policy alone needs no prompt and one that changes it, or an agent's own edit,
-// does. A behavior that allows one of them sets `allowGuardedByHook`.
+// push guard asks before one of them while the policy differs from the applied record and the
+// changed files do not match the recorded repo's default branch on GitHub: a merged change needs
+// no prompt, and an agent's own edit does. A behavior that allows one of them sets
+// `allowGuardedByHook`.
 export const POLICY_GUARDED_COMMANDS = Object.freeze([
   Object.freeze(["roborepo", "update"]),
   Object.freeze(["roborepo", "delivery", "post-merge"]),
