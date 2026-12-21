@@ -330,6 +330,16 @@ The guard changes come first: they remove the most prompts and need nothing from
 | `move-edits` loses work on a failed apply | The stash is dropped only after a clean apply; otherwise it stays and its name is reported |
 | Forge methods drift from Part 03's lookup | One module, `pull-requests.mjs`, for both |
 
+## Review
+
+### Findings
+- [x] A failed `move-edits` apply told the agent to apply the stash again, though the target already holds the conflicts — fixed (9eb181e8)
+- [x] plan-execute's PR feedback step gave no way to read feedback without an agent account — fixed (9eb181e8)
+- [x] The defaults check proved only Claude's ask misses `discard-preview`, not Codex's or OpenCode's — fixed (9eb181e8)
+
+### Verification
+- Validation pass 1 at b9d1feb7 (fresh-context subagent): 3 actionable `fix` findings, fixed in 9eb181e8
+
 ## Decision Log
 
 - 2026-12-07: `delivery pr-open` leaves the push a plain `git push`; the command verifies the remote
