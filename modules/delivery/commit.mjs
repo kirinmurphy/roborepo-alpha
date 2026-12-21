@@ -80,6 +80,7 @@ export async function commitPaths(cwd, { message, paths, isSecret = () => false 
   if (secret) return refuse(`A path matches the credential denylist (${secret}); it is never committed by this command`, { branch });
 
   const filtered = await repoOnlyFilters(checkout, named);
+  if (!filtered) return refuse("Could not read Git attributes for these paths", { branch });
   if (filtered.length) return refuse(`These paths use a Git filter set only in this repo's own config, which RoboRepo turns off, so the commit would store the unfiltered file: ${filtered.join(", ")}. Commit them with raw \`git commit\`, which the user approves`, { branch });
 
   // Untracked paths must be known to Git before `--only` can name them; tracked ones, deleted included,
@@ -146,7 +147,7 @@ function checkoutPath(checkout, cwd, raw) {
   const resolved = path.join(fs.realpathSync(existing), path.relative(existing, absolute));
   const relative = path.relative(checkout, resolved);
   if (!relative) return { error: `${raw} is the whole checkout; name the paths to commit` };
-  if (relative.startsWith("..") || path.isAbsolute(relative)) return { error: `${raw} is outside this checkout` };
+  if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return { error: `${raw} is outside this checkout` };
   if (relative.split(path.sep)[0] === ".git") return { error: `${raw} is inside the Git folder` };
   return { absolute: resolved, relative: relative.split(path.sep).join("/") };
 }
@@ -154,7 +155,8 @@ function checkoutPath(checkout, cwd, raw) {
 // Paths whose `filter` attribute names a driver configured only in local or worktree scope.
 async function repoOnlyFilters(checkout, files) {
   const attrs = await runGitProcess(checkout, [LITERAL, "check-attr", "-z", "filter", "--", ...files], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
-  if (!attrs.ok) return [];
+  // Unknown attributes refuse the commit rather than skip the check.
+  if (!attrs.ok) return null;
   const fields = attrs.stdout.split("\0");
   const named = new Map();
   for (let i = 0; i + 2 < fields.length; i += 3) {

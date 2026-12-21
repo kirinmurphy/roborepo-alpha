@@ -72,6 +72,8 @@ try {
   // Pathspec magic is taken literally: `:` is not the whole tree, and a glob is not expanded.
   refused(commit(root, [":"]), /neither tracked nor present/, "a bare `:`");
   refused(commit(root, ["."]), /the whole checkout; name the paths/, "the checkout root");
+  write(root, "..notes.txt", "dots\n");
+  committed(commit(root, ["..notes.txt"]), "a top-level file whose name starts with two dots");
   refused(commit(root, ["cert*"]), /neither tracked nor present/, "a glob");
   refused(commit(root, [":(glob)**"]), /neither tracked nor present/, "a magic pathspec");
   assert.equal(git(root, "diff", "--cached", "--name-only"), "", "nothing was staged");

@@ -677,15 +677,11 @@ in-flight work, so writes stay inside the checkout in use and prompt anywhere el
 
 Codex enforces only the write half of this table. Every Codex profile that can write also gets
 the temporary locations for Codex under the home folder (today `~/.roborepo/scratch`); its
-workspace profile already covers system temp. Inside a Git repository, Codex also gets write access
-to that repository's worktree folder — `~/.worktrees/<repo name>` by default, or the folder its
-plans config or a confirmed cleanup folder names, never all of `~/.worktrees`. A repository with a
-plans store also gets write access to the exact paths in the
-repository's Git directory that a plans commit writes: its objects, the plans worktree's
-administrative folder, and the plans branch's refs. It does not get `hooks/`, `config`, or other
-branches. A repository using Git's reftable ref format isn't covered by those paths, so Codex can't
-save plans there. These are filled in when `roborepo config apply` or `roborepo update` runs from inside the repository, or when you change
-a permission.
+workspace profile already covers system temp. The profile names no repo and is the same in every
+folder, so it never needs an update run from inside a repo. RoboRepo's plan and delivery commands
+that write Git data or a worktree folder run escalated instead, outside the profile; RoboRepo's
+approval hook approves them without a prompt when they run in the trusted repo the session has open
+(see [Codex hooks](codex-hooks.md)).
 
 The fixed directories are the manifest's `temporaryLocations`, the one list of places agents keep
 temporary files. Each entry names what cleans it up:
