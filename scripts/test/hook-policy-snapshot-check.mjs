@@ -551,6 +551,14 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "cp a b; roborepo {update,}",
     ]) assert.equal(decision(command), "ask", `a call that runs a guarded command is still checked: ${command}`);
     assert.equal(decision("roborepo plans show $ID | grep update"), "defer", "a plain verb that is not guarded needs no prompt");
+    // `roborepo` as a search pattern runs nothing, whatever words follow it.
+    for (const command of [
+      "grep -rn roborepo $DIR | grep update",
+      "rg -n roborepo docs/*.md | grep update",
+      "grep -rn roborepo $DIR | grep web",
+      "echo roborepo $X update",
+    ]) assert.equal(decision(command), "defer", `a search for roborepo needs no prompt: ${command}`);
+    assert.equal(decision("cp a b; find . -maxdepth 0 -exec roborepo ${X:-update} \\;"), "ask", "find -exec runs roborepo, so a filled-in verb still counts");
     // A mention of `web` beside an update is not a portal launch, and must not hide the update.
     fs.writeFileSync(manifest, original.replace('"bucket": "deny"', '"bucket": "ask"'));
     assert.equal(decision("roborepo update"), "ask", "an unmerged change asks");

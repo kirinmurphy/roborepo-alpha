@@ -3498,12 +3498,15 @@ const BASE_MOVING_COMMANDS = [['roborepo', 'delivery', 'update-main'], ['roborep
 // its program word or a later one (`find -exec roborepo update`), then the rest in order once option
 // words are skipped, since the CLI drops some before dispatch (`roborepo --no-presets-onboard update`).
 // A word the shell fills in (`$(… echo update)`, `${X:-update}`, `{update,}`, a glob) could become the
-// expected one, so it matches unless `literal` asks for the words exactly as written.
+// expected one, so it matches unless `literal` asks for the words exactly as written. Only where
+// `roborepo` is the launched program or a `find -exec` command, though: in `grep roborepo $DIR` it is
+// a search pattern.
 function runsWords(command, expected, { literal = false } = {}) {
   return command.some((word, at) => {
     if (programName(word) !== expected[0]) return false
     const rest = command.slice(at + 1).filter((next) => !next.startsWith('-'))
-    return expected.slice(1).every((next, i) => rest[i] === next || (!literal && /[$`*?[{]/.test(rest[i] ?? '')))
+    const launched = at === 0 || ['-exec', '-execdir', '-ok', '-okdir'].includes(command[at - 1])
+    return expected.slice(1).every((next, i) => rest[i] === next || (!literal && launched && /[$`*?[{]/.test(rest[i] ?? '')))
   })
 }
 
