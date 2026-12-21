@@ -1,6 +1,6 @@
 ---
 id: w4n8tq2d
-next_action: Open the draft pull request with `roborepo delivery pr-open`, run the Validation Loop, then the handoff (merge the base, request review, wait for CI), preflight, and submit.
+next_action: Wait for CI on pull request 180 at 50ba562e with `roborepo delivery ci --wait`, handle reviewer feedback, then run `roborepo plans preflight w4n8tq2d` and `roborepo plans submit w4n8tq2d`.
 blocked_by: []
 depends_on: [1byrqfpb, f0jwe76j]
 related: [h7c3pz5k, qkbk9i19, kqgr1d65, developer-runtime-remote-branch-status]
@@ -360,6 +360,8 @@ The guard changes come first: they remove the most prompts and need nothing from
 
 - [x] A verb the shell fills in (`roborepo $(cp …; echo update)`, `${X:-update}`, `{update,}`) read as no run, so a substitution could write a permission file in an unchecked call — fixed (e67f64b6)
 
+- [x] The pass 8 wildcard also matched `roborepo` as a search pattern (`grep -rn roborepo $DIR | grep update`), prompting on read-only searches — fixed (d717a1af)
+
 ### Verification
 - Validation pass 1 at b9d1feb7 (fresh-context subagent): 3 actionable `fix` findings, fixed in 9eb181e8
 - Validation pass 2 at 9eb181e8 (fresh-context subagent): 1 blocking and 4 actionable `fix` findings, fixed in b0cbfa17
@@ -371,6 +373,8 @@ The guard changes come first: they remove the most prompts and need nothing from
 - Validation pass 7 at ac413a0c (fresh-context subagent): 1 actionable `fix` finding and 1 note, fixed in e6b8c280
 - CI at ac413a0c failed on ubuntu: the clean-machine permissions sandbox imports `policy-evidence.mjs` from stdin, where its entry check crashed on `argv[1]` = `-`; fixed in e6b8c280 with a regression check
 - Validation pass 8 at e6b8c280 (fresh-context subagent, soft limit): 1 blocking `fix` finding, fixed in e67f64b6; its note on shapes that never name the guarded verb (`roborepo upd?te`, `up$(…)date`) also defers on main and is reported outside this plan
+- Validation pass 9 at e67f64b6 (fresh-context subagent): 1 actionable `fix` finding, no blocking finding, so the loop ended at the soft limit (8 passes; pass 9 was earned by pass 8's blocking finding). The finding was fixed in d717a1af with the validator's probed patch; that last fix was not revalidated by a further pass
+- Base merged: origin/main 2187a39d into the branch at 50ba562e; doctor passed (105 checks), plan-suite 7/7, check:prose 5/5
 
 ## Decision Log
 
