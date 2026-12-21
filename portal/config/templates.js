@@ -10,7 +10,6 @@ import { harnessWarningElement } from "/portal/shared/harness-warning.js";
 import {
   resolveDriftChip,
   harnessChipSpec,
-  rulesChipSpec,
   isBulkInFlight,
   packageNeedsInstall,
 } from "./state.js";
@@ -29,14 +28,6 @@ export function applyTokenChip(chipEl, spec) {
   chipEl.detail = spec.detail || null;
   chipEl.breakdown = spec.breakdown || [];
   chipEl.legend = spec.legend || null;
-}
-
-function applyWarningTokenChip(chipEl, spec) {
-  if (!spec || !["medium", "high"].includes(spec.level)) {
-    applyTokenChip(chipEl, null);
-    return;
-  }
-  applyTokenChip(chipEl, spec);
 }
 
 // Builds a "Label: [chip]" pair for the popup cost row / row-level warning chips.
@@ -625,10 +616,9 @@ function configUsageCell(harness, snap) {
   return cell;
 }
 
-function configRulesCell(harness, snap, onInspectClick) {
+function configRulesCell(harness, onInspectClick) {
   const cell = tpl("tpl-config-rules-cell");
   wireInspectButton(cell.querySelector("[data-slot=button]"), "live-rules", "agent-rules", harness.id, harness.rulesFile, onInspectClick);
-  applyWarningTokenChip(cell.querySelector("[data-slot=chip]"), rulesChipSpec(snap.contextCost, harness.id));
   return cell;
 }
 
@@ -661,7 +651,7 @@ export function configFiles(snap, { onInspectClick }) {
     const row = fill(tpl("tpl-config-harness-row"), { label: harness.displayName });
     row.append(
       configUsageCell(harness, snap),
-      configRulesCell(harness, snap, onInspectClick),
+      configRulesCell(harness, onInspectClick),
       configConfigCell(harness, snap, onInspectClick),
       configHooksCell(harness, onInspectClick),
     );
