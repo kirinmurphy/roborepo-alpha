@@ -357,7 +357,7 @@ as `allow`, `prompt`, or `forbidden`; a missing manifest produces a hook denial.
 A guarded command is one plain `roborepo` call (only bare words, no chain, quote, variable, or
 redirect) whose behavior is `allow` and listed in `HOOK_APPROVED_BEHAVIORS` (`plan-store-commands`,
 `plan-lifecycle`, `guarded-delivery`), with no ask or deny rule of the person's matching it, not
-`roborepo plans repair`, and no folder flag (`--worktree-root`). The hook then approves it only
+`roborepo plans repair`, and no folder flag (`--worktree-root`, `--repo-name`). The hook then approves it only
 when `guardedCommandScope` (`modules/repositories/command-approval.mjs`, loaded from the hook
 snapshot) accepts the command's folder (the input's `cwd`, and `tool_input.workdir` when given)
 against the session's folder (the hook's own working directory), and `~/.codex/config.toml` trusts

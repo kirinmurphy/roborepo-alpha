@@ -54,7 +54,8 @@ export function codexBlockedAdvice({ kind, primary, commandWords, command, hookA
 }
 
 // Whether ~/.codex/config.toml lists `primary` as a trusted project. RoboRepo's approval hook reads the
-// same entries its own way (it imports only Node built-ins); anything unreadable counts as untrusted.
+// same entries its own way (it loads code only from the hook snapshot, which does not hold this file);
+// anything unreadable counts as untrusted.
 export function codexTrustsRepository(primary, home = codexHome(process.env)) {
   let text;
   try { text = fs.readFileSync(path.join(home, "config.toml"), "utf8"); } catch { return false; }

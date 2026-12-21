@@ -6,7 +6,7 @@
 
 // Behaviors the hook approves on an escalation request, after checking the command's words, the
 // repository it runs in, and Codex's trust list. The hook carries its own copy of this list, because it
-// imports only Node built-ins; codex-guarded-approval-check.mjs keeps the two equal.
+// loads code only from the hook snapshot, which does not hold scripts/harnesses/; codex-guarded-approval-check.mjs keeps the two equal.
 export const CODEX_HOOK_APPROVED_BEHAVIORS = Object.freeze(["plan-store-commands", "plan-lifecycle", "guarded-delivery"]);
 
 // Behaviors whose allow rule would stop an escalation reaching the user or the hook: `git push` (the

@@ -59,7 +59,21 @@ export async function commitPaths(cwd, { message, paths, isSecret = () => false 
   }
   const unique = [...new Set(relative)];
 
-  const filtered = await repoOnlyFilters(checkout, unique);
+  // A named folder commits every file under it, so each of those files is checked as if named.
+  const files = [];
+  for (const entry of unique) {
+    if (!fs.statSync(path.join(checkout, entry), { throwIfNoEntry: false })?.isDirectory()) {
+      files.push(entry);
+      continue;
+    }
+    const listed = await runGitProcess(checkout, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", entry], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
+    if (!listed.ok) return refuse(`Could not list the files in ${entry}`, { branch });
+    files.push(...listed.stdout.split("\0").filter(Boolean));
+  }
+  const secret = files.find((file) => isSecret(path.join(checkout, file)));
+  if (secret) return refuse(`A path matches the credential denylist (${secret}); it is never committed by this command`, { branch });
+
+  const filtered = await repoOnlyFilters(checkout, [...new Set(files)]);
   if (filtered.length) return refuse(`These paths use a Git filter set only in this repo's own config, which RoboRepo turns off, so the commit would store the unfiltered file: ${filtered.join(", ")}. Commit them with raw \`git commit\`, which the user approves`, { branch });
 
   // Untracked paths must be known to Git before `--only` can name them; tracked ones, deleted included,

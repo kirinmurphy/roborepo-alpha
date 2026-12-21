@@ -75,11 +75,16 @@ export function plansCommand(args) {
 // report `synchronized: false`, so a plan run continues offline.
 const STORE_WRITES = new Set(["save", "approve", "config", "order"]);
 
+// Flags that name a folder. An approval hook never approves a command that carries one, so the
+// blocked message must not say it will.
+const FOLDER_FLAGS = ["--worktree-root", "--repo-name"];
+
 function stopIfSandboxBlocks(sub, args) {
   const cwd = process.cwd();
   let block = null;
   if (sub === "init") {
-    block = sandboxPreflight({ cwd, commandWords: ["plans", ...args], git: { worktrees: true }, remote: "origin" });
+    const hookApproved = !args.some((arg) => FOLDER_FLAGS.some((flag) => arg === flag || arg.startsWith(`${flag}=`)));
+    block = sandboxPreflight({ cwd, commandWords: ["plans", ...args], git: { worktrees: true }, remote: "origin", hookApproved });
   } else if (sub === "sync-base") {
     block = sandboxPreflight({ cwd, commandWords: ["plans", ...args], git: { index: true } });
   } else if (STORE_WRITES.has(sub) || LIFECYCLE_MODEL.transition(sub)) {

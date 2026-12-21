@@ -114,6 +114,35 @@ try {
   assert.match(escalate.text, /require_escalated\. RoboRepo approves it\./);
   assert.match(advice({ hookApproved: false }).text, /require_escalated\. Codex asks the user to approve it\./);
 
+  // ---- through the CLI: the message names the whole command, and never promises an approval the
+  // hook refuses (a folder flag)
+  if (process.getuid?.() !== 0) {
+    const cli = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "cli", "main.mjs");
+    git(repo, "remote", "set-url", "origin", path.join(tmp, "no-such-origin.git"));
+    const refs = path.join(repo, ".git", "refs");
+    const worktreeRecords = path.join(repo, ".git", "worktrees");
+    fs.mkdirSync(worktreeRecords, { recursive: true });
+    fs.chmodSync(refs, 0o555);
+    fs.chmodSync(worktreeRecords, 0o555);
+    try {
+      const cliRun = (args) => spawnSync(process.execPath, [cli, ...args], { cwd: repo, encoding: "utf8", env: { ...gitEnv, ...codexEnv } });
+      fs.writeFileSync(path.join(codexHome, "config.toml"), `approval_policy = "never"\n\n[projects.${JSON.stringify(repo)}]\ntrust_level = "trusted"\n`);
+      const commitBlock = cliRun(["delivery", "commit", "--message-file", "/tmp/m.txt", "--", "a.txt", "b.txt"]);
+      assert.equal(commitBlock.status, 1);
+      assert.match(commitBlock.stderr, /Run `roborepo delivery commit --message-file \/tmp\/m\.txt -- a\.txt b\.txt` in your own terminal/, `the command shown keeps its paths\n${commitBlock.stderr}`);
+      trust("trusted");
+      const initBlock = cliRun(["plans", "init", "--repo-name", "other", "--json"]);
+      assert.equal(initBlock.status, 1);
+      const next = JSON.parse(initBlock.stdout).error.next;
+      assert.equal(next.actor, "agent");
+      assert.match(next.text, /Codex asks the user to approve it/, "a folder flag is not promised the hook's approval");
+      assert.doesNotMatch(next.text, /RoboRepo approves it/);
+    } finally {
+      fs.chmodSync(refs, 0o755);
+      fs.chmodSync(worktreeRecords, 0o755);
+    }
+  }
+
   console.log("sandbox-preflight-check: ok");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

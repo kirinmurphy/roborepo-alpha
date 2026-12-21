@@ -68,6 +68,13 @@ try {
   write(root, "certs/key.pem", "secret\n");
   refused(commit(root, ["certs/key.pem"]), /credential denylist/, "a credential file");
   refused(commit(root, ["src/missing.txt"]), /neither tracked nor present/, "a path that does not exist");
+  refused(commit(root, ["certs"]), /credential denylist \(certs\/key\.pem\)/, "a folder holding a credential file");
+  assert.equal(git(root, "diff", "--cached", "--name-only"), "", "the refused folder left nothing staged");
+  fs.rmSync(path.join(root, "certs"), { recursive: true });
+  write(root, "docs/a.md", "a\n");
+  write(root, "docs/deep/b.md", "b\n");
+  committed(commit(root, ["docs"]), "a folder of ordinary files");
+  assert.deepEqual(git(root, "show", "--name-only", "--format=", "HEAD").split("\n").sort(), ["docs/a.md", "docs/deep/b.md"]);
   fs.symlinkSync(tmp, path.join(root, "escape"));
   refused(commit(root, ["escape/hook-ran"]), /outside this checkout/, "a symlink out of the checkout");
 

@@ -225,7 +225,7 @@ async function commitCommand(args) {
   try {
     const { options, positional } = parseOptions(head, { values: ["message-file"], flags: ["json"] }, COMMIT_USAGE);
     if (positional.length > 0 || !options["message-file"] || paths.length === 0) throw new Error(COMMIT_USAGE);
-    if (stoppedBySandbox("commit", head, { git: { index: true } })) return;
+    if (stoppedBySandbox("commit", args, { git: { index: true } })) return;
     const message = readGuardedFile(options["message-file"], { roots: messageRoots(), label: "Commit message file", location: "a system temp directory or the scratch folder" });
     const report = await commitPaths(process.cwd(), { message, paths, isSecret: isDeniedSecret });
     if (json) console.log(JSON.stringify(report, null, 2));
