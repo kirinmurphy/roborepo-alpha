@@ -206,7 +206,7 @@ Touching harness config and permissions puts this in the install and harness tie
 | Plan | State | What it means here |
 | --- | --- | --- |
 | GitHub Integration Part 02: Agents Watch and Fix Their Own Pull Requests on Any Harness ([[f0jwe76j]]) | In review | Its trials found both failures. Its follow-up check stays open for a separate note fix, not for this plan |
-| Codex runs RoboRepo's plan and delivery commands in whichever trusted repo it has open ([[jwm5udx3]]) | Active | It keeps the fixed `~/.roborepo` grants, these folders included, and edits `scripts/harnesses/codex/index.mjs` too, so whichever merges second rebases |
+| Codex runs RoboRepo's plan and delivery commands in whichever trusted repo it has open ([[jwm5udx3]]) | Active | It keeps the fixed `~/.roborepo` grants, these folders included, and edits `scripts/harnesses/codex/index.mjs` too, so whichever merges second merges the other's changes in |
 
 ## Alternatives considered
 
