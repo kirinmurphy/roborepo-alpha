@@ -222,7 +222,7 @@ What a failed check does depends on whether the command is useful without the re
 | `plans` commands that change a plan (`save`, `promote`, `start`, and the rest) | Commits locally and reports `synchronized: false` with the reason, as today, so a plan run continues offline | Stops before changing anything |
 | `plans show` and other reads | Prints the local copy and says it was not synchronized, as today | The same |
 
-`delivery commit` counts as contacting a remote only when the default branch is not recorded locally.
+`delivery commit` gets no remote check: when the default branch is not recorded locally, it asks the remote, and if that fails it refuses with nothing changed and names `roborepo delivery fetch`, whose own check gives the network or SSH message.
 
 A host missing from the profile's allowed list shows only when the connection fails, so that message
 reports what had already changed.
@@ -542,12 +542,14 @@ Made during implementation on 2026-12-20, each open to change:
 - [x] `delivery commit` passed paths to Git as pathspecs, so `:` or a glob committed more than named, past the credential check — fixed (70795569)
 - [x] `delivery commit` given a tracked folder left its new files out — fixed (70795569)
 - [x] The Codex hooks reference left out the worktree-folder condition — fixed (70795569)
+- [x] The commit message reader kept its own copy of the PR body folders, without Windows — fixed (85692732)
 
 ### Verification
 
 - Validation pass 1 at 0a9b8647 (fresh-context subagent): 4 actionable `fix` findings, no blocking
 - Validation pass 2 at d849d3ee (fresh-context subagent): 3 actionable `fix` findings, no blocking
 - Validation pass 3 at 54546c1f (fresh-context subagent): 1 blocking and 2 actionable `fix` findings
+- Validation pass 4 at ef216775 (fresh-context subagent): 1 actionable `fix` finding and 3 notes, all fixed
 
 ## Not tested
 
