@@ -527,11 +527,25 @@ Made during implementation on 2026-12-20, each open to change:
 | `docs/user/reference/roborepo-cli.md` | `roborepo delivery commit` and the blocked message |
 | `local/skills/roborepo-development/SKILL.md` | Codex steps under "Letting agents run an action without approval" |
 
+## Review
+
+### Findings
+
+- [x] `plans init --repo-name` names a folder but the hook approved it, and a name like `../x` left
+      the worktree root — fixed (d849d3ee)
+- [x] The fetch error in shared delivery code named Codex — fixed (d849d3ee)
+- [x] No check covered a reftable repo — fixed (d849d3ee)
+- [x] The Linux and SSH `## Not tested` reasons did not hold — fixed (d849d3ee)
+
+### Verification
+
+- Validation pass 1 at 0a9b8647 (fresh-context subagent): 4 actionable `fix` findings, no blocking
+
 ## Not tested
 
 - [x] Guarded commands pass in two repos with one install and no update between, a sandboxed run
       stops with the blocked message, `delivery commit` lands, a raw escalated `git commit` is not
-      approved, and `plans init` creates a store. — Verified by agent 2026-12-20 at 0a9b8647: `node scripts/test/codex-guarded-commands-native-check.mjs` (Codex CLI
+      approved, and `plans init` creates a store. — Verified by agent 2026-12-20 at d849d3ee: `node scripts/test/codex-guarded-commands-native-check.mjs` (Codex CLI
       0.175.0) → passed for both repos.
 - [x] Codex passes the command's folder as the hook input's `cwd` and starts the hook in the
       session's folder. — Verified by agent 2026-12-20 at 0a9b8647: `node scripts/test/codex-hook-folders-check.mjs`
@@ -550,14 +564,14 @@ Made during implementation on 2026-12-20, each open to change:
       the "Verified command approval" hook in Settings → Hooks, then ask the agent to run
       `roborepo delivery worktree feat-y`. Expected: one hook review, then the command runs with no
       prompt. Needs a person: the desktop app's review and prompts are UI an agent cannot drive.
-- [ ] An SSH remote under Codex stops with the SSH message before any change. Steps: in a Codex
-      session on a repo whose `origin` is `git@github.com:...`, run `roborepo delivery fetch origin`.
-      Expected: "Blocked: the remote, which uses SSH" and a `Next: User:` line. Needs a person: it
-      needs a real SSH key and a hosted repo; the message itself is covered by
-      `sandbox-preflight-check.mjs`.
-- [ ] Linux. Steps: run the three native checks above on Linux with Codex installed. Expected: each
-      passes or exits 2 as unavailable. Blocked: no Linux machine with Codex is available to this
-      session; a Linux host or container with Codex would unblock it.
+- [x] An SSH remote under Codex, network on, stops with the SSH message before any change. —
+      Verified by agent 2026-12-20 at d849d3ee: `node scripts/test/codex-guarded-commands-native-check.mjs`
+      → "Blocked:  the remote, which uses SSH" with a `Next: User:` line, nothing contacted.
+- [ ] Linux. Steps: on Linux with Codex installed, remove the `process.platform !== "darwin"` gate
+      from `codex-guarded-commands-native-check.mjs` and `codex-hook-folders-check.mjs` and run them.
+      Expected: both pass. The checks refuse Linux today because the sandbox behavior they assert was
+      seen only on macOS. Blocked: no Linux machine with Codex is available to this session, and the
+      Docker daemon here is not running; a Linux host or container with Codex would unblock it.
 - [ ] `roborepo delivery wrap-up` as an approved command. Steps: after a pull request merges, in a
       Codex session in the repo's primary checkout, run `roborepo delivery wrap-up --branch <name>`
       with escalation. Expected: no prompt, and the worktree and branches are removed. Needs a
