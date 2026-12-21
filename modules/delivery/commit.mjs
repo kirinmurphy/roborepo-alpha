@@ -145,7 +145,8 @@ function checkoutPath(checkout, cwd, raw) {
   while (!fs.existsSync(existing) && path.dirname(existing) !== existing) existing = path.dirname(existing);
   const resolved = path.join(fs.realpathSync(existing), path.relative(existing, absolute));
   const relative = path.relative(checkout, resolved);
-  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return { error: `${raw} is outside this checkout` };
+  if (!relative) return { error: `${raw} is the whole checkout; name the paths to commit` };
+  if (relative.startsWith("..") || path.isAbsolute(relative)) return { error: `${raw} is outside this checkout` };
   if (relative.split(path.sep)[0] === ".git") return { error: `${raw} is inside the Git folder` };
   return { absolute: resolved, relative: relative.split(path.sep).join("/") };
 }

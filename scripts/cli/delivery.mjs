@@ -1,10 +1,9 @@
 import { createDeliveryWorktree, fetchTrackingRefs, updatePullRequest } from "../../modules/delivery/operations.mjs";
 import { spawn } from "node:child_process";
-import fs from "node:fs";
 import path from "node:path";
 import { getHarnessProvider, hasHarnessProvider } from "../harnesses/registry.mjs";
 import { agentIdentityPackageEnabled } from "./agent-identity-package.mjs";
-import { isDeniedSecret, readBodyFile, readGuardedFile, scratchRoots } from "./guarded-file.mjs";
+import { isDeniedSecret, readBodyFile, readGuardedFile, bodyRoots } from "./guarded-file.mjs";
 import { harnessArg, readHookStdin } from "./hook-command-input.mjs";
 import { STATE_ROOT, appRoot } from "./roots.mjs";
 import { followUpNote, refreshAccountNames, renewClaim } from "../../modules/delivery/follow-up.mjs";
@@ -226,7 +225,7 @@ async function commitCommand(args) {
     const { options, positional } = parseOptions(head, { values: ["message-file"], flags: ["json"] }, COMMIT_USAGE);
     if (positional.length > 0 || !options["message-file"] || paths.length === 0) throw new Error(COMMIT_USAGE);
     if (stoppedBySandbox("commit", args, { git: { index: true } })) return;
-    const message = readGuardedFile(options["message-file"], { roots: messageRoots(), label: "Commit message file", location: "a system temp directory or the scratch folder" });
+    const message = readGuardedFile(options["message-file"], { roots: bodyRoots(), label: "Commit message file", location: "a system temp directory or the scratch folder" });
     const report = await commitPaths(process.cwd(), { message, paths, isSecret: isDeniedSecret });
     if (json) console.log(JSON.stringify(report, null, 2));
     else if (report.ok) console.log(formatCommit(report));
@@ -237,12 +236,6 @@ async function commitCommand(args) {
     else console.error(error.message);
     process.exitCode = 1;
   }
-}
-
-// The same roots a PR body may come from.
-function messageRoots() {
-  const roots = ["/tmp", "/var/tmp", ...(process.platform === "darwin" ? ["/var/folders"] : [])];
-  return [...new Set([...roots.filter((root) => fs.existsSync(root)).map((root) => fs.realpathSync(root)), ...scratchRoots()])];
 }
 
 const WORKTREE_USAGE = "Usage: roborepo delivery worktree <branch> [<remote>] [--json]";

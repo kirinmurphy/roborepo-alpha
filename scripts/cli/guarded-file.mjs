@@ -91,7 +91,8 @@ export function databaseHome() {
   }
 }
 
-function bodyRoots() {
+// The folders a PR body or commit message file may come from: system temp folders and the scratch folder.
+export function bodyRoots() {
   return [...new Set([...temporaryRoots(), ...scratchRoots()])];
 }
 
