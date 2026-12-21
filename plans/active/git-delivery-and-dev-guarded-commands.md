@@ -356,6 +356,8 @@ The guard changes come first: they remove the most prompts and need nothing from
 
 - [x] The pass 5 narrowing read only the first two words, so `roborepo --no-presets-onboard update`, `find -exec roborepo update`, and an alias skipped the shared-call and unread-word asks — fixed (ac413a0c)
 
+- [x] The pass 6 widening asked on any call that runs a `roborepo` subcommand beside the word `update` (`roborepo plans show x | grep update`) — fixed (e6b8c280)
+
 ### Verification
 - Validation pass 1 at b9d1feb7 (fresh-context subagent): 3 actionable `fix` findings, fixed in 9eb181e8
 - Validation pass 2 at 9eb181e8 (fresh-context subagent): 1 blocking and 4 actionable `fix` findings, fixed in b0cbfa17
@@ -364,6 +366,8 @@ The guard changes come first: they remove the most prompts and need nothing from
 - Validation pass 5 at 2730f4c4 (fresh-context subagent): 1 actionable `fix` finding, fixed in 25f3cb05
 - CI at 2730f4c4 failed: hook-policy-snapshot-check (fixture commit had no Git identity on Linux) and uninstall-process-isolation-check (false match on dev-scratch-check's refusal list); both fixed in 25f3cb05
 - Validation pass 6 at 25f3cb05 (fresh-context subagent): 1 blocking `fix` finding, fixed in ac413a0c
+- Validation pass 7 at ac413a0c (fresh-context subagent): 1 actionable `fix` finding and 1 note, fixed in e6b8c280
+- CI at ac413a0c failed on ubuntu: the clean-machine permissions sandbox imports `policy-evidence.mjs` from stdin, where its entry check crashed on `argv[1]` = `-`; fixed in e6b8c280 with a regression check
 
 ## Decision Log
 
@@ -425,6 +429,12 @@ The guard changes come first: they remove the most prompts and need nothing from
 - 2026-12-21: `sandbox-home run` also clears variables that name a harness home (`CLAUDE_CONFIG_DIR`,
   `CODEX_HOME`, the XDG folders, `USERPROFILE`), since a moved `HOME` alone would leave them pointing
   at the real ones.
+- 2026-12-21: The policy guard treats a call as running a guarded command when a launched command holds
+  its words in order, option words skipped (`runsWords`), when it could run shell text, or when it
+  spans lines or defines an alias or function. Alternatives: the first two words only (pass 5; missed
+  `roborepo --no-presets-onboard update` and `find -exec`), or any standalone `roborepo` word (pass 6;
+  prompted on `roborepo plans show x | grep update`). An unquoted `echo roborepo update` still asks,
+  since its words read the same as `find -exec roborepo update`; quoted mentions defer.
 
 
 ## Documentation impact
