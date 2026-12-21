@@ -545,6 +545,7 @@ Made during implementation on 2026-12-20, each open to change:
 - [x] The commit message reader kept its own copy of the PR body folders, without Windows — fixed (85692732)
 - [x] The Config panel reference still described per-repo Codex grants — fixed (2877bca7)
 - [x] The provider interface doc left the delivery record folders out of the Codex profile's grants — fixed (c924c257)
+- [x] `delivery commit` committed a named symlink's target instead of the link — fixed (e26e1d6c)
 
 ### Verification
 
@@ -554,6 +555,7 @@ Made during implementation on 2026-12-20, each open to change:
 - Validation pass 4 at ef216775 (fresh-context subagent): 1 actionable `fix` finding and 3 notes, all fixed
 - Validation pass 5 at 85692732 (fresh-context subagent): 1 actionable `fix` finding and 1 note, both fixed
 - Validation pass 6 at 2877bca7 (fresh-context subagent): 1 actionable `fix` finding (a doc), fixed
+- Validation pass 7 at c924c257 (fresh-context subagent): 1 actionable `fix` finding, fixed
 
 ## Not tested
 
