@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: ["ia1q1z9", "4zyo2woj", "qqiklnvo", "w4n8tq2d", "permva27", "8bjltk2n", "f0jwe76j", "x29i67oz", "r7zlk6zh", "pvgx8oh7"]
 reviewed_commit: 7033bbf3b732ba29e83809bf4ee87d265c107bbf
-worktree:
+worktree: codex-repo-aware-sandbox
 case_study: write
 ---
 
