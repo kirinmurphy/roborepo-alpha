@@ -7,6 +7,7 @@ import { claudePermissions, renderCodexRules } from "../harnesses/permissions-re
 import { ROBOREPO_UNSANDBOXED_SUBCOMMANDS } from "../harnesses/claude/sandbox-settings.mjs";
 import { setCommandBucket } from "../cli/config-mutate.mjs";
 import { POLICY_GUARDED_COMMANDS } from "../cli/hook-snapshot.mjs";
+import { opencodePermissionLists } from "../harnesses/opencode/permissions.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -125,6 +126,19 @@ for (const command of ["roborepo skill audit --check", "roborepo skill triggers 
 for (const command of ["roborepo config apply", "roborepo skill sync-global", "roborepo workspace use", "roborepo package dev create", "roborepo dev fixture start",
   "roborepo dev start", "roborepo dev stop"]) {
   assert.ok(claude.ask.includes(`Bash(${command}:*)`), `Claude asks for ${command}`);
+}
+// The discard preview deletes nothing, so no harness's ask on `discard` may reach it. Each harness
+// matches whole words: Claude's `Bash(x:*)`, Codex's token patterns, and OpenCode's `x *` globs.
+{
+  const preview = ["roborepo", "git", "worktrees", "discard-preview", "feature", "--scope", "all"];
+  const codexPrompts = [...codex.matchAll(/prefix_rule\(pattern=(\[[^\]]*\]), decision="(prompt|forbidden)"\)/g)].map((match) => JSON.parse(match[1]));
+  assert.ok(codexPrompts.some((pattern) => pattern.join(" ") === "roborepo git worktrees discard"), "Codex prompts for discard");
+  assert.deepEqual(codexPrompts.filter((pattern) => isPrefix(pattern, preview)), [], "no Codex prompt rule covers discard-preview");
+  const shell = opencodePermissionLists(defaults).permissions.filter((rule) => rule.action === "shell");
+  const matches = (rule) => new RegExp(`^${rule.resource.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`).test(preview.join(" "));
+  assert.ok(shell.some((rule) => rule.resource === "roborepo git worktrees discard *" && rule.effect === "ask"), "OpenCode asks for discard");
+  assert.deepEqual(shell.filter((rule) => rule.effect !== "allow" && matches(rule)).map((rule) => rule.resource), [], "no OpenCode ask or deny covers discard-preview");
+  assert.ok(shell.some((rule) => rule.effect === "allow" && matches(rule)), "OpenCode allows discard-preview");
 }
 // A writing form that shares a check's prefix is in no rule, so it prompts by default.
 for (const command of ["roborepo skill audit", "roborepo skill render-commands", "roborepo config rules"]) {

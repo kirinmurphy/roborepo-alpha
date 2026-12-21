@@ -230,7 +230,7 @@ Write temporary files in one of two places, never in the checkout or straight in
 Reach the scratch folder through the shell, where the sandbox allows it. For an empty folder, run
 `roborepo scratch <name> --fresh`: it prints a new one inside `<name>` each call. Never empty or
 delete a scratch folder to reuse it, and never delete a folder through a variable (`rm -rf "$S"`):
-the push guard refuses that delete. Screenshots go through `roborepo browser`; anything that must
+the push guard refuses that delete in a protected checkout or outside the sandbox. Screenshots go through `roborepo browser`; anything that must
 outlive the work belongs in the plan or the repo.
 
 A script longer than a line or two (an edit script, a probe) goes in a file in one of these places,

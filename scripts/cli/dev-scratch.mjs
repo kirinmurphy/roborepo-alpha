@@ -103,8 +103,10 @@ export function devGitFixtureCommand(args = []) {
   }
 }
 
-// Harness homes that an environment variable could point at the real ones even with HOME moved.
-const HOME_OVERRIDES = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "USERPROFILE"];
+// Variables that could point the run at a real harness home, workspace, or app folder even with
+// HOME moved.
+const HOME_OVERRIDES = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "USERPROFILE",
+  "ROBOREPO_WORKSPACE_ROOT", "ROBOREPO_APP_ROOT"];
 
 // `init` or `setup`, run with HOME, the state root, and the working directory under scratch/<name>,
 // and with no terminal attached: given one, `init` opens the portal. Returns the child's exit status.

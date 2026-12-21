@@ -76,7 +76,9 @@ export async function moveEdits(cwd, { to, paths, now = Date.now }) {
   if (!applied.ok) {
     return {
       ok: false, status: "apply-failed", stash: { oid: stash.oid, message: tag }, from: top, to: destination, paths: named,
-      reason: `The edits did not apply cleanly in ${destination}. They are kept in stash entry ${stash.oid} ("${tag}"): resolve the target worktree, then run \`git stash apply ${stash.oid}\` there, and drop the entry once it applies`,
+      // `git stash apply` has already written what it could: the conflicting paths hold conflict
+      // markers in the target, so applying again would conflict again.
+      reason: `The edits did not apply cleanly in ${destination}: they are there now, with conflict markers in the paths that conflicted. Resolve those paths in that worktree. The original edits stay in stash entry ${stash.oid} ("${tag}"); once the target is resolved, drop that entry with \`git stash drop\`, naming its current \`stash@{n}\` from \`git stash list\``,
       detail: (applied.stderr || applied.error || "").trim(),
     };
   }

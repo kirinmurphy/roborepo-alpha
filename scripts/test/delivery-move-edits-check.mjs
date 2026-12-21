@@ -84,8 +84,10 @@ try {
   fs.writeFileSync(path.join(conflict.main, "a.txt"), "main line\n");
   const failed = await moveEdits(conflict.main, { to: conflict.linked, paths: ["a.txt"] });
   assert.deepEqual([failed.ok, failed.status], [false, "apply-failed"]);
-  assert.match(failed.reason, /did not apply cleanly .* kept in stash entry [0-9a-f]{40} \("roborepo-move-edits-/);
-  assert.match(failed.reason, /run `git stash apply [0-9a-f]{40}` there/);
+  assert.match(failed.reason, /did not apply cleanly .*stay in stash entry [0-9a-f]{40} \("roborepo-move-edits-/);
+  assert.match(failed.reason, /with conflict markers in the paths that conflicted\. Resolve those paths in that worktree/);
+  assert.match(read(path.join(conflict.linked, "a.txt")), /^<<<<<<< [\s\S]*main line[\s\S]*>>>>>>> /, "the target holds the conflict for the agent to resolve");
+  assert.match(git(conflict.linked, "status", "--porcelain"), /^UU a\.txt$/m, "the conflicting path shows as unmerged in the target");
   assert.equal(stashes(conflict.main).length, 1, "a failed apply keeps the stash entry");
   assert.equal(git(conflict.main, "rev-parse", "stash@{0}"), failed.stash.oid, "the kept entry is the one reported");
   assert.equal(git(conflict.main, "show", `${failed.stash.oid}:a.txt`), "main line", "the kept entry holds the edit");
