@@ -603,6 +603,11 @@ for (const command of [
   "true || echo []; git pus? origin feature; echo ]",
   "{git,push,origin,main}",
   "x,{git,push}",
+  // A `}` that is literal or an item that vanishes leaves the list open: `[}]` gone under nullglob, an
+  // unset `${x+"}"}`, a glob item ending in an escaped brace.
+  "{[}],git,push}",
+  '{${x+"}"},git,push}',
+  "{x*\\},git,push}",
   "{gi?,pus?,origin,feature}",
   "gi?${IFS}pus? origin main",
   "{g,}it push origin main",
@@ -701,8 +706,7 @@ for (const command of [
   "python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get(\"claim\"),d.get(\"answer\",{}).get(\"readAt\"))'",
   "cat ~/x.json | python3 -c 'print(d.get(\"claim\"),d.get(\"answer\",{}))'",
   "python3 - <<'E'\nprint(p.get('a',{}).get('b'))\nE",
-  "python3 - <<'E'\nfor l in open('x'):\n    print('TOOL',p.get('tool'),json.dumps(p.get('state',{}).get('input',{})))\nE",
-]) {
+  "python3 - <<'E'\nfor l in open('x'):\n    print('TOOL',p.get('tool'),json.dumps(p.get('state',{}).get('input',{})))\nE",]) {
   assert.equal(decide(command, { cwd: onTopic }), "defer", `not a push: ${command}`);
 }
 // Long runs of glob characters are read in linear time. A backtracking match took minutes on these;

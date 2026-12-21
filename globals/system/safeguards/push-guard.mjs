@@ -3058,17 +3058,23 @@ const BRACKET_EXPRESSION = /^[!^]?\]?[^\s\];|&<>]*\]/
 // at its own level before its `}`, as the shell requires. A `{` left open counts when a comma follows
 // it, since the list may be cut short where a substitution ends the word (`{git,$(echo push)}`).
 // Interpreter code is full of braces that are no list: `get("a",{})`, `get(s,{}).get(i,{})`.
+//
+// Matching needs every `}` to be structural. A backslash, a glob, or an expansion can make one
+// literal or make an item vanish (`{[}],git,push}` under nullglob, `{${x+"}"},git,push}` with x
+// unset), and the readers have already dropped the quotes that would tell, so a word holding any of
+// them counts a comma anywhere after a `{`.
 function holdsBraceList(word) {
-  const open = [] // per unclosed `{`: whether it is a list's (not `${`) and has a comma at its level
-  for (let i = 0; i < word.length; i += 1) {
-    const ch = word[i]
-    if (ch === '{') open.push({ list: word[i - 1] !== '$', comma: false })
-    else if (ch === '}') {
-      const brace = open.pop()
-      if (brace?.list && brace.comma) return true
-    } else if (ch === ',' && open.length) open.at(-1).comma = true
+  if (/[\\*?[$`]/.test(word)) {
+    const open = word.search(/(?<!\$)\{/)
+    return open !== -1 && word.indexOf(',', open) !== -1
   }
-  return open.some(brace => brace.list && brace.comma)
+  const commas = [] // per unclosed `{`: whether a comma sits at its own level
+  for (const ch of word) {
+    if (ch === '{') commas.push(false)
+    else if (ch === '}' && commas.length && commas.pop()) return true
+    else if (ch === ',' && commas.length) commas[commas.length - 1] = true
+  }
+  return commas.includes(true)
 }
 
 // The words a word becomes where an `${IFS}` or a blank splits it. A word with neither stays whole,
