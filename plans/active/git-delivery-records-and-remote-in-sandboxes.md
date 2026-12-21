@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: ["f0jwe76j", "jwm5udx3"]
 reviewed_commit: 8a549220ff602d8b559b3a348f733803ffd59c7f
-worktree:
+worktree: delivery-records-in-sandboxes
 case_study: skip
 ---
 
