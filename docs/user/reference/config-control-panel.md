@@ -571,6 +571,15 @@ verify the selected profile before relying on this boundary. These denies preven
 leave `.env.example` and `.env.sample` readable. Setting the behavior to `allow` removes these
 denies; `ask` also removes them and reports that path-specific prompting is unsupported.
 
+**Codex matches some credential files by exact name.** On macOS, a Codex deny with a wildcard in
+its file name stops every sandboxed command from deleting or renaming folders. So in Codex, `*.pem`
+becomes common key names (`key.pem`, `privkey.pem`, `private-key.pem`, and similar) everywhere, plus
+the `*.pem` wildcard in `~/Downloads` and `~/Desktop` only; `.env.*.local` becomes
+`.env.development.local`, `.env.production.local`, `.env.test.local`, and `.env.staging.local`. An
+unusually named key inside a project, such as `my-server.pem` or `.env.preview.local`, is readable
+to Codex. `cert.pem`, usually a public certificate bundle, stays readable. Claude's list is
+unchanged. The credential row says this for Codex.
+
 Native enforcement was verified on macOS with Codex CLI `0.163.0-alpha.11.2`, using synthetic
 files and freshly launched sandboxed commands. This covers commands and their descendants;
 desktop session tools, structured file tools, browser, MCP, and escalated processes remain

@@ -352,7 +352,18 @@ as `allow`, `prompt`, or `forbidden`; a missing manifest produces a hook denial.
 | Event | Response |
 | --- | --- |
 | `PreToolUse` | Emits deny for classified forbidden commands; emits nothing for allow and ask entries |
-| `PermissionRequest` | Approves only a verified generic push, denies classified forbidden requests, otherwise defers |
+| `PermissionRequest` | Approves a verified generic push, or a guarded RoboRepo command (below); denies classified forbidden requests; otherwise defers |
+
+A guarded command is one plain `roborepo` call (only bare words, no chain, quote, variable, or
+redirect) whose behavior is `allow` and listed in `HOOK_APPROVED_BEHAVIORS` (`plan-store-commands`,
+`plan-lifecycle`, `guarded-delivery`), with no ask or deny rule of the person's matching it, not
+`roborepo plans repair`, and no folder flag (`--worktree-root`). The hook then approves it only
+when `guardedCommandScope` (`modules/repositories/command-approval.mjs`, loaded from the hook
+snapshot) accepts the command's folder (the input's `cwd`, and `tool_input.workdir` when given)
+against the session's folder (the hook's own working directory), and `~/.codex/config.toml` trusts
+the repo's primary checkout. Any doubt, a missing module included, defers to Codex, which asks the
+user. `codex-guarded-approval-check.mjs` runs the hook against throwaway repos;
+`codex-hook-folders-check.mjs` confirms on a real Codex binary which folders Codex passes.
 
 A generic `git push` delegates to the sibling `protected-branch-push.mjs` process using the
 original payload and `--report-allow`, whichever bucket `push-code` is in: `ask` by default, or `allow` under an agent

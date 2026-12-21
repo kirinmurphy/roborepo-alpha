@@ -129,9 +129,14 @@ assert.ok(claude.includes("enter a linked worktree of this repo with `EnterWorkt
 assert.ok(!/entering a worktree means calling `change_directory`/.test(claude), "Claude no longer directs agents to change_directory");
 assert.ok(claude.includes("A hook trusts `EnterWorktree({ path })` into a worktree of this repo in its worktree folder"), "Claude knows worktree entry is trusted");
 
-// ---- Codex runs guarded delivery commands outside its sandbox ----
+// ---- Codex escalates guarded commands, which RoboRepo's hook approves ----
 const codexRules = normalize(renderRulesPreview("codex", []));
-assert.ok(codexRules.includes("`roborepo delivery` commands, `roborepo delivery worktree` included, match an allow rule"), "Codex knows delivery commands are allowed");
+assert.ok(codexRules.includes("Request it with `require_escalated` on the plain command, in the repo the session is in"), "Codex escalates guarded commands");
+assert.ok(codexRules.includes("follow its `Next:` line"), "Codex follows the blocked message");
+assert.ok(codexRules.includes("Commit with `roborepo delivery commit --message-file <file> -- <paths>`"), "Codex commits through the guarded command");
+assert.ok(codexRules.includes("tell the user to open the folder it prints as a new session"), "Codex works in the worktree from its own session");
+assert.ok(!codexRules.includes("match an allow rule and run without a prompt, inside the sandbox"), "the retired allow-rule guidance is gone");
+assert.ok(!codexRules.includes("tell the user to run `roborepo update` from this repo"), "no update is needed per repo");
 
 // ---- Temporary Files rule ----
 for (const harness of harnessIdsWithCapability("rules")) {

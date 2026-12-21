@@ -49,12 +49,13 @@ assert.equal(overridden.find((b) => b.id === "read-and-reply-on-github").bucket,
 assert.equal(resolveBehaviors(manifest, {}, { agentIdentityProviders: ["github"] }).find((b) => b.id === "push-code").bucket, "allow");
 assert.equal(resolveBehaviors(manifest).find((b) => b.id === "push-code").bucket, "ask", "default bucket without the identity");
 
-// Codex rules: pushes stop prompting under the identity; setup stays forbidden and status allowed.
+// Codex rules: under the identity a push gets no rule at all, so its escalation reaches the approval
+// hook, which approves a push the push guard verified; setup stays forbidden and status allowed.
 const rulesOff = renderCodexRules(manifest);
 const rulesOn = renderCodexRules(manifest, {}, { agentIdentityProviders: ["github"] });
 const rule = (text, pattern) => text.split("\n").find((line) => line.startsWith(`prefix_rule(pattern=${pattern},`)) ?? "";
 assert.match(rule(rulesOff, '["git", "push"]'), /decision="prompt"/);
-assert.match(rule(rulesOn, '["git", "push"]'), /decision="allow"/);
+assert.equal(rule(rulesOn, '["git", "push"]'), "", "under the identity Codex renders no git push rule");
 assert.match(rule(rulesOn, '["git", "push", "--force"]'), /decision="forbidden"/, "force pushes stay forbidden");
 for (const text of [rulesOff, rulesOn]) {
   assert.match(rule(text, '["roborepo", "github", "setup"]'), /decision="forbidden"/);

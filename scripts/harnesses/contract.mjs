@@ -103,8 +103,14 @@ export const CAPABILITY_REQUIRED_METHODS = Object.freeze({
 //     RoboRepo reaches only through the harness's own CLI (OpenCode's service environment).
 //     install({ dryRun }) and remove({ dryRun }) return one line per setting; check() returns
 //     doctor findings [{ level: "ok" | "warn" | "fail", message }].
+//   sandbox: what a guarded RoboRepo command says when the harness's own sandbox would block it.
+//     commandEnvironment() names an environment variable the harness sets in every command it runs.
+//     remoteBlock({ remoteUrl, env, secretsHidden }) returns { kind: "network" | "ssh" } when the
+//     sandbox would stop the command reaching that remote, or null. advice({ kind, primary,
+//     commandWords, command, hookApproved, env }) returns { actor: "agent" | "user", text }.
 export const OPTIONAL_ADAPTER_GROUPS = Object.freeze({
   projectInventory: ["classify", "describe"],
+  sandbox: ["commandEnvironment", "remoteBlock", "advice"],
   agentShell: ["envValue"],
   safeguards: ["describe"],
   hostService: ["install", "remove", "check"],

@@ -119,7 +119,8 @@ defers to the static rules, and the Codex permission hook denies shell commands 
 
 The snapshot covers the hooks' policy and imports, not the CLI. In development mode `roborepo`
 itself runs from the checkout: the telemetry hooks call `roborepo telemetry capture`, and commands
-such as `roborepo plans` are allowed and run outside the sandbox. An agent edit to `scripts/cli` or
+such as `roborepo plans` are allowed and run outside the sandbox (in Codex, after the approval hook
+approves their escalation). An agent edit to `scripts/cli` or
 to a module the CLI loads therefore runs unsandboxed at the next hook or allowed command. This is
 accepted for development installs, where the person at the keyboard is developing RoboRepo; a
 package install is not affected, because its `appRoot` is not agent-writable.

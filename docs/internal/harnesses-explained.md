@@ -157,8 +157,11 @@ Here the harnesses diverge harder. It's no longer just a name:
   real third `ask` state alongside allow/deny, and confines shell commands with a separate
   `sandbox` key in the same file.
 - Codex expresses them as TOML session defaults (`approval_policy`, `default_permissions`, a named
-  permission profile, workspace roots, and network setting) _plus_ a separate binary
+  permission profile, and network setting) _plus_ a separate binary
   (`forbidden`/`allow`-only) command-policy rules file — no native `ask` tier at the rules layer.
+  The profile is the same in every repo. Its sandbox keeps `.git` read-only, so RoboRepo's commands
+  that write Git data run on an escalation request that RoboRepo's approval hook approves for the
+  repo the session is in, rather than through per-repo grants.
 
 Different **format**, different **structure**, and — this is the interesting part — different
 **expressiveness**. Yet the principle from Step 2 carries straight over: author the intent once, as

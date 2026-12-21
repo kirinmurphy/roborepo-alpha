@@ -9,7 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { addRepositorySource } from "../cli/repository-sources.mjs";
 import { startHermeticPortal } from "./lib/portal-cleanup.mjs";
 import { withInvalidatedApproval } from "../../modules/plan-suite/plan-writes.mjs";
-import { mergeOrder } from "../../modules/plan-suite/plan-store.mjs";
+import { initStore as initStoreInProcess, mergeOrder } from "../../modules/plan-suite/plan-store.mjs";
 import { domainError } from "../../modules/plan-suite/index.mjs";
 import { withoutStorePath } from "../cli/plans.mjs";
 import { linkedWorktrees } from "../../modules/repositories/worktree-inventory.mjs";
@@ -63,6 +63,21 @@ try {
   const second = initStore(root);
   assert.equal(second.changed, false, "a second init changes nothing");
   assert.equal(git(store, "rev-parse", "HEAD"), head);
+
+  // ---- a sandbox that refuses to delete the scaffold's temp folder does not replace the real result
+  const undeletable = repository("undeletable", {}, { store: false });
+  const refuseRemoval = () => {
+    throw Object.assign(new Error("EPERM: operation not permitted, rmdir"), { code: "EPERM" });
+  };
+  const keptTemp = await initStoreInProcess({ cwd: undeletable, worktreeRoot: path.join(tmp, "worktree-root"), repoName: "undeletable", removeTemporary: refuseRemoval });
+  assert.equal(keptTemp.state, "created", "the push's result is reported even when cleanup fails");
+  assert.ok(remoteHas(undeletable, "plans/plans-config.json"), "the scaffold reached the remote");
+  // A first run that pushed the branch and stopped before connecting its worktree: the retry connects.
+  const partialStore = storePath(undeletable);
+  git(undeletable, "worktree", "unlock", partialStore);
+  git(undeletable, "worktree", "remove", "--force", partialStore);
+  assert.equal(initStore(undeletable, "undeletable").state, "connected", "a retry after a partial run connects to the pushed branch");
+  assert.ok(fs.existsSync(path.join(storePath(undeletable), "plans/plans-config.json")));
 
   // ---- the branch README
   assert.ok(remoteHas(root, "README.md"), "a new store carries the README");

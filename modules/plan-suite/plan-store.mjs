@@ -122,7 +122,11 @@ export function pendingCommitCount(store) {
 // pushes pending commits. Idempotent. Unlike a mutation it never reports a local-only success: it
 // either ends with the remote holding the branch, or it fails with the reason. `explainUnreachable`
 // may name why `origin` did not answer (`{ message, resolution }`, or null to keep the general reason).
-export async function initStore({ cwd = process.cwd(), worktreeRoot = "~/.worktrees", repoName = null, explainUnreachable = null } = {}) {
+// `removeTemporary` deletes the scaffold's temp folder; a check replaces it to stand in for a sandbox
+// that refuses to delete folders. `approveFolder({ folder, primary })`, when given, must accept the
+// worktree folder the plans config names before the store worktree is created there; the fetched
+// branch stays either way, so a later run reuses it.
+export async function initStore({ cwd = process.cwd(), worktreeRoot = "~/.worktrees", repoName = null, explainUnreachable = null, removeTemporary = removeFolder, approveFolder = null } = {}) {
   const git = repositoryGitDirs(cwd);
   if (!git) throw domainError("PLAN_NOT_FOUND", "This directory is not inside a Git repository.", { resolution: "Clone the repo, then run `roborepo plans init` inside it." });
   const primary = path.dirname(git.commonDir);
@@ -141,7 +145,7 @@ export async function initStore({ cwd = process.cwd(), worktreeRoot = "~/.worktr
   if (remote.stdout.trim()) {
     await fetchInto(run);
   } else if (!(await run(["rev-parse", "--verify", "-q", LOCAL_REF])).ok) {
-    state = (await createRemoteBranch({ run, primary, worktreeRoot, repoName })) ? "created" : "connected";
+    state = (await createRemoteBranch({ run, primary, worktreeRoot, repoName, removeTemporary })) ? "created" : "connected";
   } else {
     // The remote lost the branch but this clone still has it: the local copy recreates it.
     const pushed = await run(["push", "origin", `${LOCAL_REF}:${LOCAL_REF}`], { timeoutMs: NETWORK_TIMEOUT_MS, keepAgentGitConfig: true });
@@ -149,7 +153,7 @@ export async function initStore({ cwd = process.cwd(), worktreeRoot = "~/.worktr
     await run(["update-ref", TRACKING_REF, LOCAL_REF]);
     state = "created";
   }
-  const { recovered, path: storePath } = await connectWorktree({ run, primary, commonDir: git.commonDir });
+  const { recovered, path: storePath } = await connectWorktree({ run, primary, commonDir: git.commonDir, approveFolder });
   if (recovered && state === "connected") state = "recovered";
 
   const store = requireStore(primary);
@@ -188,7 +192,7 @@ async function fetchInto(run) {
 // Builds the scaffold with plumbing, so no checkout changes branch, and pushes it before anything
 // local depends on it. Returns false when another machine created the branch first and this one
 // reconnected to it instead.
-async function createRemoteBranch({ run, primary, worktreeRoot, repoName }) {
+async function createRemoteBranch({ run, primary, worktreeRoot, repoName, removeTemporary }) {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-plans-scaffold-"));
   try {
     const plumbing = { indexFile: path.join(temporary, "index") };
@@ -221,11 +225,21 @@ async function createRemoteBranch({ run, primary, worktreeRoot, repoName }) {
     await run(["update-ref", TRACKING_REF, commit.stdout.trim()]);
     return true;
   } finally {
-    fs.rmSync(temporary, { recursive: true, force: true });
+    // A leftover temp folder is harmless. Some sandboxes refuse every folder deletion (Codex on macOS
+    // with a filename-wildcard read rule), and that refusal must not replace the push's real result.
+    try {
+      removeTemporary(temporary);
+    } catch {
+      // Left for the system's temp cleanup.
+    }
   }
 }
 
-async function connectWorktree({ run, primary, commonDir }) {
+function removeFolder(folder) {
+  fs.rmSync(folder, { recursive: true, force: true });
+}
+
+async function connectWorktree({ run, primary, commonDir, approveFolder }) {
   let existing = locateStore(primary);
   if (existing && !existing.missing) return { recovered: false, path: existing.root };
   const recovered = Boolean(existing?.missing);
@@ -242,6 +256,11 @@ async function connectWorktree({ run, primary, commonDir }) {
     throw initFailure(`${PLANS_CONFIG_RELATIVE_PATH} on ${PLANS_BRANCH} cannot be read, so the plans worktree has no destination.`, "Repair the file on the remote branch, then run `roborepo plans init` again.", committed);
   }
   const destination = storeDestination(config, primary);
+  if (approveFolder && !approveFolder({ folder: path.dirname(destination), primary })) {
+    throw domainError("PLAN_STORE_INIT_FAILED", `This repo's plans config puts its worktrees in ${path.dirname(destination)}, a folder you have not chosen, so the plans worktree was not created there.`, {
+      resolution: "Run `roborepo plans init` in your own terminal to create it there, or confirm the folder for this repo on the portal's Home page and ask the agent to run it again.",
+    });
+  }
   assertDestinationFree(destination);
   fs.mkdirSync(path.dirname(destination), { recursive: true });
   const added = await run(["worktree", "add", "--quiet", destination, PLANS_BRANCH]);

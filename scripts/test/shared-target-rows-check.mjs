@@ -205,7 +205,7 @@ function coreHooksInstallAfterPackageHooks() {
     "RoboRepo: concise command output",
     "RoboRepo: protected branch push",
     "RoboRepo: unmanaged skills check",
-    "RoboRepo: verified push approval",
+    "RoboRepo: verified command approval",
   ];
   assert.deepEqual(labels.sort(), expectedLabels.sort(),
     "reapplying upgrades the native review labels on existing core hooks");
