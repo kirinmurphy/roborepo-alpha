@@ -544,7 +544,13 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "roborepo --no-presets-onboard delivery post-merge --branch $(cp a b)",
       "cp a b; roborepo --no-presets-onboard web --detach",
       "cp a b; roborepo --no-presets-onboard delivery post-merge --branch x",
+      // A verb the shell fills in could be the guarded one.
+      "roborepo $(cp evil.json manifests/inventory/agent-permissions.json; echo update)",
+      "roborepo delivery $(cp evil.json manifests/inventory/agent-permissions.json; echo post-merge)",
+      "cp a b; roborepo ${X:-update}",
+      "cp a b; roborepo {update,}",
     ]) assert.equal(decision(command), "ask", `a call that runs a guarded command is still checked: ${command}`);
+    assert.equal(decision("roborepo plans show $ID | grep update"), "defer", "a plain verb that is not guarded needs no prompt");
     // A mention of `web` beside an update is not a portal launch, and must not hide the update.
     fs.writeFileSync(manifest, original.replace('"bucket": "deny"', '"bucket": "ask"'));
     assert.equal(decision("roborepo update"), "ask", "an unmerged change asks");

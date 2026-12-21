@@ -143,7 +143,8 @@ paths are equal, no file is a link on either side, and `origin` still names the 
 Anything else asks: a missing record, a different origin, a failed or truncated answer. An
 `--accept-repo` update always asks and names both repositories. When the call may run the guarded
 command (a command it launches holds its words in order, skipping option words, as `runsWords`
-reads them: `roborepo --no-presets-onboard update` and `find -exec roborepo update` both count; or
+reads them: `roborepo --no-presets-onboard update` and `find -exec roborepo update` both count, and a
+word the shell fills in, such as `$(… echo update)` or `${X:-update}`, matches any verb; or
 it could run shell text per `mayRunShellText`; or it spans lines or defines an alias or function),
 two more rules apply:
 `unsharedCompanion` lets `update` and `web` share a call only with a `cd`, an output redirect, and a

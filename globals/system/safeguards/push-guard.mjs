@@ -3497,11 +3497,13 @@ const BASE_MOVING_COMMANDS = [['roborepo', 'delivery', 'update-main'], ['roborep
 // Whether `command`, a launched program and its words, runs `expected` (such as `roborepo update`):
 // its program word or a later one (`find -exec roborepo update`), then the rest in order once option
 // words are skipped, since the CLI drops some before dispatch (`roborepo --no-presets-onboard update`).
-function runsWords(command, expected) {
+// A word the shell fills in (`$(… echo update)`, `${X:-update}`, `{update,}`, a glob) could become the
+// expected one, so it matches unless `literal` asks for the words exactly as written.
+function runsWords(command, expected, { literal = false } = {}) {
   return command.some((word, at) => {
     if (programName(word) !== expected[0]) return false
     const rest = command.slice(at + 1).filter((next) => !next.startsWith('-'))
-    return expected.slice(1).every((next, i) => rest[i] === next)
+    return expected.slice(1).every((next, i) => rest[i] === next || (!literal && /[$`*?[{]/.test(rest[i] ?? '')))
   })
 }
 
@@ -3544,7 +3546,7 @@ function classifyPolicyApply(text) {
   // `web` is a common word, so it counts only when the call runs the portal: `roborepo web` with any
   // options, and never `roborepo web stop`, which applies nothing. Dropping it before the pick keeps
   // a mention of `web` from hiding an `update` or `post-merge` in the same call.
-  const launchesPortal = () => launchedCommands(text).some((command) => runsWords(command, ['roborepo', 'web']) && !runsWords(command, ['roborepo', 'web', 'stop']))
+  const launchesPortal = () => launchedCommands(text).some((command) => runsWords(command, ['roborepo', 'web']) && !runsWords(command, ['roborepo', 'web', 'stop'], { literal: true }))
   const guarded = POLICY_GUARDED_COMMANDS.filter((command) =>
     new RegExp(`${command.map((word) => `\\b${word}\\b`).join('[\\s\\S]*')}(?!-)`).test(words))
     .filter((command) => command.join(' ') !== 'roborepo web' || launchesPortal()).at(-1)?.join(' ')
