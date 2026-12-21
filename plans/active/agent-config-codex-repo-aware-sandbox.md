@@ -543,6 +543,7 @@ Made during implementation on 2026-12-20, each open to change:
 - [x] `delivery commit` given a tracked folder left its new files out — fixed (70795569)
 - [x] The Codex hooks reference left out the worktree-folder condition — fixed (70795569)
 - [x] The commit message reader kept its own copy of the PR body folders, without Windows — fixed (85692732)
+- [x] The Config panel reference still described per-repo Codex grants — fixed (2877bca7)
 
 ### Verification
 
@@ -550,6 +551,7 @@ Made during implementation on 2026-12-20, each open to change:
 - Validation pass 2 at d849d3ee (fresh-context subagent): 3 actionable `fix` findings, no blocking
 - Validation pass 3 at 54546c1f (fresh-context subagent): 1 blocking and 2 actionable `fix` findings
 - Validation pass 4 at ef216775 (fresh-context subagent): 1 actionable `fix` finding and 3 notes, all fixed
+- Validation pass 5 at 85692732 (fresh-context subagent): 1 actionable `fix` finding and 1 note, both fixed
 
 ## Not tested
 
