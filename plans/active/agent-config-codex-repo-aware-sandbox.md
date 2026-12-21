@@ -1,6 +1,6 @@
 ---
 id: jwm5udx3
-next_action: Read the validation loop findings in ## Review, fix any still open, then hand off the pull request and submit the plan for review.
+next_action: Review the pull request with /plan-review, and settle the open Not tested entries (hosted remote, desktop app, Linux, approved wrap-up) with the user.
 blocked_by: []
 depends_on: []
 related: ["ia1q1z9", "4zyo2woj", "qqiklnvo", "w4n8tq2d", "permva27", "8bjltk2n", "f0jwe76j", "x29i67oz", "r7zlk6zh", "pvgx8oh7"]
@@ -556,6 +556,8 @@ Made during implementation on 2026-12-20, each open to change:
 - Validation pass 5 at 85692732 (fresh-context subagent): 1 actionable `fix` finding and 1 note, both fixed
 - Validation pass 6 at 2877bca7 (fresh-context subagent): 1 actionable `fix` finding (a doc), fixed
 - Validation pass 7 at c924c257 (fresh-context subagent): 1 actionable `fix` finding, fixed
+- Validation pass 8 at e26e1d6c (fresh-context subagent): clean, one optional test note. The loop ended at a clean pass.
+- CI passed at c924c257 on ubuntu-latest, macos-latest and windows-installer; at 70795569 `install-drift-check` failed on its fixture, fixed in ef216775.
 
 ## Not tested
 
