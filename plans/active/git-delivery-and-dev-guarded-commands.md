@@ -301,7 +301,8 @@ The guard changes come first: they remove the most prompts and need nothing from
       `roborepo delivery review-threads reply <thread id> --body-file <file>`, then
       `roborepo delivery review-threads resolve <thread id>`. Expected: the reply appears in that thread
       as the agent account and the thread shows resolved. The GraphQL calls ran only against a
-      synthetic forge.
+      synthetic forge. Blocked: `roborepo delivery review-threads list` on PR 180 reports 0 unresolved
+      threads from trusted authors at 9eb181e8; it runs once a reviewer opens one.
 
 ## Post-merge checks
 
@@ -337,8 +338,15 @@ The guard changes come first: they remove the most prompts and need nothing from
 - [x] plan-execute's PR feedback step gave no way to read feedback without an agent account — fixed (9eb181e8)
 - [x] The defaults check proved only Claude's ask misses `discard-preview`, not Codex's or OpenCode's — fixed (9eb181e8)
 
+- [x] `roborepo update` or `delivery post-merge` in a call that also mentions `web` skipped the policy check — fixed (b0cbfa17)
+- [x] The policy evidence script printed nothing when its path passed through a link, so every update asked — fixed (b0cbfa17)
+- [x] No check covered an install with no Git remote — fixed (b0cbfa17)
+- [x] Snapshot comments said a merged policy change still prompts — fixed (b0cbfa17)
+- [x] The review-threads Not tested entry gave no reason it is open — fixed (Blocked reason recorded)
+
 ### Verification
 - Validation pass 1 at b9d1feb7 (fresh-context subagent): 3 actionable `fix` findings, fixed in 9eb181e8
+- Validation pass 2 at 9eb181e8 (fresh-context subagent): 1 blocking and 4 actionable `fix` findings, fixed in b0cbfa17
 
 ## Decision Log
 
