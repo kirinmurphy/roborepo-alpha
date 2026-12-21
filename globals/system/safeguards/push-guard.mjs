@@ -3055,10 +3055,20 @@ function bodySubstitutions(body) {
 const BRACKET_EXPRESSION = /^[!^]?\]?[^\s\];|&<>]*\]/
 
 // Whether a word holds a brace list: an unquoted `{` that opens no parameter (`${…}`), with a comma
-// after it. The list may be cut short where a substitution ends the word (`{git,$(echo push)}`).
+// at its own level before its `}`, as the shell requires. A `{` left open counts when a comma follows
+// it, since the list may be cut short where a substitution ends the word (`{git,$(echo push)}`).
+// Interpreter code is full of braces that are no list: `get("a",{})`, `get(s,{}).get(i,{})`.
 function holdsBraceList(word) {
-  const open = word.search(/(?:^|[^$])\{/)
-  return open !== -1 && word.indexOf(',', open) !== -1
+  const open = [] // per unclosed `{`: whether it is a list's (not `${`) and has a comma at its level
+  for (let i = 0; i < word.length; i += 1) {
+    const ch = word[i]
+    if (ch === '{') open.push({ list: word[i - 1] !== '$', comma: false })
+    else if (ch === '}') {
+      const brace = open.pop()
+      if (brace?.list && brace.comma) return true
+    } else if (ch === ',' && open.length) open.at(-1).comma = true
+  }
+  return open.some(brace => brace.list && brace.comma)
 }
 
 // The words a word becomes where an `${IFS}` or a blank splits it. A word with neither stays whole,
