@@ -45,7 +45,9 @@ function checkoutGitDirs(start) {
 
 function writable(target, fsApi) {
   let existing = path.resolve(target);
-  while (!exists(existing, fsApi)) {
+  for (let state = entryState(existing, fsApi); state !== "present"; state = entryState(existing, fsApi)) {
+    // A folder that cannot be looked into blocks the write as surely as a read-only one.
+    if (state === "blocked") return false;
     const parent = path.dirname(existing);
     if (parent === existing) return true;
     existing = parent;
@@ -58,11 +60,11 @@ function writable(target, fsApi) {
   }
 }
 
-function exists(target, fsApi) {
+function entryState(target, fsApi) {
   try {
     fsApi.lstatSync(target);
-    return true;
-  } catch {
-    return false;
+    return "present";
+  } catch (error) {
+    return BLOCKING_CODES.has(error?.code) ? "blocked" : "missing";
   }
 }

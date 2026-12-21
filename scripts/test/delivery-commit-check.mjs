@@ -4,6 +4,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { isBodyLocation } from "../cli/guarded-file.mjs";
 import { createPlanFixture } from "./lib/plan-git-fixture.mjs";
 
 const fx = createPlanFixture("roborepo-delivery-commit-");
@@ -98,6 +100,20 @@ try {
   assert.deepEqual(git(root, "show", "--name-only", "--format=", "HEAD").split("\n"), ["src/pointer"], "only the link is committed");
   assert.equal(git(root, "cat-file", "-p", "HEAD:src/pointer"), "target.txt", "the commit stores the link");
   fs.rmSync(path.join(root, "src", "target.txt"));
+  // A dangling symlink is still a path Git can commit.
+  fs.symlinkSync("nowhere.txt", path.join(root, "src", "dangling"));
+  committed(commit(root, ["src/dangling"]), "a dangling symlink");
+  assert.equal(git(root, "cat-file", "-p", "HEAD:src/dangling"), "nowhere.txt");
+  // Git can stage some paths and still fail the add: none of them is left staged.
+  fs.writeFileSync(path.join(root, ".gitignore"), "ignored.txt\n");
+  git(root, "add", "--", ".gitignore");
+  git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "ignore", "--", ".gitignore");
+  write(root, "src/fresh-add.txt", "fresh\n");
+  write(root, "ignored.txt", "ignored\n");
+  refused(commit(root, ["src/fresh-add.txt", "ignored.txt"]), /git add failed/, "an ignored path in the list");
+  assert.equal(git(root, "diff", "--cached", "--name-only"), "", "a failed add leaves nothing staged");
+  fs.rmSync(path.join(root, "src", "fresh-add.txt"));
+  fs.rmSync(path.join(root, "ignored.txt"));
 
   // ---- a commit Git refuses leaves a new file untracked again
   write(root, "src/fresh.txt", "fresh\n");
@@ -114,6 +130,10 @@ try {
   git(root, "config", "filter.bigfile.clean", "cat");
   write(root, "data/blob.big", "payload\n");
   refused(commit(root, ["data/blob.big"]), /Git filter set only in this repo's own config/, "a repo-only filter");
+  // Also defined globally: the runner still turns the driver off, so the file is still refused.
+  const globalConfig = path.join(tmp, "global-gitconfig");
+  fs.writeFileSync(globalConfig, "[filter \"bigfile\"]\n\tclean = cat\n");
+  refused(commit(root, ["data/blob.big"], { env: { GIT_CONFIG_GLOBAL: globalConfig } }), /Git filter set only in this repo's own config/, "a filter defined both globally and in the repo");
   git(root, "config", "--unset", "filter.bigfile.clean");
 
   // ---- branches
@@ -137,6 +157,12 @@ try {
   onBranch("trunk", "the remote's default branch, asked of the remote", /default branch of origin/);
   git(root, "remote", "set-head", "origin", "trunk");
   onBranch("trunk", "the remote's recorded default branch");
+  git(root, "switch", "--quiet", "-C", "trunk");
+  git(root, "config", "branch.trunk.remote", ".");
+  write(root, "src/edit.txt", "trunk\n");
+  refused(commit(root, ["src/edit.txt"]), /default branch of origin|protected/, "origin's default branch when the upstream remote is another");
+  git(root, "checkout", "--quiet", "--", "src/edit.txt");
+  git(root, "config", "--unset", "branch.trunk.remote");
   git(root, "remote", "set-head", "origin", "--delete");
   git(root, "switch", "--quiet", "feat-commit");
   const originUrl = git(root, "remote", "get-url", "origin");
@@ -175,8 +201,10 @@ try {
 
   // ---- usage and the message file's location
   refused(roborepo(["delivery", "commit", "--message-file", messageFile(), "--json"], { cwd: root }), /Usage/, "no paths");
-  // The fixture lives in the system temp folder, so a file of this checkout stands for "elsewhere".
-  const outside = new URL("../../package.json", import.meta.url).pathname;
+  // A file verified to be outside the accepted folders stands for "elsewhere".
+  const outside = [fileURLToPath(new URL("../../package.json", import.meta.url)), process.execPath, "/etc/hosts"]
+    .find((file) => fs.existsSync(file) && !isBodyLocation(path.dirname(fs.realpathSync(file))));
+  assert.ok(outside, "a file outside the accepted message folders exists");
   refused(roborepo(["delivery", "commit", "--message-file", outside, "--json", "--", "src/edit.txt"], { cwd: root }), /Commit message file/, "a message file outside the accepted folders");
 
   console.log("delivery-commit-check: ok");

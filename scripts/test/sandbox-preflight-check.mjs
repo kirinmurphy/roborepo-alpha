@@ -8,8 +8,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { SANDBOX_BLOCKED, formatSandboxBlock, sandboxBlockJson, sandboxHarnessRunning, sandboxPreflight } from "../cli/sandbox-preflight.mjs";
 import { codexBlockedAdvice, codexRemoteBlock } from "../harnesses/codex/sandbox-advice.mjs";
+import { unwritablePaths } from "../../modules/repositories/sandbox-access.mjs";
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sandbox-preflight-")));
 const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: "1" };
@@ -33,6 +35,27 @@ try {
   assert.equal(sandboxPreflight({ cwd: repo, commandWords: ["plans", "save"], git: { worktrees: true }, env: codexEnv }), null, "a writable repo is not blocked");
   assert.equal(sandboxHarnessRunning(codexEnv), true, "Codex is recognised by the variable its provider names");
   assert.equal(sandboxHarnessRunning({}), false);
+
+  // ---- a folder that cannot be looked into blocks too, rather than counting as missing
+  {
+    const unreadable = { lstatSync: (target) => { if (target.endsWith(`${path.sep}refs`)) throw Object.assign(new Error("denied"), { code: "EACCES" }); return fs.lstatSync(target); }, accessSync: fs.accessSync };
+    assert.deepEqual(unwritablePaths([path.join(repo, ".git", "refs")], { fsApi: unreadable }), [path.join(repo, ".git", "refs")]);
+  }
+  // ---- a command that contacts a remote also writes FETCH_HEAD in the Git folder, and the command
+  // shown keeps each argument whole
+  if (process.getuid?.() !== 0) {
+    const gitFolder = path.join(repo, ".git");
+    fs.chmodSync(gitFolder, 0o555);
+    try {
+      assert.equal(sandboxPreflight({ cwd: repo, commandWords: ["plans", "save"], git: {}, env: {} }), null, "a read-only Git folder alone does not block a command that only writes refs");
+      const fetching = sandboxPreflight({ cwd: repo, commandWords: ["delivery", "fetch", "origin"], git: {}, remote: "origin", env: {} });
+      assert.deepEqual(fetching?.blocked, [gitFolder], "a fetch needs the Git folder for FETCH_HEAD");
+      const spaced = sandboxPreflight({ cwd: repo, commandWords: ["delivery", "commit", "--message-file", "/tmp/a b.txt", "--", "x.txt"], git: { index: true }, env: {} });
+      assert.match(spaced.next.text, /roborepo delivery commit --message-file '\/tmp\/a b\.txt' -- x\.txt/, spaced.next.text);
+    } finally {
+      fs.chmodSync(gitFolder, 0o755);
+    }
+  }
 
   // ---- an unwritable Git folder blocks before any change
   if (process.getuid?.() !== 0) {
@@ -85,6 +108,8 @@ try {
   assert.deepEqual(codexRemoteBlock({ remoteUrl: "ssh://git@example.com/a/b.git", env: {}, secretsHidden: true }), { kind: "ssh" });
   assert.equal(codexRemoteBlock({ remoteUrl: "git@example.com:a/b.git", env: {}, secretsHidden: false }), null, "SSH works when the keys are readable");
   assert.equal(codexRemoteBlock({ remoteUrl: "https://example.com/a.git", env: {} }), null);
+  assert.deepEqual(codexRemoteBlock({ remoteUrl: "example.com:a/b.git", env: {}, secretsHidden: true }), { kind: "ssh" }, "an scp-like remote with no user is SSH");
+  assert.equal(codexRemoteBlock({ remoteUrl: "C:\\repos\\a.git", env: {}, secretsHidden: true }), null, "a Windows drive path is not SSH");
   for (const local of ["/srv/git/a.git", "file:///srv/git/a.git", "../a.git"]) {
     assert.equal(codexRemoteBlock({ remoteUrl: local, env: { CODEX_SANDBOX_NETWORK_DISABLED: "1" } }), null, `${local} needs no network`);
   }
@@ -117,7 +142,7 @@ try {
   // ---- through the CLI: the message names the whole command, and never promises an approval the
   // hook refuses (a folder flag)
   if (process.getuid?.() !== 0) {
-    const cli = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "cli", "main.mjs");
+    const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "cli", "main.mjs");
     git(repo, "remote", "set-url", "origin", path.join(tmp, "no-such-origin.git"));
     const refs = path.join(repo, ".git", "refs");
     const worktreeRecords = path.join(repo, ".git", "worktrees");

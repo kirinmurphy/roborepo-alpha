@@ -109,6 +109,12 @@ try {
   silent("roborepo delivery worktree feat-c", { cwd: stored }, "a worktree folder named only by the plans config");
   plansConfig("~/.worktrees");
   approves("roborepo delivery worktree feat-c", { cwd: stored }, "a plans config folder inside ~/.worktrees");
+  // A symlink inside ~/.worktrees that leads out of it does not make a missing folder below it approved.
+  fs.mkdirSync(path.join(tmp, "outside-target"), { recursive: true });
+  fs.symlinkSync(path.join(tmp, "outside-target"), path.join(home, ".worktrees", "link-out"));
+  plansConfig("~/.worktrees/link-out/new");
+  silent("roborepo delivery worktree feat-c", { cwd: stored }, "a folder reached through a symlink out of ~/.worktrees");
+  plansConfig("~/.worktrees");
   silent("roborepo plans save x.md", { cwd: store }, "a session rooted in the plans store worktree");
 
   // ---- refused: the user's own settings and a missing snapshot module

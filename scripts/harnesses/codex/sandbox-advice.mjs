@@ -92,11 +92,12 @@ function projectTable(header) {
   try { return match[1].startsWith("'") ? match[1].slice(1, -1) : JSON.parse(match[1]); } catch { return null; }
 }
 
-// `ssh://…`, `git+ssh://…`, or scp-like `user@host:path`. A local path or HTTPS URL is not SSH.
+// `ssh://…`, `git+ssh://…`, or scp-like `[user@]host:path`, which Git reads as SSH when no slash
+// comes before the colon. A local path, a Windows drive path, or an HTTPS URL is not SSH.
 export function isSshRemote(url) {
   if (typeof url !== "string" || !url) return false;
   if (/^(?:git\+)?ssh:\/\//i.test(url) || /^ssh\+git:\/\//i.test(url)) return true;
-  return !/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && /^[^/\s]+@[^/\s:]+:/.test(url);
+  return !/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !/^[a-z]:[\\/]/i.test(url) && /^(?:[^/\s@]+@)?[^/\s:@]+:/.test(url);
 }
 
 function isLocalRemote(url) {

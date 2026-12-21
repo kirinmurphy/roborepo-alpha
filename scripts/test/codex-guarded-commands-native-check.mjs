@@ -142,6 +142,9 @@ try {
       child.on("close", (status) => { clearTimeout(timer); resolve({ status, stderr }); });
     });
     if (!requests) unavailable(`Codex made no model request: ${result.stderr.trim().split("\n").slice(-3).join(" ")}`);
+    // Every scripted step must have run: a session that ended early would let later assertions pass
+    // on what the earlier steps left.
+    assert.equal(outputs.length, steps.length, `the session ran every step (status ${result.status})\n${outputs.join("\n")}\n${result.stderr.trim().split("\n").slice(-5).join("\n")}`);
     return [...outputs];
   };
 

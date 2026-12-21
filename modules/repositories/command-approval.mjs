@@ -89,6 +89,16 @@ function isInside(candidate, root) {
   return Boolean(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
+// The physical path: the nearest existing ancestor resolved, with the missing part appended, so a
+// symlink above a folder that does not exist yet is followed too.
 function realpathOr(value) {
-  try { return fs.realpathSync(value); } catch { return path.resolve(value); }
+  const missing = [];
+  for (let current = path.resolve(value); ; current = path.dirname(current)) {
+    try {
+      return path.join(fs.realpathSync(current), ...missing.reverse());
+    } catch {
+      if (path.dirname(current) === current) return path.resolve(value);
+      missing.push(path.basename(current));
+    }
+  }
 }

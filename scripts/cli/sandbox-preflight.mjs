@@ -18,11 +18,12 @@ export const SANDBOX_BLOCKED = "SANDBOX_BLOCKED";
 // `git` asks for the Git paths gitWritePaths names ({ worktrees, index }), `paths` adds others, and
 // `remote` names the remote the command contacts.
 export function sandboxPreflight({ cwd = process.cwd(), commandWords, git = null, paths = [], remote = null, hookApproved = true, env = process.env } = {}) {
-  const gitPaths = git ? gitWritePaths(cwd, git) : null;
+  // A command that contacts a remote fetches, which writes FETCH_HEAD in the checkout's Git folder.
+  const gitPaths = git ? gitWritePaths(cwd, remote ? { ...git, index: true } : git) : null;
   const primary = gitPaths ? path.dirname(gitPaths.commonDir) : null;
   const harness = activeSandboxHarness(env);
   const block = (kind, blocked) => {
-    const command = ["roborepo", ...commandWords].join(" ");
+    const command = ["roborepo", ...commandWords].map(shellWord).join(" ");
     const advice = harness?.adapters.sandbox.advice({ kind, primary, commandWords: ["roborepo", ...commandWords], command, hookApproved, env })
       ?? genericAdvice(kind, command);
     return { code: SANDBOX_BLOCKED, kind, harness: harness?.manifest.displayName ?? null, repo: primary ? { name: path.basename(primary), path: primary } : null, blocked, next: advice };
@@ -37,6 +38,11 @@ export function sandboxPreflight({ cwd = process.cwd(), commandWords, git = null
   const blocked = unwritablePaths([...(gitPaths?.paths ?? []), ...paths]);
   if (blocked.length) return block("write", blocked);
   return null;
+}
+
+// One argument as a POSIX shell reads it, so a shown command can be copied as it is.
+function shellWord(word) {
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${String(word).replaceAll("'", "'\\''")}'`;
 }
 
 export function formatSandboxBlock(block) {

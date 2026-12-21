@@ -91,21 +91,30 @@ export async function commitPaths(cwd, { message, paths, isSecret = () => false 
     if (!known.ok) untracked.push(file);
   }
   for (const file of untracked) {
-    if (!fs.existsSync(path.join(checkout, file))) return refuse(`${file} is neither tracked nor present`, { branch });
+    // lstat, so a dangling symlink still counts as present: Git commits the link itself.
+    if (!fs.lstatSync(path.join(checkout, file), { throwIfNoEntry: false })) return refuse(`${file} is neither tracked nor present`, { branch });
   }
   if (untracked.length) {
     const added = await runGitProcess(checkout, [LITERAL, "add", "--", ...untracked], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
-    if (!added.ok) return refuse(`git add failed: ${added.stderr.trim() || added.error}`, { branch });
+    if (!added.ok) {
+      // Git can stage some paths and still fail; none of these was staged before, so undo them all.
+      await unstage(checkout, untracked);
+      return refuse(`git add failed: ${added.stderr.trim() || added.error}`, { branch });
+    }
   }
 
   const committed = await runGitProcess(checkout, [LITERAL, "commit", "--quiet", "--only", "--file=-", "--", ...named], { timeoutMs: GIT_NETWORK_TIMEOUT_MS, input: message, keepAgentGitConfig: true });
   if (!committed.ok) {
     // Leave the index as it was: the paths this command added go back to untracked.
-    if (untracked.length) await runGitProcess(checkout, [LITERAL, "reset", "--quiet", "--", ...untracked], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
+    await unstage(checkout, untracked);
     return refuse(`git commit failed: ${(committed.stderr || committed.stdout).trim() || committed.error}`, { branch });
   }
   const commit = await gitOut(checkout, ["rev-parse", "HEAD"]);
   return { ok: true, status: "committed", branch, commit, paths: unique, skippedHooks: await commitHooks(checkout, gitDir) };
+}
+
+async function unstage(checkout, files) {
+  if (files.length) await runGitProcess(checkout, [LITERAL, "reset", "--quiet", "--", ...files], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
 }
 
 export function formatCommit(report) {
@@ -118,13 +127,22 @@ export function formatCommit(report) {
   return lines.join("\n");
 }
 
-// The protected-branch rule the push guard uses. Without a recorded default branch the remote is
-// asked, and a remote that cannot answer refuses; a repo with no remote uses the fixed names alone.
+// The protected-branch rule the push guard uses, checked against the branch's upstream remote and
+// origin, as the push guard does. Without a recorded default branch the remote is asked, and a remote
+// that cannot answer refuses; a repo with no remote uses the fixed names alone.
 async function protectedBranchReason(checkout, branch) {
   const upstream = await gitOut(checkout, ["config", "--get", `branch.${branch}.remote`]);
-  const remote = upstream || "origin";
+  const listed = (await gitOut(checkout, ["remote"]))?.split("\n").filter(Boolean) ?? [];
+  const remotes = [...new Set([upstream, "origin"].filter((remote) => remote && listed.includes(remote)))];
+  for (const remote of remotes.length ? remotes : ["origin"]) {
+    const reason = await remoteBranchReason(checkout, branch, remote, listed);
+    if (reason) return reason;
+  }
+  return null;
+}
+
+async function remoteBranchReason(checkout, branch, remote, remotes) {
   if (await isProtectedBranch(checkout, branch, remote)) return `Current branch ${branch} is protected; check out a feature branch`;
-  const remotes = (await gitOut(checkout, ["remote"]))?.split("\n").filter(Boolean) ?? [];
   if (!remotes.includes(remote)) return null;
   const recorded = await runGitProcess(checkout, ["symbolic-ref", "--quiet", `refs/remotes/${remote}/HEAD`], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
   if (recorded.ok) return null;
@@ -167,16 +185,16 @@ async function repoOnlyFilters(checkout, files) {
   if (!named.size) return [];
   const scoped = await runGitProcess(checkout, ["config", "--show-scope", "-z", "--get-regexp", "^filter\\..+\\.(clean|smudge|process)$"], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
   const local = new Set();
-  const own = new Set();
   const listed = scoped.ok ? scoped.stdout.split("\0") : [];
   for (let i = 0; i + 1 < listed.length; i += 2) {
     const key = listed[i + 1].split("\n")[0];
     const driver = /^filter\.(.+)\.(?:clean|smudge|process)$/.exec(key)?.[1];
     if (!driver) continue;
     if (listed[i] === "local" || listed[i] === "worktree") local.add(driver);
-    else if (listed[i] === "global" || listed[i] === "system") own.add(driver);
   }
-  return [...named].filter(([, driver]) => local.has(driver) && !own.has(driver)).map(([file]) => file);
+  // The Git runner turns off every driver the repo's own config defines, even one also defined
+  // globally, so any such driver would leave the file unfiltered.
+  return [...named].filter(([, driver]) => local.has(driver)).map(([file]) => file);
 }
 
 // The commit hooks the repo would have run: executables in its hooks folder (core.hooksPath from its
