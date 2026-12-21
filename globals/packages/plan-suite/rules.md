@@ -82,6 +82,6 @@ description at a word boundary and end it with `…`. Never put a plan id in a t
   `Quick Change:`, and none in any other harness.
 - Once a plan command reports, its title may start with the report's outcome mark (✅, 🟡, or ⛔)
   and a reviewer's badge, as in `✅ 🐇 /plan-execute: <plan title>`; the title is still a stage
-  title, and the next stage replaces it. Set it only from `roborepo plans report`'s `sessionTitle`
-  or the rename line its text output prints (see the completion report reference).
+  title, and the next stage replaces it. Set it only from the rename line that ends
+  `roborepo plans report`'s output (see the completion report reference).
 - Leave a title the person wrote that carries no stage prefix as it is: never rename it.

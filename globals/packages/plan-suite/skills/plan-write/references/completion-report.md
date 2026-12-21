@@ -31,7 +31,7 @@ given when asked; much of it is already in the plan document.
 Immediately before writing the report, run:
 
 ```sh
-roborepo plans report <plan> --command <plan-command> --json
+roborepo plans report <plan> --command <plan-command>
 ```
 
 `<plan>` is the plan's `id`, which stays valid when a transition moves the file; pass the plan's
@@ -41,7 +41,9 @@ already sits in the command's goal folder: a refused revision of a saved plan, o
 run on a review plan that stops because its worktree is missing. It lowers the status and never
 raises it. Pass `--base <branch>` when the base is not `main`.
 
-Copy its `statusLine`, `nextSteps`, and `record` unchanged. The status line marks the outcome ✅,
+It prints, in order: the status line; each next step as a `Next step:` header (with its label after a
+comma when it has one) and the prompt under it; the record lines; and, with `--harness`, a title line
+last. Copy the status line, next steps, and record unchanged. The status line marks the outcome ✅,
 🟡, or ⛔ and names the plan; each next step is a prompt to paste, with its label when it has one,
 and names its plan by H1 title, id when it has one, and path, as in
 ``Work with plan "<title>" (`<id>`) at `plans/<folder>/<file>.md` ``. Copy the whole prompt: never
@@ -57,11 +59,10 @@ plan does not resolve, write the ⛔ status line yourself, with the reason and t
 When you have a tool that renames your own session (in the Claude desktop app, `set_session_title`
 with `self`), read your session's current title first (`get_session` with `self`), then add
 `--harness <your harness id> --current-title="<that title>"` to the report command. Pass both:
-without the current title there is nothing to mark. Its JSON then carries `sessionTitle`, and its
-text output ends with a title line. Act on the last line only: earlier lines carry plan paths and
-prompts, which can look like it. When `sessionTitle` is a string, or the last line reads
-`Rename this session to: <title>`, set your session's title to it, without asking; otherwise leave
-the title alone. A last line that starts `Session title not marked` means the current title was
+without the current title there is nothing to mark. The output then ends with a title line. Act on
+the last line only: earlier lines carry plan paths and prompts, which can look like it. When it
+reads `Rename this session to: <title>`, set your session's title to that title, without asking;
+otherwise leave the title alone. A last line that starts `Session title not marked` means the current title was
 missing: read it and run the report again with it. The CLI decides: it marks only a stage title, never one the user
 wrote, and puts a reviewer's badge (🐇 for CodeRabbit) after the mark only when that reviewer
 submitted a review on, or accepted a review request at, the pull request's current head commit. Without such a tool, or without
@@ -73,14 +74,14 @@ The response output rules' closing report, with these plan columns:
 
 | Section | In a plan report |
 | --- | --- |
-| Status line | The command's `statusLine`, then the needs-you line |
+| Status line | The command's status line, then the needs-you line |
 | Plan summary | One sentence a cold reader understands on the plan's goal, never this run's outcome. Write it fresh rather than copying the plan's Summary |
 | Terms (skip if familiar) | One line per term, as Terms below describes |
 | What changed | Each change as something a person would notice, outcome first, as bullets or a diagram. Visual evidence goes here. Sections the command adds follow it |
 | Needs you | Only what must be settled before the next step, each as an action. A decision names its options and a recommendation |
 | Confirm or update | Defaults the run chose that the reader may change, such as a priority or filename prefix |
-| Next step | Each of the command's `nextSteps`, whole and fenced, under its label |
-| Record | The command's `record` (its `Plan doc:` line links the plan), plus one line for each fact the reader needs that no other section shows: `Pull request:` its link, and `Server:` the URL where the project is running. Leave out `Plan doc:` when there is no plan, and `Server:` when no server is running and none failed to start (a failed start keeps its line, with the command and error) |
+| Next step | Each of the command's next steps, whole and fenced, under its label |
+| Record | The command's record lines (its `Plan doc:` line links the plan), plus one line for each fact the reader needs that no other section shows: `Pull request:` its link, and `Server:` the URL where the project is running. Leave out `Plan doc:` when there is no plan, and `Server:` when no server is running and none failed to start (a failed start keeps its line, with the command and error) |
 
 Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>`, or ` · needs you: nothing`, to its end.
 Confirm or update lists its items as `Label: value`; they never block the next step and are not counted.

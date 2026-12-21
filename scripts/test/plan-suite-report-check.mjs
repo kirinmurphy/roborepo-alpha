@@ -15,6 +15,34 @@ const fx = createPlanFixture("roborepo-plan-report-");
 const { git, roborepo, json, repository, storePath, worktree, commit } = fx;
 const done = ["- [x] Build the thing."];
 
+// The report's text, read back into { statusLine, nextSteps, record, sessionTitle? }: the status
+// line first, each `Next step` header with the prompt after it, then the record lines, and with a
+// harness a title line last. `sessionTitle` is present only when a title line is, and null unless
+// that line names a title.
+const STEP_HEADER = /^Next step(?:, (.+))?:$/;
+const RECORD_LINE = /^(?:Plan doc|Path|Branch|Waiting): /;
+const TITLE_LINE = /^(?:Rename this session to: |Session title not marked|Session title unchanged\.$)/;
+const RENAME_PREFIX = "Rename this session to: ";
+function parseReport(stdout) {
+  const lines = stdout.replace(/\n$/, "").split("\n");
+  const parsed = {};
+  if (TITLE_LINE.test(lines.at(-1))) {
+    const last = lines.pop();
+    lines.pop();
+    parsed.sessionTitle = last.startsWith(RENAME_PREFIX) ? last.slice(RENAME_PREFIX.length) : null;
+  }
+  let recordStart = lines.length;
+  while (recordStart > 0 && RECORD_LINE.test(lines[recordStart - 1])) recordStart -= 1;
+  const record = lines.splice(recordStart);
+  if (record.length) lines.pop();
+  const headers = lines.flatMap((line, index) => (STEP_HEADER.test(line) ? [index] : []));
+  const nextSteps = headers.map((at, i) => ({
+    label: STEP_HEADER.exec(lines[at])[1] ?? null,
+    prompt: lines.slice(at + 2, i + 1 < headers.length ? headers[i + 1] - 1 : lines.length).join("\n"),
+  }));
+  return { statusLine: lines.slice(0, headers.length ? headers[0] - 1 : lines.length).join("\n"), nextSteps, record, ...parsed };
+}
+
 try {
   const root = repository("repo", {
     "plans/backlog/test-back.md": planDoc({ id: "back0001", title: "Back" }),
@@ -60,11 +88,13 @@ try {
   const approve = roborepo(["plans", "approve", "revo0001", "--commit", tips["feat-fresh"], "--confirmed-by", "human", "--json"], { cwd: root });
   assert.equal(approve.status, 0, `approve\n${approve.stdout}${approve.stderr}`);
 
-  const report = (plan, command, ...extra) => roborepo(["plans", "report", plan, "--command", command, ...extra, "--json"], { cwd: root });
+  const report = (plan, command, ...extra) => roborepo(["plans", "report", plan, "--command", command, ...extra], { cwd: root });
+  // The report prints text only. Reading it back into its parts keeps each assertion about one part,
+  // and shows an agent can tell the parts apart from the text alone.
   const reportJson = (plan, command, ...extra) => {
     const result = report(plan, command, ...extra);
     assert.equal(result.status, 0, `report ${plan} ${command} exits 0 whatever the status\n${result.stdout}${result.stderr}`);
-    return json(result, `report ${plan} ${command}`);
+    return parseReport(result.stdout);
   };
 
   // ── Status line: every --command against every folder ───────────────────────────────────────
@@ -324,9 +354,12 @@ try {
   assert.equal(missing.status, 1, "a plan that does not resolve exits 1");
   assert.equal(missing.stdout, "", "and prints nothing but the reason");
   assert.match(missing.stderr, /No plan matches nosuch01/);
-  const missingJson = report("nosuch01", "plan-close");
+  // A `--json` from older instructions is ignored: the same text, and the same failure.
+  assert.equal(report("revf0001", "plan-review", "--json").stdout, text.stdout, "--json is accepted and ignored");
+  const missingJson = report("nosuch01", "plan-close", "--json");
   assert.equal(missingJson.status, 1);
-  assert.equal(json(missingJson, "unresolved --json").ok, false);
+  assert.equal(missingJson.stdout, "", "--json does not turn the failure into JSON");
+  assert.match(missingJson.stderr, /No plan matches nosuch01/);
   assert.equal(roborepo(["plans", "report", "back0001", "--command", "plan-start"], { cwd: root }).status, 2, "an unknown command is a usage error");
   assert.equal(roborepo(["plans", "report", "back0001"], { cwd: root }).status, 2, "--command is required");
   assert.equal(roborepo(["plans", "report", "back0001", "--command", "plan-write", "--outcome", "maybe"], { cwd: root }).status, 2, "an unknown outcome is a usage error");
