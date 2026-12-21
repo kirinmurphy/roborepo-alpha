@@ -32,7 +32,7 @@ const PLANS_USAGE = [
   "       roborepo plans start <plan> --worktree <name> [--base <branch>] [--json]",
   "       roborepo plans archive <plan> --reason <text> [--base <branch>] [--json]",
   "       roborepo plans preflight|approval|landed <plan> [--base <branch>] [--json]",
-  "       roborepo plans report <plan> --command <plan-command> [--outcome done|not-done] [--next plan-archive] [--base <branch>] [--harness <id> [--current-title <title>]] [--json]",
+  "       roborepo plans report <plan> --command <plan-command> [--outcome done|not-done] [--next plan-archive] [--base <branch>] [--harness <id> [--current-title <title>]]",
   "       roborepo plans sync-base [--continue] [--base <branch>] [--json]",
   "       roborepo plans stop-servers <plan> [--dry-run] [--json]",
   "       roborepo plans session-title --harness <id>   (hook: reads the hook input on stdin)",
@@ -289,16 +289,29 @@ async function plansReportCommand(args) {
       result = await report();
     } catch (err) {
       if (["ENOENT", "PLAN_NOT_FOUND"].includes(err?.code) && attempt < 3) continue;
-      return failDomain(err, flags.json);
+      return failDomain(err, false);
     }
   }
-  if (flags.json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  // Text only: the one reader is an agent that copies these lines into its report. A `--json` left
+  // over from older instructions is accepted and ignored, so a session mid-run does not fail on it.
   console.log(result.statusLine);
   for (const step of result.nextSteps) console.log(`\nNext step${step.label ? `, ${step.label}` : ""}:\n\n${step.prompt}`);
   if (result.record.length) console.log(`\n${result.record.join("\n")}`);
+  // The title decision is the last line whenever a harness is named: earlier lines carry plan paths
+  // and prompts, which a repo controls and could shape like this line, so the agent acts on the
+  // last line only. Its label differs from the
+  // `Session title:` line inside a next-step prompt, which names the next session, not this one.
+  if (session) console.log(`\n${sessionTitleLine(result.sessionTitle, session)}`);
+}
+
+function sessionTitleLine(title, session) {
+  if (typeof title === "string") return `Rename this session to: ${title}`;
+  // The report cannot read the session's title itself, so a renaming harness that left it out is
+  // told how to get the mark.
+  if (session.renames && session.currentTitle === null) {
+    return "Session title not marked: run this report again with --current-title=\"<this session's current title>\" to get the marked title.";
+  }
+  return "Session title unchanged.";
 }
 
 // Exit status: 0 when the plan's branch landed on the base branch, 1 otherwise. Read-only.
