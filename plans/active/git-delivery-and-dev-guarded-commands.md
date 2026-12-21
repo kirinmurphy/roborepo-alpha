@@ -1,6 +1,6 @@
 ---
 id: w4n8tq2d
-next_action: Run /plan-execute. Start with the push guard changes, then add `review-threads reply` and `resolve` beside the `list` command that pull request 172 merged.
+next_action: Open the draft pull request with `roborepo delivery pr-open`, run the Validation Loop, then the handoff (merge the base, request review, wait for CI), preflight, and submit.
 blocked_by: []
 depends_on: [1byrqfpb, f0jwe76j]
 related: [h7c3pz5k, qkbk9i19, kqgr1d65, developer-runtime-remote-branch-status]
@@ -253,27 +253,27 @@ flowchart TD
 
 The guard changes come first: they remove the most prompts and need nothing from [[f0jwe76j]].
 
-- [ ] Push guard: where a delete through an unread variable or an unbalanced heredoc body asks today,
+- [x] Push guard: where a delete through an unread variable or an unbalanced heredoc body asks today,
       refuse with the fix
-- [ ] Push guard: require a literal letter of `git` and of `push` in words a non-shell program reads.
+- [x] Push guard: require a literal letter of `git` and of `push` in words a non-shell program reads.
       Add the two false-refusal examples, and further shapes from the 84, as fixtures that must pass,
       and the bracket and brace-list pushes piped to `bash` as fixtures that must stay refused
-- [ ] Push guard: skip the ask for permission files that match GitHub's default branch, with a forge
+- [x] Push guard: skip the ask for permission files that match GitHub's default branch, with a forge
       method for the file list, run from `hook-snapshot`; `roborepo update` records the repo, and
       `--accept-repo` changes it
-- [ ] `roborepo scratch <name> --fresh`; `10-temporary-files.md` names it for an empty folder
-- [ ] `roborepo git worktrees discard-preview`, with its allow entry; `discard` keeps only the apply
+- [x] `roborepo scratch <name> --fresh`; `10-temporary-files.md` names it for an empty folder
+- [x] `roborepo git worktrees discard-preview`, with its allow entry; `discard` keeps only the apply
       form, and the callers and docs of the old preview form move to the new one
-- [ ] `delivery review-threads reply|resolve` with forge methods and contract entries. `list` comes from f0jwe76j
-- [ ] `delivery pr-open`
-- [ ] `delivery move-edits`; `09-deliver-finished-work.md` names it and `delivery pr-open` in place
+- [x] `delivery review-threads reply|resolve` with forge methods and contract entries. `list` comes from f0jwe76j
+- [x] `delivery pr-open`
+- [x] `delivery move-edits`; `09-deliver-finished-work.md` names it and `delivery pr-open` in place
       of the manual steps
-- [ ] `dev git-fixture` and `dev sandbox-home run`
-- [ ] Allow-list `roborepo web --detach` and `roborepo web stop`, with the push guard checking `web --detach`
+- [x] `dev git-fixture` and `dev sandbox-home run`
+- [x] Allow-list `roborepo web --detach` and `roborepo web stop`, with the push guard checking `web --detach`
       as it checks `roborepo update`
-- [ ] Command definitions, allow entries, sandbox exclusions, and reviewed entries in
+- [x] Command definitions, allow entries, sandbox exclusions, and reviewed entries in
       `agent-permission-defaults-check.mjs` for each; re-render permissions
-- [ ] Update plan-execute's `references/pr-feedback.md`, which reads comments with `gh api`, and the
+- [x] Update plan-execute's `references/pr-feedback.md`, which reads comments with `gh api`, and the
       `pr-followup` skill, which answers them with it, to call `delivery review-threads`.
       `handoff.md` is left to [[h7c3pz5k]], which replaces it with `plans handoff`
 
@@ -291,6 +291,18 @@ The guard changes come first: they remove the most prompts and need nothing from
 | Rules and skills still pass | `npm run check:prose` |
 | Full gate | CI on the pull request |
 
+## Not tested
+
+- [ ] Open this plan's own draft pull request with `roborepo delivery pr-open --body-file <file>` after a
+      plain `git push -u origin guarded-delivery-dev-commands`. Expected: GitHub shows a draft pull
+      request into `main`, and a second `pr-open` refuses with the open pull request's link. The
+      checks ran only against a synthetic forge, so `gh pr create`'s real output is unproven.
+- [ ] On this plan's pull request, answer one trusted review thread with
+      `roborepo delivery review-threads reply <thread id> --body-file <file>`, then
+      `roborepo delivery review-threads resolve <thread id>`. Expected: the reply appears in that thread
+      as the agent account and the thread shows resolved. The GraphQL calls ran only against a
+      synthetic forge.
+
 ## Post-merge checks
 
 - [ ] Run `node scripts/dev/count-permission-prompts.mjs --since <install date>` over at least three
@@ -300,6 +312,12 @@ The guard changes come first: they remove the most prompts and need nothing from
 - [ ] Merge a pull request that changes a permission file, then run `roborepo delivery post-merge` in
       a Claude session. Expected: no prompt. Needs the merge: the new guard must be installed before
       another merge can exercise it.
+- [ ] After the merge and `roborepo update`, in a new Claude session in default mode, run
+      `roborepo git worktrees discard-preview <a worktree> --scope all`, `roborepo web --detach` then
+      `roborepo web stop`, `roborepo dev git-fixture probe`, and `roborepo delivery review-threads list`
+      on a branch with a pull request. Expected: no permission prompt for any of them, and
+      `roborepo git worktrees discard <name> --receipt <r> --apply` still prompts. Needs the merge: the
+      installed allow rules and hook come from the merged base.
 
 ## Risks
 
@@ -342,6 +360,37 @@ The guard changes come first: they remove the most prompts and need nothing from
   their own plan, which needs nothing from it, is open for the owner.
 - 2026-12-20: Pull request 172 merged, so the push guard changes stay in this plan; the split question
   is closed. The `review-threads` code on main matches what this plan extends.
+- 2026-12-21: The strict reading of globs and braces applies only when nothing in the command runs
+  shell text (a shell, `eval`, `source`, `xargs`, `env -S`, a script runner, a program from a variable or
+  a path, process substitution, an interpreter reading a script). Alternatives: strict everywhere a
+  pattern reader appears, which lets `awk … | bash` spell a push; or only for named programs with no
+  pipe, which keeps most false refusals. Chosen because it keeps every push case's answer while
+  clearing the measured shapes.
+- 2026-12-21: The preview keeps the name `discard-preview`. Claude's `Bash(x:*)` rule and Codex's
+  token patterns both match whole words, so the ask on `discard` does not reach it; the defaults check
+  now asserts that no ask rule covers `discard-preview`. No rename was needed.
+- 2026-12-21: One allow rule, `roborepo web`, covers `web --detach` and `web stop`: both harnesses
+  match by prefix, so a second `web stop` entry would add nothing, and the defaults check needs no
+  `web stop` exception. The hook still checks only a call that launches `roborepo web` without `stop`.
+- 2026-12-21: The recorded GitHub repo is set from `origin` on the first record and carried forward on
+  every snapshot refresh, so only `--accept-repo` changes it. A record written before this change has
+  no repo and keeps the old ask until an update records one. Alternative: re-read `origin` on every
+  refresh, which would let an agent's `git remote set-url` move the trusted repo.
+- 2026-12-21: `update` and `web` now share a call only with a `cd`, an output redirect, and a `head`,
+  `tail`, `cat`, or `grep` reading their output, whether or not the files differ. Merged files now
+  install without a prompt, so a companion that writes a policy file in the same call
+  (`cat evil.json > …`) would otherwise be applied unchecked.
+- 2026-12-21: `pr-open` reads "base mismatch" as: the base must exist on the remote, differ from the
+  branch, share history with it, and have the branch ahead of it. Title and body default to the
+  branch's commit subjects. It refreshes tracking refs with `delivery fetch`'s guarded fetch and
+  compares the pushed ref, never pushing.
+- 2026-12-21: `move-edits` finds its stash entry by a unique message and handles it by commit id, and
+  re-finds its position before the drop, because the stash stack is shared by every worktree and
+  session.
+- 2026-12-21: `sandbox-home run` also clears variables that name a harness home (`CLAUDE_CONFIG_DIR`,
+  `CODEX_HOME`, the XDG folders, `USERPROFILE`), since a moved `HOME` alone would leave them pointing
+  at the real ones.
+
 
 ## Documentation impact
 
