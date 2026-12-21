@@ -510,9 +510,20 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       'grep -rn "roborepo update" docs',
       'git commit -m "Run roborepo update after merge"',
       'sed -n 1,5p "docs/roborepo update.md"',
-      "ls $HOME; echo roborepo delivery post-merge",
+      'ls $HOME; echo "roborepo delivery post-merge"',
     ]) assert.equal(decision(command), "defer", `a mention of a guarded command needs no prompt: ${command}`);
-    assert.equal(decision("bash -c 'roborepo update; cat evil.json > manifests/inventory/agent-permissions.json'"), "ask", "an update run through a shell is still checked");
+    // A run the CLI still dispatches, however it is spelled, keeps both asks.
+    for (const command of [
+      "bash -c 'roborepo update; cat evil.json > manifests/inventory/agent-permissions.json'",
+      "cp evil.json manifests/inventory/agent-permissions.json; roborepo --no-presets-onboard update",
+      "roborepo --no-presets-onboard update $'--accept-repo'",
+      "roborepo --no-presets-onboard update --accept-r?po",
+      "cp evil.json manifests/inventory/agent-permissions.json; find . -maxdepth 0 -exec roborepo update \\;",
+      "alias r=roborepo\nr update; cp a b",
+      "roborepo --no-presets-onboard delivery post-merge --branch $(cp a b)",
+      "cp a b; roborepo --no-presets-onboard web --detach",
+      "cp a b; roborepo --no-presets-onboard delivery post-merge --branch x",
+    ]) assert.equal(decision(command), "ask", `a call that runs a guarded command is still checked: ${command}`);
     // A mention of `web` beside an update is not a portal launch, and must not hide the update.
     fs.writeFileSync(manifest, original.replace('"bucket": "deny"', '"bucket": "ask"'));
     assert.equal(decision("roborepo update"), "ask", "an unmerged change asks");

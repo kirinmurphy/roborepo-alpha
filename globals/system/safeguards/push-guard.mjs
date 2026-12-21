@@ -3494,9 +3494,20 @@ function launchedCommands(text) {
 // The commands agents may run without a prompt that fast-forward the local base branch.
 const BASE_MOVING_COMMANDS = [['roborepo', 'delivery', 'update-main'], ['roborepo', 'delivery', 'wrap-up'], ['roborepo', 'plans', 'sync-base']]
 
+// Whether `command`, a launched program and its words, runs `expected` (such as `roborepo update`):
+// its program word or a later one (`find -exec roborepo update`), then the rest in order once option
+// words are skipped, since the CLI drops some before dispatch (`roborepo --no-presets-onboard update`).
+function runsWords(command, expected) {
+  return command.some((word, at) => {
+    if (programName(word) !== expected[0]) return false
+    const rest = command.slice(at + 1).filter((next) => !next.startsWith('-'))
+    return expected.slice(1).every((next, i) => rest[i] === next)
+  })
+}
+
 function classifySharedCall(text, guarded) {
   const commands = launchedCommands(text)
-  const runs = (expected) => commands.some((words) => expected.every((word, i) => words[i] === word))
+  const runs = (expected) => commands.some((words) => runsWords(words, expected))
   if (commands.length > 1 && runs(['roborepo', 'delivery', 'post-merge'])) return askSeparateCall('roborepo delivery post-merge', 'another command')
   const movesBase = BASE_MOVING_COMMANDS.find(runs)
   if (movesBase && runs(['roborepo', 'update'])) return askSeparateCall('roborepo update', `\`${movesBase.join(' ')}\``)
@@ -3533,17 +3544,17 @@ function classifyPolicyApply(text) {
   // `web` is a common word, so it counts only when the call runs the portal: `roborepo web` with any
   // options, and never `roborepo web stop`, which applies nothing. Dropping it before the pick keeps
   // a mention of `web` from hiding an `update` or `post-merge` in the same call.
-  const launchesPortal = () => launchedCommands(text).some(([program, verb, next]) => program === 'roborepo' && verb === 'web' && next !== 'stop')
+  const launchesPortal = () => launchedCommands(text).some((command) => runsWords(command, ['roborepo', 'web']) && !runsWords(command, ['roborepo', 'web', 'stop']))
   const guarded = POLICY_GUARDED_COMMANDS.filter((command) =>
     new RegExp(`${command.map((word) => `\\b${word}\\b`).join('[\\s\\S]*')}(?!-)`).test(words))
     .filter((command) => command.join(' ') !== 'roborepo web' || launchesPortal()).at(-1)?.join(' ')
   if (!guarded) return null
-  // The shared-call and unread-word asks are for a call that runs the guarded command, or could run
-  // it through a shell. A call that only names it (`grep -rn "roborepo update" docs`, a commit
-  // message) gets the digest comparison alone, so it asks only when the permission files changed.
-  const guardedWords = guarded.split(' ')
-  const runsGuarded = mayRunShellText(text) ||
-    launchedCommands(text).some((command) => guardedWords.every((word, i) => command[i] === word))
+  // The shared-call and unread-word asks are for a call that may run `roborepo`: one that holds it as
+  // a word of its own anywhere it launches, could run shell text, or spans lines or defines an alias or
+  // function. A call that names the command only inside a quoted phrase (`grep -rn "roborepo update"
+  // docs`, a commit message) gets the digest comparison alone, so it asks only when files changed.
+  const runsGuarded = mayRunShellText(text) || /\n|\b(?:alias|function)\b|\(\)/.test(withoutComments(text).trim()) ||
+    launchedCommands(text).some((command) => command.some((word) => programName(word) === 'roborepo'))
   if (runsGuarded) {
     const shared = classifySharedCall(text, guarded)
     if (shared) return shared
