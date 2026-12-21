@@ -160,7 +160,8 @@ try {
   const rulesFile = path.join(codex, "rules", "roborepo.rules");
   fs.mkdirSync(path.dirname(rulesFile), { recursive: true });
   fs.writeFileSync(path.join(codex, "MANAGED_BY_ROBOREPO.md"), "managed\n");
-  fs.writeFileSync(path.join(codex, "config.toml"), "");
+  // An installed config.toml holds the permission profile the render writes; it no longer varies by repo.
+  fs.copyFileSync(path.join(repoRoot, "generated", "codex", "config.toml"), path.join(codex, "config.toml"));
   fs.copyFileSync(path.join(repoRoot, "generated", "codex", "rules", "roborepo.rules"), rulesFile);
   const withCodex = run();
   assert.doesNotMatch(withCodex.stdout, /roborepo\.rules/, `a rules file that matches the render\n${withCodex.stdout}`);
