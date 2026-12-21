@@ -5,6 +5,10 @@ import { GIT_NETWORK_TIMEOUT_MS } from "../repositories/git-remote-operations.mj
 import { isProtectedBranch } from "./protected-branches.mjs";
 import { remoteDefaultBranch } from "./operations.mjs";
 
+// Every path reaches Git literally: pathspec magic such as `:` (the whole tree) or a glob would
+// otherwise commit far more than the paths named, past the checks made on each one.
+const LITERAL = "--literal-pathspecs";
+
 // `roborepo delivery commit`: commits exactly the named paths on the current feature branch. A
 // harness whose sandbox keeps `.git` read-only cannot run a raw `git commit` there without the
 // user, so this command is the one an approval hook may run outside the sandbox. It therefore refuses
@@ -59,42 +63,44 @@ export async function commitPaths(cwd, { message, paths, isSecret = () => false 
   }
   const unique = [...new Set(relative)];
 
-  // A named folder commits every file under it, so each of those files is checked as if named.
+  // A named folder commits every file under it, so each of those files is checked, added and
+  // committed as if named.
   const files = [];
   for (const entry of unique) {
     if (!fs.statSync(path.join(checkout, entry), { throwIfNoEntry: false })?.isDirectory()) {
       files.push(entry);
       continue;
     }
-    const listed = await runGitProcess(checkout, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", entry], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
+    const listed = await runGitProcess(checkout, [LITERAL, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", entry], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
     if (!listed.ok) return refuse(`Could not list the files in ${entry}`, { branch });
     files.push(...listed.stdout.split("\0").filter(Boolean));
   }
+  const named = [...new Set(files)];
   const secret = files.find((file) => isSecret(path.join(checkout, file)));
   if (secret) return refuse(`A path matches the credential denylist (${secret}); it is never committed by this command`, { branch });
 
-  const filtered = await repoOnlyFilters(checkout, [...new Set(files)]);
+  const filtered = await repoOnlyFilters(checkout, named);
   if (filtered.length) return refuse(`These paths use a Git filter set only in this repo's own config, which RoboRepo turns off, so the commit would store the unfiltered file: ${filtered.join(", ")}. Commit them with raw \`git commit\`, which the user approves`, { branch });
 
   // Untracked paths must be known to Git before `--only` can name them; tracked ones, deleted included,
   // are taken from the working tree as they are.
   const untracked = [];
-  for (const file of unique) {
-    const known = await runGitProcess(checkout, ["ls-files", "--error-unmatch", "--", file], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
+  for (const file of named) {
+    const known = await runGitProcess(checkout, [LITERAL, "ls-files", "--error-unmatch", "--", file], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
     if (!known.ok) untracked.push(file);
   }
   for (const file of untracked) {
     if (!fs.existsSync(path.join(checkout, file))) return refuse(`${file} is neither tracked nor present`, { branch });
   }
   if (untracked.length) {
-    const added = await runGitProcess(checkout, ["add", "--", ...untracked], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
+    const added = await runGitProcess(checkout, [LITERAL, "add", "--", ...untracked], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
     if (!added.ok) return refuse(`git add failed: ${added.stderr.trim() || added.error}`, { branch });
   }
 
-  const committed = await runGitProcess(checkout, ["commit", "--quiet", "--only", "--file=-", "--", ...unique], { timeoutMs: GIT_NETWORK_TIMEOUT_MS, input: message, keepAgentGitConfig: true });
+  const committed = await runGitProcess(checkout, [LITERAL, "commit", "--quiet", "--only", "--file=-", "--", ...named], { timeoutMs: GIT_NETWORK_TIMEOUT_MS, input: message, keepAgentGitConfig: true });
   if (!committed.ok) {
     // Leave the index as it was: the paths this command added go back to untracked.
-    if (untracked.length) await runGitProcess(checkout, ["reset", "--quiet", "--", ...untracked], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
+    if (untracked.length) await runGitProcess(checkout, [LITERAL, "reset", "--quiet", "--", ...untracked], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
     return refuse(`git commit failed: ${(committed.stderr || committed.stdout).trim() || committed.error}`, { branch });
   }
   const commit = await gitOut(checkout, ["rev-parse", "HEAD"]);
@@ -146,7 +152,7 @@ function checkoutPath(checkout, cwd, raw) {
 
 // Paths whose `filter` attribute names a driver configured only in local or worktree scope.
 async function repoOnlyFilters(checkout, files) {
-  const attrs = await runGitProcess(checkout, ["check-attr", "-z", "filter", "--", ...files], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
+  const attrs = await runGitProcess(checkout, [LITERAL, "check-attr", "-z", "filter", "--", ...files], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
   if (!attrs.ok) return [];
   const fields = attrs.stdout.split("\0");
   const named = new Map();

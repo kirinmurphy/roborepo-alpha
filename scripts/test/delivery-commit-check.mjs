@@ -69,12 +69,23 @@ try {
   refused(commit(root, ["certs/key.pem"]), /credential denylist/, "a credential file");
   refused(commit(root, ["src/missing.txt"]), /neither tracked nor present/, "a path that does not exist");
   refused(commit(root, ["certs"]), /credential denylist \(certs\/key\.pem\)/, "a folder holding a credential file");
+  // Pathspec magic is taken literally: `:` is not the whole tree, and a glob is not expanded.
+  refused(commit(root, [":"]), /neither tracked nor present/, "a bare `:`");
+  refused(commit(root, ["cert*"]), /neither tracked nor present/, "a glob");
+  refused(commit(root, [":(glob)**"]), /neither tracked nor present/, "a magic pathspec");
+  assert.equal(git(root, "diff", "--cached", "--name-only"), "", "nothing was staged");
   assert.equal(git(root, "diff", "--cached", "--name-only"), "", "the refused folder left nothing staged");
   fs.rmSync(path.join(root, "certs"), { recursive: true });
   write(root, "docs/a.md", "a\n");
   write(root, "docs/deep/b.md", "b\n");
   committed(commit(root, ["docs"]), "a folder of ordinary files");
   assert.deepEqual(git(root, "show", "--name-only", "--format=", "HEAD").split("\n").sort(), ["docs/a.md", "docs/deep/b.md"]);
+  // A folder that already has tracked files: its new files are committed too.
+  write(root, "docs/a.md", "a2\n");
+  write(root, "docs/new.md", "new\n");
+  committed(commit(root, ["docs"]), "a tracked folder with a new file");
+  assert.deepEqual(git(root, "show", "--name-only", "--format=", "HEAD").split("\n").sort(), ["docs/a.md", "docs/new.md"]);
+  assert.equal(git(root, "status", "--porcelain", "--", "docs"), "", "nothing under the folder is left behind");
   fs.symlinkSync(tmp, path.join(root, "escape"));
   refused(commit(root, ["escape/hook-ran"]), /outside this checkout/, "a symlink out of the checkout");
 
