@@ -367,14 +367,15 @@ read is not recognized, such as one built from a variable, an alias, or another 
 The workflow an agent should follow:
 
 1. Push the branch on its own: `git push -u origin <branch>`. The protected-branch hook approves it.
-2. Open the pull request as a separate command:
-   `gh pr create --base main --head <branch> --title "…" --body-file <file>`. `--head` stops `gh`
-   from pushing or forking by itself.
+2. Open the pull request as a separate command: `roborepo delivery pr-open --body-file <file>`. It
+   opens a draft only once the remote branch equals the local head, and never pushes.
 
-A push chained to anything else (`git push … && gh pr create …`) goes to the permission prompt
-as a whole. To read review comments, use `gh pr view --comments`. Without the identity, `gh api` is
-denied even for reads. With it, agents can also read review threads and whether each is resolved,
-reply, and resolve them through `gh api`.
+A push chained to anything else (`git push … && roborepo delivery pr-open …`) goes to the permission
+prompt as a whole. With the identity, agents read a pull request's review threads with
+`roborepo delivery review-threads list`, and answer and resolve them with
+`roborepo delivery review-threads reply|resolve <thread id>`, which first check that the thread is on
+this pull request. Without the identity, `gh api` is denied even for reads, so read review
+comments with `gh pr view --comments`.
 
 ### Acting as a GitHub bot
 
