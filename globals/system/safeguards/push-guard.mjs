@@ -1547,13 +1547,28 @@ function classifyDelete(cwd, command, targets) {
   for (const word of targets.length ? targets : ['.']) {
     const target = operandPath(cwd, word)
     if (inTemp(target)) continue
+    // A path that starts with a variable is judged by the folder the command runs in, which is
+    // rarely where it points (`S=$(mktemp -d); rm -rf "$S"`). Asking there stops the owner for a
+    // delete the agent can restate, so where it would ask it refuses with the restated form.
+    // Evaluating the assignment instead would mean modelling shell state, where a mistake allows a
+    // delete.
+    // A substitution's placeholder looks like a variable but stands for a command's output.
+    const variable = /^\$\{?([A-Za-z_]\w*)/.exec(expandTmpdir(word))?.[1]?.replace(/^__(?:JOINED_)?SUBSTITUTION$/, '')
     const checkout = protectedCheckout(target)
+    if (variable && (checkout || unsandboxed)) return refuseVariableDelete(command, variable, checkout ? `in ${checkout.top}, which has protected branch "${checkout.branch}" checked out` : 'outside the harness\'s shell sandbox')
     if (checkout) return askDelete(command, checkout)
     if (unsandboxed) {
       return { decision: 'ask', reason: `roborepo: \`${command}\` deletes ${target} outside the harness's shell sandbox, which would otherwise limit it to the checkout and temp folders. Confirm this delete.` }
     }
   }
   return null
+}
+
+function refuseVariableDelete(command, variable, where) {
+  return {
+    decision: 'deny',
+    reason: `roborepo: \`${command}\` deletes a path held in \`$${variable}\`, which this hook does not read, so it judges the delete by the folder the command runs in: ${where}. Write the path out in the command instead. For an empty working folder, run \`roborepo scratch <name> --fresh\` and use the folder it prints: it needs no delete, and the scratch store removes it later.`,
+  }
 }
 
 // The path operands of rm, rmdir, or unlink: every word after the options, or after `--`.
@@ -2814,14 +2829,27 @@ function mayPush(words, mentionsOnly = false) {
 // run; a leading `^` (zsh: anything but the rest) matches everything; a `(#` flag such as `(#i)`
 // makes the match ignore case; and a word too long to read cheaply may match. A match only costs a
 // refusal of an unusual spelling. Runs of `.*` collapse to one, so the match takes linear time.
-function mayExpandTo(word, name) {
+//
+// `strict` is the reading for a word that a program other than a shell reads (awk's pattern, a
+// `python3 -c` string): there the word only becomes a command if that program hands it to a shell, so
+// it counts only when the match uses at least one literal letter of `name`. A letter in a bracket or a
+// brace list counts; a run that matches anything (`*`, a group, a leading `^`) supplies none, so
+// `/^## Risks/` and `{k:d.get(k)}` no longer match. A brace list is read as its items.
+function mayExpandTo(word, name, strict = false) {
   const base = path.basename(word.startsWith('=') ? word.slice(1) : word)
   if (base === name) return word !== name
   if (!/[*?[(){}^~#]/.test(base)) return false
-  if (base.startsWith('^') || base.length > 256) return true
+  // Too long to read cheaply: the yes-on-doubt reading may match; the strict one needs a letter.
+  if (base.length > 256) return !strict || [...name].some((letter) => base.includes(letter))
+  if (!strict && base.startsWith('^')) return true
   let pattern = ''
+  let letters = 0 // literal letters of `name` the pattern holds, which any match must use
   const any = () => {
     if (!pattern.endsWith('.*')) pattern += '.*'
+  }
+  const literal = (ch) => {
+    if (name.includes(ch)) letters += 1
+    return ch.replace(/[.+$|\\()[\]{}^*?]/g, '\\$&')
   }
   for (let i = 0; i < base.length; i += 1) {
     const ch = base[i]
@@ -2835,16 +2863,55 @@ function mayExpandTo(word, name) {
         if (close !== -1 && base[close] === ':') close += 2
       }
       if (close >= base.length) close = -1
+      if (close !== -1 && [...base.slice(i + 1, close)].some((letter) => name.includes(letter))) letters += 1
       pattern += close === -1 ? '\\[' : '.'
       if (close !== -1) i = close
+    } else if (ch === '{' && strict && /^\{[^{}]*\}/.test(base.slice(i))) {
+      // One brace list without nesting, as the alternatives it expands to.
+      const close = base.indexOf('}', i + 1)
+      const items = base.slice(i + 1, close).split(',').map((item) =>
+        [...item].map((c) => (c === '?' ? '.' : c === '*' ? '.*' : literal(c))).join(''))
+      pattern += `(?:${items.join('|')})`
+      i = close
     } else if (ch === '(' || ch === '{') {
       const close = base.indexOf(ch === '(' ? ')' : '}', i + 1)
       any()
       if (close !== -1) i = close
     } else if ('*^~#)}'.includes(ch)) any()
-    else pattern += ch.replace(/[.+$|\\]/g, '\\$&')
+    else pattern += strict ? literal(ch) : ch.replace(/[.+$|\\]/g, '\\$&')
   }
-  return new RegExp(`^${pattern}$`, base.includes("(#") ? "i" : "").test(name)
+  return (!strict || letters > 0) && new RegExp(`^${pattern}$`, base.includes("(#") ? "i" : "").test(name)
+}
+
+// Programs that read a quoted word as their own language, not as shell: the word reaches a shell
+// only through the program itself (`system()`, `os.system`). Interpreters count only with inline
+// code (`python3 -c`, `node -e`); given a script file they run code the hook does not read.
+const PATTERN_READERS = new Set(['awk', 'gawk', 'mawk', 'nawk', 'sed', 'gsed', 'grep', 'egrep', 'fgrep', 'ggrep', 'rg', 'ag', 'jq', 'yq'])
+const INLINE_CODE_OPTION = { python: /^-[A-Za-z]*c/, node: /^(?:-[A-Za-z]*[ep]|--eval|--print)/, perl: /^-[A-Za-z]*[eE]/, ruby: /^-[A-Za-z]*e/ }
+
+function readsWordsAsCode(words) {
+  const p = programIndex(words)
+  const name = path.basename(words[p] ?? '')
+  if (PATTERN_READERS.has(name)) return true
+  const option = INLINE_CODE_OPTION[/^python[\d.]*$/.test(name) ? 'python' : name]
+  return Boolean(option) && words.slice(p + 1).some((word) => option.test(word))
+}
+
+// Whether anything in `text` may run text as shell: a shell, `eval`, `source`, `xargs` or another
+// script runner, a program the shell fills in or names by path, `env -S`, a process substitution, or
+// an interpreter or `make` given a script file rather than inline code.
+function mayRunShellText(text) {
+  const masked = maskQuotedOperators(withoutComments(text))
+  if (/[<>]\(/.test(masked) || SUBSTITUTED_PROGRAM.test(masked)) return true
+  return simpleCommands(text).some((words) => {
+    const p = programIndex(words)
+    const program = words[p]
+    if (!program) return false
+    if (words.slice(0, p).some((word) => /^(-[A-Za-z]*S|--split-string)/.test(word))) return true
+    const name = path.basename(program)
+    if (READ_SHELLS.has(name) || SCRIPT_RUNNERS.has(name) || COMMAND_RUNNERS.has(name) || program.startsWith('$') || program.includes('/')) return true
+    return (INTERPRETERS.has(name) || /^python[\d.]*$/.test(name)) && !readsWordsAsCode(words)
+  })
 }
 
 // Programs that run a command named in their arguments (`timeout 5 git …`, `find -exec git …`).
@@ -3006,6 +3073,8 @@ function unquotedShellText(text) {
 // `braces: 'all'` refuses every brace list as a command. Callers that rewrite a command first (quotes or
 // parentheses turned into breaks) pass `'git'`: there a list may be data (`print("{a,b}")`), so only a
 // list whose letters can form `git` in order, or that holds a glob, `$`, backtick, or `=`, is refused.
+// `'strict'` reads a word another program reads as code: a spelling counts only with a literal letter of
+// `git` and of `push` in a matching place (mayExpandTo's strict reading), a brace list included.
 function globbedGitPush(text, braces = 'all') {
   const expanded = []
   const found = globbedGitPushIn(withoutHeredocBodies(text, true, expanded), braces)
@@ -3161,14 +3230,17 @@ function globbedGitPushRead(text, braces) {
         if (parts.length > 1 || word.includes(IFS_MARK)) fromIfs.add(at)
       }
     }
-    const found = spelledGitPush(split, fromIfs)
+    const strict = braces === 'strict'
+    const found = spelledGitPush(split, fromIfs, strict)
     if (found) return found
     // A brace list as the command or behind a runner is refused outright: it can spell any command
     // (`{git,push}`, `{git,$(echo push)}`, `find . -exec {git,push} \;`), and an agent's ordinary
     // commands never start with one. The program and runners are found on IFS-split words
     // (`env${IFS}X=1 {git,push}`).
     const first = programIndex(split)
-    const list = split.find((word, g) => holdsBraceList(word) && (braces === 'all' || mayFormGit(word))
+    const list = split.find((word, g) => holdsBraceList(word)
+      && (strict ? mayExpandTo(word, 'git', true) && (mayExpandTo(word, 'push', true) || [split[g + 1] ?? ''].some((next) => next === 'push' || mayExpandTo(next, 'push', true)))
+        : braces === 'all' || mayFormGit(word))
       && (g === first || followsRunner(split, g)))
     if (list) return list.replaceAll(IFS_MARK, "${IFS}")
   }
@@ -3181,7 +3253,7 @@ function globbedGitPushRead(text, braces) {
 // A glob word with zsh's `N` qualifier: `x*(N)`, `x*(#qN)`, `x*(.N)`.
 const NULL_GLOB = /\((?:#q)?[^()N]*N[^()]*\)$/ // `[^()N]` keeps the match linear
 
-function spelledGitPush(words, hidden) {
+function spelledGitPush(words, hidden, strict = false) {
   const p = programIndex(words)
   // Null globs before the program may vanish, so each word after them may be the program
   // (`zz*(N) =git push`).
@@ -3192,19 +3264,19 @@ function spelledGitPush(words, hidden) {
     if (words[g].startsWith('-')) continue
     const literal = path.basename(words[g]) === 'git'
     const program = g >= p && g <= lastProgram
-    if (literal ? inert && !program : !(mayExpandTo(words[g], 'git') && (program || followsRunner(words, g)))) continue
+    if (literal ? inert && !program : !(mayExpandTo(words[g], 'git', strict) && (program || followsRunner(words, g)))) continue
     let k = g + 1
     // zsh's null-glob qualifier (`zzq*(N)`) removes a word that matches nothing, which can bring the
     // next word into the subcommand's place.
     let removable = false
     while (words[k]?.startsWith('-') || NULL_GLOB.test(words[k] ?? '')) {
       // The null glob may also match a file named `push` and be the subcommand itself (`git pus*(N)`).
-      if (!words[k].startsWith('-') && mayExpandTo(words[k], 'push')) return `${words[g]} ${words[k]}`
+      if (!words[k].startsWith('-') && mayExpandTo(words[k], 'push', strict)) return `${words[g]} ${words[k]}`
       if (!words[k].startsWith('-')) removable = true
       k += GIT_VALUE_OPTIONS.has(words[k]) ? 2 : 1
     }
     const subcommand = words[k] ?? ''
-    if (subcommand === 'push' ? !literal || removable || hidden.has(g) || hidden.has(k) : mayExpandTo(subcommand, 'push')) return `${words[g]} ${subcommand}`
+    if (subcommand === 'push' ? !literal || removable || hidden.has(g) || hidden.has(k) : mayExpandTo(subcommand, 'push', strict)) return `${words[g]} ${subcommand}`
     g = Math.max(g, k - 1) // the git options and their values are not program words
   }
   return null
@@ -3261,6 +3333,7 @@ function scanPushes(text, found = { pushes: 0, environmentChanged: false }) {
   // A command that only mentions a push counts unless nothing here could run text as a script
   // (`echo git push | sh` counts; `echo git push` does not).
   const mentionsOnly = !mayRunScripts(withoutHeredocBodies(text, true))
+  const shellText = !mentionsOnly && mayRunShellText(withoutHeredocBodies(text, true))
   for (const words of splitCommands(exposeNestedCommands(withoutComments(withoutHeredocBodies(text))))) {
     if (mayPush(words, mentionsOnly)) found.pushes += 1
     const p = programIndex(words)
@@ -3279,15 +3352,20 @@ function scanPushes(text, found = { pushes: 0, environmentChanged: false }) {
     // Where something can run text as a script, a quoted word may be that text
     // (`echo 'git push origin main' | bash`), or code that builds it (`os.system("git push …")`).
     if (!mentionsOnly) {
+      // A word that awk, sed, grep, or inline interpreter code reads, in a command where nothing runs
+      // text as shell, becomes a push only through that program, which hands it to a shell spelled
+      // out: it takes the strict reading. Code that builds a push purely from wildcards passes, an
+      // accepted limit no wider than a script file, which the hook does not read either.
+      const braces = !shellText && readsWordsAsCode(words) ? 'strict' : 'git'
       for (const word of words) {
         if (/[\s(){}[\],]/.test(word) && !scripts.includes(word)) {
           // As written for a shell script, and for code that builds one: with quotes and parentheses
           // blanked (`['git','pus?']`), and as command breaks (`os.system('gi? pus? …')`).
-          // Every reading passes `'git'`: a word here is often an ordinary argument
+          // Every reading passes at least `'git'`: a word here is often an ordinary argument
           // (`rm -f {a,b}.txt && bash run.sh`), so only a list that can form `git`, or that holds a
           // glob or `$`, is refused.
-          if (globbedGitPush(word, 'git') || globbedGitPush(word.replace(/[(){},"'`]/g, ' '), 'git')
-            || globbedGitPush(word.replace(/[(){}"'`]/g, ' ; '), 'git')) found.pushes += 1
+          if (globbedGitPush(word, braces) || globbedGitPush(word.replace(/[(){},"'`]/g, ' '), braces)
+            || globbedGitPush(word.replace(/[(){}"'`]/g, ' ; '), braces)) found.pushes += 1
           scanPushes(word.replace(/[(){}[\],"'`]/g, ' '), found)
         }
       }
@@ -3502,6 +3580,13 @@ function refuseHeredocScript(interpreter, why) {
   }
 }
 
+function refuseHeredocBody() {
+  return {
+    decision: 'deny',
+    reason: 'roborepo: cannot tell which commands follow this heredoc: its body unbalances the quotes the hook reads. Write the file with your file-writing tool instead of a shell heredoc, then run the rest of the command on its own.',
+  }
+}
+
 // Decides one shell request: { decision, reason }, where `defer` leaves the call to the harness's own
 // rules. Everything a decision reads from the environment or caches is reset here, so a caller can
 // decide many requests in one process.
@@ -3548,18 +3633,15 @@ function decide(request, requestContext) {
   result = stricter(result, classifyPolicyApply(text))
   // The walks read a body that a program reads (`node <<'EOF'`, `bash <<EOF`) as shell, so an
   // apostrophe in it can hide the commands after it. When the bodies alone unbalance the quotes and
-  // the rest of the command could push, delete, or merge, ask.
+  // the rest of the command could push, delete, or merge, refuse with the fix: a body written with the
+  // harness's file tool, or a script in a file run by its path, is one the hook passes. Asking would
+  // stop the owner for a command the agent can restate.
   const skeleton = withoutHeredocBodies(command, true)
-  // When the body that blocks the reading is a script an interpreter runs (`python3 - <<'EOF'`), the
-  // hook refuses with the fix instead of asking: a script in a file, run by its path, is one the hook
-  // passes.
   const interpreter = heredocInterpreter(skeleton)
-  if (text !== skeleton && !quotesClose(withoutComments(text)) && quotesClose(withoutComments(skeleton))
-    && KEYWORDS.test(skeleton)) {
-    result = stricter(result, interpreter
-      ? refuseHeredocScript(interpreter, 'its body unbalances the quotes the hook reads')
-      : ask('cannot tell which commands follow this heredoc: its body unbalances the quotes the hook reads'))
-  }
+  // A push refusal below says more about the same command, so the body's own refusal comes last.
+  const bodyHidesCommands = text !== skeleton && !quotesClose(withoutComments(text))
+    && quotesClose(withoutComments(skeleton)) && KEYWORDS.test(skeleton)
+  if (bodyHidesCommands && interpreter) result = stricter(result, refuseHeredocScript(interpreter, 'its body unbalances the quotes the hook reads'))
   // A push the walk could not read (wrapped, nested, aliased, or spelled by the shell) is refused: no
   // permission rule would stop it.
   const scanned = scanPushes(text)
@@ -3575,5 +3657,6 @@ function decide(request, requestContext) {
   if (scanned.environmentChanged && (pushesRead > 0 || scanned.pushes > 0)) {
     result = stricter(result, refusePush('this command changes the environment or git configuration a push reads (`export`, `unset`, `source`, a GIT_* or PATH assignment, `git config`, `git remote`, or `git branch -u`) before it pushes, so the hook cannot tell where the push lands'))
   }
+  if (bodyHidesCommands && !interpreter) result = stricter(result, refuseHeredocBody())
   return result
 }
