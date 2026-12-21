@@ -7,7 +7,8 @@
 //   - a commit through `roborepo delivery commit` with escalation lands on the feature branch;
 //   - a raw `git commit` with escalation is not approved by the hook, so `codex exec` (no user to
 //     ask) refuses it and nothing is committed;
-//   - in a repo without a plan store, an escalated `roborepo plans init` creates it.
+//   - in a repo without a plan store, an escalated `roborepo plans init` creates it;
+//   - with the network on, a fetch from an SSH remote stops before connecting.
 // Unavailable runtimes exit 2.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -110,12 +111,15 @@ try {
 
   // RoboRepo's real profile and rules, rendered once for the whole install; both repos trusted.
   const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "manifests/inventory/agent-permissions.json"), "utf8"));
-  const block = provider.adapters.permissions.render("", manifest, {}, path.join(codexHome, "config.toml"), {});
-  fs.writeFileSync(path.join(codexHome, "config.toml"), [
-    'model = "stand-in"', 'model_provider = "stand-in"', block,
-    "[model_providers.stand-in]", 'name = "stand-in"', `base_url = "http://127.0.0.1:${port}/v1"`, 'wire_api = "responses"', "",
-    ...repos.flatMap((repo) => [`[projects.${JSON.stringify(repo)}]`, 'trust_level = "trusted"', ""]),
-  ].join("\n"));
+  const writeConfig = (overrides = {}) => {
+    const block = provider.adapters.permissions.render("", manifest, overrides, path.join(codexHome, "config.toml"), {});
+    fs.writeFileSync(path.join(codexHome, "config.toml"), [
+      'model = "stand-in"', 'model_provider = "stand-in"', block,
+      "[model_providers.stand-in]", 'name = "stand-in"', `base_url = "http://127.0.0.1:${port}/v1"`, 'wire_api = "responses"', "",
+      ...repos.flatMap((repo) => [`[projects.${JSON.stringify(repo)}]`, 'trust_level = "trusted"', ""]),
+    ].join("\n"));
+  };
+  writeConfig();
   fs.copyFileSync(path.join(repoRoot, "generated/codex/rules/roborepo.rules"), path.join(codexHome, "rules", "roborepo.rules"));
   const hook = path.join(repoRoot, "globals/harnesses/codex/hooks/permission-check.mjs");
   const entry = [{ matcher: "", hooks: [{ type: "command", command: `${JSON.stringify(process.execPath)} ${JSON.stringify(hook)}` }] }];
@@ -175,6 +179,14 @@ try {
     assert.ok(git(repo, "ls-remote", "origin", "refs/heads/repo-plans"), `${name}: the plans branch reached the remote`);
     results.push({ repo: name, worktree: "created", commit: "landed", rawCommit: "not approved", plansInit: "created" });
   }
+  // An SSH remote with the network on: the credential rules hide ~/.ssh, so the fetch stops before
+  // connecting and says so. No key or host is needed, because nothing is contacted.
+  writeConfig({ behaviors: { "go-online": "allow" } });
+  git(repos[0], "remote", "set-url", "origin", "git@github.com:example/unreachable.git");
+  const [ssh] = await session(repos[0], [{ cmd: "roborepo delivery fetch origin" }]);
+  assert.match(ssh, /Blocked: {2}the remote, which uses SSH/, `an SSH remote is stopped up front\n${ssh}`);
+  assert.match(ssh, /Next: {5}User: This repo's remote uses SSH/);
+  results.push({ repo: path.basename(repos[0]), sshRemote: "stopped before connecting" });
   console.log(JSON.stringify({ ...coverage, status: "passed", results }, null, 2));
 } finally {
   server.close();

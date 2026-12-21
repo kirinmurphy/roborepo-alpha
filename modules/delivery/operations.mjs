@@ -58,7 +58,7 @@ export async function fetchTrackingRefs(cwd, remote) {
     // preflight catches that before the fetch; a caller that skipped it still gets the cause, named
     // without quoting Git.
     if (/Operation not permitted|Read-only file system/.test(`${result.stderr ?? ""}${result.error ?? ""}`)) {
-      throw new Error(`${reason}. Git could not write this repo's .git directory, which a sandbox causes: run the same command again outside the sandbox (in Codex, with require_escalated)`);
+      throw new Error(`${reason}. Git could not write this repo's .git directory, which a sandbox causes: run the same command again outside the sandbox`);
     }
     throw new Error(reason);
   }

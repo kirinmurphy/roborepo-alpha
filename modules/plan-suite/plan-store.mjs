@@ -127,6 +127,10 @@ export function pendingCommitCount(store) {
 // worktree folder the plans config names before the store worktree is created there; the fetched
 // branch stays either way, so a later run reuses it.
 export async function initStore({ cwd = process.cwd(), worktreeRoot = "~/.worktrees", repoName = null, explainUnreachable = null, removeTemporary = removeFolder, approveFolder = null } = {}) {
+  // The repo name becomes one folder under the worktree root, so it must not climb out of it.
+  if (repoName != null && !isFolderName(repoName)) {
+    throw domainError("PLAN_STORE_INIT_FAILED", "The repo name must be a single folder name, with no `/`, `\\`, `.` or `..`.", { resolution: "Pass a plain name to --repo-name, such as the repo's own folder name." });
+  }
   const git = repositoryGitDirs(cwd);
   if (!git) throw domainError("PLAN_NOT_FOUND", "This directory is not inside a Git repository.", { resolution: "Clone the repo, then run `roborepo plans init` inside it." });
   const primary = path.dirname(git.commonDir);
@@ -225,7 +229,7 @@ async function createRemoteBranch({ run, primary, worktreeRoot, repoName, remove
     await run(["update-ref", TRACKING_REF, commit.stdout.trim()]);
     return true;
   } finally {
-    // A leftover temp folder is harmless. Some sandboxes refuse every folder deletion (Codex on macOS
+    // A leftover temp folder is harmless. Some sandboxes refuse every folder deletion (on macOS, one
     // with a filename-wildcard read rule), and that refusal must not replace the push's real result.
     try {
       removeTemporary(temporary);
@@ -278,8 +282,18 @@ export function storeRootFolder(config, primary) {
   return raw === "~" ? os.homedir() : raw.startsWith("~/") ? path.join(os.homedir(), raw.slice(2)) : path.resolve(primary, raw);
 }
 
+function isFolderName(name) {
+  const trimmed = typeof name === "string" ? name.trim() : "";
+  return Boolean(trimmed) && trimmed !== "." && trimmed !== ".." && !/[\\/]/.test(trimmed);
+}
+
 export function storeDestination(config, primary) {
   const name = typeof config?.worktreeRepoName === "string" && config.worktreeRepoName.trim() ? config.worktreeRepoName.trim() : path.basename(primary);
+  // The remote's plans config is shared, so a name that climbs out of the worktree root is refused
+  // rather than followed.
+  if (!isFolderName(name)) {
+    throw domainError("PLAN_STORE_INIT_FAILED", `This repo's plans config names its worktree folder \`${name}\`, which is not a single folder name, so the plans worktree was not created.`, { resolution: "Set `worktreeRepoName` in plans-config.json on the plans branch to a plain folder name, then run `roborepo plans init` again." });
+  }
   return path.join(storeRootFolder(config, primary), name, PLANS_WORKTREE_NAME);
 }
 

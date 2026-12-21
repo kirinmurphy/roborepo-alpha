@@ -27,13 +27,15 @@ export function sandboxPreflight({ cwd = process.cwd(), commandWords, git = null
       ?? genericAdvice(kind, command);
     return { code: SANDBOX_BLOCKED, kind, harness: harness?.manifest.displayName ?? null, repo: primary ? { name: path.basename(primary), path: primary } : null, blocked, next: advice };
   };
-  const blocked = unwritablePaths([...(gitPaths?.paths ?? []), ...paths]);
-  if (blocked.length) return block("write", blocked);
+  // The remote first: an escalated rerun cannot fix an unreachable remote, so the agent is not sent
+  // to escalate when the user has to act anyway.
   if (remote && harness && gitPaths) {
     const remoteUrl = remoteAddress(cwd, remote);
     const found = remoteUrl ? harness.adapters.sandbox.remoteBlock({ remoteUrl, env, secretsHidden: secretsHidden() }) : null;
     if (found) return block(found.kind, []);
   }
+  const blocked = unwritablePaths([...(gitPaths?.paths ?? []), ...paths]);
+  if (blocked.length) return block("write", blocked);
   return null;
 }
 

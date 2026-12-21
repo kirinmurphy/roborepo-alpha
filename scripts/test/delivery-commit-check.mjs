@@ -71,6 +71,16 @@ try {
   fs.symlinkSync(tmp, path.join(root, "escape"));
   refused(commit(root, ["escape/hook-ran"]), /outside this checkout/, "a symlink out of the checkout");
 
+  // ---- a commit Git refuses leaves a new file untracked again
+  write(root, "src/fresh.txt", "fresh\n");
+  const noIdentity = commit(root, ["src/fresh.txt"], { env: { GIT_AUTHOR_NAME: "", GIT_AUTHOR_EMAIL: "", GIT_COMMITTER_NAME: "", GIT_COMMITTER_EMAIL: "", GIT_CONFIG_GLOBAL: "/dev/null", HOME: tmp, EMAIL: "" } });
+  assert.notEqual(noIdentity.status, 0, "Git refuses a commit with no identity");
+  {
+    assert.match(json(noIdentity, "a commit with no identity").reason, /git commit failed/);
+    assert.equal(git(root, "diff", "--cached", "--name-only"), "", "the new file is not left staged");
+  }
+  fs.rmSync(path.join(root, "src/fresh.txt"));
+
   // ---- a filter set only in the repo's own config
   write(root, ".gitattributes", "*.big filter=bigfile\n");
   git(root, "config", "filter.bigfile.clean", "cat");

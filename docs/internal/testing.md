@@ -268,7 +268,7 @@ Credential projection and native enforcement have different evidence requirement
 | --- | --- | --- |
 | `node scripts/test/codex-credential-projection-check.mjs` | All 15 patterns as 29 Codex paths (filename wildcards become exact names), resolved buckets, write modes, portable anchors, roots, reapply | Deterministic CI group |
 | `node scripts/test/codex-credential-enforcement-check.mjs` | Native command boundary, controls and descendants, folder delete and rename | Explicit macOS probe |
-| `node scripts/test/codex-guarded-commands-native-check.mjs` | In two repos with one install: a sandboxed `delivery worktree` stops with the blocked message, the escalated run is approved by the hook and runs, `delivery commit` lands, a raw escalated `git commit` is not approved, and `plans init` creates a store | Explicit native check, local stand-in model |
+| `node scripts/test/codex-guarded-commands-native-check.mjs` | In two repos with one install: a sandboxed `delivery worktree` stops with the blocked message, the escalated run is approved by the hook and runs, `delivery commit` lands, a raw escalated `git commit` is not approved, `plans init` creates a store, and an SSH-remote fetch stops before connecting | Explicit native check, local stand-in model |
 | `node scripts/test/codex-hook-folders-check.mjs` | The two folders real Codex gives the approval hook: the command's folder as input `cwd`, the session's as the hook's working directory | Explicit native check, local stand-in model |
 
 The native runner discovers the executable through the provider, renders into a temporary

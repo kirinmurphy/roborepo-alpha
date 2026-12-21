@@ -9,7 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { addRepositorySource } from "../cli/repository-sources.mjs";
 import { startHermeticPortal } from "./lib/portal-cleanup.mjs";
 import { withInvalidatedApproval } from "../../modules/plan-suite/plan-writes.mjs";
-import { initStore as initStoreInProcess, mergeOrder } from "../../modules/plan-suite/plan-store.mjs";
+import { initStore as initStoreInProcess, storeDestination, mergeOrder } from "../../modules/plan-suite/plan-store.mjs";
 import { domainError } from "../../modules/plan-suite/index.mjs";
 import { withoutStorePath } from "../cli/plans.mjs";
 import { linkedWorktrees } from "../../modules/repositories/worktree-inventory.mjs";
@@ -78,6 +78,15 @@ try {
   git(undeletable, "worktree", "remove", "--force", partialStore);
   assert.equal(initStore(undeletable, "undeletable").state, "connected", "a retry after a partial run connects to the pushed branch");
   assert.ok(fs.existsSync(path.join(storePath(undeletable), "plans/plans-config.json")));
+
+  // ---- a repo name that climbs out of the worktree root is refused before anything is pushed
+  const escaping = repository("escaping", {}, { store: false });
+  for (const name of ["../outside", "a/b", "..", "."]) {
+    await assert.rejects(initStoreInProcess({ cwd: escaping, worktreeRoot: path.join(tmp, "worktree-root"), repoName: name }), { code: "PLAN_STORE_INIT_FAILED", message: /single folder name/ }, `repo name ${name}`);
+  }
+  assert.equal(remoteHas(escaping, "plans/plans-config.json"), false, "a refused repo name pushes nothing");
+  // A shared plans config naming such a folder is refused, not followed.
+  assert.throws(() => storeDestination({ worktreeRoot: path.join(tmp, "worktree-root"), worktreeRepoName: "../outside" }, escaping), { code: "PLAN_STORE_INIT_FAILED" });
 
   // ---- the branch README
   assert.ok(remoteHas(root, "README.md"), "a new store carries the README");

@@ -81,6 +81,8 @@ try {
   silent("roborepo delivery post-merge --plan abc", {}, "post-merge runs commands a repo lists");
   silent("roborepo plans repair ~/projects", {}, "repair writes every repo below its folder");
   silent("roborepo plans init --worktree-root ~/elsewhere", {}, "a folder flag");
+  silent("roborepo plans init --repo-name other", {}, "a repo name, which names a folder too");
+  silent("roborepo plans init --repo-name=other", {}, "a repo name given inline");
   silent("roborepo case-study save draft", {}, "a roborepo command outside the approved behaviors");
   silent("roborepo plans save x.md", { event: "PreToolUse" }, "only an escalation request is approved");
 

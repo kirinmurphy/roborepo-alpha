@@ -26,6 +26,9 @@ export function gitWritePaths(cwd, { worktrees = false, index = false, common = 
   const git = checkoutGitDirs(cwd);
   if (!git) return null;
   const paths = [path.join(git.commonDir, "refs"), path.join(git.commonDir, "objects")];
+  // A reftable repo writes its refs to `reftable/`; `refs/` is only a stub there.
+  const reftable = path.join(git.commonDir, "reftable");
+  if (fs.existsSync(reftable)) paths.push(reftable);
   if (worktrees) paths.push(path.join(git.commonDir, "worktrees"));
   if (index) paths.push(git.gitDir);
   if (common) paths.push(git.commonDir);

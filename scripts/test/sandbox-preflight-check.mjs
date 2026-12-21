@@ -62,6 +62,23 @@ try {
     }
   }
 
+  // ---- a reftable repo: its refs live in reftable/, which is checked too, and a block writes nothing
+  const reftableRepo = path.join(tmp, "reftable-app");
+  const reftableInit = spawnSync("git", ["init", "-q", "-b", "main", "--ref-format=reftable", reftableRepo], { encoding: "utf8", env: gitEnv });
+  if (reftableInit.status === 0 && process.getuid?.() !== 0) {
+    git(reftableRepo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "init");
+    const tables = path.join(reftableRepo, ".git", "reftable");
+    const before = fs.readdirSync(tables).sort();
+    fs.chmodSync(tables, 0o555);
+    try {
+      const block = sandboxPreflight({ cwd: reftableRepo, commandWords: ["delivery", "commit"], git: { index: true }, env: codexEnv });
+      assert.ok(block?.blocked.includes(tables), "a read-only reftable folder blocks the command up front");
+      assert.deepEqual(fs.readdirSync(tables).sort(), before, "nothing was written");
+    } finally {
+      fs.chmodSync(tables, 0o755);
+    }
+  }
+
   // ---- remote checks: network off, then SSH while ~/.ssh is hidden
   assert.deepEqual(codexRemoteBlock({ remoteUrl: "https://example.com/a.git", env: { CODEX_SANDBOX_NETWORK_DISABLED: "1" } }), { kind: "network" });
   assert.deepEqual(codexRemoteBlock({ remoteUrl: "git@example.com:a/b.git", env: {}, secretsHidden: true }), { kind: "ssh" });

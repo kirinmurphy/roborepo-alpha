@@ -6,7 +6,7 @@ import { isProtectedBranch } from "./protected-branches.mjs";
 import { remoteDefaultBranch } from "./operations.mjs";
 
 // `roborepo delivery commit`: commits exactly the named paths on the current feature branch. A
-// harness whose sandbox keeps `.git` read-only (Codex) cannot run a raw `git commit` there without the
+// harness whose sandbox keeps `.git` read-only cannot run a raw `git commit` there without the
 // user, so this command is the one an approval hook may run outside the sandbox. It therefore refuses
 // every state where a commit could land somewhere it should not or store something other than what
 // the agent sees:
@@ -78,7 +78,11 @@ export async function commitPaths(cwd, { message, paths, isSecret = () => false 
   }
 
   const committed = await runGitProcess(checkout, ["commit", "--quiet", "--only", "--file=-", "--", ...unique], { timeoutMs: GIT_NETWORK_TIMEOUT_MS, input: message, keepAgentGitConfig: true });
-  if (!committed.ok) return refuse(`git commit failed: ${(committed.stderr || committed.stdout).trim() || committed.error}`, { branch });
+  if (!committed.ok) {
+    // Leave the index as it was: the paths this command added go back to untracked.
+    if (untracked.length) await runGitProcess(checkout, ["reset", "--quiet", "--", ...untracked], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
+    return refuse(`git commit failed: ${(committed.stderr || committed.stdout).trim() || committed.error}`, { branch });
+  }
   const commit = await gitOut(checkout, ["rev-parse", "HEAD"]);
   return { ok: true, status: "committed", branch, commit, paths: unique, skippedHooks: await commitHooks(checkout, gitDir) };
 }

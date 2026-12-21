@@ -208,7 +208,7 @@ const HOOK_APPROVED_BEHAVIORS = ['plan-store-commands', 'plan-lifecycle', 'guard
 // `plans repair` takes any folder and writes the plan store of every repository below it.
 const NEVER_APPROVED = [['roborepo', 'plans', 'repair']]
 // A flag that names a worktree folder would let the command choose where it writes.
-const FOLDER_FLAGS = ['--worktree-root']
+const FOLDER_FLAGS = ['--worktree-root', '--repo-name']
 // Plain words only, where a word may start with `~/`: a quote, pipe, chain, expansion, redirection,
 // or variable could hide what runs from this word match.
 const BARE_WORDS = /^(?:~\/)?[A-Za-z0-9_./:@%+=-]+(?:[ \t]+(?:~\/)?[A-Za-z0-9_./:@%+=-]+)*$/
