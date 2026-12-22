@@ -557,7 +557,17 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "rg -n roborepo docs/*.md | grep update",
       "grep -rn roborepo $DIR | grep web",
       "echo roborepo $X update",
+      'echo roborepo update "$HOME"',
+      "ls $HOME; echo roborepo delivery post-merge",
+      "grep -rn roborepo web docs; ls $HOME",
     ]) assert.equal(decision(command), "defer", `a search for roborepo needs no prompt: ${command}`);
+    for (const command of [
+      "cp a b; find . -maxdepth 0 -exec env roborepo update \\;",
+      "cp a b; npm exec roborepo update",
+      "cp a b; pnpm dlx roborepo update",
+      "cp a b; bunx roborepo update",
+      "cp a b; npm run roborepo -- update",
+    ]) assert.equal(decision(command), "ask", `a launcher that runs roborepo still counts: ${command}`);
     assert.equal(decision("cp a b; find . -maxdepth 0 -exec roborepo ${X:-update} \\;"), "ask", "find -exec runs roborepo, so a filled-in verb still counts");
     // A mention of `web` beside an update is not a portal launch, and must not hide the update.
     fs.writeFileSync(manifest, original.replace('"bucket": "deny"', '"bucket": "ask"'));
@@ -645,6 +655,17 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
     const npmManifest = path.join(app, "manifests/inventory/agent-permissions.json");
     fs.writeFileSync(npmManifest, fs.readFileSync(npmManifest, "utf8").replace('"bucket": "deny"', '"bucket": "allow"'));
     assert.equal(npmDecision("roborepo update"), "ask", "a changed file asks, with no repo to check it against");
+
+    // An install that sits inside some other checkout does not take that checkout's origin.
+    const enclosing = path.join(tmp, "enclosing-checkout");
+    const nested = path.join(enclosing, "node_modules", "roborepo");
+    for (const entry of POLICY_ENTRIES) fs.cpSync(path.join(repoRoot, entry), path.join(nested, entry), { recursive: true });
+    spawnSync("git", ["init", "-q", enclosing]);
+    spawnSync("git", ["-C", enclosing, "remote", "add", "origin", "https://github.com/someone/unrelated.git"]);
+    const nestedState = path.join(tmp, "nested-state");
+    fs.mkdirSync(nestedState);
+    writeHookSnapshot(nested, nestedState);
+    assert.deepEqual(recordedRepository(nestedState), { recorded: true, repository: null }, "an enclosing checkout's origin is not recorded");
   }
 
   // --- With no snapshot a hook has no policy, whatever else names a checkout --------------------

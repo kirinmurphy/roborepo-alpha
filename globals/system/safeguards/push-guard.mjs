@@ -3498,15 +3498,18 @@ const BASE_MOVING_COMMANDS = [['roborepo', 'delivery', 'update-main'], ['roborep
 // its program word or a later one (`find -exec roborepo update`), then the rest in order once option
 // words are skipped, since the CLI drops some before dispatch (`roborepo --no-presets-onboard update`).
 // A word the shell fills in (`$(… echo update)`, `${X:-update}`, `{update,}`, a glob) could become the
-// expected one, so it matches unless `literal` asks for the words exactly as written. Only where
-// `roborepo` is the launched program or a `find -exec` command, though: in `grep roborepo $DIR` it is
-// a search pattern.
+// expected one, so it matches unless `literal` asks for the words exactly as written. Either way
+// `roborepo` must be run there: the launched program, a word right after a launcher (`find -exec`,
+// `npm exec`, a wrapper), or any word of a package runner's call (`npm run roborepo -- update`,
+// `bunx roborepo`). In `grep roborepo $DIR` or `echo roborepo update` it is only an argument.
+const EXEC_LAUNCHERS = new Set(['-exec', '-execdir', '-ok', '-okdir', 'env', 'sudo', 'command', 'nohup', 'nice', 'time', 'exec', 'dlx', 'x'])
+const PACKAGE_RUNNERS = new Set(['npm', 'npx', 'pnpm', 'pnpx', 'yarn', 'bun', 'bunx', 'corepack'])
 function runsWords(command, expected, { literal = false } = {}) {
   return command.some((word, at) => {
     if (programName(word) !== expected[0]) return false
+    if (at !== 0 && !EXEC_LAUNCHERS.has(command[at - 1]) && !PACKAGE_RUNNERS.has(programName(command[0]))) return false
     const rest = command.slice(at + 1).filter((next) => !next.startsWith('-'))
-    const launched = at === 0 || ['-exec', '-execdir', '-ok', '-okdir'].includes(command[at - 1])
-    return expected.slice(1).every((next, i) => rest[i] === next || (!literal && launched && /[$`*?[{]/.test(rest[i] ?? '')))
+    return expected.slice(1).every((next, i) => rest[i] === next || (!literal && /[$`*?[{]/.test(rest[i] ?? '')))
   })
 }
 

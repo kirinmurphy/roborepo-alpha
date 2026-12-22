@@ -17,11 +17,15 @@ import { pathToFileURL } from "node:url";
 import { providerForHost, providerForRemoteUrl } from "./registry.mjs";
 
 // The repo `appRoot`'s origin remote names, as `<host>/<owner>/<name>`, or null. Reads the configured
-// URL as written: what matters is which repo it names, never where Git would connect.
+// URL as written: what matters is which repo it names, never where Git would connect. Only a checkout
+// whose top is `appRoot` counts (a linked worktree is its own top): an npm install inside some other
+// checkout would otherwise report that checkout's origin.
 export function originRepository(appRoot) {
+  const read = (args) => execFileSync("git", ["-C", appRoot, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   let url;
   try {
-    url = execFileSync("git", ["-C", appRoot, "config", "--get", "remote.origin.url"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    if (fs.realpathSync(read(["rev-parse", "--show-toplevel"])) !== fs.realpathSync(appRoot)) return null;
+    url = read(["config", "--get", "remote.origin.url"]);
   } catch {
     return null;
   }
