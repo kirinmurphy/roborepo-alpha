@@ -144,6 +144,13 @@ try {
   if (process.getuid?.() !== 0) {
     const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "cli", "main.mjs");
     git(repo, "remote", "set-url", "origin", path.join(tmp, "no-such-origin.git"));
+    // A committed file and a linked worktree, so `move-edits` has an edit to move and a target.
+    fs.writeFileSync(path.join(repo, "moved.txt"), "base\n");
+    git(repo, "add", "moved.txt");
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base");
+    const target = path.join(tmp, "example-app-target");
+    git(repo, "worktree", "add", "-q", "-b", "target", target);
+    fs.writeFileSync(path.join(repo, "moved.txt"), "edit\n");
     const refs = path.join(repo, ".git", "refs");
     const worktreeRecords = path.join(repo, ".git", "worktrees");
     fs.mkdirSync(worktreeRecords, { recursive: true });
@@ -155,6 +162,15 @@ try {
       const commitBlock = cliRun(["delivery", "commit", "--message-file", "/tmp/m.txt", "--", "a.txt", "b.txt"]);
       assert.equal(commitBlock.status, 1);
       assert.match(commitBlock.stderr, /Run `roborepo delivery commit --message-file \/tmp\/m\.txt -- a\.txt b\.txt` in your own terminal/, `the command shown keeps its paths\n${commitBlock.stderr}`);
+      // A blocked move prints the block, exits 1, and leaves the edit and the stash untouched.
+      for (const json of [false, true]) {
+        const moveBlock = cliRun(["delivery", "move-edits", "--to", target, ...(json ? ["--json"] : []), "--", "moved.txt"]);
+        assert.equal(moveBlock.status, 1, `a blocked move exits 1\n${moveBlock.stdout}${moveBlock.stderr}`);
+        if (json) assert.equal(JSON.parse(moveBlock.stdout).error.code, SANDBOX_BLOCKED);
+        else assert.match(moveBlock.stderr, /Blocked by the Codex sandbox/);
+        assert.equal(fs.readFileSync(path.join(repo, "moved.txt"), "utf8"), "edit\n", "the edit stays in this checkout");
+        assert.equal(git(repo, "stash", "list"), "", "no stash entry is made");
+      }
       trust("trusted");
       const initBlock = cliRun(["plans", "init", "--repo-name", "other", "--json"]);
       assert.equal(initBlock.status, 1);
