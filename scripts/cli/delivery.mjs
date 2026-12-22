@@ -21,9 +21,9 @@ import { formatSandboxBlock, sandboxBlockJson, sandboxPreflight } from "./sandbo
 
 // What each Git-writing delivery command writes and which remote it contacts, checked before it
 // changes anything. Returns true, after printing the block, when a sandbox would stop the command.
-function stoppedBySandbox(operation, args, { remote = null, git, folder = false }) {
+function stoppedBySandbox(operation, args, { remote = null, git, folder = false, extraPaths = [] }) {
   const cwd = process.cwd();
-  const paths = folder ? [resolveWorktreeFolder(cwd, { stateRoot: STATE_ROOT })?.folder].filter(Boolean) : [];
+  const paths = [...(folder ? [resolveWorktreeFolder(cwd, { stateRoot: STATE_ROOT })?.folder].filter(Boolean) : []), ...extraPaths];
   const block = sandboxPreflight({ cwd, commandWords: ["delivery", operation, ...args], git, paths, remote });
   if (!block) return false;
   if (args.includes("--json")) console.log(JSON.stringify({ ok: false, status: "error", reason: formatSandboxBlock(block), error: sandboxBlockJson(block) }, null, 2));
@@ -257,7 +257,10 @@ async function moveEditsCommand(args) {
   try {
     const { options, positional } = parseOptions(head, { values: ["to"], flags: ["json"] }, MOVE_EDITS_USAGE);
     if (separator === -1 || positional.length > 0 || !options.to) throw new Error(MOVE_EDITS_USAGE);
-    const report = await moveEdits(process.cwd(), { to: options.to, paths: args.slice(separator + 1) });
+    // The move stashes in the shared Git folder, then writes the target worktree and its index.
+    const blockedWrites = async (extraPaths) => stoppedBySandbox("move-edits", args, { git: { common: true, index: true }, extraPaths });
+    const report = await moveEdits(process.cwd(), { to: options.to, paths: args.slice(separator + 1), blockedWrites });
+    if (report.status === "sandbox-blocked") return;
     if (json) console.log(JSON.stringify(report, null, 2));
     else if (report.ok) console.log(formatMoveEdits(report));
     else console.error(formatMoveEdits(report));

@@ -50,7 +50,9 @@ const changedPaths = async (cwd, paths) => (await git(cwd, ["status", "--porcela
 
 // `beforeDrop` lets a check push another entry between the lookup and the drop, and `stackGit` lets it
 // stand in for the drop and the store-back, so the paths for a failed store and an unreadable drop run.
-export async function moveEdits(cwd, { to, paths, now = Date.now, beforeDrop = async () => {}, stackGit = git }) {
+// `blockedWrites` gets the folders the move writes besides this checkout and its Git folder, and says
+// whether a sandbox would stop the move; it runs before the stash, so a blocked move changes nothing.
+export async function moveEdits(cwd, { to, paths, now = Date.now, beforeDrop = async () => {}, stackGit = git, blockedWrites = async () => false }) {
   if (!to) throw new Error("Expected --to <worktree>");
   if (!Array.isArray(paths) || paths.length === 0) throw new Error("Expected at least one path after --");
   const top = (await git(cwd, ["rev-parse", "--show-toplevel"])).trim();
@@ -73,6 +75,9 @@ export async function moveEdits(cwd, { to, paths, now = Date.now, beforeDrop = a
   // paths would ride along into the target.
   const stagedElsewhere = (await git(top, ["diff", "--cached", "--name-only", "--", ".", ...named.map((entry) => `:(exclude,literal)${entry}`)])).trim();
   if (stagedElsewhere) throw new Error(`This checkout has staged changes outside the named paths (${stagedElsewhere.split("\n").join(", ")}); a stash would carry them too, so unstage them (\`git restore --staged <path>\`) or name them`);
+
+  const destinationGit = (await git(destination, ["rev-parse", "--absolute-git-dir"])).trim();
+  if (await blockedWrites([destination, destinationGit])) return { ok: false, status: "sandbox-blocked" };
 
   const tag = `roborepo-move-edits-${now()}-${crypto.randomBytes(4).toString("hex")}`;
   await git(top, ["stash", "push", "--include-untracked", "-m", tag, "--", ...named.map((entry) => `:(literal)${entry}`)]);

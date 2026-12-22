@@ -276,6 +276,21 @@ try {
   assert.deepEqual(stashes(staged.main), [], "nothing is stashed");
   assert.equal(read(path.join(staged.linked, "keep.txt")), "keep\n", "the staged file does not reach the target");
   console.log("✓ Staged changes outside the named paths are refused before anything moves.");
+
+  // A sandbox that would stop the move is found before the stash, so the edits stay where they are.
+  const blocked = scene();
+  fs.writeFileSync(path.join(blocked.main, "a.txt"), "stays\n");
+  let asked = null;
+  const blockedReport = await moveEdits(blocked.main, {
+    to: blocked.linked, paths: ["a.txt"],
+    blockedWrites: async (folders) => { asked = folders; return true; },
+  });
+  assert.deepEqual([blockedReport.ok, blockedReport.status], [false, "sandbox-blocked"], "a blocked move reports it");
+  assert.equal(asked?.[0], fs.realpathSync(blocked.linked), "the target worktree is checked");
+  assert.match(asked?.[1] ?? "", /[\\/]worktrees[\\/]/, "the target's own Git folder is checked");
+  assert.equal(read(path.join(blocked.main, "a.txt")), "stays\n", "the edits stay in this checkout");
+  assert.deepEqual(stashes(blocked.main), [], "no stash entry is made");
+  console.log("✓ A move a sandbox would stop changes nothing.");
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

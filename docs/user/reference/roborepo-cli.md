@@ -615,7 +615,7 @@ main after it merges.
 | `roborepo delivery wrap-up [--branch <name> \| --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]` | After a pull request merges: update main, prove the merge landed, check CI, stop the worktree's dev servers, and remove the remote branch, worktree, and local branch |
 
 Under a harness sandbox that keeps `.git` read-only (Codex), the commands that write Git data
-(`commit`, `fetch`, `worktree`, `update-main`, `wrap-up`, and the `roborepo plans` commands that
+(`commit`, `fetch`, `move-edits`, `worktree`, `update-main`, `wrap-up`, and the `roborepo plans` commands that
 write the store) first check they can. If they cannot, they change nothing and print one message
 (with `--json`, the same facts under the error code `SANDBOX_BLOCKED`):
 
