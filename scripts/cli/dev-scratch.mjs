@@ -178,11 +178,29 @@ function readSavedWorkspace(state, work) {
 }
 
 // `target` with links resolved as far as it exists; the missing rest is appended as written.
-function resolveExisting(target) {
+// A link whose target is missing is followed too: writing through it creates that target.
+function resolveExisting(target, hops = 0) {
   let existing = path.resolve(target);
   const tail = [];
-  while (!fs.existsSync(existing) && path.dirname(existing) !== existing) { tail.unshift(path.basename(existing)); existing = path.dirname(existing); }
+  while (!fs.existsSync(existing) && path.dirname(existing) !== existing) {
+    const link = danglingLink(existing);
+    if (link !== null) {
+      if (hops >= 40) throw new Error(`${existing} goes through too many links`);
+      return resolveExisting(path.join(path.resolve(path.dirname(existing), link), ...tail), hops + 1);
+    }
+    tail.unshift(path.basename(existing));
+    existing = path.dirname(existing);
+  }
   return path.join(fs.realpathSync(existing), ...tail);
+}
+
+// The target `entry` names when it is a link (here, always a dangling one), or null.
+function danglingLink(entry) {
+  try {
+    return fs.lstatSync(entry).isSymbolicLink() ? fs.readlinkSync(entry) : null;
+  } catch {
+    return null;
+  }
 }
 
 

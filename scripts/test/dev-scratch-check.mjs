@@ -139,6 +139,16 @@ process.exit(process.argv[2] === "setup" ? 3 : 0);\n`);
   fs.symlinkSync(path.join(root, "outside-packages"), path.join(store.target, "home-h", "state", "workspace", "packages"));
   await assert.rejects(runSandboxHome({ name: "home-h", subcommand: "init", store, cli }), /workspace\/packages leads to .*outside-packages, outside/, "the packages folder setup uses is checked");
   assert.ok(!fs.existsSync(path.join(root, "outside-mcp", "servers.json")), "nothing is written through a refused link");
+  // A link to a file that does not exist yet still leads outside: setup would create the file there.
+  for (const [name, file] of [["home-i", "workspace.json"], ["home-j", "mcp/servers.json"]]) {
+    const linkPath = path.join(store.target, name, "state", "workspace", file);
+    fs.mkdirSync(path.dirname(linkPath), { recursive: true });
+    const missing = path.join(root, `missing-${name}`, path.basename(file));
+    fs.mkdirSync(path.dirname(missing));
+    fs.symlinkSync(missing, linkPath);
+    await assert.rejects(runSandboxHome({ name, subcommand: "init", store, cli }), new RegExp(`${file.replace("/", "\\/").replace(".", "\\.")} leads to .*missing-${name}.*, outside`), `a dangling link at ${file} is refused`);
+    assert.ok(!fs.existsSync(missing), `nothing is created through a dangling ${file} link`);
+  }
   fs.writeFileSync(path.join(store.target, "home-d", "state", "workspace-root.json"), JSON.stringify({ workspaceRoot: path.join(store.target, "home-d", "workspace") }));
   console.error = () => {};
   process.stdout.write = () => true;
