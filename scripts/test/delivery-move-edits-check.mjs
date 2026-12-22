@@ -85,13 +85,39 @@ try {
   const failed = await moveEdits(conflict.main, { to: conflict.linked, paths: ["a.txt"] });
   assert.deepEqual([failed.ok, failed.status], [false, "apply-failed"]);
   assert.match(failed.reason, /did not apply cleanly .*stay in stash entry [0-9a-f]{40} \("roborepo-move-edits-/);
-  assert.match(failed.reason, /with conflict markers in the paths that conflicted\. Resolve those paths in that worktree/);
+  assert.match(failed.reason, /a\.txt hold conflict markers there; resolve them in that worktree/);
   assert.match(read(path.join(conflict.linked, "a.txt")), /^<<<<<<< [\s\S]*main line[\s\S]*>>>>>>> /, "the target holds the conflict for the agent to resolve");
   assert.match(git(conflict.linked, "status", "--porcelain"), /^UU a\.txt$/m, "the conflicting path shows as unmerged in the target");
   assert.equal(stashes(conflict.main).length, 1, "a failed apply keeps the stash entry");
   assert.equal(git(conflict.main, "rev-parse", "stash@{0}"), failed.stash.oid, "the kept entry is the one reported");
   assert.equal(git(conflict.main, "show", `${failed.stash.oid}:a.txt`), "main line", "the kept entry holds the edit");
   console.log("✓ A failed apply keeps the stash entry and names it.");
+
+  // Git refuses to restore an untracked file over one the target has committed: nothing conflicts,
+  // and the target stays as it was, so the message must not claim the edits are there.
+  const refusedApply = scene();
+  fs.writeFileSync(path.join(refusedApply.linked, "new.txt"), "committed there\n");
+  git(refusedApply.linked, "add", "new.txt");
+  git(refusedApply.linked, "commit", "-q", "-m", "Add new.txt");
+  fs.writeFileSync(path.join(refusedApply.main, "new.txt"), "untracked here\n");
+  const notApplied = await moveEdits(refusedApply.main, { to: refusedApply.linked, paths: ["new.txt"] });
+  assert.deepEqual([notApplied.ok, notApplied.status], [false, "apply-failed"]);
+  assert.match(notApplied.reason, /did not apply .*or applied only in part\. The original edits stay in stash entry [0-9a-f]{40}/);
+  assert.doesNotMatch(notApplied.reason, /conflict markers/, "no conflict is claimed when none exists");
+  assert.equal(read(path.join(refusedApply.linked, "new.txt")), "committed there\n", "the target is unchanged");
+  assert.equal(stashes(refusedApply.main).length, 1, "the entry is kept for recovery");
+  console.log("✓ An apply Git refuses outright keeps the entry and says the edits may be missing, without claiming conflicts.");
+
+  // `git stash push -- <paths>` records every staged change, so a staged file outside the named paths
+  // would move too.
+  const staged = scene();
+  fs.writeFileSync(path.join(staged.main, "a.txt"), "mine\n");
+  fs.writeFileSync(path.join(staged.main, "keep.txt"), "staged by someone else\n");
+  git(staged.main, "add", "keep.txt");
+  await assert.rejects(moveEdits(staged.main, { to: staged.linked, paths: ["a.txt"] }), /staged changes outside the named paths \(keep\.txt\)/);
+  assert.deepEqual(stashes(staged.main), [], "nothing is stashed");
+  assert.equal(read(path.join(staged.linked, "keep.txt")), "keep\n", "the staged file does not reach the target");
+  console.log("✓ Staged changes outside the named paths are refused before anything moves.");
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

@@ -66,6 +66,10 @@ export async function moveEdits(cwd, { to, paths, now = Date.now }) {
   const busy = [];
   for (const entry of named) if (await changedPaths(destination, [entry])) busy.push(entry);
   if (busy.length > 0) throw new Error(`The target worktree already has uncommitted changes to ${busy.join(", ")}; commit or move them there first`);
+  // `git stash push -- <paths>` still records every staged change, so a staged file outside the named
+  // paths would ride along into the target.
+  const stagedElsewhere = (await git(top, ["diff", "--cached", "--name-only", "--", ".", ...named.map((entry) => `:(exclude,literal)${entry}`)])).trim();
+  if (stagedElsewhere) throw new Error(`This checkout has staged changes outside the named paths (${stagedElsewhere.split("\n").join(", ")}); a stash would carry them too, so unstage them (\`git restore --staged <path>\`) or name them`);
 
   const tag = `roborepo-move-edits-${now()}-${crypto.randomBytes(4).toString("hex")}`;
   await git(top, ["stash", "push", "--include-untracked", "-m", tag, "--", ...named.map((entry) => `:(literal)${entry}`)]);
@@ -74,11 +78,16 @@ export async function moveEdits(cwd, { to, paths, now = Date.now }) {
 
   const applied = await runGitProcess(destination, ["stash", "apply", stash.oid]);
   if (!applied.ok) {
+    // A conflicting apply leaves conflict markers in the target; one Git refuses outright (an untracked
+    // file that would overwrite a committed one) leaves the target as it was.
+    const unmerged = (await runGitProcess(destination, ["diff", "--name-only", "--diff-filter=U"])).stdout?.trim() ?? "";
+    const keep = `The original edits stay in stash entry ${stash.oid} ("${tag}")`;
+    const drop = "drop that entry with `git stash drop`, naming its current `stash@{n}` from `git stash list`";
     return {
       ok: false, status: "apply-failed", stash: { oid: stash.oid, message: tag }, from: top, to: destination, paths: named,
-      // `git stash apply` has already written what it could: the conflicting paths hold conflict
-      // markers in the target, so applying again would conflict again.
-      reason: `The edits did not apply cleanly in ${destination}: they are there now, with conflict markers in the paths that conflicted. Resolve those paths in that worktree. The original edits stay in stash entry ${stash.oid} ("${tag}"); once the target is resolved, drop that entry with \`git stash drop\`, naming its current \`stash@{n}\` from \`git stash list\``,
+      reason: unmerged
+        ? `The edits did not apply cleanly in ${destination}: ${unmerged.split("\n").join(", ")} hold conflict markers there; resolve them in that worktree. ${keep}; once the target is resolved, ${drop}`
+        : `The edits did not apply in ${destination}, or applied only in part. ${keep}: recover what is missing there with \`git stash apply ${stash.oid}\` once the cause below is fixed, then ${drop}`,
       detail: (applied.stderr || applied.error || "").trim(),
     };
   }
