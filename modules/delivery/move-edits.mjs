@@ -48,8 +48,9 @@ function repoPaths(top, cwd, paths) {
 
 const changedPaths = async (cwd, paths) => (await git(cwd, ["status", "--porcelain=v1", "--untracked-files=all", "--", ...paths.map((entry) => `:(literal)${entry}`)])).trim();
 
-// `beforeDrop` lets a check push another entry between the lookup and the drop.
-export async function moveEdits(cwd, { to, paths, now = Date.now, beforeDrop = async () => {} }) {
+// `beforeDrop` lets a check push another entry between the lookup and the drop, and `stackGit` lets it
+// stand in for the drop and the store-back, so the paths for a failed store and an unreadable drop run.
+export async function moveEdits(cwd, { to, paths, now = Date.now, beforeDrop = async () => {}, stackGit = git }) {
   if (!to) throw new Error("Expected --to <worktree>");
   if (!Array.isArray(paths) || paths.length === 0) throw new Error("Expected at least one path after --");
   const top = (await git(cwd, ["rev-parse", "--show-toplevel"])).trim();
@@ -104,7 +105,7 @@ export async function moveEdits(cwd, { to, paths, now = Date.now, beforeDrop = a
     // label for any entry `git stash push` made, but not for one stored with `git stash store -m`.
     const labels = new Map((await git(top, ["stash", "list", "--format=%H %gs"])).split("\n").filter(Boolean)
       .map((line) => [line.slice(0, line.indexOf(" ")), line.slice(line.indexOf(" ") + 1)]));
-    const dropped = (await git(top, ["stash", "drop", current.ref])).match(/\(([0-9a-f]{40,64})\)/)?.[1];
+    const dropped = (await stackGit(top, ["stash", "drop", current.ref])).match(/\(([0-9a-f]{40,64})\)/)?.[1];
     const keptOwn = `stash entry ${stash.oid} ("${tag}") is still on the stack. Drop it with \`git stash drop\`, naming its current \`stash@{n}\` from \`git stash list\``;
     if (!dropped) {
       const listed = (await git(top, ["stash", "list", "--format=%H"])).split("\n").includes(stash.oid);
@@ -117,9 +118,9 @@ export async function moveEdits(cwd, { to, paths, now = Date.now, beforeDrop = a
     } else if (dropped !== stash.oid) {
       const message = labels.get(dropped) ?? (await git(top, ["log", "-1", "--format=%s", dropped])).trim();
       try {
-        await git(top, ["stash", "store", "-m", message, dropped]);
+        await stackGit(top, ["stash", "store", "-m", message, dropped]);
       } catch (error) {
-        throw new Error(`The drop removed another stash entry, ${dropped} ("${message}"), and storing it back failed: ${error.message}. Restore it with \`git stash store -m ${JSON.stringify(message)} ${dropped}\`; then ${keptOwn}`);
+        throw new Error(`The edits moved to ${destination}, but the drop removed another stash entry, ${dropped} ("${message}"), and storing it back failed: ${error.message}. Restore it with \`git stash store -m ${shellQuote(message)} ${dropped}\`; then ${keptOwn}`);
       }
       return {
         ok: true, status: "moved", from: top, to: destination, paths: named,
@@ -129,6 +130,8 @@ export async function moveEdits(cwd, { to, paths, now = Date.now, beforeDrop = a
   }
   return { ok: true, status: "moved", from: top, to: destination, paths: named };
 }
+
+const shellQuote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
 
 async function findStash(cwd, tag) {
   const lines = (await git(cwd, ["stash", "list", "--format=%H %gd %gs"])).split("\n").filter(Boolean);

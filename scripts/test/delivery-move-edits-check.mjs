@@ -88,8 +88,44 @@ try {
     },
   });
   assert.ok(stashes(relabeled.main).includes("custom label"), "a stored-back entry keeps the label `git stash list` showed");
-  assert.match(formatMoveEdits(racedReport), /stored back, so stash entry [0-9a-f]{40} .* is still on the stack/, "the report says the move's entry was kept");
   console.log("✓ A stash push that lands between the lookup and the drop loses no other session's entry.");
+
+  // The drop and the store-back through a stand-in: the real Git command, with its output or result changed.
+  const realStack = async (cwd, args) => git(cwd, ...args);
+  const latePush = (main) => async () => {
+    fs.writeFileSync(path.join(main, "keep.txt"), "late entry\n");
+    git(main, "stash", "push", "-q", "-m", "it's $HOME", "--", "keep.txt");
+  };
+  // Storing back fails: the error names the dropped entry and a restore command that can be pasted.
+  const failedStore = scene();
+  fs.writeFileSync(path.join(failedStore.main, "a.txt"), "moved\n");
+  const storeError = await moveEdits(failedStore.main, {
+    to: failedStore.linked, paths: ["a.txt"], beforeDrop: latePush(failedStore.main),
+    stackGit: async (cwd, args) => {
+      if (args[1] === "store") throw new Error("could not write the stash ref");
+      return realStack(cwd, args);
+    },
+  }).then(() => null, (error) => error.message);
+  assert.match(storeError ?? "", /^The edits moved to .*, but the drop removed another stash entry, ([0-9a-f]{40}) \("On main: it's \$HOME"\), and storing it back failed: could not write the stash ref\. Restore it with `git stash store -m 'On main: it'\\''s \$HOME' \1`/,
+    "a failed store-back names the entry, its label, and a quoted restore command");
+  const restore = storeError.match(/`(git stash store [^`]+)`/)[1];
+  assert.equal(spawnSync("sh", ["-c", restore], { cwd: failedStore.main }).status, 0, "the printed restore command runs");
+  assert.ok(stashes(failedStore.main).includes("On main: it's $HOME"), "the printed restore command brings the entry back with its label");
+  // Git's drop output cannot be read: with the move's own entry still listed, the report says another may be gone.
+  const unread = scene();
+  fs.writeFileSync(path.join(unread.main, "a.txt"), "moved\n");
+  const unreadReport = await moveEdits(unread.main, {
+    to: unread.linked, paths: ["a.txt"], beforeDrop: latePush(unread.main),
+    stackGit: async (cwd, args) => {
+      await realStack(cwd, args);
+      return "";
+    },
+  });
+  assert.equal(unreadReport.ok, true);
+  assert.match(formatMoveEdits(unreadReport), /Git did not say which stash entry it dropped, and stash entry [0-9a-f]{40} .* is still on the stack.*git fsck --unreachable/,
+    "an unreadable drop warns that another session's entry may have been dropped");
+  console.log("✓ A failed store-back and an unreadable drop each say how to recover the other entry.");
+  assert.match(formatMoveEdits(racedReport), /stored back, so stash entry [0-9a-f]{40} .* is still on the stack/, "the report says the move's entry was kept");
 
   for (const [label, setUp, options, pattern] of [
     ["a path with no changes", () => {}, (s) => ({ to: s.linked, paths: ["keep.txt"] }), /keep\.txt has no uncommitted changes here/],
