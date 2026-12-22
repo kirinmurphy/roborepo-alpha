@@ -10,6 +10,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostHarnessIsolationEnv } from "./portal-ui/host-harness-isolation.mjs";
+import { loadPermissionManifest } from "../cli/permissions-render.mjs";
+import { getHarnessProvider } from "../harnesses/registry.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const checker = path.join(repoRoot, "scripts", "cli", "install-drift.mjs");
@@ -160,8 +162,12 @@ try {
   const rulesFile = path.join(codex, "rules", "roborepo.rules");
   fs.mkdirSync(path.dirname(rulesFile), { recursive: true });
   fs.writeFileSync(path.join(codex, "MANAGED_BY_ROBOREPO.md"), "managed\n");
-  // An installed config.toml holds the permission profile the render writes; it no longer varies by repo.
-  fs.copyFileSync(path.join(repoRoot, "generated", "codex", "config.toml"), path.join(codex, "config.toml"));
+  // An installed config.toml holds the permission profile the render writes on this machine. It no
+  // longer varies by repo, but its credential paths vary by platform, and the committed generated
+  // file is the macOS render.
+  const codexConfig = path.join(codex, "config.toml");
+  const generatedConfig = fs.readFileSync(path.join(repoRoot, "generated", "codex", "config.toml"), "utf8");
+  fs.writeFileSync(codexConfig, getHarnessProvider("codex").adapters.permissions.render(generatedConfig, loadPermissionManifest(), {}, codexConfig, { agentIdentityProviders: [] }));
   fs.copyFileSync(path.join(repoRoot, "generated", "codex", "rules", "roborepo.rules"), rulesFile);
   const withCodex = run();
   assert.doesNotMatch(withCodex.stdout, /roborepo\.rules/, `a rules file that matches the render\n${withCodex.stdout}`);
