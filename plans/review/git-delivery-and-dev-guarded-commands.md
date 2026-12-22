@@ -1,6 +1,6 @@
 ---
 id: w4n8tq2d
-next_action: macOS CI at 2f7b5047 has no result (GitHub assigned no runner, twice). Rerun `check (macos-latest)` on PR 180, or run the full gate locally on macOS, then finish `/plan-review` and ask for approval of 2f7b5047.
+next_action: Review complete at 56914dca; waiting on the owner's approval in `/plan-review`. After approval and the merge of pull request 180, run `/plan-close`.
 blocked_by: []
 depends_on: [1byrqfpb, f0jwe76j]
 related: [h7c3pz5k, qkbk9i19, kqgr1d65, developer-runtime-remote-branch-status]
@@ -366,6 +366,9 @@ The guard changes come first: they remove the most prompts and need nothing from
 - [x] Review pass 2: a stored-back entry took its commit subject, not the label `git stash list` showed; an unreadable drop output or a failed store-back could lose another entry silently; the race test did not check which entry stayed — fixed in review (6640dcf8)
 - [x] Review pass 3: the failed store-back and unreadable-drop paths had no test, and the printed restore command was not shell-quoted — fixed in review (f815cc7a)
 - [x] Review pass 5: `sandbox-home run` checked the raw packages value from workspace.json, not the folder setup uses, so a planted `packages` link could lead setup outside scratch — fixed in review (2f7b5047)
+- [x] Review pass 7: a relative dangling-link target was read from the link's logical folder, so a link inside a linked workspace folder could lead setup's writes outside scratch — fixed in review (0cfcfb18)
+- [x] Review pass 7: with Git's drop output unreadable, `move-edits` could store back an entry another session had popped, or claim no other entry left when one pushed after its read was dropped — fixed in review (ee35dec7)
+- [x] Review pass 8: the unreadable-drop branch where the move's own entry is gone had no test — fixed in review (8a131a8a)
 
 ### Verification
 - Validation pass 1 at b9d1feb7 (fresh-context subagent): 3 actionable `fix` findings, fixed in 9eb181e8
@@ -390,12 +393,20 @@ The guard changes come first: they remove the most prompts and need nothing from
 - Review: CodeRabbit's review at f815cc7a raised 6 threads; fixed in 62f9755a, a00456be, 18111e24, c47318a2
 - Review Validator pass 5 at c47318a2 (fresh-context subagent): 1 actionable `fix` finding, fixed in 2f7b5047
 - Review Validator pass 6 at 2f7b5047 (fresh-context subagent): clean; delivery-pr-open, dev-scratch, hook-policy-snapshot, uninstall-process-isolation, agent-run-coverage passed
-- CI at 2f7b5047: `check (ubuntu-latest)` and windows-installer passed; `check (macos-latest)` was cancelled on attempts 1 and 2 because GitHub assigned no hosted macOS runner ("not acquired by Runner of type hosted", macOS arm64 capacity); the same happened at f815cc7a. macOS CI has no result at the reviewed commit
+- CI at 2f7b5047: `check (ubuntu-latest)` and windows-installer passed; `check (macos-latest)` was cancelled on attempts 1 and 2 because GitHub assigned no hosted macOS runner ("not acquired by Runner of type hosted", macOS arm64 capacity); the same happened at f815cc7a
+- Review: a dangling link to a missing `workspace.json` or `mcp/servers.json` outside scratch passed the sandbox-home check (CodeRabbit), fixed in 210969e4; the unreadable drop output now names the entries that left, fixed in a51bbe1a
+- Review Validator pass 7 at a51bbe1a (fresh-context subagent): 1 blocking and 1 actionable `fix` finding, fixed in 0cfcfb18 and ee35dec7
+- Review Validator pass 8 at ee35dec7 (fresh-context subagent, soft limit): 1 actionable `fix` finding (a missing test), fixed in 8a131a8a; the loop ended at the soft limit, and that test-only fix was not revalidated by a further pass
+- Local gate on macOS at ee35dec7 (`npm run check`, by the user's choice in place of macOS CI, which GitHub left without a runner on 4 commits in a row): doctor passed (106 checks), check suites 151/151, clean-machine installs passed; portal UI 317/319, and the 2 failures (`repository-list-change.spec.mjs:95`, `repository-scope.spec.mjs:535`) passed when rerun alone. This plan changes no portal code or portal test
+- CI at ee35dec7: `check (ubuntu-latest)` and windows-installer passed; macOS cancelled again for lack of a runner
+- delivery-move-edits passed on macOS at 8a131a8a; CI at 8a131a8a: ubuntu and windows-installer passed, macOS cancelled for lack of a runner
+- Base merged cleanly: origin/main cdca76fa into the branch at 56914dca. The only path both sides changed, the pr-followup skill, reads consistently. pr-followup-skill, delivery-ci, delivery-follow-up (outside the sandbox, which blocks its network), delivery-review-threads, delivery-move-edits, delivery-pr-open, dev-scratch and `npm run check:prose` passed at 56914dca
+- CI at 56914dca: `check (ubuntu-latest)` and windows-installer passed; `check (macos-latest)` cancelled for lack of a runner (6 commits in a row). macOS evidence is the local gate at ee35dec7 plus the suites above
 
 ### Result
-- Status: pending
-- Reviewed implementation commit: 2f7b5047cf0194a5b33960cc1cfab3a63f0d200e
-- Base commit: 914b72f024d90761deae81004ab45679ac1a9cf2
+- Status: complete
+- Reviewed implementation commit: 56914dcaadc67a6f705622d730aad7cdfe10c9e9
+- Base commit: cdca76faaf01cc222c8912a4343bd96c4cbc196f
 
 ## Decision Log
 
