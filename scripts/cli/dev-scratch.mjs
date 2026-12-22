@@ -21,19 +21,40 @@ const SANDBOX_HOME_SUBCOMMANDS = new Set(["init", "setup"]);
 // commits and an install's writes would land in a real repo.
 function scratchFolder(name, { store = findRetentionStore(stateDir, SCRATCH_STORE_ID) } = {}) {
   if (!NAME_PATTERN.test(name ?? "")) throw new Error("<name> is one path segment: letters, digits, '.', '_', '-', starting with a letter or digit");
+  // Checked before anything is created or touched, from the nearest folder that already exists.
+  refuseInsideCheckout(path.join(store.target, name));
   const folder = openScratchFolder(store.target, name);
   const root = fs.realpathSync(store.target);
   const resolved = fs.realpathSync(folder);
   if (!resolved.startsWith(root + path.sep)) throw new Error(`${folder} resolves outside the scratch store; refusing to use it`);
-  const inside = spawnSync("git", ["-C", resolved, "rev-parse", "--show-toplevel"], { encoding: "utf8", env: isolatedGitEnv() });
-  if (inside.status === 0) throw new Error(`${resolved} is inside the Git checkout ${inside.stdout.trim()}; point the scratch store outside any checkout`);
+  refuseInsideCheckout(resolved);
   return resolved;
 }
 
+function refuseInsideCheckout(target) {
+  let existing = path.resolve(target);
+  while (!fs.existsSync(existing) && path.dirname(existing) !== existing) existing = path.dirname(existing);
+  const inside = spawnSync("git", ["-C", existing, "rev-parse", "--show-toplevel"], { encoding: "utf8", env: isolatedGitEnv() });
+  if (inside.status === 0) throw new Error(`${target} is inside the Git checkout ${inside.stdout.trim()}; point the scratch store outside any checkout`);
+}
+
+// A folder under `folder`, created if missing, refused when it is a link or resolves outside it: a
+// reused scratch folder may hold a `state` link that points at a real state root.
+function childFolder(folder, name) {
+  const dir = path.join(folder, name);
+  const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+  if (stat && !stat.isDirectory()) throw new Error(`${dir} is not a plain folder; remove it and run again`);
+  if (!stat) fs.mkdirSync(dir);
+  if (fs.realpathSync(dir) !== dir) throw new Error(`${dir} resolves outside ${folder}; remove it and run again`);
+  return dir;
+}
+
 // Git with no user or system config, so a user's hooks, templates, and signing settings never run
-// on a fixture.
+// on a fixture. Every inherited GIT_ variable goes too: GIT_DIR, GIT_INDEX_FILE, GIT_TEMPLATE_DIR, or
+// GIT_CONFIG_PARAMETERS (`core.hooksPath`) would point the fixture's Git at something outside it.
 function isolatedGitEnv() {
-  return { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: path.join(path.sep, "dev", "null"), GIT_TERMINAL_PROMPT: "0" };
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+  return { ...env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: path.join(path.sep, "dev", "null"), GIT_TERMINAL_PROMPT: "0" };
 }
 
 function git(cwd, args) {
@@ -115,10 +136,12 @@ export async function runSandboxHome({ name, subcommand, args = [], store, cli =
     throw new Error(`sandbox-home runs only ${[...SANDBOX_HOME_SUBCOMMANDS].join(" or ")}, not ${JSON.stringify(subcommand ?? "")}`);
   }
   const folder = scratchFolder(name, { store });
-  const home = path.join(folder, "home");
-  const state = path.join(folder, "state");
-  const work = path.join(folder, "work");
-  for (const dir of [home, state, work]) fs.mkdirSync(dir, { recursive: true });
+  const [home, state, work] = ["home", "state", "work"].map((child) => childFolder(folder, child));
+  // A reused state root may already name a workspace; the child would write there.
+  const saved = readSavedWorkspace(state);
+  if (saved && !(saved === folder || saved.startsWith(folder + path.sep))) {
+    throw new Error(`${path.join(state, "workspace-root.json")} points the workspace at ${saved}, outside ${folder}; remove it and run again`);
+  }
   const env = { ...process.env, HOME: home, ROBOREPO_STATE_ROOT: state };
   for (const key of HOME_OVERRIDES) delete env[key];
   console.error(`sandbox home: ${folder}`);
@@ -129,6 +152,22 @@ export async function runSandboxHome({ name, subcommand, args = [], store, cli =
     child.on("error", (error) => { console.error(`dev sandbox-home: ${error.message}`); resolve(1); });
     child.on("close", (code, signal) => resolve(code ?? (signal ? 1 : 0)));
   });
+}
+
+// The workspace a state root's workspace-root.json names, with links resolved as far as they exist,
+// or null when it names none.
+function readSavedWorkspace(state) {
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(path.join(state, "workspace-root.json"), "utf8"));
+  } catch {
+    return null;
+  }
+  if (!data?.workspaceRoot) return null;
+  let existing = path.resolve(state, String(data.workspaceRoot));
+  const tail = [];
+  while (!fs.existsSync(existing) && path.dirname(existing) !== existing) { tail.unshift(path.basename(existing)); existing = path.dirname(existing); }
+  return path.join(fs.realpathSync(existing), ...tail);
 }
 
 export async function devSandboxHomeCommand(args = []) {

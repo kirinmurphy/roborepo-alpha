@@ -41,7 +41,7 @@ try {
   const inside = { target: path.join(checkout, "scratch") };
   assert.throws(() => createGitFixture({ name: "fixtures", bareRemote: false, defaultBranch: "main", branch: null, commits: 1, store: inside }),
     /is inside the Git checkout .*checkout; point the scratch store outside any checkout/);
-  assert.ok(!fs.existsSync(path.join(inside.target, "fixtures", "work")), "nothing is created inside a checkout");
+  assert.ok(!fs.existsSync(inside.target), "nothing is created inside a checkout, not even the store");
   for (const name of ["../out", ".hidden", "a/b", ""]) {
     assert.throws(() => createGitFixture({ name, bareRemote: false, defaultBranch: "main", branch: null, commits: 1, store }), /one path segment/, `name ${JSON.stringify(name)}`);
   }
@@ -49,6 +49,22 @@ try {
   fs.symlinkSync(path.join(root, "elsewhere"), path.join(store.target, "linked"));
   assert.throws(() => createGitFixture({ name: "linked", bareRemote: false, defaultBranch: "main", branch: null, commits: 1, store }), /exists and is not a folder/);
   console.log("✓ git-fixture refuses a store inside a Git checkout, a name that is not one plain folder, and a linked folder.");
+
+  // An inherited GIT_INDEX_FILE or injected config would point the fixture's Git outside scratch.
+  const outsideIndex = path.join(root, "outside-index");
+  const hooks = path.join(root, "outside-hooks");
+  fs.mkdirSync(hooks);
+  fs.writeFileSync(path.join(hooks, "pre-commit"), `#!/bin/sh\ntouch ${JSON.stringify(path.join(root, "hook-ran"))}\n`, { mode: 0o755 });
+  const saved = { ...process.env };
+  Object.assign(process.env, { GIT_INDEX_FILE: outsideIndex, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: hooks });
+  try {
+    createGitFixture({ name: "fixtures", bareRemote: false, defaultBranch: "main", branch: null, commits: 1, store });
+  } finally {
+    for (const key of ["GIT_INDEX_FILE", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"]) if (key in saved) process.env[key] = saved[key]; else delete process.env[key];
+  }
+  assert.ok(!fs.existsSync(outsideIndex), "an inherited index file is not written");
+  assert.ok(!fs.existsSync(path.join(root, "hook-ran")), "an injected hooks path does not run");
+  console.log("✓ git-fixture drops inherited GIT_ variables, so no outside index or hook is used.");
 
   // ---- sandbox-home ----
   const cli = path.join(root, "fake-cli.mjs");
@@ -85,6 +101,25 @@ process.exit(process.argv[2] === "setup" ? 3 : 0);\n`);
   assert.ok(!fs.existsSync(path.join(store.target, "home-b")), "a refused subcommand creates nothing");
   await assert.rejects(runSandboxHome({ name: "../home", subcommand: "init", store, cli }), /one path segment/);
   await assert.rejects(runSandboxHome({ name: "fixtures", subcommand: "init", store: inside, cli }), /is inside the Git checkout/);
+  // A reused folder whose `state` is a link, or whose saved workspace points outside, is refused.
+  const realState = path.join(root, "real-state");
+  fs.mkdirSync(realState);
+  fs.mkdirSync(path.join(store.target, "home-c"));
+  fs.symlinkSync(realState, path.join(store.target, "home-c", "state"));
+  await assert.rejects(runSandboxHome({ name: "home-c", subcommand: "init", store, cli }), /home-c\/state is not a plain folder/);
+  fs.mkdirSync(path.join(store.target, "home-d", "state"), { recursive: true });
+  fs.writeFileSync(path.join(store.target, "home-d", "state", "workspace-root.json"), JSON.stringify({ workspaceRoot: path.join(root, "real-workspace") }));
+  await assert.rejects(runSandboxHome({ name: "home-d", subcommand: "init", store, cli }), /points the workspace at .*real-workspace, outside/);
+  fs.writeFileSync(path.join(store.target, "home-d", "state", "workspace-root.json"), JSON.stringify({ workspaceRoot: path.join(store.target, "home-d", "workspace") }));
+  console.error = () => {};
+  process.stdout.write = () => true;
+  try {
+    assert.equal(await runSandboxHome({ name: "home-d", subcommand: "init", store, cli }), 0, "a saved workspace inside the folder is kept");
+  } finally {
+    process.stdout.write = write;
+    console.error = quiet;
+  }
+  console.log("✓ sandbox-home refuses a linked child folder and a saved workspace outside its folder.");
   assert.ok(!ROBOREPO_UNSANDBOXED_SUBCOMMANDS.some((entry) => entry === "dev" || entry.startsWith("dev ")), "the dev helpers always run inside the shell sandbox");
   console.log("✓ sandbox-home runs only init or setup, under a scratch HOME, state root, and working folder with no terminal, and never outside the sandbox.");
 } finally {
