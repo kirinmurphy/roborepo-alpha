@@ -145,6 +145,36 @@ try {
   assert.doesNotMatch(formatMoveEdits(unseenReport), /These entries left/);
   assert.match(formatMoveEdits(unseenReport), /An entry pushed just before the drop would not show here; look for one with `git fsck --unreachable \| grep commit`/,
     "an entry the comparison could not see is pointed to, not denied");
+  // The drop took the move's own entry, and Git's output is unreadable: nothing else left, so no warning.
+  const ownGone = scene();
+  fs.writeFileSync(path.join(ownGone.main, "a.txt"), "moved\n");
+  const ownGoneReport = await moveEdits(ownGone.main, {
+    to: ownGone.linked, paths: ["a.txt"],
+    stackGit: async (cwd, args) => {
+      await realStack(cwd, args);
+      return "";
+    },
+  });
+  assert.deepEqual([ownGoneReport.ok, ownGoneReport.warning, stashes(ownGone.main)], [true, undefined, []], "a clean drop of its own entry reports plain success");
+  // Its own entry went, and another session popped an older entry meanwhile: that one is named with a
+  // restore command, in case it was not popped on purpose.
+  const ownAndOther = scene();
+  fs.writeFileSync(path.join(ownAndOther.main, "keep.txt"), "older entry\n");
+  git(ownAndOther.main, "stash", "push", "-q", "-m", "an older entry", "--", "keep.txt");
+  fs.writeFileSync(path.join(ownAndOther.main, "a.txt"), "moved\n");
+  const ownAndOtherReport = await moveEdits(ownAndOther.main, {
+    to: ownAndOther.linked, paths: ["a.txt"],
+    stackGit: async (cwd, args) => {
+      await realStack(cwd, args);
+      if (args[1] === "drop") await realStack(cwd, ["stash", "drop", "stash@{0}"]);
+      return "";
+    },
+  });
+  const ownAndOtherCommands = [...(ownAndOtherReport.warning ?? "").matchAll(/`(git stash store -m [^`]+)`/g)].map((match) => match[1]);
+  assert.equal(ownAndOtherCommands.length, 1, "the other entry that left is named once");
+  assert.doesNotMatch(ownAndOtherReport.warning, /still on the stack/, "the move's own entry is not claimed to remain");
+  assert.equal(spawnSync("sh", ["-c", ownAndOtherCommands[0]], { cwd: ownAndOther.main }).status, 0, ownAndOtherCommands[0]);
+  assert.deepEqual(stashes(ownAndOther.main), ["On main: an older entry"], "the printed command restores it with its label");
   // Two entries left the stack (another session popped one meanwhile): neither is guessed at; each
   // gets a restore command that can be pasted.
   const twoGone = scene();
