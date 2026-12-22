@@ -268,7 +268,7 @@ explicit paths, deleted files included, and commits only those. It runs through 
 | A path outside the checkout, or one holding a credential file | Refuses |
 | Changes already staged on other paths | Leaves them staged and out of the commit |
 | A merge or rebase in progress | Refuses, because Git cannot commit part of a merge. `roborepo plans sync-base --continue` finishes a plan's merge; any other is a raw `git commit` the user approves |
-| A path whose Git filter is set only in the repo's own config, such as Git LFS installed with `--local` | Refuses. The runner turns such filters off, so the commit would store the unfiltered file |
+| A path whose Git filter is set in the repo's own config, even when a global config sets it too, such as Git LFS installed with `--local` | Refuses. The runner turns such filters off, so the commit would store the unfiltered file |
 | The repo has commit hooks | Commits. The runner skips the repo's hooks, so the command names each skipped hook and prints the `git hook run` line that runs it inside the sandbox first |
 
 The command joins `guarded-delivery`, so Claude and OpenCode may run it too. Nothing tells them to:
@@ -546,6 +546,8 @@ Made during implementation on 2026-12-20, each open to change:
 - [x] The Config panel reference still described per-repo Codex grants — fixed (2877bca7)
 - [x] The provider interface doc left the delivery record folders out of the Codex profile's grants — fixed (c924c257)
 - [x] `delivery commit` committed a named symlink's target instead of the link — fixed (e26e1d6c)
+- [x] The blocked message promised the hook's approval for a command whose words need quoting (a path with a space, brackets, or a comma), which the hook refuses — fixed in review (3b1e5ef9)
+- [x] The repo-filter refusal, its comments, and the CLI reference said the filter was set "only" in the repo, though one also set globally is refused too — fixed in review (ffae7b95)
 
 ### Verification
 
@@ -558,6 +560,9 @@ Made during implementation on 2026-12-20, each open to change:
 - Validation pass 7 at c924c257 (fresh-context subagent): 1 actionable `fix` finding, fixed
 - Validation pass 8 at e26e1d6c (fresh-context subagent): clean, one optional test note. The loop ended at a clean pass.
 - CI passed at c924c257 on ubuntu-latest, macos-latest and windows-installer; at 70795569 `install-drift-check` failed on its fixture, fixed in ef216775.
+- Review: `roborepo plans sync-base` merged main cleanly at 7ba8ac41 (base 2187a39d)
+- Review Validator pass 1 at 7ba8ac41 (fresh-context subagent): 2 actionable `fix` findings, both fixed, and 2 notes
+- `node scripts/test/run-checks.mjs --filter sandbox-preflight` and `--filter delivery-commit` passed at ffae7b95; `npm run check:prose` passed
 
 ## Not tested
 
