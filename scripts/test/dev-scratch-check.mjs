@@ -12,8 +12,14 @@ import { createGitFixture, runSandboxHome } from "../cli/dev-scratch.mjs";
 import { ROBOREPO_UNSANDBOXED_SUBCOMMANDS } from "../harnesses/claude/sandbox-settings.mjs";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 
+// Inherited repo-location variables (`GIT_DIR`, `GIT_WORK_TREE`, …) would point this at another repo
+// than the fixture `cwd` names; the test sets its own overrides on `process.env` only around the call
+// under test.
 const git = (cwd, ...args) => {
-  const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+  // The isolated config `isolateGitConfig` points at stays.
+  const kept = new Set(["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"]);
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_") || kept.has(key)));
+  const result = spawnSync("git", args, { cwd, encoding: "utf8", env });
   if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
   return result.stdout.trim();
 };
@@ -117,6 +123,19 @@ process.exit(process.argv[2] === "setup" ? 3 : 0);\n`);
   fs.symlinkSync(path.join(root, "linked-workspace"), path.join(store.target, "home-e", "work", "link"));
   fs.writeFileSync(path.join(store.target, "home-e", "state", "workspace-root.json"), JSON.stringify({ workspaceRoot: "link" }));
   await assert.rejects(runSandboxHome({ name: "home-e", subcommand: "init", store, cli }), /points the workspace at .*linked-workspace, outside/);
+  // With no pointer, the state root's default workspace is checked, and so are the folders setup writes into.
+  fs.mkdirSync(path.join(store.target, "home-f", "state"), { recursive: true });
+  fs.mkdirSync(path.join(root, "outside-default"));
+  fs.symlinkSync(path.join(root, "outside-default"), path.join(store.target, "home-f", "state", "workspace"));
+  await assert.rejects(runSandboxHome({ name: "home-f", subcommand: "init", store, cli }), /home-f\/state\/workspace leads to .*outside-default, outside/);
+  fs.mkdirSync(path.join(store.target, "home-g", "state", "workspace"), { recursive: true });
+  fs.mkdirSync(path.join(root, "outside-mcp"));
+  fs.symlinkSync(path.join(root, "outside-mcp"), path.join(store.target, "home-g", "state", "workspace", "mcp"));
+  await assert.rejects(runSandboxHome({ name: "home-g", subcommand: "init", store, cli }), /workspace\/mcp leads to .*outside-mcp, outside/);
+  fs.mkdirSync(path.join(store.target, "home-h", "state", "workspace", "kept"), { recursive: true });
+  fs.writeFileSync(path.join(store.target, "home-h", "state", "workspace", "workspace.json"), JSON.stringify({ directories: { packages: "../../../../outside-packages" } }));
+  await assert.rejects(runSandboxHome({ name: "home-h", subcommand: "init", store, cli }), /outside-packages, outside/, "a packages folder named outside is refused");
+  assert.ok(!fs.existsSync(path.join(root, "outside-mcp", "servers.json")), "nothing is written through a refused link");
   fs.writeFileSync(path.join(store.target, "home-d", "state", "workspace-root.json"), JSON.stringify({ workspaceRoot: path.join(store.target, "home-d", "workspace") }));
   console.error = () => {};
   process.stdout.write = () => true;

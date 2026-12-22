@@ -138,9 +138,17 @@ export async function runSandboxHome({ name, subcommand, args = [], store, cli =
   const folder = scratchFolder(name, { store });
   const [home, state, work] = ["home", "state", "work"].map((child) => childFolder(folder, child));
   // A reused state root may already name a workspace; the child would write there.
+  const inside = (target) => target === folder || target.startsWith(folder + path.sep);
   const saved = readSavedWorkspace(state, work);
-  if (saved && !(saved === folder || saved.startsWith(folder + path.sep))) {
+  if (saved && !inside(saved)) {
     throw new Error(`${path.join(state, "workspace-root.json")} points the workspace at ${saved}, outside ${folder}; remove it and run again`);
+  }
+  // `setup` creates the workspace the child selects (the saved one, or the state root's default) and
+  // writes into its folders, so a link planted in a reused folder must not lead any of them outside.
+  const workspace = saved ?? path.join(state, "workspace");
+  for (const entry of ["", "workspace.json", "skills", "commands", "mcp", "mcp/servers.json", packagesFolder(workspace), "overrides"]) {
+    const target = resolveExisting(path.join(workspace, entry));
+    if (!inside(target)) throw new Error(`${path.join(workspace, entry)} leads to ${target}, outside ${folder}; remove the link and run again`);
   }
   const env = { ...process.env, HOME: home, ROBOREPO_STATE_ROOT: state };
   for (const key of HOME_OVERRIDES) delete env[key];
@@ -165,10 +173,25 @@ function readSavedWorkspace(state, work) {
     return null;
   }
   if (!data?.workspaceRoot) return null;
-  let existing = path.resolve(work, String(data.workspaceRoot));
+  return resolveExisting(path.resolve(work, String(data.workspaceRoot)));
+}
+
+// `target` with links resolved as far as it exists; the missing rest is appended as written.
+function resolveExisting(target) {
+  let existing = path.resolve(target);
   const tail = [];
   while (!fs.existsSync(existing) && path.dirname(existing) !== existing) { tail.unshift(path.basename(existing)); existing = path.dirname(existing); }
   return path.join(fs.realpathSync(existing), ...tail);
+}
+
+// The packages folder an existing workspace.json names, as `setup` reads it, or the default.
+function packagesFolder(workspace) {
+  try {
+    const value = JSON.parse(fs.readFileSync(path.join(workspace, "workspace.json"), "utf8"))?.directories?.packages;
+    return typeof value === "string" && value ? value : "packages";
+  } catch {
+    return "packages";
+  }
 }
 
 export async function devSandboxHomeCommand(args = []) {
