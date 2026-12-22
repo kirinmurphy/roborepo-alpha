@@ -582,6 +582,7 @@ The user chose these on 2026-12-22, during review:
 - Review: `roborepo plans sync-base` merged main cleanly at 7ba8ac41 (base 2187a39d)
 - Review Validator pass 1 at 7ba8ac41 (fresh-context subagent): 2 actionable `fix` findings, both fixed, and 2 notes
 - `node scripts/test/run-checks.mjs --filter sandbox-preflight` and `--filter delivery-commit` passed at ffae7b95; `npm run check:prose` passed
+- Absorbing commit: 868fb1ebfc4d7428007c4595bac97f41d4fd4932
 
 ### Result
 - Status: complete
@@ -633,4 +634,3 @@ The user chose these on 2026-12-22, during review:
       merged base, and `roborepo update` from this branch's worktree refuses while the global `roborepo` command
       belongs to the primary checkout (moved here from Not tested on 2026-12-22, the user's choice, rather than
       re-pointing that command). Remove the worktree and branch it creates afterwards.
-
