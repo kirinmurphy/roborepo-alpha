@@ -138,7 +138,7 @@ export async function runSandboxHome({ name, subcommand, args = [], store, cli =
   const folder = scratchFolder(name, { store });
   const [home, state, work] = ["home", "state", "work"].map((child) => childFolder(folder, child));
   // A reused state root may already name a workspace; the child would write there.
-  const saved = readSavedWorkspace(state);
+  const saved = readSavedWorkspace(state, work);
   if (saved && !(saved === folder || saved.startsWith(folder + path.sep))) {
     throw new Error(`${path.join(state, "workspace-root.json")} points the workspace at ${saved}, outside ${folder}; remove it and run again`);
   }
@@ -156,7 +156,8 @@ export async function runSandboxHome({ name, subcommand, args = [], store, cli =
 
 // The workspace a state root's workspace-root.json names, with links resolved as far as they exist,
 // or null when it names none.
-function readSavedWorkspace(state) {
+// The child resolves a relative value from its working directory, `work`, so it is checked from there.
+function readSavedWorkspace(state, work) {
   let data;
   try {
     data = JSON.parse(fs.readFileSync(path.join(state, "workspace-root.json"), "utf8"));
@@ -164,7 +165,7 @@ function readSavedWorkspace(state) {
     return null;
   }
   if (!data?.workspaceRoot) return null;
-  let existing = path.resolve(state, String(data.workspaceRoot));
+  let existing = path.resolve(work, String(data.workspaceRoot));
   const tail = [];
   while (!fs.existsSync(existing) && path.dirname(existing) !== existing) { tail.unshift(path.basename(existing)); existing = path.dirname(existing); }
   return path.join(fs.realpathSync(existing), ...tail);

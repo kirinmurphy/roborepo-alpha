@@ -110,6 +110,13 @@ process.exit(process.argv[2] === "setup" ? 3 : 0);\n`);
   fs.mkdirSync(path.join(store.target, "home-d", "state"), { recursive: true });
   fs.writeFileSync(path.join(store.target, "home-d", "state", "workspace-root.json"), JSON.stringify({ workspaceRoot: path.join(root, "real-workspace") }));
   await assert.rejects(runSandboxHome({ name: "home-d", subcommand: "init", store, cli }), /points the workspace at .*real-workspace, outside/);
+  // A relative value is resolved from `work`, where the child runs, so a link there cannot lead out.
+  fs.mkdirSync(path.join(store.target, "home-e", "state"), { recursive: true });
+  fs.mkdirSync(path.join(store.target, "home-e", "work"));
+  fs.mkdirSync(path.join(root, "linked-workspace"));
+  fs.symlinkSync(path.join(root, "linked-workspace"), path.join(store.target, "home-e", "work", "link"));
+  fs.writeFileSync(path.join(store.target, "home-e", "state", "workspace-root.json"), JSON.stringify({ workspaceRoot: "link" }));
+  await assert.rejects(runSandboxHome({ name: "home-e", subcommand: "init", store, cli }), /points the workspace at .*linked-workspace, outside/);
   fs.writeFileSync(path.join(store.target, "home-d", "state", "workspace-root.json"), JSON.stringify({ workspaceRoot: path.join(store.target, "home-d", "workspace") }));
   console.error = () => {};
   process.stdout.write = () => true;
