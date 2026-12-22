@@ -714,9 +714,11 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
 
   const shared = readPackageFile("plan-suite/skills/plan-write/references/completion-report.md");
   const rules = normalize(fs.readFileSync(path.join(repoRoot, "globals/packages/response-output/rules.md"), "utf8"));
+  // The report prints text only, so the instructions never ask for its JSON.
+  assert.ok(!shared.includes("--json"), "shared completion report: the report command runs without --json");
   includesAll("shared completion report", shared, [
-    "roborepo plans report <plan> --command <plan-command> --json",
-    "Copy its `statusLine`, `nextSteps`, and `record` unchanged",
+    "roborepo plans report <plan> --command <plan-command>",
+    "Copy the status line, next steps, and record unchanged",
     "| Status line |", "| Plan summary |", "| Terms (skip if familiar) |", "| What changed |",
     "| Needs you |", "| Confirm or update |", "| Next step |", "| Record |",
     "Allow at most two rewrites, then deliver",
