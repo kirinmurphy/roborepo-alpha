@@ -27,6 +27,15 @@ same commands outside its sandbox.
 A second, separate bug is fixed here too: one credential rule stops Codex from deleting or renaming
 any folder on macOS, which makes `roborepo plans init` fail even with the right profile.
 
+## Completion
+
+Landed in main at 868fb1eb through pull request #177. Codex's machine-wide sandbox profile no longer
+names any one repo's Git folders. RoboRepo's Codex approval hook, relabelled "verified command
+approval", approves RoboRepo's guarded plan and delivery commands when they run in a trusted Git
+repo, so they work in any such repo without running `roborepo update` there. `roborepo delivery
+commit` gives Codex a guarded way to commit from a worktree. The fix to `plans init` cleanup and the
+change to the credential rules that blocked deleting folders on macOS shipped in the same pull request.
+
 ## Context
 
 ### Terms
@@ -627,10 +636,10 @@ The user chose these on 2026-12-22, during review:
 
 ## Post-merge checks
 
-- [ ] In the Codex desktop app, after the merged `roborepo update`: Settings → Hooks asks once to review the relabelled
+- [x] In the Codex desktop app, after the merged `roborepo update`: Settings → Hooks asks once to review the relabelled
       "Verified command approval" hook; after the review, in a trusted repo other than RoboRepo, the agent runs
       `roborepo delivery worktree <name>` with escalation. Expected: one hook review, then the command succeeds with no
       prompt, and no update ran in that repo. Needs the merge: the machine's hook and profile are installed from the
       merged base, and `roborepo update` from this branch's worktree refuses while the global `roborepo` command
       belongs to the primary checkout (moved here from Not tested on 2026-12-22, the user's choice, rather than
-      re-pointing that command). Remove the worktree and branch it creates afterwards.
+      re-pointing that command). Remove the worktree and branch it creates afterwards. — Run by the user 2026-12-22 at 868fb1eb: after `roborepo delivery post-merge` ran `roborepo update`, Settings → Hooks asked once to review the hook, and the user trusted it. In a new Codex desktop session (CLI 0.179.0) in `youtube-playlist-sync`, a trusted repo with no update run there, the agent ran `roborepo delivery worktree hook-check-1` with escalation → no prompt, exit 0, "Created worktree …/youtube-playlist-sync/hook-check-1". The agent read the session log (no approval event) and the repo (worktree at origin/main, no commits), then removed the worktree and branch. Two earlier tries prompted because Codex had opened folders that are not Git repos (`~/projects/horizon-manager`, empty, and `~/Documents/ChatGPT/diff-notes`), where the hook gives no answer by design.
