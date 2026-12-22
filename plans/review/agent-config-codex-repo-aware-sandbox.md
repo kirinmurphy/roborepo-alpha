@@ -591,12 +591,12 @@ The user chose these on 2026-12-22, during review:
 - [x] Every Codex credential path is unreadable sandboxed, and a workspace folder can be renamed and
       deleted. — Verified by agent 2026-12-20 at 0a9b8647: `node scripts/test/codex-credential-enforcement-check.mjs`
       → passed, both profiles, 59 files each.
-- [ ] Approved fetch, store push, and feature push against a hosted remote. Steps: in a Codex session
+- [x] Approved fetch, store push, and feature push against a hosted remote. Steps: in a Codex session
       on a disposable GitHub repo with the GitHub agent identity on, run `roborepo delivery worktree
       feat-x` with escalation, commit with `roborepo delivery commit`, then `git push origin feat-x`.
       Expected: no prompt for the worktree and commit, and the push goes through the push guard.
       Needs a person: the push guard refuses an agent's push to a local remote, and a hosted test
-      repo with the bot's access must be created by the user.
+      repo with the bot's access must be created by the user. — Run by the user 2026-12-22 at 01f9e9cd: on the disposable private repo `codethings-agents/roborepo-hosted-check`, `codex exec` (Codex CLI 0.175.0, stand-in model, RoboRepo's profile and rules with the GitHub agent identity on, hook from a seeded snapshot of this checkout). The agent ran the escalated `roborepo delivery worktree`, `roborepo delivery commit` and `roborepo plans init`; the user ran the escalated plain `git push origin feat-hosted-1797952747817`. None prompted (codex exec has no user, so an unapproved command is refused). The agent read the results: worktree created; one commit 82d15b7b; GitHub lists `repo-plans`; the GitHub API reports `feat-hosted-1797952747817` at 82d15b7b, the local tip. A first push run was refused because the test home lacked the pre-push backstop an install puts in `~/.codex/git-hooks`; with it, the guard answered allow.
 - [ ] A Codex desktop session shows no prompt for an approved command, and asks once to review the
       relabelled hook. Steps: after `roborepo update`, open a trusted repo in the Codex app, review
       the "Verified command approval" hook in Settings → Hooks, then ask the agent to run
