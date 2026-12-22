@@ -161,11 +161,12 @@ need you:
 | 🟡 | The plan waits on your decision, such as an approval | `🟡 /plan-review: <plan title>` |
 | ⛔ | The command did not reach its goal; the report says what blocks it | `⛔ /plan-execute: <plan title>` |
 
-A 🐇 after the mark means CodeRabbit reviewed the plan's pull request at its latest commit, or
-accepted a review request there, so a review is running or ran on the current code:
-`✅ 🐇 /plan-execute: <plan title>`. A rate-limited or refused request, a review of an older
-commit, a repo without CodeRabbit, and a plan with no open pull request get no 🐇. A review
-still running with no accepted request shows no 🐇 until CodeRabbit submits it. The next plan command in the session replaces the marked title with its own stage
+A 🐇 after the mark means CodeRabbit has reviewed the plan's pull request, at any commit, or
+accepted a review request on it: `✅ 🐇 /plan-execute: <plan title>`. It does not say the review
+covers the latest commit: CodeRabbit reviews about once an hour, so a fix pushed since its last
+review keeps the 🐇. A rate-limited or refused request, a repo without CodeRabbit, and a plan with
+no open pull request get no 🐇. A review still running with no accepted request shows no 🐇 until
+CodeRabbit submits it. The next plan command in the session replaces the marked title with its own stage
 title, unmarked, because a stage in progress has no outcome yet.
 
 Only stage titles are marked: a title you wrote is never renamed, so the app never asks you to

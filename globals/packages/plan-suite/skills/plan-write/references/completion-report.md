@@ -28,7 +28,9 @@ given when asked; much of it is already in the plan document.
 
 ## The report command
 
-Immediately before writing the report, run:
+Immediately before writing the report, run this as a plain command of its own, never piped (as into
+`tail` or `head`) or chained after another command, and read its whole output. A piped or chained
+command loses the sandbox exemption the report has, so it cannot reach the Git host:
 
 ```sh
 roborepo plans report <plan> --command <plan-command>
@@ -64,8 +66,11 @@ the last line only: earlier lines carry plan paths and prompts, which can look l
 reads `Rename this session to: <title>`, set your session's title to that title, without asking;
 otherwise leave the title alone. A last line that starts `Session title not marked` means the current title was
 missing: read it and run the report again with it. The CLI decides: it marks only a stage title, never one the user
-wrote, and puts a reviewer's badge (🐇 for CodeRabbit) after the mark only when that reviewer
-submitted a review on, or accepted a review request at, the pull request's current head commit. Without such a tool, or without
+wrote, and puts a reviewer's badge (🐇 for CodeRabbit) after the mark once that reviewer has
+submitted a review of the pull request, or accepted a review request on it, at any commit. When
+the line before the title line starts `Reviewer badges not read`, the Git host was unavailable: if
+you piped or chained the report, run it once more as a plain command and use that run's last line;
+otherwise use this run's last line. Without such a tool, or without
 a title to read, run the command as above.
 
 ## Shape
