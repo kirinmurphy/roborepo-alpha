@@ -361,6 +361,12 @@ The guard changes come first: they remove the most prompts and need nothing from
 
 - [x] The pass 8 wildcard also matched `roborepo` as a search pattern (`grep -rn roborepo $DIR | grep update`), prompting on read-only searches — fixed (d717a1af)
 
+- [x] Review pass 1: a command runner the launcher list missed (`stdbuf -oL`, `caffeinate`, `setsid`, `flock <file>`, `doas`, `ionice -c3`) hid `roborepo delivery post-merge` after a permission-file edit in the same call, so it ran unchecked — fixed in review (8bec9fe9)
+- [x] `move-edits` could drop another session's stash entry when a push landed between its lookup and its drop (CodeRabbit thread on `move-edits.mjs`) — fixed in review (c00c62ee): the dropped id is checked and any other entry is stored back
+- [x] Review pass 2: a stored-back entry took its commit subject, not the label `git stash list` showed; an unreadable drop output or a failed store-back could lose another entry silently; the race test did not check which entry stayed — fixed in review (6640dcf8)
+- [x] Review pass 3: the failed store-back and unreadable-drop paths had no test, and the printed restore command was not shell-quoted — fixed in review (f815cc7a)
+- [x] Review pass 5: `sandbox-home run` checked the raw packages value from workspace.json, not the folder setup uses, so a planted `packages` link could lead setup outside scratch — fixed in review (2f7b5047)
+
 ### Verification
 - Validation pass 1 at b9d1feb7 (fresh-context subagent): 3 actionable `fix` findings, fixed in 9eb181e8
 - Validation pass 2 at 9eb181e8 (fresh-context subagent): 1 blocking and 4 actionable `fix` findings, fixed in b0cbfa17
@@ -374,6 +380,22 @@ The guard changes come first: they remove the most prompts and need nothing from
 - Validation pass 8 at e6b8c280 (fresh-context subagent, soft limit): 1 blocking `fix` finding, fixed in e67f64b6; its note on shapes that never name the guarded verb (`roborepo upd?te`, `up$(…)date`) also defers on main and is reported outside this plan
 - Validation pass 9 at e67f64b6 (fresh-context subagent): 1 actionable `fix` finding, no blocking finding, so the loop ended at the soft limit (8 passes; pass 9 was earned by pass 8's blocking finding). The finding was fixed in d717a1af with the validator's probed patch; that last fix was not revalidated by a further pass
 - Base merged: origin/main 2187a39d into the branch at 50ba562e; doctor passed (105 checks), plan-suite 7/7, check:prose 5/5
+- Review: base merged cleanly, origin/main 914b72f0 into the branch at 79c3f6ce; CI passed at 79c3f6ce (ubuntu, macos, windows-installer)
+- Review: the plan's own checks passed at 79c3f6ce: delivery-move-edits, delivery-pr-open, delivery-review-threads, dev-scratch, forge-provider-contract, agent-permission, codex-command-permission, agent-run-coverage, protected-branch-push, safeguard, hook-policy-snapshot, scratch-command, worktree-discard (outside the sandbox, which blocks its plans worktree), `npm run check:prose`
+- Review Validator pass 1 at 79c3f6ce (fresh-context subagent): 1 blocking `fix` finding and 2 notes; fixed in 8bec9fe9, with the open CodeRabbit stash thread fixed in c00c62ee
+- Review: delivery-move-edits and hook-policy-snapshot passed at c00c62ee; protected-branch-push and safeguard passed with the runner fix; CI passed at c00c62ee
+- Review Validator pass 2 at c00c62ee (fresh-context subagent): push guard fix confirmed across 34 runner forms; 4 actionable `fix` findings in move-edits, fixed in 6640dcf8
+- Review Validator pass 3 at 6640dcf8 (fresh-context subagent): 1 actionable `fix` finding, fixed in f815cc7a
+- Review Validator pass 4 at f815cc7a (fresh-context subagent): clean (one note: a test assertion's position in the log)
+- Review: CodeRabbit's review at f815cc7a raised 6 threads; fixed in 62f9755a, a00456be, 18111e24, c47318a2
+- Review Validator pass 5 at c47318a2 (fresh-context subagent): 1 actionable `fix` finding, fixed in 2f7b5047
+- Review Validator pass 6 at 2f7b5047 (fresh-context subagent): clean; delivery-pr-open, dev-scratch, hook-policy-snapshot, uninstall-process-isolation, agent-run-coverage passed
+- CI at 2f7b5047: windows-installer passed; `check (macos-latest)` cancelled at 15 minutes with no newer push, as it was at f815cc7a (passing macOS runs take about 43 minutes)
+
+### Result
+- Status: pending
+- Reviewed implementation commit: 2f7b5047cf0194a5b33960cc1cfab3a63f0d200e
+- Base commit: 914b72f024d90761deae81004ab45679ac1a9cf2
 
 ## Decision Log
 
