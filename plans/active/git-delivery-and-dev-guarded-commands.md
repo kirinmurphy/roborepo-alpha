@@ -1,6 +1,6 @@
 ---
 id: w4n8tq2d
-next_action: Wait for CI on pull request 180 at 50ba562e with `roborepo delivery ci --wait`, handle reviewer feedback, then run `roborepo plans preflight w4n8tq2d` and `roborepo plans submit w4n8tq2d`.
+next_action: Wait for CI on pull request 180 at 32867520 with `roborepo delivery ci --wait`, then run `roborepo plans preflight w4n8tq2d` and `roborepo plans submit w4n8tq2d`.
 blocked_by: []
 depends_on: [1byrqfpb, f0jwe76j]
 related: [h7c3pz5k, qkbk9i19, kqgr1d65, developer-runtime-remote-branch-status]
@@ -297,12 +297,11 @@ The guard changes come first: they remove the most prompts and need nothing from
       plain `git push -u origin guarded-delivery-dev-commands`. Expected: GitHub shows a draft pull
       request into `main`, and a second `pr-open` refuses with the open pull request's link. The
       checks ran only against a synthetic forge, so `gh pr create`'s real output is unproven. — Verified by agent 2026-12-21 at b9d1feb7: `node scripts/cli/main.mjs delivery pr-open --title … --body-file …` → opened draft PR 180 into `main`; a second `pr-open` → `Refused: … already has an open pull request: …/pull/180`, exit 1
-- [ ] On this plan's pull request, answer one trusted review thread with
+- [x] On this plan's pull request, answer one trusted review thread with
       `roborepo delivery review-threads reply <thread id> --body-file <file>`, then
       `roborepo delivery review-threads resolve <thread id>`. Expected: the reply appears in that thread
       as the agent account and the thread shows resolved. The GraphQL calls ran only against a
-      synthetic forge. Blocked: `roborepo delivery review-threads list` on PR 180 reports 0 unresolved
-      threads from trusted authors at 9eb181e8; it runs once a reviewer opens one.
+      synthetic forge. — Verified by agent 2026-12-21 at 32867520: `node scripts/cli/main.mjs delivery review-threads reply PRRT_kwDOSlE0287HRThb --body-file …` → `Replied in thread … : …/pull/180#discussion_r5011106912`; `… review-threads resolve PRRT_kwDOSlE0287HRThb` → `Resolved thread …`; the same pair then answered and resolved 10 more CodeRabbit threads on PR 180
 
 ## Post-merge checks
 
@@ -440,9 +439,11 @@ The guard changes come first: they remove the most prompts and need nothing from
   its words in order, option words skipped (`runsWords`), when it could run shell text, or when it
   spans lines or defines an alias or function. Alternatives: the first two words only (pass 5; missed
   `roborepo --no-presets-onboard update` and `find -exec`), or any standalone `roborepo` word (pass 6;
-  prompted on `roborepo plans show x | grep update`). An unquoted `echo roborepo update` still asks,
-  since its words read the same as `find -exec roborepo update`; quoted mentions defer. A verb word
-  the shell fills in (`$(…)`, `${X:-update}`, a brace or glob) matches any guarded verb.
+  prompted on `roborepo plans show x | grep update`). `roborepo` counts only where it runs: as the
+  program, right after a launcher (`find -exec`, `env`, `npm exec`, `dlx`), or inside a package
+  runner's call (`npm run roborepo -- update`, `bunx roborepo`), so `echo roborepo update` and
+  `grep roborepo …` defer. A verb word the shell fills in (`$(…)`, `${X:-update}`, a brace or glob)
+  matches any guarded verb.
 
 
 ## Documentation impact
