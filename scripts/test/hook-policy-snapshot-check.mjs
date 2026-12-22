@@ -567,6 +567,14 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "cp a b; pnpm dlx roborepo update",
       "cp a b; bunx roborepo update",
       "cp a b; npm run roborepo -- update",
+      // A runner that runs the command after its own options and argument hides nothing either.
+      "cp a b; stdbuf -oL roborepo delivery post-merge",
+      "cp a b; caffeinate roborepo delivery post-merge",
+      "cp a b; setsid roborepo delivery post-merge",
+      "cp a b; flock /x roborepo delivery post-merge",
+      "cp a b; doas roborepo delivery post-merge",
+      "cp a b; ionice -c3 roborepo delivery post-merge",
+      "cp a b; gstdbuf -oL roborepo update",
     ]) assert.equal(decision(command), "ask", `a launcher that runs roborepo still counts: ${command}`);
     assert.equal(decision("cp a b; find . -maxdepth 0 -exec roborepo ${X:-update} \\;"), "ask", "find -exec runs roborepo, so a filled-in verb still counts");
     // A mention of `web` beside an update is not a portal launch, and must not hide the update.
