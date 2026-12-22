@@ -18,6 +18,8 @@ const RANK = { allow: 0, ask: 1, deny: 2 };
 //   staticAsk            the harness's static rules can express `ask`
 //   osSandbox            the harness renders an enabled OS sandbox for these rows
 //   agentShell           the harness gives its agent shells RoboRepo's environment (git backstop, bot)
+//   notes                { [behaviorId]: sentence }: how the harness renders a row differently, shown
+//                        on the row without changing its bucket
 // A provider without a `safeguards` group enforces none of them and is treated as unable to ask.
 export function safeguardFacts(provider, rows) {
   const described = provider?.adapters?.safeguards?.describe?.(rows) ?? {};
@@ -29,6 +31,7 @@ export function safeguardFacts(provider, rows) {
     staticAsk: described.staticAsk === true,
     osSandbox: described.osSandbox === true,
     agentShell: typeof provider?.adapters?.agentShell === "object" && provider.adapters.agentShell !== null,
+    notes: described.notes && typeof described.notes === "object" ? described.notes : {},
   };
 }
 
@@ -103,6 +106,8 @@ export function applySafeguardFloor(rows, facts, { harness, unlifted }) {
       default:
         break;
     }
+    const note = facts.notes?.[row.id];
+    if (typeof note === "string" && note) reasons.push(note);
 
     if (!reasons.length && bucket === row.bucket && askDecidedByHook === row.askDecidedByHook) return row;
     const changed = bucket !== row.bucket;

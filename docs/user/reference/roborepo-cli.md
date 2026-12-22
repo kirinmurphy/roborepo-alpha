@@ -598,6 +598,7 @@ main after it merges.
 | Command | Operation |
 | --- | --- |
 | `roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json]` | Report what CI says about the current branch's open PR at the local commit, or with `--wait` wait until it has a result |
+| `roborepo delivery commit --message-file <file> [--json] -- <path>...` | Commit exactly the named paths on the current feature branch (a named folder commits every non-ignored file under it, new files included, each checked like a named file), with the message read from a file in a temp directory or the scratch folder. Other staged changes stay staged and out of the commit. Refuses a protected branch (`main`, `master`, the remote's default branch, `ROBOREPO_PROTECTED_BRANCHES`, the plans branch), a detached HEAD, a merge or rebase in progress, a path outside the checkout or in `.git`, a credential file, and a file with a Git filter set in the repo's own config, which RoboRepo turns off. The repo's commit hooks do not run; the report lists each one with the `git hook run` command to run it |
 | `roborepo delivery fetch <remote>` | Refresh heads under `refs/remotes/<remote>/` using a configured remote name |
 | `roborepo delivery move-edits --to <worktree> [--json] -- <path>…` | Move uncommitted edits to the named paths into another linked worktree of this repo: stash only those paths, apply them there, and drop the stash entry only after a clean apply. A failed apply keeps the entry and prints its id. When another session's stash push lands just before the drop, so the drop removes that session's entry, the command stores it back and keeps its own entry for you to drop. Refuses a path with no changes, a target that is not a linked worktree, a target with its own uncommitted edits to a named path, and staged changes outside the named paths, which a stash would carry along |
 | `roborepo delivery pr-body <body-file>` | Replace the current branch's open PR body with a UTF-8 file in a temp directory or the scratch folder |
@@ -609,9 +610,24 @@ main after it merges.
 | `roborepo delivery review-threads reply <thread-id> --body-file <file> [--json]` | Reply in one thread, by the id `list` prints, as the agent account. The body file follows the `pr-body` rule. Refuses without an agent account and for a thread that is not on this PR |
 | `roborepo delivery review-threads resolve <thread-id> [--json]` | Resolve one thread as the agent account. Refuses without an agent account and for a thread that is not on this PR |
 | `roborepo delivery update-main [<remote>] [--base <branch>] [--json]` | Fast-forward the local default branch, or the branch `--base` names, to `<remote>/<branch>` (remote `origin` by default), from any worktree of the repo |
-| `roborepo delivery worktree <branch> [<remote>] [--json]` | Create `<branch>` in a new worktree at `<worktree folder>/<branch>`, started from `<remote>/<default>` with no upstream (remote `origin` by default), and print its path and Git worktree name. Refuses a branch that exists locally or on the remote, and a folder that exists |
+| `roborepo delivery worktree <branch> [<remote>] [--json]` | Create `<branch>` in a new worktree at `<worktree folder>/<branch>`, started from `<remote>/<default>` with no upstream (remote `origin` by default), and print its path, its Git worktree name, and how to open it as a new session. Refuses a branch that exists locally or on the remote, and a folder that exists |
 | `roborepo delivery post-merge (--plan <id> \| --branch <name>) [--remote <name>] [--base <branch>] [--json]` | After a pull request merges and `update-main` ran: prove the merge landed, check CI, and run the repo's post-merge commands |
 | `roborepo delivery wrap-up [--branch <name> \| --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]` | After a pull request merges: update main, prove the merge landed, check CI, stop the worktree's dev servers, and remove the remote branch, worktree, and local branch |
+
+Under a harness sandbox that keeps `.git` read-only (Codex), the commands that write Git data
+(`commit`, `fetch`, `worktree`, `update-main`, `wrap-up`, and the `roborepo plans` commands that
+write the store) first check they can. If they cannot, they change nothing and print one message
+(with `--json`, the same facts under the error code `SANDBOX_BLOCKED`):
+
+```text
+Blocked by the Codex sandbox. Nothing was changed.
+Repo:     example-app (~/projects/example-app)
+Blocked:  .git/refs, .git/worktrees
+Next:     Agent: Run this exact command again with require_escalated. RoboRepo approves it. ...
+```
+
+`Next` names who acts: the agent reruns with escalation, or you change one thing (the network,
+an SSH remote, an untrusted repo, an "always allow" rule, approvals turned off).
 
 `ci` describes one commit: the local head, at the branch's one open PR. `--wait` reads every 30
 seconds and ends at the first final state, or after `--timeout` (90 minutes by default). It ends at

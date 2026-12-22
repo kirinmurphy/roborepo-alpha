@@ -80,6 +80,7 @@
       "Bash(roborepo dev fixture status:*)",
       "Bash(roborepo dev status:*)",
       "Bash(roborepo delivery fetch:*)",
+      "Bash(roborepo delivery commit:*)",
       "Bash(roborepo delivery move-edits:*)",
       "Bash(roborepo delivery pr-body:*)",
       "Bash(roborepo delivery pr-ready:*)",

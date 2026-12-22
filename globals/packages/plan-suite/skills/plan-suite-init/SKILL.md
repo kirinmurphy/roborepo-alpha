@@ -57,9 +57,6 @@ one already there is kept as written. Never write or edit it yourself. It never 
 a destination that belongs to another repository), report the command's reason and stop. Never
 replace or delete anything at that path.
 
-On Codex, tell the user to run `roborepo update` from this repository next. The sandbox grants for
-the store render from the repository the update runs in, so saves fail until then.
-
 ### 3. Namespaces
 
 Read `plans/plans-config.json` from the worktree the command reported. A `namespaces` key means this

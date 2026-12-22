@@ -285,11 +285,13 @@ scratch.
      `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` in `scripts/harnesses/claude/sandbox-settings.mjs` with the
      reason, unless a prefix (such as `delivery`) already covers it. Never exclude a command that
      launches other programs.
-   - **Codex:** under RoboRepo's `managed-workspace` permission profile, an allowed command runs
-     inside the profile, and so does a rerun with `require_escalated` (Codex 0.174.0). Grant the
-     exact paths it writes through the adapter's `writablePaths`, and keep anything in a wider
-     grant that must not change read-only through `readOnlyPaths`, as
-     `scripts/harnesses/codex/delivery-grants.mjs` does for protected branches.
+   - **Codex:** its sandbox keeps `.git` read-only and grants no per-repo paths. A command that
+     writes Git data runs on an escalation request, which the approval hook approves for the repo
+     the session is in when its behavior is in `CODEX_HOOK_APPROVED_BEHAVIORS`
+     (`scripts/harnesses/codex/hook-approved-commands.mjs`, kept equal to the hook's own copy). Such
+     a behavior renders no Codex allow rule, because Codex ignores escalation for an allowed
+     command. Call `sandboxPreflight` (`scripts/cli/sandbox-preflight.mjs`) before the command's
+     first write, so a blocked run says what to do.
 5. Run `roborepo update`, then run the command from a fresh session in default mode and confirm it
    shows no prompt.
 

@@ -17,11 +17,13 @@ const claude = claudePermissions(defaults);
 const codex = renderCodexRules(defaults);
 const guarded = defaults.behaviors.filter((behavior) => ["guarded-delivery", "plan-lifecycle"].includes(behavior.id));
 assert.equal(guarded.length, 2);
+// Codex renders no rule for them: an allow rule would make it ignore the escalation request that
+// RoboRepo's approval hook answers.
 for (const behavior of guarded) {
   assert.equal(behavior.bucket, "allow");
   for (const tokens of behavior.commands) {
     assert.ok(claude.allow.includes(`Bash(${tokens.join(" ")}:*)`));
-    assert.ok(codex.includes(`pattern=${JSON.stringify(tokens).replaceAll(",", ", ")}, decision="allow"`));
+    assert.ok(!codex.includes(`pattern=${JSON.stringify(tokens).replaceAll(",", ", ")},`), `Codex renders no rule for ${tokens.join(" ")}`);
   }
 }
 for (const command of ["gh pr edit", "gh pr ready"]) {

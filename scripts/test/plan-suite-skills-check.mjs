@@ -863,8 +863,8 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "This is asked once per repository",
     "Leave out `--worktree-root` when the branch already exists",
     "roborepo plans config namespaces <file.json> --json",
-    "run `roborepo update`",
   ]);
+  assert.ok(!readSkill("plan-suite-init").includes("run `roborepo update` from this repository"), "plan-suite-init: Codex needs no per-repo update after init");
 }
 
 // --- every lifecycle `requires` row loads Always or at a named step of its skill, and the Load

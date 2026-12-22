@@ -14,8 +14,20 @@ import path from "node:path";
 import { stateRoot } from "./paths.mjs";
 import { isMainModule } from "./roots.mjs";
 
+// Allow rules RoboRepo once shipped and no longer does, so the shipped rules file cannot name them. An
+// allow rule makes Codex ignore an escalation request for the command, which would block the guarded
+// commands' approval and stop the user approving a raw commit or push outside the sandbox. Codex's own
+// "always allow" writes the same text, so a line identical to one of these is removed whoever wrote it.
+const RETIRED_ALLOW_RULES = Object.freeze([
+  ["git", "add"], ["git", "commit"], ["git", "push"],
+  ...["init", "show", "save", "approve", "config", "order", "promote", "start", "submit", "reopen", "close", "archive", "preflight", "merge-readiness", "approval", "report", "landed", "validate", "repair", "sync-base", "stop-servers"].map((verb) => ["roborepo", "plans", verb]),
+  ...["fetch", "pr-body", "pr-ready", "ci", "retry-ci", "follow-up", "request-review", "update-main", "worktree", "wrap-up"].map((verb) => ["roborepo", "delivery", verb]),
+  ["roborepo", "delivery", "review-threads", "list"],
+]);
+export const RETIRED_RULE_LINES = Object.freeze(RETIRED_ALLOW_RULES.map((pattern) => `prefix_rule(pattern=[${pattern.map((word) => JSON.stringify(word)).join(", ")}], decision="allow")`));
+
 export function planDefaultRulesMigration(defaultRulesText, roborepoRulesText) {
-  const owned = new Set(roborepoRulesText.split("\n").map((line) => line.trim()).filter(Boolean));
+  const owned = new Set([...roborepoRulesText.split("\n"), ...RETIRED_RULE_LINES].map((line) => line.trim()).filter(Boolean));
   const lines = defaultRulesText.split("\n");
   const kept = lines.filter((line) => !owned.has(line.trim()));
   const removed = lines.length - kept.length;
