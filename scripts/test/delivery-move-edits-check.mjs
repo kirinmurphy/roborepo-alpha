@@ -108,6 +108,22 @@ try {
   assert.equal(stashes(refusedApply.main).length, 1, "the entry is kept for recovery");
   console.log("✓ An apply Git refuses outright keeps the entry and says the edits may be missing, without claiming conflicts.");
 
+  // One path conflicts while Git refuses to restore another: the message must still warn that edits
+  // may be missing before it suggests dropping the entry.
+  const mixed = scene();
+  fs.writeFileSync(path.join(mixed.linked, "a.txt"), "feature line\n");
+  fs.writeFileSync(path.join(mixed.linked, "new.txt"), "committed there\n");
+  git(mixed.linked, "add", "a.txt", "new.txt");
+  git(mixed.linked, "commit", "-q", "-m", "Feature edits");
+  fs.writeFileSync(path.join(mixed.main, "a.txt"), "main line\n");
+  fs.writeFileSync(path.join(mixed.main, "new.txt"), "untracked here\n");
+  const mixedResult = await moveEdits(mixed.main, { to: mixed.linked, paths: ["a.txt", "new.txt"] });
+  assert.deepEqual([mixedResult.ok, mixedResult.status], [false, "apply-failed"]);
+  assert.match(mixedResult.reason, /Other edits may not have applied at all\..*git stash show --include-untracked [0-9a-f]{40}.*recover anything missing, then drop/,
+    "a conflict message still warns about edits that never applied before the drop");
+  assert.equal(git(mixed.main, "show", `${mixedResult.stash.oid}^3:new.txt`), "untracked here", "the kept entry still holds the refused file");
+  console.log("✓ An apply that both conflicts and skips a file warns about missing edits before the drop.");
+
   // `git stash push -- <paths>` records every staged change, so a staged file outside the named paths
   // would move too.
   const staged = scene();

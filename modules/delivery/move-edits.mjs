@@ -86,7 +86,7 @@ export async function moveEdits(cwd, { to, paths, now = Date.now }) {
     return {
       ok: false, status: "apply-failed", stash: { oid: stash.oid, message: tag }, from: top, to: destination, paths: named,
       reason: unmerged
-        ? `The edits did not apply cleanly in ${destination}: ${unmerged.split("\n").join(", ")} hold conflict markers there; resolve them in that worktree. ${keep}; once the target is resolved, ${drop}`
+        ? `The edits did not apply cleanly in ${destination}: ${unmerged.split("\n").join(", ")} hold conflict markers there; resolve them in that worktree. Other edits may not have applied at all. ${keep}: once the target is resolved, compare it with \`git stash show --include-untracked ${stash.oid}\` and recover anything missing, then ${drop}`
         : `The edits did not apply in ${destination}, or applied only in part. ${keep}: recover what is missing there with \`git stash apply ${stash.oid}\` once the cause below is fixed, then ${drop}`,
       detail: (applied.stderr || applied.error || "").trim(),
     };
