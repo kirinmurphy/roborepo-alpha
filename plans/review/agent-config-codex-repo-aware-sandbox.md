@@ -560,6 +560,8 @@ Made during implementation on 2026-12-20, each open to change:
 - Validation pass 7 at c924c257 (fresh-context subagent): 1 actionable `fix` finding, fixed
 - Validation pass 8 at e26e1d6c (fresh-context subagent): clean, one optional test note. The loop ended at a clean pass.
 - CI passed at c924c257 on ubuntu-latest, macos-latest and windows-installer; at 70795569 `install-drift-check` failed on its fixture, fixed in ef216775.
+- CI passed at ffae7b95 on ubuntu-latest, macos-latest and windows-installer
+- Review Validator pass 2 at ffae7b95 (fresh-context subagent): clean, two optional notes. The loop ended at a clean pass.
 - Review: `roborepo plans sync-base` merged main cleanly at 7ba8ac41 (base 2187a39d)
 - Review Validator pass 1 at 7ba8ac41 (fresh-context subagent): 2 actionable `fix` findings, both fixed, and 2 notes
 - `node scripts/test/run-checks.mjs --filter sandbox-preflight` and `--filter delivery-commit` passed at ffae7b95; `npm run check:prose` passed
@@ -590,11 +592,11 @@ Made during implementation on 2026-12-20, each open to change:
 - [x] An SSH remote under Codex, network on, stops with the SSH message before any change. —
       Verified by agent 2026-12-20 at d849d3ee: `node scripts/test/codex-guarded-commands-native-check.mjs`
       → "Blocked:  the remote, which uses SSH" with a `Next: User:` line, nothing contacted.
-- [ ] Linux. Steps: on Linux with Codex installed, remove the `process.platform !== "darwin"` gate
+- [x] Linux. Steps: on Linux with Codex installed, remove the `process.platform !== "darwin"` gate
       from `codex-guarded-commands-native-check.mjs` and `codex-hook-folders-check.mjs` and run them.
       Expected: both pass. The checks refuse Linux today because the sandbox behavior they assert was
       seen only on macOS. Blocked: no Linux machine with Codex is available to this session, and the
-      Docker daemon here is not running; a Linux host or container with Codex would unblock it.
+      Docker daemon here is not running; a Linux host or container with Codex would unblock it. — Verified by agent 2026-12-21 at ffae7b95: both checks, gate removed, in a Debian container (Docker, Codex CLI 0.175.0, seccomp and AppArmor unconfined so bubblewrap can make namespaces, `roborepo` linked into `/usr/local/bin` because the login shell resets PATH) → `codex-hook-folders-check` passed; `codex-guarded-commands-native-check` passed for both repos and the SSH stop, but only after its profile's `"/**/…"` credential paths were rewritten to `"~/**/…"`. With RoboRepo's profile as rendered, Codex on Linux refuses to start a session ("unreadable glob `/**/.env` cannot be safely expanded"); main ships the same `/**/` paths, so this plan did not cause it.
 - [ ] `roborepo delivery wrap-up` as an approved command. Steps: after a pull request merges, in a
       Codex session in the repo's primary checkout, run `roborepo delivery wrap-up --branch <name>`
       with escalation. Expected: no prompt, and the worktree and branches are removed. Needs a
