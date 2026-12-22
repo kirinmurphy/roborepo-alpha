@@ -37,7 +37,7 @@ assert.ok(!nativePatterns.includes("/**/cert.pem"), "public certificate bundles 
 for (const write of ["allow", "deny", "ask"]) {
   for (const secrets of ["deny", "allow", "ask"]) {
     const overrides = { behaviors: { "write-files": write, "read-secrets": secrets } };
-    const options = { workspaceRoots: ['/work/quoted"root', "~/work"] };
+    const options = { workspaceRoots: ['/work/quoted"root', "~/work"], platform: "darwin" };
     const render = (current) => provider.adapters.permissions.render(current, manifest, overrides, "config.toml", options);
     const output = render("");
     for (const native of nativePatterns) {
@@ -65,10 +65,18 @@ const readOnlyOnline = provider.adapters.permissions.render("", manifest, {
 assert.match(readOnlyOnline, /enabled = false/, "named read-only retains the built-in profile's disabled network");
 const escapingManifest = structuredClone(manifest);
 escapingManifest.behaviors.find((b) => b.id === "read-secrets").paths = ['~/quoted"/key.pem', '//**/back\\slash.pem'];
-const escaped = provider.adapters.permissions.render("", escapingManifest, {}, "config.toml");
+const escaped = provider.adapters.permissions.render("", escapingManifest, {}, "config.toml", { platform: "darwin" });
 assert.ok(escaped.includes(`${JSON.stringify('~/quoted"/key.pem')} = "deny"`));
 assert.ok(escaped.includes(`${JSON.stringify('/**/back\\slash.pem')} = "deny"`));
 assert.throws(() => provider.adapters.permissions.render("", {
   behaviors: [{ id: "read-secrets", bucket: "deny", paths: ["relative/key"] }],
 }, {}, "config.toml"), /Unsupported Codex credential anchor/);
+// Linux: Codex refuses a root-anchored glob and starts no session, so each lands under ~ and /tmp.
+const linux = provider.adapters.permissions.render("", manifest, {}, "config.toml", { platform: "linux" });
+assert.doesNotMatch(linux, /"\/\*\*\//, "no root-anchored glob reaches Codex on Linux");
+for (const native of nativePatterns.filter((pattern) => pattern.startsWith("/**/"))) {
+  for (const root of ["~/**/", "/tmp/**/"]) assert.ok(linux.includes(`${JSON.stringify(root + native.slice(4))} = "deny"`), `Linux: ${root}${native.slice(4)}`);
+}
+for (const native of nativePatterns.filter((pattern) => !pattern.startsWith("/**/"))) assert.ok(linux.includes(`${JSON.stringify(native)} = "deny"`), `Linux keeps ${native}`);
+assert.match(linux, /Linux: Codex refuses root-anchored globs/);
 console.log(`codex-credential-projection: ok (15 patterns as ${nativePatterns.length} Codex paths, 9 intent/write combinations)`);

@@ -580,6 +580,12 @@ unusually named key inside a project, such as `my-server.pem` or `.env.preview.l
 to Codex. `cert.pem`, usually a public certificate bundle, stays readable. Claude's list is
 unchanged. The credential row says this for Codex.
 
+On Linux, Codex refuses a pattern that starts at the filesystem root, such as `/**/.env`, and then
+starts no session at all. RoboRepo therefore renders each such pattern twice on Linux, under your
+home folder and under `/tmp` (`~/**/.env`, `/tmp/**/.env`). Codex on Linux matches these against the
+files that exist when a command starts, so a credential file elsewhere on the machine, or one a
+command creates while it runs, is readable to that command. macOS keeps the root patterns.
+
 Native enforcement was verified on macOS with Codex CLI `0.163.0-alpha.11.2`, using synthetic
 files and freshly launched sandboxed commands. This covers commands and their descendants;
 desktop session tools, structured file tools, browser, MCP, and escalated processes remain

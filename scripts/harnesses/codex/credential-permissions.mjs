@@ -19,6 +19,13 @@ export const CODEX_FILENAME_WILDCARD_REPLACEMENTS = Object.freeze({
   ]),
 });
 
+// Codex on Linux expands each deny glob into the files that exist when a command starts, and refuses
+// one anchored at the filesystem root (`/**/.env`: "cannot be safely expanded"), which stops every
+// session from starting. Linux therefore gets each root-anchored pattern twice, under the home folder
+// and under /tmp, where agents and tools put scratch copies. Other platforms keep the root pattern,
+// which macOS enforces as written.
+export const CODEX_LINUX_GLOB_ROOTS = Object.freeze(["~/**/", "/tmp/**/"]);
+
 // True when the last path segment holds a wildcard (`*`, `?`, `[`). A trailing `**`, everything
 // under a folder, is not a file name.
 export function hasFilenameWildcard(pattern) {
@@ -26,7 +33,7 @@ export function hasFilenameWildcard(pattern) {
   return name !== "**" && /[*?[]/.test(name);
 }
 
-export function codexCredentialPermissions(behaviors) {
+export function codexCredentialPermissions(behaviors, { platform = process.platform } = {}) {
   const secrets = behaviors.find((behavior) => behavior.id === "read-secrets");
   if (secrets?.bucket !== "deny") {
     return {
@@ -37,20 +44,23 @@ export function codexCredentialPermissions(behaviors) {
   // A filename wildcard with no replacement is kept as written: protection wins over folder
   // deletion. codex-credential-projection-check fails on any such pattern in the shipped manifest.
   const shared = (secrets.paths ?? []).flatMap((pattern) => CODEX_FILENAME_WILDCARD_REPLACEMENTS[pattern] ?? [pattern]);
-  const paths = shared.map((pattern) => {
+  const paths = shared.flatMap((pattern) => {
     // Claude spells absolute anchors with two slashes; Codex accepts one. Home anchors resolve
     // in the runtime's home, so packed output never captures the builder's home directory.
-    if (pattern.startsWith("~/")) return pattern;
-    if (pattern.startsWith("//")) return pattern.slice(1);
-    if (pattern.startsWith("/")) return pattern;
-    throw new Error(`Unsupported Codex credential anchor: ${pattern}`);
+    if (pattern.startsWith("~/")) return [pattern];
+    const absolute = pattern.startsWith("//") ? pattern.slice(1) : pattern;
+    if (!absolute.startsWith("/")) throw new Error(`Unsupported Codex credential anchor: ${pattern}`);
+    if (platform === "linux" && absolute.startsWith("/**/")) return CODEX_LINUX_GLOB_ROOTS.map((root) => `${root}${absolute.slice(4)}`);
+    return [absolute];
   });
   return {
     paths: [...new Set(paths)],
     notes: [
       "Credential denies block reads and writes inside the selected native sandbox.",
       "Enforcement requires runtime verification; browser, MCP and escalated processes are unverified.",
-      "Unbounded deny globs require platform support; Linux and Windows coverage is unverified.",
+      platform === "linux"
+        ? "Linux: Codex refuses root-anchored globs, so each is matched under ~ and /tmp only, against the files that exist when a command starts."
+        : "Unbounded deny globs require platform support; Linux and Windows coverage is unverified.",
       "Filename wildcards become exact names, so folders stay deletable; *.pem stays a wildcard only in ~/Downloads and ~/Desktop.",
     ],
   };
