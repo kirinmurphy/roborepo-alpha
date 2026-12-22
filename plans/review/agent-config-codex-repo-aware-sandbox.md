@@ -556,6 +556,7 @@ The user chose these on 2026-12-22, during review:
 - [x] The blocked message promised the hook's approval for a command whose words need quoting (a path with a space, brackets, or a comma), which the hook refuses — fixed in review (3b1e5ef9)
 - [x] The repo-filter refusal, its comments, and the CLI reference said the filter was set "only" in the repo, though one also set globally is refused too — fixed in review (ffae7b95)
 - [x] On Linux, Codex refused the profile's root-anchored credential globs and started no session — fixed in review by rendering them under `~` and `/tmp` on Linux, the user's choice (6d82cbba)
+- [x] The drift and package-install checks, and the live render characterization, expected the macOS render, so they failed on Linux — fixed in review (06f1fb65, 01f9e9cd)
 
 ### Verification
 
@@ -572,6 +573,8 @@ The user chose these on 2026-12-22, during review:
 - Review Validator pass 2 at ffae7b95 (fresh-context subagent): clean, two optional notes. The loop ended at a clean pass.
 - Review: `roborepo plans sync-base` merged main cleanly at 60110dbb (base 914b72f0)
 - At 6d82cbba: `--filter codex-credential-projection`, `agent-permission-defaults`, `install-drift`, `codex-permissions-foreign-lines`, `codex-command-permission`, `github-agent-identity`, `shared-target-rows` passed; `npm run test:clean-machine-permissions-sandbox` passed (Docker, Linux); `bash scripts/doctor.sh --quiet` and `npm run check:prose` passed
+- Review Validator pass 3 at 6d82cbba: 2 actionable `fix` findings (Linux test fixtures), fixed; pass 4 at 06f1fb65: 1 blocking `fix` finding (one more Linux fixture), fixed; pass 5 at 01f9e9cd: clean. The loop ended at a clean pass.
+- CI at 01f9e9cd: ubuntu-latest and windows-installer passed; macos-latest was cancelled with no steps run and retried once
 - Review: `roborepo plans sync-base` merged main cleanly at 7ba8ac41 (base 2187a39d)
 - Review Validator pass 1 at 7ba8ac41 (fresh-context subagent): 2 actionable `fix` findings, both fixed, and 2 notes
 - `node scripts/test/run-checks.mjs --filter sandbox-preflight` and `--filter delivery-commit` passed at ffae7b95; `npm run check:prose` passed
