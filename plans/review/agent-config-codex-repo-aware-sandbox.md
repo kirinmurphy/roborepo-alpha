@@ -597,11 +597,6 @@ The user chose these on 2026-12-22, during review:
       Expected: no prompt for the worktree and commit, and the push goes through the push guard.
       Needs a person: the push guard refuses an agent's push to a local remote, and a hosted test
       repo with the bot's access must be created by the user. — Run by the user 2026-12-22 at 01f9e9cd: on the disposable private repo `codethings-agents/roborepo-hosted-check`, `codex exec` (Codex CLI 0.175.0, stand-in model, RoboRepo's profile and rules with the GitHub agent identity on, hook from a seeded snapshot of this checkout). The agent ran the escalated `roborepo delivery worktree`, `roborepo delivery commit` and `roborepo plans init`; the user ran the escalated plain `git push origin feat-hosted-1797952747817`. None prompted (codex exec has no user, so an unapproved command is refused). The agent read the results: worktree created; one commit 82d15b7b; GitHub lists `repo-plans`; the GitHub API reports `feat-hosted-1797952747817` at 82d15b7b, the local tip. A first push run was refused because the test home lacked the pre-push backstop an install puts in `~/.codex/git-hooks`; with it, the guard answered allow.
-- [ ] A Codex desktop session shows no prompt for an approved command, and asks once to review the
-      relabelled hook. Steps: after `roborepo update`, open a trusted repo in the Codex app, review
-      the "Verified command approval" hook in Settings → Hooks, then ask the agent to run
-      `roborepo delivery worktree feat-y`. Expected: one hook review, then the command runs with no
-      prompt. Needs a person: the desktop app's review and prompts are UI an agent cannot drive.
 - [x] An SSH remote under Codex, network on, stops with the SSH message before any change. —
       Verified by agent 2026-12-20 at d849d3ee: `node scripts/test/codex-guarded-commands-native-check.mjs`
       → "Blocked:  the remote, which uses SSH" with a `Next: User:` line, nothing contacted.
@@ -617,7 +612,11 @@ The user chose these on 2026-12-22, during review:
 
 ## Post-merge checks
 
-- [ ] In a Codex desktop session on a trusted repo other than RoboRepo, run
-      `roborepo delivery worktree <name>` with escalation. Expected: it succeeds with no prompt, and
-      no update ran in that repo. Needs the merge: the machine's hook and profile are installed from
-      the merged base.
+- [ ] In the Codex desktop app, after the merged `roborepo update`: Settings → Hooks asks once to review the relabelled
+      "Verified command approval" hook; after the review, in a trusted repo other than RoboRepo, the agent runs
+      `roborepo delivery worktree <name>` with escalation. Expected: one hook review, then the command succeeds with no
+      prompt, and no update ran in that repo. Needs the merge: the machine's hook and profile are installed from the
+      merged base, and `roborepo update` from this branch's worktree refuses while the global `roborepo` command
+      belongs to the primary checkout (moved here from Not tested on 2026-12-22, the user's choice, rather than
+      re-pointing that command). Remove the worktree and branch it creates afterwards.
+
