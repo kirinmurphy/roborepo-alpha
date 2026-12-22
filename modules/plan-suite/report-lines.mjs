@@ -60,18 +60,24 @@ export async function reportLines({
     nextSteps: nextSteps.map(({ label, prompt }) => ({ label, prompt })),
     record: [...recordLines, ...waiting],
   };
-  if (session) result.sessionTitle = await sessionTitleFor({ session, mark: status.mark, worktree, reviewBadges });
+  if (session) {
+    const { title, badgesUnreadReason } = await sessionTitleFor({ session, mark: status.mark, worktree, reviewBadges });
+    result.sessionTitle = title;
+    result.badgesUnreadReason = badgesUnreadReason;
+  }
   return result;
 }
 
-// The session title carrying this report's mark, then the badges of reviewers active on the plan's
-// open pull request; null when the harness cannot rename the session or the current title is not a
-// stage title (one the user wrote, or none). Badges are read from the plan's worktree, never from
-// the directory the report runs in, which is usually the primary checkout.
+// The session title carrying this report's mark, then the badges of reviewers that reviewed the
+// plan's open pull request; null when the harness cannot rename the session or the current title is
+// not a stage title (one the user wrote, or none). `badgesUnreadReason` says why the Git host was
+// unavailable, so the title may lack a badge it should carry; null when the badges were read or not
+// needed. Badges are read from the plan's worktree, never from the directory the report runs in,
+// which is usually the primary checkout.
 async function sessionTitleFor({ session, mark, worktree, reviewBadges }) {
-  if (!session.renames || !hasStagePrefix(session.currentTitle)) return null;
-  const badges = worktree && !worktree.reserved ? await reviewBadges(worktree.path) : [];
-  return markedSessionTitle(session.currentTitle, mark, badges);
+  if (!session.renames || !hasStagePrefix(session.currentTitle)) return { title: null, badgesUnreadReason: null };
+  const { badges, unreadReason } = worktree && !worktree.reserved ? await reviewBadges(worktree.path) : { badges: [], unreadReason: null };
+  return { title: markedSessionTitle(session.currentTitle, mark, badges), badgesUnreadReason: unreadReason };
 }
 
 function statusFor({ plan, command, outcome, approval }) {

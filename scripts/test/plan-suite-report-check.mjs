@@ -23,13 +23,16 @@ const STEP_HEADER = /^Next step(?:, (.+))?:$/;
 const RECORD_LINE = /^(?:Plan doc|Path|Branch|Waiting): /;
 const TITLE_LINE = /^(?:Rename this session to: |Session title not marked|Session title unchanged\.$)/;
 const RENAME_PREFIX = "Rename this session to: ";
+const UNREAD_PREFIX = "Reviewer badges not read: ";
 function parseReport(stdout) {
   const lines = stdout.replace(/\n$/, "").split("\n");
   const parsed = {};
   if (TITLE_LINE.test(lines.at(-1))) {
     const last = lines.pop();
-    lines.pop();
     parsed.sessionTitle = last.startsWith(RENAME_PREFIX) ? last.slice(RENAME_PREFIX.length) : null;
+    // A host that could not be read puts its note just before the title line.
+    if (lines.at(-1)?.startsWith(UNREAD_PREFIX)) parsed.badgesUnreadNote = lines.pop();
+    lines.pop();
   }
   let recordStart = lines.length;
   while (recordStart > 0 && RECORD_LINE.test(lines[recordStart - 1])) recordStart -= 1;
@@ -320,7 +323,7 @@ try {
     const asked = [];
     const reviewBadges = async (cwd) => {
       asked.push(cwd);
-      return ["🐇"];
+      return { badges: ["🐇"], unreadReason: null };
     };
     const lines = (session) => reportLines({ primary: root, snapshot, record, command: "plan-review", session, reviewBadges });
     const marked = await lines({ renames: true, currentTitle: "/plan-review: Findings" });
@@ -335,6 +338,34 @@ try {
     const noWorktree = await reportLines({ primary: root, snapshot, record: ready, command: "plan-promote", session: { renames: true, currentTitle: "/plan-promote: Ready one" }, reviewBadges });
     assert.equal(noWorktree.sessionTitle, "✅ /plan-promote: Ready one", "a plan with no worktree gets no badges");
     assert.deepEqual(asked, [], "and no lookup");
+    assert.equal(noWorktree.badgesUnreadReason, null, "and no unread note");
+    const unreachable = await reportLines({ primary: root, snapshot, record, command: "plan-review", session: { renames: true, currentTitle: "/plan-review: Findings" },
+      reviewBadges: async () => ({ badges: [], unreadReason: "GitHub could not be reached" }) });
+    assert.equal(unreachable.sessionTitle, "⛔ /plan-review: Findings", "an unreachable host still marks the title");
+    assert.equal(unreachable.badgesUnreadReason, "GitHub could not be reached", "and says why the badges were not read");
+  }
+
+  // Through the CLI, a gh that cannot connect puts the unread note just before the title line, which
+  // stays last. The fake gh keeps the check off the network.
+  {
+    const fakeBin = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR || "/tmp"), "report-fake-gh-"));
+    fs.writeFileSync(path.join(fakeBin, "gh"), "#!/bin/sh\necho 'error connecting to api.github.com' >&2\nexit 1\n", { mode: 0o755 });
+    // The badge read starts at the branch's upstream, so the plan's branch tracks origin here.
+    const findings = worktreePaths["feat-findings"];
+    git(findings, "config", "branch.feat-findings.remote", "origin");
+    git(findings, "config", "branch.feat-findings.merge", "refs/heads/feat-findings");
+    const offline = roborepo(["plans", "report", "revf0001", "--command", "plan-review", "--harness", "claude", "--current-title", "/plan-review: Findings"],
+      { cwd: root, env: { PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` } });
+    assert.equal(offline.status, 0, `an unreachable host does not fail the report\n${offline.stderr}`);
+    const parsed = parseReport(offline.stdout);
+    assert.equal(parsed.sessionTitle, "⛔ /plan-review: Findings", "the title line stays last, marked");
+    assert.equal(parsed.badgesUnreadNote,
+      "Reviewer badges not read: GitHub could not be reached. If this report was piped or chained, run it once more as a plain command of its own and use that run's last line.",
+      "the note names the reason and the plain rerun");
+    assert.ok(parsed.record.includes("Branch: feat-findings"), "the record still parses");
+    git(findings, "config", "--unset", "branch.feat-findings.remote");
+    git(findings, "config", "--unset", "branch.feat-findings.merge");
+    fs.rmSync(fakeBin, { recursive: true, force: true });
   }
 
   // ── Help and the usage error list the same options ──────────────────────────────────────────

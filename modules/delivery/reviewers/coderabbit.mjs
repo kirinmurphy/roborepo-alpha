@@ -47,15 +47,15 @@ function classifyReply(comments, requestedAt) {
   return "refused";
 }
 
-// True when a CodeRabbit review is running or ran for the current code: it submitted a review on
-// the head commit, or it accepted this identity's newest request since that commit. CodeRabbit can
-// review a commit without answering a request, and answer a request before its review lands, so
-// either signal counts. Not `assess`'s `requested` state, which also covers a request still waiting
-// for its reply; a rate-limited or refused request counts for nothing.
-function reviewActive({ comments, reviews = [] }, { head, headCommittedAt }) {
-  if (reviews.some((review) => review.author === LOGIN && review.commit === head)) return true;
-  const { requestedAt } = assess(comments, headCommittedAt);
-  return Boolean(requestedAt) && classifyReply(comments, requestedAt) === "started";
+// True when CodeRabbit has reviewed the pull request on any commit: it submitted a review, or it
+// accepted one of this identity's requests. Any commit counts, not only the head: CodeRabbit reviews
+// at most about once an hour, so a head-only rule dropped the badge after every pushed fix. A request
+// still waiting, rate-limited, or refused counts for nothing.
+function reviewed({ comments, reviews = [] }) {
+  if (reviews.some((review) => review.author === LOGIN)) return true;
+  return comments
+    .filter((comment) => comment.viewerDidAuthor && comment.body.trim() === REQUEST_TEXT)
+    .some((request) => classifyReply(comments, request.createdAt) === "started");
 }
 
 export const coderabbitReviewer = Object.freeze({
@@ -68,9 +68,9 @@ export const coderabbitReviewer = Object.freeze({
   login: LOGIN,
   // Its summary and its replies to commands are status, not feedback.
   isNotice: (body) => body.includes(SUMMARY_MARKER) || body.includes(COMMAND_REPLY_MARKER),
-  // Shown in a plan session's title while reviewActive holds.
+  // Shown in a plan session's title once `reviewed` holds.
   badge: "🐇",
   assess,
   classifyReply,
-  reviewActive,
+  reviewed,
 });

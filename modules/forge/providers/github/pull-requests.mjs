@@ -117,7 +117,8 @@ export const githubPullRequests = {
   async readConversation(cwd, repo, number) {
     // The projection drops review bodies, which nothing reads and which could take a much-reviewed
     // pull request past runGh's output limit.
-    const view = await json(cwd, ["pr", "view", String(number), "--repo", repo, "--json", "comments,commits,createdAt,reviews",
+    // readJson, so a failure is a ForgeError that says whether GitHub was unavailable.
+    const view = await readJson(cwd, ["pr", "view", String(number), "--repo", repo, "--json", "comments,commits,createdAt,reviews",
       "--jq", "{comments, commits, createdAt, reviews: [.reviews[]? | {author, commit, submittedAt}]}"]);
     return {
       createdAt: view.createdAt,
