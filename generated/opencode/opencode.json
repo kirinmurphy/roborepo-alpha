@@ -255,6 +255,7 @@
           "f0c1053e6c",
           "155f459cf9",
           "0c40031e09",
+          "01f255eb84",
           "1b242b3047",
           "8ed73f9941",
           "1e298e17fa",
@@ -1063,6 +1064,11 @@
     {
       "action": "shell",
       "resource": "roborepo delivery fetch *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo delivery commit *",
       "effect": "allow"
     },
     {

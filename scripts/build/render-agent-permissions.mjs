@@ -28,7 +28,9 @@ function generatedHomeForRepo(root) {
 }
 
 // The shipped baseline never assumes the optional GitHub agent identity package is on.
-const generatedRenderOptions = { home: generatedHomeForRepo(repoRoot), agentIdentityProviders: [] };
+// It is also rendered for macOS, whatever machine builds it, to match that home: the Codex credential
+// paths differ on Linux (scripts/harnesses/codex/credential-permissions.mjs).
+const generatedRenderOptions = { home: generatedHomeForRepo(repoRoot), agentIdentityProviders: [], platform: "darwin" };
 
 // Provider manifest paths are home-relative (e.g. "~/.claude/settings.json"); the generated
 // candidate mirrors just the basename under generated/<provider-id>/. Most providers render

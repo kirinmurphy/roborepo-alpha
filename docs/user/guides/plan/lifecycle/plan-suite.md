@@ -213,9 +213,10 @@ nothing, and running a move again after it succeeded commits nothing.
 
 If the remote can't be reached, or refuses the push (a hook or branch rule), the commit stays local
 and the command reports **not synchronized** with Git's reason. The next command or portal Refresh
-that reaches the remote pushes it. Codex's sandbox blocks GitHub, so a Codex save reports **not
-synchronized** until the GitHub agent identity is on; with it, Codex saves push as the bot, and
-earlier saves push on the next one. A refusal keeps recurring until the rule allows the push. If another machine changed the
+that reaches the remote pushes it. In Codex, a plan command that writes the store runs with
+escalation, which RoboRepo's approval hook approves in any repo you trust in Codex, with no update
+first. Codex's sandbox blocks GitHub, so a Codex save reports **not synchronized** until the GitHub
+agent identity is on; with it, Codex saves push as the bot, and earlier saves push on the next one. A refusal keeps recurring until the rule allows the push. If another machine changed the
 same plan, the command refuses rather than overwriting. Backlog order changes from both sides combine:
 added and removed plans from each, and a reorder from either side, unless both reordered the same
 namespace differently, which also refuses.
@@ -382,9 +383,10 @@ you send on a plan's branch can also start a follow-up when its pull request nee
 is in `active/`, that follow-up settles CI and conflicts only. While it is in `review/`, it pushes
 nothing, so the commit you are reviewing stays the same, and names `/plan-review` for the fix.
 
-Worktrees go where you confirmed in `/plan-suite-init`. In Claude and Codex, entering a worktree of
-the repo in that folder needs no approval; any other target still asks once. The run then works
-inside the worktree, so edits there do not prompt one file at a time.
+Worktrees go where you confirmed in `/plan-suite-init`. In Claude, entering a worktree of the repo
+in that folder needs no approval; any other target still asks once. In Codex, the agent asks you to
+open the new worktree as a new session. Either way the run then works inside the worktree, so edits
+there do not prompt one file at a time.
 
 ## `/plan-review`
 

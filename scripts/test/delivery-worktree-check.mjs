@@ -72,6 +72,7 @@ try {
   const plain = fixture.roborepo(["delivery", "worktree", "feat-d"], { cwd: repo });
   assert.equal(plain.status, 0, plain.stderr);
   assert.match(plain.stdout, new RegExp(`Created worktree ${path.join(folder, "feat-d").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  assert.match(plain.stdout, /^Next: open a new session in .*feat-d and edit there/m, "the report says how to work in the new worktree");
   assert.match(plain.stdout, /Worktree name: feat-d/);
 
   // ---------------------------------------------------------------- a repo without a plan store

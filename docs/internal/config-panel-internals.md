@@ -68,20 +68,17 @@ and terminal flow share one implementation:
 Writes target the user's **live** config, not the repo template (`globals/`). The repo
 template is changed only by the install/render pipeline.
 
-When `roborepo config apply` or package-mode `roborepo update` runs from inside a repository with
-a plans store, the post-apply permissions refresh updates Codex's live profile with that repository
-family's concrete worktree root. With `"worktreeRoot": "~/.worktrees"` and `"worktreeRepoName": "my-repo"`
-in `plans/plans-config.json`, a normal checkout and a nested worktree such as
-`~/.worktrees/my-repo/feature` both render `~/.worktrees/my-repo`. The refresh also asks each provider
-for `permissions.writablePaths({ cwd })` and `permissions.readOnlyPaths({ cwd })`, where the Codex
-provider lists the exact Git paths a plans commit writes (`scripts/harnesses/codex/plans-store-grants.mjs`)
-and the paths creating and committing in a worktree write, with protected branches kept read-only
-(`scripts/harnesses/codex/delivery-grants.mjs`). Codex profiles require
-concrete `workspace_roots`, so the Codex provider materializes the path instead of using a glob for
-every repository under `~/.worktrees`. Separately from that per-repository output, every Codex render
-adds `codexSandboxWritablePaths` (`scripts/harnesses/codex/index.mjs`): the manifest's
+Codex's live profile is the same in every repo: `roborepo config apply` and package-mode
+`roborepo update` render no repository's paths into it. It grants only
+`codexSandboxWritablePaths` (`scripts/harnesses/codex/index.mjs`): the manifest's
 `temporaryLocations` for Codex under the home folder, today `~/.roborepo/scratch/**`, and the two
 folders of delivery records, `~/.roborepo/delivery/ci/**` and `~/.roborepo/delivery/follow-up/**`.
+Guarded plan and delivery commands reach a repo's Git data through Codex's approval hook instead
+([Harness Provider Interface](harness-provider-interface.md#guarded-commands-under-a-harness-sandbox)).
+
+The credential row also shows each harness's own note (`harnessFloors`, from a provider's
+`safeguards.describe(rows).notes`): Codex matches key and `.env` files by exact name, and keeps a
+`*.pem` wildcard only in `~/Downloads` and `~/Desktop`, so folders stay deletable on macOS.
 
 ## Web endpoints
 
@@ -255,7 +252,8 @@ The flow is:
 3. The generic permission renderer passes that folder, plus the plans config's extra
    `workspaceRoots`, to every provider's render as `workspaceRoots`, unless the provider overrides
    `permissions.trustWorktreeFolder`.
-4. Codex takes the default and writes the folder to `workspace_roots`.
+4. Codex overrides it with an empty list: its agent edits a worktree from a session opened in that
+   worktree, and its approval hook approves the guarded commands that write Git data.
 5. Claude overrides it with an empty list and trusts the folder at runtime through its
    `EnterWorktree` permission hook.
 
@@ -387,6 +385,7 @@ while preserving foreign root keys such as `notify` and unrelated tables.
 
 The rendered block describes unsupported prompting and unverified surfaces. It does not detect
 an older binary or override inherited policy. Native verification is explicit and exits unavailable
-when the runtime/platform cannot be tested. Linux/Windows global unbounded globs require separate
-platform characterization; there is no verified claim for those platforms. See
+when the runtime/platform cannot be tested. On Linux, Codex refuses root-anchored globs and starts
+no session, so the render scopes each one to `~` and `/tmp`; Windows still renders them unbounded.
+There is no verified enforcement claim for either platform. See
 [testing](testing.md#codex-credential-verification) before relying on a rendered boundary.

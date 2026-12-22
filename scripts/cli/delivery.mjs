@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { getHarnessProvider, hasHarnessProvider } from "../harnesses/registry.mjs";
 import { agentIdentityPackageEnabled } from "./agent-identity-package.mjs";
-import { readBodyFile } from "./guarded-file.mjs";
+import { isDeniedSecret, readBodyFile, readGuardedFile, bodyRoots } from "./guarded-file.mjs";
 import { harnessArg, readHookStdin } from "./hook-command-input.mjs";
 import { STATE_ROOT, appRoot } from "./roots.mjs";
 import { followUpNote, refreshAccountNames, renewClaim } from "../../modules/delivery/follow-up.mjs";
@@ -13,6 +13,22 @@ import { formatReviewThreads, reviewThreadsReport } from "../../modules/delivery
 import { formatUpdateMain, updateMain } from "../../modules/delivery/update-main.mjs";
 import { formatPostMerge, postMerge } from "../../modules/delivery/post-merge-commands.mjs";
 import { formatWrapUp, wrapUp } from "../../modules/delivery/wrap-up.mjs";
+import { commitPaths, formatCommit } from "../../modules/delivery/commit.mjs";
+import { resolveWorktreeFolder } from "../../modules/repositories/worktree-folder.mjs";
+import { formatSandboxBlock, sandboxBlockJson, sandboxPreflight } from "./sandbox-preflight.mjs";
+
+// What each Git-writing delivery command writes and which remote it contacts, checked before it
+// changes anything. Returns true, after printing the block, when a sandbox would stop the command.
+function stoppedBySandbox(operation, args, { remote = null, git, folder = false }) {
+  const cwd = process.cwd();
+  const paths = folder ? [resolveWorktreeFolder(cwd, { stateRoot: STATE_ROOT })?.folder].filter(Boolean) : [];
+  const block = sandboxPreflight({ cwd, commandWords: ["delivery", operation, ...args], git, paths, remote });
+  if (!block) return false;
+  if (args.includes("--json")) console.log(JSON.stringify({ ok: false, status: "error", reason: formatSandboxBlock(block), error: sandboxBlockJson(block) }, null, 2));
+  else console.error(formatSandboxBlock(block));
+  process.exitCode = 1;
+  return true;
+}
 
 const UPDATE_MAIN_USAGE = "Usage: roborepo delivery update-main [<remote>] [--base <branch>] [--json]";
 
@@ -42,6 +58,7 @@ async function updateMainCommand(args) {
   try {
     const { options, positional } = parseOptions(args, { values: ["base"], flags: ["json"] }, UPDATE_MAIN_USAGE);
     if (positional.length > 1) throw new Error(UPDATE_MAIN_USAGE);
+    if (stoppedBySandbox("update-main", args, { remote: positional[0] ?? "origin", git: { common: true } })) return;
     const report = await updateMain(process.cwd(), positional[0] ?? "origin", { base: options.base ?? null });
     if (json) console.log(JSON.stringify(report, null, 2));
     else if (report.ok) console.log(formatUpdateMain(report));
@@ -62,6 +79,7 @@ async function wrapUpCommand(args) {
   try {
     const { options, positional } = parseOptions(args, { values: ["branch", "plan", "remote", "base"], flags: ["json", "dry-run"] }, WRAP_UP_USAGE);
     if (positional.length > 0 || (options.branch && options.plan)) throw new Error(WRAP_UP_USAGE);
+    if (!options["dry-run"] && stoppedBySandbox("wrap-up", args, { remote: options.remote ?? "origin", git: { worktrees: true, common: true }, folder: true })) return;
     const report = await wrapUp({
       cwd: process.cwd(),
       branch: options.branch ?? null,
@@ -193,6 +211,33 @@ function refreshAccountsInBackground(cwd) {
   child.unref();
 }
 
+const COMMIT_USAGE = "Usage: roborepo delivery commit --message-file <file> [--json] -- <path>...";
+
+// Commits exactly the named paths. The message comes from a file because an approval hook refuses
+// quoted text; like a PR body, it is read only from a temp folder or the scratch folder. Exits 1 for a
+// refusal or error.
+async function commitCommand(args) {
+  const separator = args.indexOf("--");
+  const head = separator === -1 ? args : args.slice(0, separator);
+  const paths = separator === -1 ? [] : args.slice(separator + 1);
+  const json = head.includes("--json");
+  try {
+    const { options, positional } = parseOptions(head, { values: ["message-file"], flags: ["json"] }, COMMIT_USAGE);
+    if (positional.length > 0 || !options["message-file"] || paths.length === 0) throw new Error(COMMIT_USAGE);
+    if (stoppedBySandbox("commit", args, { git: { index: true } })) return;
+    const message = readGuardedFile(options["message-file"], { roots: bodyRoots(), label: "Commit message file", location: "a system temp directory or the scratch folder" });
+    const report = await commitPaths(process.cwd(), { message, paths, isSecret: isDeniedSecret });
+    if (json) console.log(JSON.stringify(report, null, 2));
+    else if (report.ok) console.log(formatCommit(report));
+    else console.error(formatCommit(report));
+    if (!report.ok) process.exitCode = 1;
+  } catch (error) {
+    if (json) console.log(JSON.stringify({ ok: false, status: "error", reason: error.message }, null, 2));
+    else console.error(error.message);
+    process.exitCode = 1;
+  }
+}
+
 const WORKTREE_USAGE = "Usage: roborepo delivery worktree <branch> [<remote>] [--json]";
 
 // Prints one report for every outcome, refusals included, and exits 1 for a refusal or error.
@@ -201,9 +246,10 @@ async function worktreeCommand(args) {
   const rest = args.filter((arg) => arg !== "--json");
   try {
     if (rest.length < 1 || rest.length > 2 || rest.some((arg) => arg.startsWith("-"))) throw new Error(WORKTREE_USAGE);
+    if (stoppedBySandbox("worktree", args, { remote: rest[1] ?? "origin", git: { worktrees: true }, folder: true })) return;
     const report = await createDeliveryWorktree(process.cwd(), rest[0], { remote: rest[1] ?? "origin", stateRoot: STATE_ROOT });
     if (json) console.log(JSON.stringify(report, null, 2));
-    else if (report.ok) console.log(`Created worktree ${report.path}\nWorktree name: ${report.name}\nBranch: ${report.branch} from ${report.startPoint}, no upstream`);
+    else if (report.ok) console.log(`Created worktree ${report.path}\nWorktree name: ${report.name}\nBranch: ${report.branch} from ${report.startPoint}, no upstream\nNext: open a new session in ${report.path} and edit there; a session rooted in another folder may not be allowed to write it.`);
     else console.error(`Refused: ${report.reason}`);
     if (!report.ok) process.exitCode = 1;
   } catch (error) {
@@ -222,6 +268,7 @@ export async function deliveryCommand(argv) {
   if (operation === "review-threads") return reviewThreadsCommand(argv.slice(1));
   if (operation === "follow-up") return followUpCommand(argv.slice(1));
   if (operation === "worktree") return worktreeCommand(argv.slice(1));
+  if (operation === "commit") return commitCommand(argv.slice(1));
   try {
     const valid = extra.length === 0 && (
       (operation === "fetch" && typeof value === "string")
@@ -230,13 +277,14 @@ export async function deliveryCommand(argv) {
       || (operation === "retry-ci" && /^[1-9][0-9]*$/.test(value || "") && Number.isSafeInteger(Number(value)))
       || (operation === "request-review" && value === undefined)
     );
-    if (!valid) throw new Error("Usage: roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json] | fetch <remote> | post-merge (--plan <id> | --branch <name>) [--remote <name>] [--base <branch>] [--json] | pr-body <body-file> | pr-ready | retry-ci <run-id> | request-review | review-threads list [--json] | update-main [<remote>] [--base <branch>] [--json] | worktree <branch> [<remote>] [--json] | wrap-up [--branch <name> | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]");
+    if (!valid) throw new Error("Usage: roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json] | commit --message-file <file> [--json] -- <path>... | fetch <remote> | post-merge (--plan <id> | --branch <name>) [--remote <name>] [--base <branch>] [--json] | pr-body <body-file> | pr-ready | retry-ci <run-id> | request-review | review-threads list [--json] | update-main [<remote>] [--base <branch>] [--json] | worktree <branch> [<remote>] [--json] | wrap-up [--branch <name> | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]");
     if (operation === "request-review") {
       // Every outcome, a rate limit or refusal included, exits 0: a review that could not start
       // does not make delivery fail.
       for (const line of await requestReviews(process.cwd())) console.log(line);
       return;
     }
+    if (operation === "fetch" && stoppedBySandbox("fetch", [value], { remote: value, git: {} })) return;
     const body = operation === "pr-body" ? readBodyFile(value) : value;
     const message = operation === "fetch"
       ? await fetchTrackingRefs(process.cwd(), value)

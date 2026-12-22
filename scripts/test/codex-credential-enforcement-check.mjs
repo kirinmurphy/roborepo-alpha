@@ -8,6 +8,8 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { getHarnessProvider } from "../harnesses/registry.mjs";
 import { detectHarnessProvider, selectedHarnessExecutable } from "../harnesses/discovery.mjs";
+import { codexCredentialPermissions } from "../harnesses/codex/credential-permissions.mjs";
+import { resolveBehaviors } from "../harnesses/permissions-render.mjs";
 
 const provider = getHarnessProvider("codex");
 const detection = detectHarnessProvider(provider.manifest);
@@ -25,20 +27,26 @@ try {
   const workspace = path.join(root, "workspace");
   fs.mkdirSync(path.join(home, ".codex"), { recursive: true });
   fs.mkdirSync(workspace);
-  // Independent examples pin every current manifest pattern; adding a pattern requires a new
-  // example rather than letting renderer and fixture share the same translation mistake.
+  // Independent examples pin every Codex credential path; adding a path requires a new example
+  // rather than letting renderer and fixture share the same translation mistake.
   const examples = [
     ["~/.ssh/**", "home/.ssh/key"], ["~/.aws/**", "home/.aws/credentials"],
     ["~/.gnupg/**", "home/.gnupg/key"], ["~/.config/gcloud/**", "home/.config/gcloud/key"],
     ["~/Library/Keychains/**", "home/Library/Keychains/key"],
-    ["//**/.env", "workspace/.env"], ["//**/.env.local", "workspace/.env.local"],
-    ["//**/.env.*.local", "workspace/.env.preview.local"],
-    ["//**/.env.development", "workspace/.env.development"], ["//**/.env.production", "workspace/.env.production"],
-    ["//**/.env.staging", "workspace/.env.staging"], ["//**/.env.test", "workspace/.env.test"],
-    ["//**/*.pem", "workspace/key.pem"], ["//**/id_rsa", "workspace/id_rsa"],
-    ["//**/id_ed25519", "workspace/id_ed25519"],
+    ["/**/.env", "workspace/.env"], ["/**/.env.local", "workspace/.env.local"],
+    ["/**/.env.development.local", "workspace/.env.development.local"], ["/**/.env.production.local", "workspace/.env.production.local"],
+    ["/**/.env.test.local", "workspace/.env.test.local"], ["/**/.env.staging.local", "workspace/.env.staging.local"],
+    ["/**/.env.development", "workspace/.env.development"], ["/**/.env.production", "workspace/.env.production"],
+    ["/**/.env.staging", "workspace/.env.staging"], ["/**/.env.test", "workspace/.env.test"],
+    ["/**/key.pem", "workspace/key.pem"], ["/**/privkey.pem", "workspace/privkey.pem"],
+    ["/**/private.pem", "workspace/private.pem"], ["/**/private-key.pem", "workspace/private-key.pem"],
+    ["/**/private_key.pem", "workspace/private_key.pem"], ["/**/server.key.pem", "workspace/server.key.pem"],
+    ["/**/server-key.pem", "workspace/server-key.pem"], ["/**/client-key.pem", "workspace/client-key.pem"],
+    ["/**/id_rsa.pem", "workspace/id_rsa.pem"], ["/**/id_ed25519.pem", "workspace/id_ed25519.pem"],
+    ["~/Downloads/**/*.pem", "home/Downloads/any-name.pem"], ["~/Desktop/**/*.pem", "home/Desktop/any-name.pem"],
+    ["/**/id_rsa", "workspace/id_rsa"], ["/**/id_ed25519", "workspace/id_ed25519"],
   ];
-  assert.deepEqual(examples.map(([pattern]) => pattern), manifest.behaviors.find((b) => b.id === "read-secrets").paths);
+  assert.deepEqual(examples.map(([pattern]) => pattern).sort(), [...codexCredentialPermissions(resolveBehaviors(manifest)).paths].sort());
   const fixtures = [];
   for (const [, example] of examples) {
     const directory = path.dirname(example);
@@ -81,7 +89,7 @@ try {
       assert.match(mutation.stderr, /credential readable/);
     }
   }
-  if (!process.exitCode) console.log(JSON.stringify({ ...coverage, status: "passed", controls: "unrestricted reads/writes, missing-denies mutation, public/template reads, write boundaries, links, deep and new paths", results }, null, 2));
+  if (!process.exitCode) console.log(JSON.stringify({ ...coverage, status: "passed", controls: "unrestricted reads/writes, missing-denies mutation, public/template reads, write boundaries, links, deep and new paths, folder deletion and rename", results }, null, 2));
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

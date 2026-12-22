@@ -154,7 +154,14 @@ for (const write of ["allow", "deny"]) {
     renderPermissionsTo(home, { manifest, overrides });
     const output = fs.readFileSync(target, "utf8");
     assert.match(output, /"~\/\.ssh\/\*\*" = "deny"/);
-    assert.match(output, /"\/\*\*\/\.env" = "deny"/);
+    // Codex on Linux refuses root-anchored globs, so there each lands under ~ and /tmp.
+    if (process.platform === "linux") {
+      assert.match(output, /"~\/\*\*\/\.env" = "deny"/);
+      assert.match(output, /"\/tmp\/\*\*\/\.env" = "deny"/);
+      assert.doesNotMatch(output, /"\/\*\*\//);
+    } else {
+      assert.match(output, /"\/\*\*\/\.env" = "deny"/);
+    }
     assert.ok(!output.includes(home));
     assert.match(output, /^notify = \["personal"\]/m);
     assert.match(output, /\[notice\]\nhide = true/);
