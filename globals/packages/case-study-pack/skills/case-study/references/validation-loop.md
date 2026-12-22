@@ -24,8 +24,8 @@ name the closing lesson it supports. Report a blocking violation when:
   system, a setting does not plainly share the problem, or the text claims how those systems behave;
 - a build-beat heading only makes sense in this project's vocabulary, or a build-beat subsection
   supports no closing lesson;
-- "Where This Does Not Fit" is missing, or covers only this system's gaps instead of the conditions
-  the pattern assumes and the cases where they fail;
+- "Where This Does Not Fit" is missing, covers only this system's gaps, or leaves out either the
+  conditions the pattern assumes or the cases where they fail;
 - the closing lessons are missing, or only hold inside this tool ("the save command should check
   the folder") rather than on a different system.
 
@@ -34,8 +34,8 @@ name the closing lesson it supports. Report a blocking violation when:
 Each report line carries one:
 
 - **Blocking** — a breach that changes what the reader learns or trusts: a failed transferability
-  check, a claim the code or source docs contradict, invented code or numbers, a small trial with no
-  sample size or presented as proof that the approach generalizes, a missing or
+  check, a claim the code or source docs contradict, invented code or numbers, a small trial that
+  omits its sample size or failures, or is presented as proof that the approach generalizes, a missing or
   out-of-order beat, an anonymization or blacklist leak, banned voice (emotional adjectives, staged
   scenes, strawman populations, aphoristic closers), or a code block the code rules exclude.
 - **Polish** — wording that a pruning or voice rule could tighten without changing any claim.

@@ -350,9 +350,9 @@ supplies the facts and the reasoning.
   itself. State the technical assumption being challenged directly ("Faceted search is
   often assumed to need a dedicated search engine") and let the analysis carry the
   point. The piece argues against an idea, not against a strawman population.
-- **Report a small trial as a small trial.** State the sample size, and describe results
-  from a handful of runs as "workable in N trials". Never present them as proof that the
-  approach generalizes.
+- **Report a small trial as a small trial.** State the sample size and what was observed,
+  failures included. Describe a handful of successful runs as "workable in N trials", never
+  as proof that the approach generalizes.
 - **Don't invent a wrong explanation just to rule it out.** A clause like "not because
   of a missing setting, but because X" manufactures a hypothesis nobody raised, purely
   to knock it down before stating X. It adds a phantom scenario and makes the sentence
