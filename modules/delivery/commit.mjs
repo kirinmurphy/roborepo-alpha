@@ -19,7 +19,7 @@ const LITERAL = "--literal-pathspecs";
 //   branch, or a detached HEAD;
 // - a merge, rebase, cherry-pick, or revert in progress, because Git cannot commit part of one;
 // - a path outside the checkout, inside its Git folder, or one the credential denylist names;
-// - a path whose Git filter is set only in the repo's own config: the hardened runner turns such
+// - a path whose Git filter is set in the repo's own config: the hardened runner turns such
 //   filters off, so the commit would store the unfiltered file.
 //
 // Changes already staged on other paths stay staged and out of the commit (`git commit --only`).
@@ -81,7 +81,7 @@ export async function commitPaths(cwd, { message, paths, isSecret = () => false 
 
   const filtered = await repoOnlyFilters(checkout, named);
   if (!filtered) return refuse("Could not read Git attributes for these paths", { branch });
-  if (filtered.length) return refuse(`These paths use a Git filter set only in this repo's own config, which RoboRepo turns off, so the commit would store the unfiltered file: ${filtered.join(", ")}. Commit them with raw \`git commit\`, which the user approves`, { branch });
+  if (filtered.length) return refuse(`These paths use a Git filter set in this repo's own config, which RoboRepo turns off, so the commit would store the unfiltered file: ${filtered.join(", ")}. Commit them with raw \`git commit\`, which the user approves`, { branch });
 
   // Untracked paths must be known to Git before `--only` can name them; tracked ones, deleted included,
   // are taken from the working tree as they are.
@@ -171,7 +171,8 @@ function checkoutPath(checkout, cwd, raw) {
   return { absolute: resolved, relative: relative.split(path.sep).join("/") };
 }
 
-// Paths whose `filter` attribute names a driver configured only in local or worktree scope.
+// Paths whose `filter` attribute names a driver configured in local or worktree scope, whether or
+// not a global config defines it too.
 async function repoOnlyFilters(checkout, files) {
   const attrs = await runGitProcess(checkout, [LITERAL, "check-attr", "-z", "filter", "--", ...files], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
   // Unknown attributes refuse the commit rather than skip the check.

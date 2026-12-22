@@ -125,15 +125,15 @@ try {
   }
   fs.rmSync(path.join(root, "src/fresh.txt"));
 
-  // ---- a filter set only in the repo's own config
+  // ---- a filter set in the repo's own config
   write(root, ".gitattributes", "*.big filter=bigfile\n");
   git(root, "config", "filter.bigfile.clean", "cat");
   write(root, "data/blob.big", "payload\n");
-  refused(commit(root, ["data/blob.big"]), /Git filter set only in this repo's own config/, "a repo-only filter");
+  refused(commit(root, ["data/blob.big"]), /Git filter set in this repo's own config, which RoboRepo turns off/, "a repo-only filter");
   // Also defined globally: the runner still turns the driver off, so the file is still refused.
   const globalConfig = path.join(tmp, "global-gitconfig");
   fs.writeFileSync(globalConfig, "[filter \"bigfile\"]\n\tclean = cat\n");
-  refused(commit(root, ["data/blob.big"], { env: { GIT_CONFIG_GLOBAL: globalConfig } }), /Git filter set only in this repo's own config/, "a filter defined both globally and in the repo");
+  refused(commit(root, ["data/blob.big"], { env: { GIT_CONFIG_GLOBAL: globalConfig } }), /Git filter set in this repo's own config, which RoboRepo turns off/, "a filter defined both globally and in the repo");
   git(root, "config", "--unset", "filter.bigfile.clean");
 
   // ---- branches
