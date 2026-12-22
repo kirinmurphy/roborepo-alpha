@@ -4,7 +4,8 @@
 // the caller's judgment; this command moves exactly the paths it is given.
 //
 // The stash stack is shared by every worktree and every session, so the entry is found by its unique
-// message and handled by its commit id, never by position, and it is dropped only after a clean apply.
+// message and applied by its commit id. Git drops only by position, so the drop checks the id Git
+// reports and stores back any other entry it removed. The entry is dropped only after a clean apply.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -47,7 +48,8 @@ function repoPaths(top, cwd, paths) {
 
 const changedPaths = async (cwd, paths) => (await git(cwd, ["status", "--porcelain=v1", "--untracked-files=all", "--", ...paths.map((entry) => `:(literal)${entry}`)])).trim();
 
-export async function moveEdits(cwd, { to, paths, now = Date.now }) {
+// `beforeDrop` lets a check push another entry between the lookup and the drop.
+export async function moveEdits(cwd, { to, paths, now = Date.now, beforeDrop = async () => {} }) {
   if (!to) throw new Error("Expected --to <worktree>");
   if (!Array.isArray(paths) || paths.length === 0) throw new Error("Expected at least one path after --");
   const top = (await git(cwd, ["rev-parse", "--show-toplevel"])).trim();
@@ -92,8 +94,22 @@ export async function moveEdits(cwd, { to, paths, now = Date.now }) {
     };
   }
   // The entry's position can change between the push and now; re-find it by its id before dropping.
+  // Git can drop only by position, so another session's push can still slip in between the lookup and
+  // the drop. Git prints the id it dropped: when that is another entry, store it back with its message.
   const current = await findStash(top, tag);
-  if (current?.oid === stash.oid) await git(top, ["stash", "drop", current.ref]);
+  if (current?.oid === stash.oid) {
+    await beforeDrop();
+    const dropped = (await git(top, ["stash", "drop", current.ref])).match(/\(([0-9a-f]{40,64})\)/)?.[1];
+    if (dropped && dropped !== stash.oid) {
+      // A stash commit's subject is the message `git stash list` shows for it.
+      const message = (await git(top, ["log", "-1", "--format=%s", dropped])).trim();
+      await git(top, ["stash", "store", "-m", message, dropped]);
+      return {
+        ok: true, status: "moved", from: top, to: destination, paths: named,
+        warning: `Another stash entry moved into place before the drop; it was stored back, so stash entry ${stash.oid} ("${tag}") is still on the stack. Drop it with \`git stash drop\`, naming its current \`stash@{n}\` from \`git stash list\``,
+      };
+    }
+  }
   return { ok: true, status: "moved", from: top, to: destination, paths: named };
 }
 
@@ -107,6 +123,6 @@ async function findStash(cwd, tag) {
 }
 
 export function formatMoveEdits(report) {
-  if (report.ok) return `Moved edits to ${report.paths.length} path${report.paths.length === 1 ? "" : "s"} into ${report.to}:\n${report.paths.map((entry) => `  ${entry}`).join("\n")}`;
+  if (report.ok) return [`Moved edits to ${report.paths.length} path${report.paths.length === 1 ? "" : "s"} into ${report.to}:\n${report.paths.map((entry) => `  ${entry}`).join("\n")}`, report.warning].filter(Boolean).join("\n");
   return [report.reason, report.detail].filter(Boolean).join("\n");
 }

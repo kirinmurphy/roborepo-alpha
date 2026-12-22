@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { moveEdits } from "../../modules/delivery/move-edits.mjs";
+import { formatMoveEdits, moveEdits } from "../../modules/delivery/move-edits.mjs";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 
 const IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
@@ -57,6 +57,25 @@ try {
   assert.equal((await moveEdits(path.join(fromSubfolder.main, "sub"), { to: fromSubfolder.linked, paths: ["../a.txt"] })).paths[0], "a.txt",
     "paths are read from the working folder");
   console.log("✓ Edits to the named paths move into the linked worktree and leave the source; other edits and stash entries stay.");
+
+  // Another session pushes an entry after the lookup and before the drop, so the saved position now
+  // names that entry. The move must not lose it.
+  const raced = scene();
+  fs.writeFileSync(path.join(raced.main, "a.txt"), "raced\n");
+  const racedReport = await moveEdits(raced.main, {
+    to: raced.linked, paths: ["a.txt"],
+    beforeDrop: async () => {
+      fs.writeFileSync(path.join(raced.main, "keep.txt"), "late entry\n");
+      git(raced.main, "stash", "push", "-q", "-m", "a late session's entry", "--", "keep.txt");
+    },
+  });
+  assert.equal(racedReport.ok, true, "the edits still moved");
+  assert.equal(read(path.join(raced.linked, "a.txt")), "raced\n");
+  const left = stashes(raced.main);
+  assert.ok(left.includes("On main: a late session's entry"), "the other session's entry is stored back, with its message");
+  assert.equal(left.length, 2, "the move's own entry stays for the agent to drop");
+  assert.match(formatMoveEdits(racedReport), /stored back, so stash entry [0-9a-f]{40} .* is still on the stack/, "the report says the move's entry was kept");
+  console.log("✓ A stash push that lands between the lookup and the drop loses no other session's entry.");
 
   for (const [label, setUp, options, pattern] of [
     ["a path with no changes", () => {}, (s) => ({ to: s.linked, paths: ["keep.txt"] }), /keep\.txt has no uncommitted changes here/],
