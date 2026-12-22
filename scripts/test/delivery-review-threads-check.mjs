@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { formatReviewThreads, reviewThreadsReport, trustedFeedback, writeReviewThread } from "../../modules/delivery/review-threads.mjs";
 import { readBodyFile } from "../cli/guarded-file.mjs";
+import { githubReviewThread } from "../../modules/forge/providers/github/review-threads.mjs";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { makeScene } from "./lib/delivery-scene.mjs";
 
@@ -149,3 +150,23 @@ try {
   fs.rmSync(root, { recursive: true, force: true });
 }
 console.log("✓ A thread off this pull request, a bad id, an empty reply, a body file outside the temp folders, and a missing agent account are refused.");
+
+// GitHub answers an id that names no node with a GraphQL error and no HTTP status; gh prints it as
+// `gh: Could not resolve to a node …` and exits 1. The lookup reads that as "no thread".
+{
+  const ghRoot = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-review-thread-gh-"));
+  const savedPath = process.env.PATH;
+  try {
+    fs.writeFileSync(path.join(ghRoot, "gh"), `#!${process.execPath}
+process.stdout.write(JSON.stringify({ data: { node: null }, errors: [{ type: "NOT_FOUND", message: "Could not resolve to a node with the global id of 'PRRT_x'" }] }));
+process.stderr.write("gh: Could not resolve to a node with the global id of 'PRRT_x'\\n");
+process.exit(1);
+`, { mode: 0o755 });
+    process.env.PATH = `${ghRoot}${path.delimiter}${savedPath}`;
+    assert.equal(await githubReviewThread(ghRoot, "github.com/example/project", "PRRT_x"), null, "an id GitHub cannot resolve is no thread, not a connection failure");
+  } finally {
+    process.env.PATH = savedPath;
+    fs.rmSync(ghRoot, { recursive: true, force: true });
+  }
+  console.log("✓ The GitHub lookup reads an id that names no node as no thread.");
+}

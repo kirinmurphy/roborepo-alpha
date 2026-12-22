@@ -61,7 +61,9 @@ export function describeGhFailure(error) {
     return new GitHubError("unavailable", "the GitHub CLI is not signed in (run: gh auth login)");
   }
   if (error?.killed || error?.signal) return new GitHubError("unavailable", "GitHub did not answer in time");
-  return new GitHubError("unavailable", "GitHub could not be reached");
+  // A GraphQL error (`gh: Could not resolve to a node …`) has no HTTP status and lands here; the raw
+  // text stays on the error for a caller that knows one such answer.
+  return Object.assign(new GitHubError("unavailable", "GitHub could not be reached"), { ghStderr: stderr });
 }
 
 export const unreadable = () => new GitHubError("unavailable", "GitHub returned a response that could not be read");

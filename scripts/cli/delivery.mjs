@@ -217,7 +217,10 @@ async function prOpenCommand(args) {
     if (positional.length > 0 || options.title?.trim() === "") throw new Error(PR_OPEN_USAGE);
     const body = options["body-file"] ? readBodyFile(options["body-file"]) : null;
     const report = await openPullRequest(process.cwd(), { title: options.title ?? null, body, base: options.base ?? null });
-    console.log(json ? JSON.stringify(report, null, 2) : formatPullRequestOpened(report));
+    if (json) console.log(JSON.stringify(report, null, 2));
+    else if (report.ok) console.log(formatPullRequestOpened(report));
+    else console.error(report.reason);
+    if (!report.ok) process.exitCode = 1;
   } catch (error) {
     if (json) console.log(JSON.stringify({ ok: false, status: "error", reason: error.message }, null, 2));
     else console.error(`Refused: ${error.message}`);

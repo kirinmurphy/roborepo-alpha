@@ -121,9 +121,14 @@ export function makeScene(root, { branch = "feature/ci" } = {}) {
       scene.threadWrites.push({ action: "resolve", threadId, env: options.env });
       return called("resolveThread", { resolved: true });
     },
+    // Opens from the branch as the host holds it: the remote-tracking ref, or `scene.hostHead` for a
+    // push that reached the host after the command checked.
     async createPullRequest(_cwd, repo, request) {
       scene.opened.push({ repo, ...request });
-      return called("createPullRequest", { number: 161, url: "https://forge.example.test/example/project/pull/161" });
+      const url = "https://forge.example.test/example/project/pull/161";
+      const headRefOid = scene.hostHead ?? git(checkout, "rev-parse", `refs/remotes/origin/${request.head}`);
+      scene.pullRequests = [...(scene.pullRequests ?? []), scene.pullRequest({ number: 161, url, headRefOid })];
+      return called("createPullRequest", { number: 161, url });
     },
     ...Object.fromEntries(["editBody", "markReady", "rerunFailedChecks", "readConversation", "comment", "findMergedPullRequests",
       "commitCheckRuns", "deleteBranch", "branchStatuses"].map((name) => [name, unused])),

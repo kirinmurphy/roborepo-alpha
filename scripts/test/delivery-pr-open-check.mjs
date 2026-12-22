@@ -40,6 +40,13 @@ try {
   assert.deepEqual([named.opened[0].title, named.opened[0].body], ["Guarded delivery", "Body text"]);
   console.log("✓ A pushed feature branch opens one draft pull request, titled and described from its commits unless given.");
 
+  const raced = fresh();
+  raced.hostHead = "f".repeat(40);
+  const mismatch = await raced.open();
+  assert.deepEqual([mismatch.ok, mismatch.status, mismatch.hostHead], [false, "head-mismatch", "f".repeat(40)]);
+  assert.match(mismatch.reason, /host reports its head as f{40}, not the checked [0-9a-f]{40}: another push reached origin\/feature\/ci/);
+  console.log("✓ A pull request the host opened at another commit is reported as a mismatch, not success.");
+
   const refusals = [
     ["the local head is ahead of the push", (s) => git(s.checkout, "commit", "-q", "--allow-empty", "-m", "Unpushed"), {}, /is at .* but the local head is .*push the local commits first with `git push`/],
     ["the branch was never pushed", (s) => git(s.checkout, "update-ref", "-d", `refs/remotes/origin/${s.branch}`), {}, /origin has no branch feature\/ci; push it first with `git push -u origin feature\/ci`/],

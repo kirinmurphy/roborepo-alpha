@@ -63,6 +63,15 @@ export async function openPullRequest(cwd, { title = null, body = null, base = n
   const request = { head: branch, base: into, title: title ?? described.title ?? branch, body: body ?? described.body, draft: true };
   await requireUnchangedTarget(cwd, target, { providers });
   const created = await host.createPullRequest(cwd, repo, request);
+  // The host opens the pull request from the branch name, so a push that landed after the check above
+  // would put another commit at its head. Report what the host holds, not what was checked.
+  const opened = (await host.findPullRequests(cwd, repo, branch))?.find((pr) => pr.number === created.number);
+  if (opened?.headRefOid !== head) {
+    return {
+      ok: false, status: "head-mismatch", number: created.number, url: created.url, branch, base: into, head, hostHead: opened?.headRefOid ?? null, draft: true,
+      reason: `Opened draft pull request ${created.url}, but the host reports its head as ${opened?.headRefOid ?? "unknown"}, not the checked ${head}: another push reached ${remote}/${branch}. Fetch, check what is on the branch, then update the pull request`,
+    };
+  }
   return { ok: true, number: created.number, url: created.url, branch, base: into, head, draft: true };
 }
 

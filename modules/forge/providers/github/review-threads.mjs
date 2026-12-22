@@ -80,7 +80,7 @@ export async function githubReviewThread(cwd, repo, threadId, options = {}) {
     node = (await graphql(cwd, host, THREAD, { thread: threadId }, options))?.node;
   } catch (error) {
     // GitHub answers an id that names nothing with a NOT_FOUND GraphQL error.
-    if (/could not resolve to a node/i.test(error.message)) return null;
+    if (/could not resolve to a node/i.test(error.ghStderr ?? error.message)) return null;
     throw error;
   }
   if (!node?.id || !node.pullRequest) return null;
