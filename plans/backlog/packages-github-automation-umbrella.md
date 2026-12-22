@@ -17,13 +17,18 @@ sit in two different portal categories. A user who wants "agents open and finish
 me" has to find and enable each piece, and cannot turn the biggest piece off at all.
 
 This plan adds one umbrella package, **GitHub Automation**, that `requires` the pull request pieces.
-Turning it on turns them all on; the pieces stop showing up as separate choices. Whether the
-always-on delivery rule also moves into it is an open question.
+Its switch lives on the Settings page, next to the agent's GitHub bot account, because it configures
+how RoboRepo works with GitHub, not what an agent knows. The pieces stop being choices of their own.
+Whether the always-on delivery rule also moves into it is an open question.
 
 ## Goals
 
-- One portal row and one `roborepo package enable` target answers "Do you want GitHub automation?".
-- `pr-followup` and `quick-change-close` stop appearing as separate choices on the Agents page.
+- One switch on the Settings page, and one `roborepo package enable` target, answers "Do you want
+  GitHub automation?".
+- `pr-followup` and `quick-change-close` stop being selectable at all. Nobody picks them by name:
+  `pr-followup` runs when its hook or the delivery rule calls for it, and `/quick-change-close` is a
+  command the user types after a merge. Both come with the umbrella.
+- The Agents page no longer shows any GitHub piece as a toggle.
 - Users who already enabled some pieces end up with the same behavior after the update, now held by
   the umbrella, so turning the umbrella off really turns the pieces off.
 - The umbrella needs no change to the package config schema.
@@ -54,7 +59,7 @@ The pieces of the pull request lifecycle today:
 | Piece | Kind | Category | Default | What it does |
 | --- | --- | --- | --- | --- |
 | Delivery rule | System rule, `shared/` | none | always on | Agents open a worktree, push, open a pull request, run `roborepo delivery ci --wait`, request review |
-| `github-agent-identity` | Package | `integrations` | `defaultEnabled: false` | Agents push and reply as a separate GitHub bot account; needs `roborepo git github setup` |
+| `github-agent-identity` | Package, switched from Settings | `integrations` | `defaultEnabled: false` | Agents push and reply as a separate GitHub bot account; needs `roborepo git github setup` |
 | `pr-followup` | Package | `skills-dev-lifecycle` | off | Skill plus a `UserPromptSubmit` hook (`roborepo delivery follow-up --harness <id>`) for claude, codex and opencode |
 | `quick-change-close` | Package | `skills-dev-lifecycle` | off | `/quick-change-close` after a quick change merges; `requires` `merged-pr-wrapup` |
 | `merged-pr-wrapup` | Package | `skills-dev-lifecycle` | dependency only | `selectable: false`, `presentation.visibility: "dependency"`; also required by `plan-suite` |
@@ -67,6 +72,12 @@ flowchart LR
   ps[plan-suite] -->|requires| mpw
   gai[github-agent-identity] -.->|"bot pushes and replies"| rule
 ```
+
+Settings already owns two package switches. `portal/settings/index.html` has a Token Activity
+Tracking section (the `telemetry` package) and an Agent Accounts section (each Git host's
+`*-agent-identity` package, driven by `portal/settings/agent-identity.js`). The Agents page hides
+both: `PACKAGES_CONTROLLED_ELSEWHERE` in `portal/config/app.js` drops them from its list, and the
+terminal `roborepo config` view still lists them.
 
 What the package system supports, checked in `scripts/cli/package-catalog.mjs` and
 `scripts/cli/package-state.mjs`:
@@ -109,7 +120,7 @@ Option 1, chosen as the starting shape. A new package `globals/packages/github-a
   "label": "GitHub Automation",
   "description": "Agents finish their own pull requests on GitHub: follow up on CI and review comments at your next message, and clean up after a quick change merges. Agents never merge.",
   "lifecycle": "optional",
-  "presentation": { "category": "skills-dev-lifecycle", "order": 5 },
+  "presentation": { "category": "integrations", "order": 5 },
   "requires": ["pr-followup", "quick-change-close"],
   "recommends": ["github-agent-identity"],
   "resources": []
@@ -162,12 +173,22 @@ The move turns on the piece the user did not pick (for example, `quick-change-cl
 enabled only `pr-followup`). That is the point of the umbrella, and the report says so in one line.
 A piece listed under `disabled` is dropped from that list, since the user can no longer select it.
 
-### Portal
+### Portal: Settings owns the switch
 
-The Agents page's Development Workflows section shows one GitHub Automation row. `pr-followup` and
-`quick-change-close` appear under its Requires list in the source popup, as `merged-pr-wrapup` does
-for Plan Suite today. No template change is expected; `portal/config/templates.js` already renders
-dependency-only packages that way. Unverified until the browser check.
+The switch follows the pattern Settings already uses for token tracking and the bot account:
+
+| Page | Change |
+| --- | --- |
+| Settings | The Agent Accounts section becomes a **GitHub** section with two rows: **GitHub automation** (the umbrella's on/off) first, then the existing **Agent GitHub account** row |
+| Agents | Add `github-automation` to `PACKAGES_CONTROLLED_ELSEWHERE`; with the two pieces dependency-only, no GitHub row remains |
+| Terminal `roborepo config` | Still lists the umbrella, under Integrations |
+
+The bot account row stays its own switch. It reads well under the automation row, since the bot is
+the account the automation pushes as, but it works without the automation and the automation works
+without it.
+
+The category moves to `integrations`, where the terminal view lists the bot account too. The
+`category` field is required, and no portal page shows the umbrella by category.
 
 ### Rule generation and hooks
 
@@ -223,6 +244,9 @@ so it does not answer "one switch". It stays the fallback if the migration prove
       `quick-change-close`
 - [ ] Add the registry migration beside the bare-id migration, run from enable, disable, reconcile
       and `roborepo update`, with a one-line report per moved root
+- [ ] Add the GitHub automation row to Settings: rename the Agent Accounts section to GitHub, put
+      the umbrella's switch first, keep the bot account row below it
+- [ ] Add `github-automation` to `PACKAGES_CONTROLLED_ELSEWHERE` in `portal/config/app.js`
 - [ ] Update `pr-followup` and `quick-change-close` descriptions where they read as standalone choices
 - [ ] Update the docs listed under Documentation impact
 - [ ] If option 2 is chosen: write it as a separate plan that depends on this one
@@ -237,8 +261,9 @@ so it does not answer "one switch". It stays the fallback if the migration prove
   `merged-pr-wrapup` effective; disabling it leaves `merged-pr-wrapup` on while `plan-suite` is on.
 - `roborepo package enable pr-followup` refuses with the not-selectable message naming the umbrella.
 - `node scripts/test/package-catalog-check.mjs` passes with the new package.
-- Browser check of the Agents page through `roborepo browser`: one GitHub Automation row, the two
-  pieces under its Requires list.
+- Browser check through `roborepo browser`: Settings shows the GitHub section with the automation
+  row above the bot account row, and its switch turns the umbrella on and off; the Agents page shows
+  no GitHub Automation, PR Follow-up or Quick Change Close row.
 
 ## Risks
 
@@ -252,9 +277,10 @@ so it does not answer "one switch". It stays the fallback if the migration prove
 | Doc | Expected update |
 | --- | --- |
 | `README.md` | Package list names GitHub Automation instead of the pieces |
-| `docs/user/reference/config-control-panel.md` | The Development Workflows section shows one row |
+| `docs/user/reference/config-control-panel.md` | PR Follow-up's entry points to GitHub Automation in Settings |
+| `docs/user/guides/setup-and-daily-use.md`, `docs/user/reference/repositories.md` | Agent Accounts in Settings is now the GitHub section |
 | `docs/user/reference/roborepo-skills.md` | `pr-followup` and `/quick-change-close` come with GitHub Automation |
-| `docs/user/guides/setup-and-daily-use.md` | Enabling pull request automation is one switch |
+| `docs/user/guides/setup-and-daily-use.md` | Enabling pull request automation is one switch in Settings |
 | `docs/internal/rules-parity-and-layering.md` | "when the `pr-followup` package is on" becomes the umbrella |
 | `docs/user/reference/claude-hooks.md`, `docs/user/reference/codex-hooks.md` | The follow-up hook installs with GitHub Automation |
 
@@ -267,3 +293,8 @@ so it does not answer "one switch". It stays the fallback if the migration prove
 - Namespace `packages`: the work changes package definitions, enable state and the catalog, not Git
   behavior.
 - A conditional default is out of scope; see Constraints.
+- The switch lives on Settings, not the Agents page: the user judged that GitHub automation is
+  configuration beyond agent config, and Settings already owns the telemetry and bot account
+  switches the same way.
+- `pr-followup` and `quick-change-close` become dependency-only: the user never selects
+  `pr-followup` by name and saw no case for choosing it alone.
