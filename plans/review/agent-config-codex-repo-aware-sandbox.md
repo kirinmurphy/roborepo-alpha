@@ -610,10 +610,10 @@ The user chose these on 2026-12-22, during review:
       Expected: both pass. The checks refuse Linux today because the sandbox behavior they assert was
       seen only on macOS. Blocked: no Linux machine with Codex is available to this session, and the
       Docker daemon here is not running; a Linux host or container with Codex would unblock it. — Verified by agent 2026-12-21 at ffae7b95: both checks, gate removed, in a Debian container (Docker, Codex CLI 0.175.0, seccomp and AppArmor unconfined so bubblewrap can make namespaces, `roborepo` linked into `/usr/local/bin` because the login shell resets PATH) → `codex-hook-folders-check` passed; `codex-guarded-commands-native-check` passed for both repos and the SSH stop, first only after its profile's `"/**/…"` credential paths were rewritten by hand, because Codex on Linux refused them and started no session. Rerun at 6d82cbba, after the fix, with RoboRepo's own Linux render and no hand edits → passed for both repos and the SSH stop.
-- [ ] `roborepo delivery wrap-up` as an approved command. Steps: after a pull request merges, in a
+- [x] `roborepo delivery wrap-up` as an approved command. Steps: after a pull request merges, in a
       Codex session in the repo's primary checkout, run `roborepo delivery wrap-up --branch <name>`
       with escalation. Expected: no prompt, and the worktree and branches are removed. Needs a
-      person: it needs a merged pull request on a hosted remote.
+      person: it needs a merged pull request on a hosted remote. — Run by the user 2026-12-22 at 01f9e9cd: the user merged pull request #1 in the disposable repo `codethings-agents/roborepo-hosted-check` (merge 567c492f); the agent then had `codex exec` (Codex CLI 0.175.0, same fixture as the hosted-remote entry) run the escalated `roborepo delivery wrap-up --branch feat-hosted-1797952747817` in the primary checkout → no prompt; it reported the merge evidence and landing, and removed the worktree and the local branch; the remote branch was already gone; local main at 567c492f. A first run outlived the stand-in model's 10-second wait and was cut off after updating main; rerun with a longer wait, it finished as above.
 
 ## Post-merge checks
 
