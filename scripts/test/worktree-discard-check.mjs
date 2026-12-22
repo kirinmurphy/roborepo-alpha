@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { inventoryDiscard, previewWorktreeDiscard, applyWorktreeDiscard } from "../../modules/repositories/worktree-discard.mjs";
 import { deleteTransaction, readTransaction, saveTransaction } from "../../modules/repositories/worktree-transactions.mjs";
+import { discardCommandFor } from "../cli/worktree-cleanup.mjs";
 import { linkedWorktrees } from "../../modules/repositories/worktree-inventory.mjs";
 import { cleanupWorktrees } from "../cli/worktree-cleanup.mjs";
 import { appendRemoval, removalLogPath, retryBranchRetirement } from "../../modules/repositories/worktree-removal.mjs";
@@ -264,6 +265,9 @@ try {
   assert.ok(receipt);
   assert.equal(scope, "leftovers");
   assert.equal(printed, `roborepo git worktrees discard --plan abc12345 --receipt ${receipt} --apply`, "the preview prints the exact discard command");
+  assert.equal(discardCommandFor({ selector: "feature/a&b" }, "r1"), "roborepo git worktrees discard 'feature/a&b' --receipt r1 --apply",
+    "a selector the shell would split is quoted");
+  assert.equal(discardCommandFor({ selector: "feature/x" }, "r1"), "roborepo git worktrees discard feature/x --receipt r1 --apply", "a plain selector stays bare");
   assert.ok(fs.existsSync(planFixture.work), "the preview deleted nothing");
   planStage("active");
   const activeApply = discardCommand(planFixture.mainPath, "--plan", "abc12345", "--receipt", receipt, "--apply", "--json");

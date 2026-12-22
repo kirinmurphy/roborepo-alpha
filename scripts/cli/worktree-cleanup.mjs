@@ -16,6 +16,7 @@ import { activeWorktreeNames, findPlanAbsorbingCommit, findPlanWorktree, worktre
 import { previewWorktreeDiscard, applyWorktreeDiscard } from "../../modules/repositories/worktree-discard.mjs";
 import { legacyRecovery, restoreLegacyBackup, legacyRecoveryCount } from "../../modules/repositories/worktree-legacy-recovery.mjs";
 import { STATE_ROOT } from "./paths.mjs";
+import { shellQuote } from "../harnesses/shell-quote.mjs";
 
 // `baseRef` names the full ref landing is checked against, for a caller that already chose one (a
 // wrap-up that could not update the local base checks the remote branch instead). `exactName` makes
@@ -293,13 +294,17 @@ export async function worktreeDiscardPreviewCommand(args) {
     ...discardContext(main, worktree), servers: checkoutServers(found.instances, worktree.path, await callerProcessIds()),
     scope: options.plan ? "leftovers" : options.scope, base: options.base || (options.plan ? "refs/heads/main" : null),
   });
-  if (result.receipt) {
-    const target = options.plan ? `--plan ${options.plan}` : options.selector;
-    result.discardCommand = `roborepo git worktrees discard ${target} --receipt ${result.receipt} --apply`;
-  }
+  if (result.receipt) result.discardCommand = discardCommandFor(options, result.receipt);
   console.log(JSON.stringify(result, null, 2));
   if (!result.receipt) process.exitCode = 1;
   return result;
+}
+
+// The discard command a preview prints, quoted for the shell: a branch such as `feature/a&b` would
+// otherwise split it into two commands.
+export function discardCommandFor({ plan, selector }, receipt) {
+  const target = plan ? `--plan ${shellQuote(plan)}` : shellQuote(selector);
+  return `roborepo git worktrees discard ${target} --receipt ${shellQuote(receipt)} --apply`;
 }
 
 export async function worktreeDiscardCommand(args) {
