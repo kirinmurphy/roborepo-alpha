@@ -1,6 +1,6 @@
 ---
 id: jwm5udx3
-next_action: Review the pull request with /plan-review, and settle the open Not tested entries (hosted remote, desktop app, Linux, approved wrap-up) with the user.
+next_action: Approve the reviewed commit 0f5b2831 in /plan-review, then merge pull request #177 and run /plan-close; the Codex desktop-app check runs after the merge.
 blocked_by: []
 depends_on: []
 related: ["ia1q1z9", "4zyo2woj", "qqiklnvo", "w4n8tq2d", "permva27", "8bjltk2n", "f0jwe76j", "x29i67oz", "r7zlk6zh", "pvgx8oh7"]
@@ -575,6 +575,14 @@ The user chose these on 2026-12-22, during review:
 - At 6d82cbba: `--filter codex-credential-projection`, `agent-permission-defaults`, `install-drift`, `codex-permissions-foreign-lines`, `codex-command-permission`, `github-agent-identity`, `shared-target-rows` passed; `npm run test:clean-machine-permissions-sandbox` passed (Docker, Linux); `bash scripts/doctor.sh --quiet` and `npm run check:prose` passed
 - Review Validator pass 3 at 6d82cbba: 2 actionable `fix` findings (Linux test fixtures), fixed; pass 4 at 06f1fb65: 1 blocking `fix` finding (one more Linux fixture), fixed; pass 5 at 01f9e9cd: clean. The loop ended at a clean pass.
 - CI at 01f9e9cd: ubuntu-latest and windows-installer passed; macos-latest was cancelled with no steps run and retried once
+- Review: `roborepo plans sync-base` merged main cleanly at 0f5b2831 (base cdca76fa); the base change shares no file with this branch
+- CI passed at 0f5b2831 on ubuntu-latest, macos-latest (on its one retry; the first attempt got no runner) and windows-installer
+- Manual walkthrough: Linux, hosted remote, and wrap-up cleared; the desktop-app check moved to Post-merge checks (the user's choice)
+
+### Result
+- Status: complete
+- Reviewed implementation commit: 0f5b2831ec2cfba05277379ed4e8a7298f7bb7d1
+- Base commit: cdca76faaf01cc222c8912a4343bd96c4cbc196f
 - Review: `roborepo plans sync-base` merged main cleanly at 7ba8ac41 (base 2187a39d)
 - Review Validator pass 1 at 7ba8ac41 (fresh-context subagent): 2 actionable `fix` findings, both fixed, and 2 notes
 - `node scripts/test/run-checks.mjs --filter sandbox-preflight` and `--filter delivery-commit` passed at ffae7b95; `npm run check:prose` passed
