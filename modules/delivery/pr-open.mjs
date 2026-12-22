@@ -7,8 +7,6 @@ import { GIT_NETWORK_TIMEOUT_MS } from "../repositories/git-remote-operations.mj
 import { currentRepositoryInfo, fetchTrackingRefs, localDeliveryTarget, pullRequestsOf, requireUnchangedTarget } from "./operations.mjs";
 import { isProtectedBranch } from "./protected-branches.mjs";
 
-const BRANCH_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
-
 async function gitValue(cwd, args) {
   const result = await runGitProcess(cwd, args, { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
   return result.ok ? result.stdout.trim() : null;
@@ -42,7 +40,8 @@ export async function openPullRequest(cwd, { title = null, body = null, base = n
   const host = pullRequestsOf(target, { providers });
   const info = await currentRepositoryInfo(cwd, target, { providers });
   const into = base ?? info.defaultBranch;
-  if (!BRANCH_NAME.test(into) || into === branch) throw new Error(`Base branch ${JSON.stringify(into)} must be another branch name`);
+  // Git's own rule for branch names; it also expands shorthand such as `@{-1}`, which the base must not be.
+  if (into === branch || (await gitValue(cwd, ["check-ref-format", "--branch", into])) !== into) throw new Error(`Base branch ${JSON.stringify(into)} must be another branch name`);
 
   await fetch(cwd, remote);
   const pushed = await gitValue(cwd, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${branch}^{commit}`]);
@@ -65,11 +64,22 @@ export async function openPullRequest(cwd, { title = null, body = null, base = n
   const created = await host.createPullRequest(cwd, repo, request);
   // The host opens the pull request from the branch name, so a push that landed after the check above
   // would put another commit at its head. Report what the host holds, not what was checked.
-  const opened = (await host.findPullRequests(cwd, repo, branch))?.find((pr) => pr.number === created.number);
-  if (opened?.headRefOid !== head) {
+  let opened;
+  try {
+    opened = (await host.findPullRequests(cwd, repo, branch))?.find((pr) => pr.number === created.number);
+  } catch {
+    opened = undefined;
+  }
+  if (!opened) {
     return {
-      ok: false, status: "head-mismatch", number: created.number, url: created.url, branch, base: into, head, hostHead: opened?.headRefOid ?? null, draft: true,
-      reason: `Opened draft pull request ${created.url}, but the host reports its head as ${opened?.headRefOid ?? "unknown"}, not the checked ${head}: another push reached ${remote}/${branch}. Fetch, check what is on the branch, then update the pull request`,
+      ok: false, status: "head-unverified", number: created.number, url: created.url, branch, base: into, head, hostHead: null, draft: true,
+      reason: `Opened draft pull request ${created.url}, but could not read it back from the host to check its head is ${head}. Check the pull request's commits before relying on it`,
+    };
+  }
+  if (opened.headRefOid !== head) {
+    return {
+      ok: false, status: "head-mismatch", number: created.number, url: created.url, branch, base: into, head, hostHead: opened.headRefOid ?? null, draft: true,
+      reason: `Opened draft pull request ${created.url}, but the host reports its head as ${opened.headRefOid ?? "unknown"}, not the checked ${head}: another push reached ${remote}/${branch}. Fetch, check what is on the branch, then update the pull request`,
     };
   }
   return { ok: true, number: created.number, url: created.url, branch, base: into, head, draft: true };

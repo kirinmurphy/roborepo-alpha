@@ -47,6 +47,24 @@ try {
   assert.match(mismatch.reason, /host reports its head as f{40}, not the checked [0-9a-f]{40}: another push reached origin\/feature\/ci/);
   console.log("✓ A pull request the host opened at another commit is reported as a mismatch, not success.");
 
+  // The read-back after opening fails: the report keeps the opened pull request instead of a bare error.
+  const unread = fresh();
+  unread.failReadBack = true;
+  const unverified = await unread.open();
+  assert.deepEqual([unverified.ok, unverified.status, unverified.number, unverified.hostHead], [false, "head-unverified", 161, null]);
+  assert.match(unverified.reason, /^Opened draft pull request https:\/\/\S+, but could not read it back/, "the report names the pull request it opened");
+  console.log("✓ A pull request opened but not read back is reported with its link, not as a refusal.");
+
+  // Any name Git accepts for a branch is a base, and shorthand that Git expands is not.
+  const plusBase = fresh();
+  git(plusBase.checkout, "update-ref", "refs/remotes/origin/release/1.0+hotfix", git(plusBase.checkout, "rev-parse", "refs/remotes/origin/main"));
+  assert.equal((await plusBase.open({ base: "release/1.0+hotfix" })).base, "release/1.0+hotfix", "a base name with `+` opens");
+  for (const base of ["a..b", "-main", "@{-1}"]) {
+    const bad = fresh();
+    await assert.rejects(bad.open({ base }), /must be another branch name/, `a base Git refuses as a branch name: ${base}`);
+  }
+  console.log("✓ The base follows Git's branch-name rule.");
+
   const refusals = [
     ["the local head is ahead of the push", (s) => git(s.checkout, "commit", "-q", "--allow-empty", "-m", "Unpushed"), {}, /is at .* but the local head is .*push the local commits first with `git push`/],
     ["the branch was never pushed", (s) => git(s.checkout, "update-ref", "-d", `refs/remotes/origin/${s.branch}`), {}, /origin has no branch feature\/ci; push it first with `git push -u origin feature\/ci`/],

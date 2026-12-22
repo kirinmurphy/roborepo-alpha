@@ -71,6 +71,8 @@ export function makeScene(root, { branch = "feature/ci" } = {}) {
     repositoryInfo: async () => called("repositoryInfo", { url: "https://forge.example.test/example/project", fullName: "example/project", defaultBranch: "main" }),
     async findPullRequests(_cwd, _repo, _branch, options = {}) {
       called("findPullRequests");
+      // `failReadBack`: the host stops answering once a pull request was opened.
+      if (scene.failReadBack && scene.opened.length > 0) throw new Error("host unreachable");
       // How long this read takes, for a command whose limits start before it.
       scene.now += scene.slowRead ?? 0;
       scene.lastOptions = options;
