@@ -186,7 +186,8 @@ function resolveExisting(target, hops = 0) {
     const link = danglingLink(existing);
     if (link !== null) {
       if (hops >= 40) throw new Error(`${existing} goes through too many links`);
-      return resolveExisting(path.join(path.resolve(path.dirname(existing), link), ...tail), hops + 1);
+      // The system reads a relative target from the link's real folder, which a link above it can move.
+      return resolveExisting(path.join(path.resolve(fs.realpathSync(path.dirname(existing)), link), ...tail), hops + 1);
     }
     tail.unshift(path.basename(existing));
     existing = path.dirname(existing);

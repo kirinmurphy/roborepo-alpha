@@ -149,6 +149,15 @@ process.exit(process.argv[2] === "setup" ? 3 : 0);\n`);
     await assert.rejects(runSandboxHome({ name, subcommand: "init", store, cli }), new RegExp(`${file.replace("/", "\\/").replace(".", "\\.")} leads to .*missing-${name}.*, outside`), `a dangling link at ${file} is refused`);
     assert.ok(!fs.existsSync(missing), `nothing is created through a dangling ${file} link`);
   }
+  // A relative link target is read from the link's real folder: here `state/workspace` is itself a link
+  // to `w`, so `../../w.json` from `w/workspace.json` leaves the sandbox folder, though it would not
+  // from `state/workspace`.
+  fs.mkdirSync(path.join(store.target, "home-k", "w"), { recursive: true });
+  fs.mkdirSync(path.join(store.target, "home-k", "state"));
+  fs.symlinkSync(path.join(store.target, "home-k", "w"), path.join(store.target, "home-k", "state", "workspace"));
+  fs.symlinkSync("../../w.json", path.join(store.target, "home-k", "w", "workspace.json"));
+  await assert.rejects(runSandboxHome({ name: "home-k", subcommand: "init", store, cli }), /workspace\.json leads to .*\/w\.json, outside/, "a relative link is read from its real folder");
+  assert.ok(!fs.existsSync(path.join(store.target, "w.json")), "nothing is created outside through the relative link");
   fs.writeFileSync(path.join(store.target, "home-d", "state", "workspace-root.json"), JSON.stringify({ workspaceRoot: path.join(store.target, "home-d", "workspace") }));
   console.error = () => {};
   process.stdout.write = () => true;
