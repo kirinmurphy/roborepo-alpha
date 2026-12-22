@@ -579,13 +579,14 @@ The user chose these on 2026-12-22, during review:
 - CI passed at 0f5b2831 on ubuntu-latest, macos-latest (on its one retry; the first attempt got no runner) and windows-installer
 - Manual walkthrough: Linux, hosted remote, and wrap-up cleared; the desktop-app check moved to Post-merge checks (the user's choice)
 
+- Review: `roborepo plans sync-base` merged main cleanly at 7ba8ac41 (base 2187a39d)
+- Review Validator pass 1 at 7ba8ac41 (fresh-context subagent): 2 actionable `fix` findings, both fixed, and 2 notes
+- `node scripts/test/run-checks.mjs --filter sandbox-preflight` and `--filter delivery-commit` passed at ffae7b95; `npm run check:prose` passed
+
 ### Result
 - Status: complete
 - Reviewed implementation commit: 0f5b2831ec2cfba05277379ed4e8a7298f7bb7d1
 - Base commit: cdca76faaf01cc222c8912a4343bd96c4cbc196f
-- Review: `roborepo plans sync-base` merged main cleanly at 7ba8ac41 (base 2187a39d)
-- Review Validator pass 1 at 7ba8ac41 (fresh-context subagent): 2 actionable `fix` findings, both fixed, and 2 notes
-- `node scripts/test/run-checks.mjs --filter sandbox-preflight` and `--filter delivery-commit` passed at ffae7b95; `npm run check:prose` passed
 
 ## Not tested
 
