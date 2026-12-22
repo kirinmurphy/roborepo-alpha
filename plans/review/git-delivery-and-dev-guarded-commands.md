@@ -408,6 +408,11 @@ The guard changes come first: they remove the most prompts and need nothing from
 - Reviewed implementation commit: 56914dcaadc67a6f705622d730aad7cdfe10c9e9
 - Base commit: cdca76faaf01cc222c8912a4343bd96c4cbc196f
 
+### Approval
+- Decision: approved
+- Reviewed implementation commit: 56914dcaadc67a6f705622d730aad7cdfe10c9e9
+- Confirmed by: human
+
 ## Decision Log
 
 - 2026-12-07: `delivery pr-open` leaves the push a plain `git push`; the command verifies the remote
