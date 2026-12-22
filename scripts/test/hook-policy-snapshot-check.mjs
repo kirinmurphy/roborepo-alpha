@@ -533,6 +533,19 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       // The CLI drops this legacy flag before dispatch; alone in its call it is a plain update.
       "roborepo --no-presets-onboard update",
     ]) assert.equal(decision(command), "defer", `a mention of a guarded command needs no prompt: ${command}`);
+    // With nothing changed since the last update, a mention needs no lookup, so a failed one cannot
+    // make it ask; a run still asks, because only the lookup reads the origin.
+    const evidenceScript = path.join(mergedState, "hook-snapshot", "modules", "forge", "policy-evidence.mjs");
+    const pending = fs.readFileSync(manifest, "utf8");
+    fs.writeFileSync(manifest, original);
+    fs.renameSync(evidenceScript, `${evidenceScript}.off`);
+    try {
+      assert.equal(decision('grep -rn "roborepo update" docs'), "defer", "a mention defers while the lookup cannot run");
+      assert.equal(decision("roborepo update"), "ask", "a run asks while the lookup cannot run");
+    } finally {
+      fs.renameSync(`${evidenceScript}.off`, evidenceScript);
+      fs.writeFileSync(manifest, pending);
+    }
     // A run the CLI still dispatches, however it is spelled, keeps both asks.
     for (const command of [
       "bash -c 'roborepo update; cat evil.json > manifests/inventory/agent-permissions.json'",

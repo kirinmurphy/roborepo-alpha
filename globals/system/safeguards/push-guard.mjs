@@ -3590,6 +3590,9 @@ function classifyPolicyApply(text) {
     .filter((file) => applied.files[file] !== current[file])
     .sort()
   const shown = changed.slice(0, 5).join(', ') + (changed.length > 5 ? `, and ${changed.length - 5} more` : '')
+  // A call that only mentions the guarded command, with nothing changed, needs no lookup: the origin
+  // check guards a run, so a lookup that fails cannot make a mention ask.
+  if (!runsGuarded && changed.length === 0) return null
   // A record from before repos were recorded: compare with the last update alone.
   if (!Object.hasOwn(applied, 'repository')) return changed.length === 0 ? null : askPolicy(guarded, `agent permission changes not yet approved, in ${shown}`)
   const problem = mergedPolicyProblem(applied, changed, stateDir)
