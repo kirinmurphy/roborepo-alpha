@@ -6,6 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { repoRoot, requireDevelopmentCheckout } from "./paths.mjs";
+import { workspacePackagesFolder } from "./roots.mjs";
 import { stateDir } from "./state-paths.mjs";
 import { openFreshFolder, openScratchFolder } from "./scratch.mjs";
 import { SCRATCH_STORE_ID, findRetentionStore } from "../../modules/retention/index.mjs";
@@ -146,7 +147,7 @@ export async function runSandboxHome({ name, subcommand, args = [], store, cli =
   // `setup` creates the workspace the child selects (the saved one, or the state root's default) and
   // writes into its folders, so a link planted in a reused folder must not lead any of them outside.
   const workspace = saved ?? path.join(state, "workspace");
-  for (const entry of ["", "workspace.json", "skills", "commands", "mcp", "mcp/servers.json", packagesFolder(workspace), "overrides"]) {
+  for (const entry of ["", "workspace.json", "skills", "commands", "mcp", "mcp/servers.json", workspacePackagesFolder(workspace), "overrides"]) {
     const target = resolveExisting(path.join(workspace, entry));
     if (!inside(target)) throw new Error(`${path.join(workspace, entry)} leads to ${target}, outside ${folder}; remove the link and run again`);
   }
@@ -184,15 +185,6 @@ function resolveExisting(target) {
   return path.join(fs.realpathSync(existing), ...tail);
 }
 
-// The packages folder an existing workspace.json names, as `setup` reads it, or the default.
-function packagesFolder(workspace) {
-  try {
-    const value = JSON.parse(fs.readFileSync(path.join(workspace, "workspace.json"), "utf8"))?.directories?.packages;
-    return typeof value === "string" && value ? value : "packages";
-  } catch {
-    return "packages";
-  }
-}
 
 export async function devSandboxHomeCommand(args = []) {
   requireDevelopmentCheckout("roborepo dev sandbox-home");

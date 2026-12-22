@@ -132,9 +132,12 @@ process.exit(process.argv[2] === "setup" ? 3 : 0);\n`);
   fs.mkdirSync(path.join(root, "outside-mcp"));
   fs.symlinkSync(path.join(root, "outside-mcp"), path.join(store.target, "home-g", "state", "workspace", "mcp"));
   await assert.rejects(runSandboxHome({ name: "home-g", subcommand: "init", store, cli }), /workspace\/mcp leads to .*outside-mcp, outside/);
-  fs.mkdirSync(path.join(store.target, "home-h", "state", "workspace", "kept"), { recursive: true });
-  fs.writeFileSync(path.join(store.target, "home-h", "state", "workspace", "workspace.json"), JSON.stringify({ directories: { packages: "../../../../outside-packages" } }));
-  await assert.rejects(runSandboxHome({ name: "home-h", subcommand: "init", store, cli }), /outside-packages, outside/, "a packages folder named outside is refused");
+  // workspace.json names a packages folder outside, which setup ignores for `packages`; that is the folder checked.
+  fs.mkdirSync(path.join(store.target, "home-h", "state", "workspace"), { recursive: true });
+  fs.writeFileSync(path.join(store.target, "home-h", "state", "workspace", "workspace.json"), JSON.stringify({ directories: { packages: "/elsewhere" } }));
+  fs.mkdirSync(path.join(root, "outside-packages"));
+  fs.symlinkSync(path.join(root, "outside-packages"), path.join(store.target, "home-h", "state", "workspace", "packages"));
+  await assert.rejects(runSandboxHome({ name: "home-h", subcommand: "init", store, cli }), /workspace\/packages leads to .*outside-packages, outside/, "the packages folder setup uses is checked");
   assert.ok(!fs.existsSync(path.join(root, "outside-mcp", "servers.json")), "nothing is written through a refused link");
   fs.writeFileSync(path.join(store.target, "home-d", "state", "workspace-root.json"), JSON.stringify({ workspaceRoot: path.join(store.target, "home-d", "workspace") }));
   console.error = () => {};
