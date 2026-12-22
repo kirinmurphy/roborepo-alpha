@@ -385,6 +385,7 @@ while preserving foreign root keys such as `notify` and unrelated tables.
 
 The rendered block describes unsupported prompting and unverified surfaces. It does not detect
 an older binary or override inherited policy. Native verification is explicit and exits unavailable
-when the runtime/platform cannot be tested. Linux/Windows global unbounded globs require separate
-platform characterization; there is no verified claim for those platforms. See
+when the runtime/platform cannot be tested. On Linux, Codex refuses root-anchored globs and starts
+no session, so the render scopes each one to `~` and `/tmp`; Windows still renders them unbounded.
+There is no verified enforcement claim for either platform. See
 [testing](testing.md#codex-credential-verification) before relying on a rendered boundary.
