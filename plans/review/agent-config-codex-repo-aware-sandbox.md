@@ -512,6 +512,13 @@ Made during implementation on 2026-12-20, each open to change:
 | A provider states how it renders a row differently through `safeguards.describe(rows).notes`, shown as the row's harness note | A new adapter method | The row already shows per-harness notes from the safeguard floor |
 | `delivery worktree` prints a `Next:` line naming the folder to open as a session | Printing a harness command | Platform output names no harness |
 
+The user chose these on 2026-12-22, during review:
+
+| Decision | Choice | Alternative not taken |
+| --- | --- | --- |
+| How Codex credential globs render on Linux, where Codex refuses a root-anchored glob (`/**/.env`) and starts no session | Per platform: Linux gets each root-anchored pattern under `~/**/` and `/tmp/**/`; macOS keeps the root pattern; the committed generated profile is the macOS render | Home and `/tmp` on every platform, which narrows macOS coverage; home only everywhere, which also leaves `/tmp` readable |
+| Where the Linux fix lands | In this plan's pull request, as a review fix: it is the plan's own Linux check failing in the plan's own credential code | A separate pull request after this one merges |
+
 ## Documentation impact
 
 | Document | Update |
@@ -548,6 +555,7 @@ Made during implementation on 2026-12-20, each open to change:
 - [x] `delivery commit` committed a named symlink's target instead of the link — fixed (e26e1d6c)
 - [x] The blocked message promised the hook's approval for a command whose words need quoting (a path with a space, brackets, or a comma), which the hook refuses — fixed in review (3b1e5ef9)
 - [x] The repo-filter refusal, its comments, and the CLI reference said the filter was set "only" in the repo, though one also set globally is refused too — fixed in review (ffae7b95)
+- [x] On Linux, Codex refused the profile's root-anchored credential globs and started no session — fixed in review by rendering them under `~` and `/tmp` on Linux, the user's choice (6d82cbba)
 
 ### Verification
 
@@ -562,6 +570,8 @@ Made during implementation on 2026-12-20, each open to change:
 - CI passed at c924c257 on ubuntu-latest, macos-latest and windows-installer; at 70795569 `install-drift-check` failed on its fixture, fixed in ef216775.
 - CI passed at ffae7b95 on ubuntu-latest, macos-latest and windows-installer
 - Review Validator pass 2 at ffae7b95 (fresh-context subagent): clean, two optional notes. The loop ended at a clean pass.
+- Review: `roborepo plans sync-base` merged main cleanly at 60110dbb (base 914b72f0)
+- At 6d82cbba: `--filter codex-credential-projection`, `agent-permission-defaults`, `install-drift`, `codex-permissions-foreign-lines`, `codex-command-permission`, `github-agent-identity`, `shared-target-rows` passed; `npm run test:clean-machine-permissions-sandbox` passed (Docker, Linux); `bash scripts/doctor.sh --quiet` and `npm run check:prose` passed
 - Review: `roborepo plans sync-base` merged main cleanly at 7ba8ac41 (base 2187a39d)
 - Review Validator pass 1 at 7ba8ac41 (fresh-context subagent): 2 actionable `fix` findings, both fixed, and 2 notes
 - `node scripts/test/run-checks.mjs --filter sandbox-preflight` and `--filter delivery-commit` passed at ffae7b95; `npm run check:prose` passed
@@ -596,7 +606,7 @@ Made during implementation on 2026-12-20, each open to change:
       from `codex-guarded-commands-native-check.mjs` and `codex-hook-folders-check.mjs` and run them.
       Expected: both pass. The checks refuse Linux today because the sandbox behavior they assert was
       seen only on macOS. Blocked: no Linux machine with Codex is available to this session, and the
-      Docker daemon here is not running; a Linux host or container with Codex would unblock it. — Verified by agent 2026-12-21 at ffae7b95: both checks, gate removed, in a Debian container (Docker, Codex CLI 0.175.0, seccomp and AppArmor unconfined so bubblewrap can make namespaces, `roborepo` linked into `/usr/local/bin` because the login shell resets PATH) → `codex-hook-folders-check` passed; `codex-guarded-commands-native-check` passed for both repos and the SSH stop, but only after its profile's `"/**/…"` credential paths were rewritten to `"~/**/…"`. With RoboRepo's profile as rendered, Codex on Linux refuses to start a session ("unreadable glob `/**/.env` cannot be safely expanded"); main ships the same `/**/` paths, so this plan did not cause it.
+      Docker daemon here is not running; a Linux host or container with Codex would unblock it. — Verified by agent 2026-12-21 at ffae7b95: both checks, gate removed, in a Debian container (Docker, Codex CLI 0.175.0, seccomp and AppArmor unconfined so bubblewrap can make namespaces, `roborepo` linked into `/usr/local/bin` because the login shell resets PATH) → `codex-hook-folders-check` passed; `codex-guarded-commands-native-check` passed for both repos and the SSH stop, first only after its profile's `"/**/…"` credential paths were rewritten by hand, because Codex on Linux refused them and started no session. Rerun at 6d82cbba, after the fix, with RoboRepo's own Linux render and no hand edits → passed for both repos and the SSH stop.
 - [ ] `roborepo delivery wrap-up` as an approved command. Steps: after a pull request merges, in a
       Codex session in the repo's primary checkout, run `roborepo delivery wrap-up --branch <name>`
       with escalation. Expected: no prompt, and the worktree and branches are removed. Needs a
