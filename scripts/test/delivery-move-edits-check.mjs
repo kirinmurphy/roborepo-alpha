@@ -123,9 +123,28 @@ try {
     },
   });
   assert.equal(unreadReport.ok, true);
-  assert.match(formatMoveEdits(unreadReport), /stored back, so stash entry [0-9a-f]{40} .* is still on the stack/,
-    "with Git's output unreadable, the entry that left the stack is found and stored back");
-  assert.ok(stashes(unread.main).includes("On main: it's $HOME"), "the other session's entry is back, with its label");
+  const unreadWarning = formatMoveEdits(unreadReport);
+  // The entry gone may have been popped by its own session, so it is named, not stored back.
+  assert.match(unreadWarning, /Git did not say which stash entry it dropped, and stash entry [0-9a-f]{40} .* is still on the stack\..* These entries left the stack meanwhile.*git fsck --unreachable/,
+    "with Git's output unreadable, the entry that left the stack is named, with the hint for one this cannot see");
+  const unreadRestore = unreadWarning.match(/`(git stash store -m [^`]+)`/)[1];
+  assert.equal(spawnSync("sh", ["-c", unreadRestore], { cwd: unread.main }).status, 0, unreadRestore);
+  assert.ok(stashes(unread.main).includes("On main: it's $HOME"), "the printed command brings the other session's entry back, with its label");
+  // An entry pushed after the list was read, and dropped in place of the move's own: the comparison cannot
+  // see it, so the report says so instead of claiming nothing else left.
+  const unseen = scene();
+  fs.writeFileSync(path.join(unseen.main, "a.txt"), "moved\n");
+  const unseenReport = await moveEdits(unseen.main, {
+    to: unseen.linked, paths: ["a.txt"],
+    stackGit: async (cwd, args) => {
+      if (args[1] === "drop") await latePush(unseen.main)();
+      await realStack(cwd, args);
+      return "";
+    },
+  });
+  assert.doesNotMatch(formatMoveEdits(unseenReport), /These entries left/);
+  assert.match(formatMoveEdits(unseenReport), /An entry pushed just before the drop would not show here; look for one with `git fsck --unreachable \| grep commit`/,
+    "an entry the comparison could not see is pointed to, not denied");
   // Two entries left the stack (another session popped one meanwhile): neither is guessed at; each
   // gets a restore command that can be pasted.
   const twoGone = scene();
