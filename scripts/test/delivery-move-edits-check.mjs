@@ -74,6 +74,20 @@ try {
   const left = stashes(raced.main);
   assert.ok(left.includes("On main: a late session's entry"), "the other session's entry is stored back, with its message");
   assert.equal(left.length, 2, "the move's own entry stays for the agent to drop");
+  assert.ok(left.some((entry) => /: roborepo-move-edits-\d+-[0-9a-f]{8}$/.test(entry)), "the entry left is the move's own");
+  // A label set with `git stash store -m` differs from the commit's subject; the stored-back entry keeps it.
+  const relabeled = scene();
+  fs.writeFileSync(path.join(relabeled.main, "a.txt"), "relabeled\n");
+  await moveEdits(relabeled.main, {
+    to: relabeled.linked, paths: ["a.txt"],
+    beforeDrop: async () => {
+      fs.writeFileSync(path.join(relabeled.main, "keep.txt"), "labeled entry\n");
+      const created = git(relabeled.main, "stash", "create").trim();
+      git(relabeled.main, "checkout", "-q", "--", "keep.txt");
+      git(relabeled.main, "stash", "store", "-m", "custom label", created);
+    },
+  });
+  assert.ok(stashes(relabeled.main).includes("custom label"), "a stored-back entry keeps the label `git stash list` showed");
   assert.match(formatMoveEdits(racedReport), /stored back, so stash entry [0-9a-f]{40} .* is still on the stack/, "the report says the move's entry was kept");
   console.log("✓ A stash push that lands between the lookup and the drop loses no other session's entry.");
 

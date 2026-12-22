@@ -99,14 +99,31 @@ export async function moveEdits(cwd, { to, paths, now = Date.now, beforeDrop = a
   const current = await findStash(top, tag);
   if (current?.oid === stash.oid) {
     await beforeDrop();
+    // Each entry's label as `git stash list` shows it, read just before the drop, so an entry stored
+    // back keeps its label. One pushed after this read falls back to its commit subject, which is the
+    // label for any entry `git stash push` made, but not for one stored with `git stash store -m`.
+    const labels = new Map((await git(top, ["stash", "list", "--format=%H %gs"])).split("\n").filter(Boolean)
+      .map((line) => [line.slice(0, line.indexOf(" ")), line.slice(line.indexOf(" ") + 1)]));
     const dropped = (await git(top, ["stash", "drop", current.ref])).match(/\(([0-9a-f]{40,64})\)/)?.[1];
-    if (dropped && dropped !== stash.oid) {
-      // A stash commit's subject is the message `git stash list` shows for it.
-      const message = (await git(top, ["log", "-1", "--format=%s", dropped])).trim();
-      await git(top, ["stash", "store", "-m", message, dropped]);
+    const keptOwn = `stash entry ${stash.oid} ("${tag}") is still on the stack. Drop it with \`git stash drop\`, naming its current \`stash@{n}\` from \`git stash list\``;
+    if (!dropped) {
+      const listed = (await git(top, ["stash", "list", "--format=%H"])).split("\n").includes(stash.oid);
+      if (listed) {
+        return {
+          ok: true, status: "moved", from: top, to: destination, paths: named,
+          warning: `Git did not say which stash entry it dropped, and ${keptOwn}. Another session's entry may have been dropped instead: look for it with \`git fsck --unreachable | grep commit\``,
+        };
+      }
+    } else if (dropped !== stash.oid) {
+      const message = labels.get(dropped) ?? (await git(top, ["log", "-1", "--format=%s", dropped])).trim();
+      try {
+        await git(top, ["stash", "store", "-m", message, dropped]);
+      } catch (error) {
+        throw new Error(`The drop removed another stash entry, ${dropped} ("${message}"), and storing it back failed: ${error.message}. Restore it with \`git stash store -m ${JSON.stringify(message)} ${dropped}\`; then ${keptOwn}`);
+      }
       return {
         ok: true, status: "moved", from: top, to: destination, paths: named,
-        warning: `Another stash entry moved into place before the drop; it was stored back, so stash entry ${stash.oid} ("${tag}") is still on the stack. Drop it with \`git stash drop\`, naming its current \`stash@{n}\` from \`git stash list\``,
+        warning: `Another stash entry moved into place before the drop; it was stored back, so ${keptOwn}`,
       };
     }
   }
