@@ -14,10 +14,15 @@ import { loadPermissionManifest, readPermissionOverrides } from "./permissions-r
 
 export const SANDBOX_BLOCKED = "SANDBOX_BLOCKED";
 
+// One word the Codex approval hook accepts (its BARE_WORDS test, word by word).
+const HOOK_WORD = /^(?:~\/)?[A-Za-z0-9_./:@%+=-]+$/;
+
 // Null when the command may go ahead; otherwise the block, for formatSandboxBlock or sandboxBlockJson.
 // `git` asks for the Git paths gitWritePaths names ({ worktrees, index }), `paths` adds others, and
 // `remote` names the remote the command contacts.
-export function sandboxPreflight({ cwd = process.cwd(), commandWords, git = null, paths = [], remote = null, hookApproved = true, env = process.env } = {}) {
+export function sandboxPreflight({ cwd = process.cwd(), commandWords, git = null, paths = [], remote = null, hookApproved: callerApproved = true, env = process.env } = {}) {
+  // The hook approves only plain words, so a command that needs quoting is never promised approval.
+  const hookApproved = callerApproved && commandWords.every((word) => HOOK_WORD.test(word));
   // A command that contacts a remote fetches, which writes FETCH_HEAD in the checkout's Git folder.
   const gitPaths = git ? gitWritePaths(cwd, remote ? { ...git, index: true } : git) : null;
   const primary = gitPaths ? path.dirname(gitPaths.commonDir) : null;

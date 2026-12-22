@@ -162,6 +162,14 @@ try {
       assert.equal(next.actor, "agent");
       assert.match(next.text, /Codex asks the user to approve it/, "a folder flag is not promised the hook's approval");
       assert.doesNotMatch(next.text, /RoboRepo approves it/);
+      // A word the hook refuses (a space, brackets, a comma) needs quoting, so the hook never approves it.
+      for (const pathWord of ["app/[id]/page.tsx", "my file.txt", "a,b.txt"]) {
+        const quotedBlock = cliRun(["delivery", "commit", "--json", "--message-file", "/tmp/m.txt", "--", pathWord]);
+        assert.equal(quotedBlock.status, 1);
+        const quotedNext = JSON.parse(quotedBlock.stdout).error.next;
+        assert.match(quotedNext.text, /Codex asks the user to approve it/, `${pathWord} is not promised the hook's approval`);
+        assert.doesNotMatch(quotedNext.text, /RoboRepo approves it/);
+      }
     } finally {
       fs.chmodSync(refs, 0o755);
       fs.chmodSync(worktreeRecords, 0o755);
