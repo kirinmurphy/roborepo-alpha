@@ -75,6 +75,7 @@ try {
   assert.ok(left.includes("On main: a late session's entry"), "the other session's entry is stored back, with its message");
   assert.equal(left.length, 2, "the move's own entry stays for the agent to drop");
   assert.ok(left.some((entry) => /: roborepo-move-edits-\d+-[0-9a-f]{8}$/.test(entry)), "the entry left is the move's own");
+  assert.match(formatMoveEdits(racedReport), /stored back, so stash entry [0-9a-f]{40} .* is still on the stack/, "the report says the move's entry was kept");
   // A label set with `git stash store -m` differs from the commit's subject; the stored-back entry keeps it.
   const relabeled = scene();
   fs.writeFileSync(path.join(relabeled.main, "a.txt"), "relabeled\n");
@@ -122,10 +123,33 @@ try {
     },
   });
   assert.equal(unreadReport.ok, true);
-  assert.match(formatMoveEdits(unreadReport), /Git did not say which stash entry it dropped, and stash entry [0-9a-f]{40} .* is still on the stack.*git fsck --unreachable/,
-    "an unreadable drop warns that another session's entry may have been dropped");
-  console.log("✓ A failed store-back and an unreadable drop each say how to recover the other entry.");
-  assert.match(formatMoveEdits(racedReport), /stored back, so stash entry [0-9a-f]{40} .* is still on the stack/, "the report says the move's entry was kept");
+  assert.match(formatMoveEdits(unreadReport), /stored back, so stash entry [0-9a-f]{40} .* is still on the stack/,
+    "with Git's output unreadable, the entry that left the stack is found and stored back");
+  assert.ok(stashes(unread.main).includes("On main: it's $HOME"), "the other session's entry is back, with its label");
+  // Two entries left the stack (another session popped one meanwhile): neither is guessed at; each
+  // gets a restore command that can be pasted.
+  const twoGone = scene();
+  fs.writeFileSync(path.join(twoGone.main, "a.txt"), "moved\n");
+  const twoGoneReport = await moveEdits(twoGone.main, {
+    to: twoGone.linked, paths: ["a.txt"],
+    beforeDrop: async () => {
+      await latePush(twoGone.main)();
+      fs.writeFileSync(path.join(twoGone.main, "keep.txt"), "second late entry\n");
+      git(twoGone.main, "stash", "push", "-q", "-m", "second late entry", "--", "keep.txt");
+    },
+    stackGit: async (cwd, args) => {
+      await realStack(cwd, args);
+      if (args[1] === "drop") await realStack(cwd, ["stash", "drop", "stash@{0}"]);
+      return "";
+    },
+  });
+  const warning = formatMoveEdits(twoGoneReport);
+  assert.match(warning, /Git did not say which stash entry it dropped, and stash entry [0-9a-f]{40} .* is still on the stack\..* These entries left the stack meanwhile/);
+  const commands = [...warning.matchAll(/`(git stash store -m [^`]+)`/g)].map((match) => match[1]);
+  assert.equal(commands.length, 2, "one restore command per entry that left");
+  for (const command of commands) assert.equal(spawnSync("sh", ["-c", command], { cwd: twoGone.main }).status, 0, command);
+  assert.ok(["On main: it's $HOME", "On main: second late entry"].every((label) => stashes(twoGone.main).includes(label)), "the printed commands bring both back with their labels");
+  console.log("✓ A failed store-back and an unreadable drop each recover, or say exactly how to recover, the other entry.");
 
   for (const [label, setUp, options, pattern] of [
     ["a path with no changes", () => {}, (s) => ({ to: s.linked, paths: ["keep.txt"] }), /keep\.txt has no uncommitted changes here/],

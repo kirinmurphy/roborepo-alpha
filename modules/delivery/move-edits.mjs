@@ -105,17 +105,24 @@ export async function moveEdits(cwd, { to, paths, now = Date.now, beforeDrop = a
     // label for any entry `git stash push` made, but not for one stored with `git stash store -m`.
     const labels = new Map((await git(top, ["stash", "list", "--format=%H %gs"])).split("\n").filter(Boolean)
       .map((line) => [line.slice(0, line.indexOf(" ")), line.slice(line.indexOf(" ") + 1)]));
-    const dropped = (await stackGit(top, ["stash", "drop", current.ref])).match(/\(([0-9a-f]{40,64})\)/)?.[1];
+    const reported = (await stackGit(top, ["stash", "drop", current.ref])).match(/\(([0-9a-f]{40,64})\)/)?.[1];
     const keptOwn = `stash entry ${stash.oid} ("${tag}") is still on the stack. Drop it with \`git stash drop\`, naming its current \`stash@{n}\` from \`git stash list\``;
+    // When Git's output names no id, the entries listed before the drop and missing after it are the
+    // ones gone: the drop's own, plus any another session dropped or popped meanwhile.
+    let dropped = reported;
     if (!dropped) {
-      const listed = (await git(top, ["stash", "list", "--format=%H"])).split("\n").includes(stash.oid);
-      if (listed) {
+      const after = new Set((await git(top, ["stash", "list", "--format=%H"])).split("\n").filter(Boolean));
+      const gone = [...labels.keys()].filter((oid) => !after.has(oid));
+      if (!gone.includes(stash.oid) && gone.length === 1) dropped = gone[0];
+      else if (!gone.includes(stash.oid)) {
+        const restores = gone.map((oid) => `\`git stash store -m ${shellQuote(labels.get(oid))} ${oid}\``).join("; ");
         return {
           ok: true, status: "moved", from: top, to: destination, paths: named,
-          warning: `Git did not say which stash entry it dropped, and ${keptOwn}. Another session's entry may have been dropped instead: look for it with \`git fsck --unreachable | grep commit\``,
+          warning: `Git did not say which stash entry it dropped, and ${keptOwn}. ${gone.length ? `These entries left the stack meanwhile; restore any that was not dropped on purpose: ${restores}` : "No other entry left the stack"}`,
         };
       }
-    } else if (dropped !== stash.oid) {
+    }
+    if (dropped && dropped !== stash.oid) {
       const message = labels.get(dropped) ?? (await git(top, ["log", "-1", "--format=%s", dropped])).trim();
       try {
         await stackGit(top, ["stash", "store", "-m", message, dropped]);
