@@ -1,6 +1,6 @@
 ---
 id: w4n8tq2d
-next_action: Wait for CI on pull request 180 at e44050f1 with `roborepo delivery ci --wait`, then run `roborepo plans preflight w4n8tq2d` and `roborepo plans submit w4n8tq2d`.
+next_action: macOS CI at 2f7b5047 has no result (GitHub assigned no runner, twice). Rerun `check (macos-latest)` on PR 180, or run the full gate locally on macOS, then finish `/plan-review` and ask for approval of 2f7b5047.
 blocked_by: []
 depends_on: [1byrqfpb, f0jwe76j]
 related: [h7c3pz5k, qkbk9i19, kqgr1d65, developer-runtime-remote-branch-status]
@@ -390,7 +390,7 @@ The guard changes come first: they remove the most prompts and need nothing from
 - Review: CodeRabbit's review at f815cc7a raised 6 threads; fixed in 62f9755a, a00456be, 18111e24, c47318a2
 - Review Validator pass 5 at c47318a2 (fresh-context subagent): 1 actionable `fix` finding, fixed in 2f7b5047
 - Review Validator pass 6 at 2f7b5047 (fresh-context subagent): clean; delivery-pr-open, dev-scratch, hook-policy-snapshot, uninstall-process-isolation, agent-run-coverage passed
-- CI at 2f7b5047: windows-installer passed; `check (macos-latest)` cancelled at 15 minutes with no newer push, as it was at f815cc7a (passing macOS runs take about 43 minutes)
+- CI at 2f7b5047: `check (ubuntu-latest)` and windows-installer passed; `check (macos-latest)` was cancelled on attempts 1 and 2 because GitHub assigned no hosted macOS runner ("not acquired by Runner of type hosted", macOS arm64 capacity); the same happened at f815cc7a. macOS CI has no result at the reviewed commit
 
 ### Result
 - Status: pending
