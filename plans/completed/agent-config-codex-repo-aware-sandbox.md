@@ -1,6 +1,6 @@
 ---
 id: jwm5udx3
-next_action: Approve the reviewed commit 0f5b2831 in /plan-review, then merge pull request #177 and run /plan-close; the Codex desktop-app check runs after the merge.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["ia1q1z9", "4zyo2woj", "qqiklnvo", "w4n8tq2d", "permva27", "8bjltk2n", "f0jwe76j", "x29i67oz", "r7zlk6zh", "pvgx8oh7"]
