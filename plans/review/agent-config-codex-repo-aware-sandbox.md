@@ -592,6 +592,10 @@ The user chose these on 2026-12-22, during review:
 - Review Validator pass 1 at 7ba8ac41 (fresh-context subagent): 2 actionable `fix` findings, both fixed, and 2 notes
 - `node scripts/test/run-checks.mjs --filter sandbox-preflight` and `--filter delivery-commit` passed at ffae7b95; `npm run check:prose` passed
 - Absorbing commit: 868fb1ebfc4d7428007c4595bac97f41d4fd4932
+- Close: CI on main at 868fb1eb passed on ubuntu-latest, macos-latest (on its one retry; the first attempt got no runner and ran no steps) and windows-installer
+- Close: approved commit 0f5b2831, approval fresh (no authored commits after it); `roborepo plans validate` reported no findings
+- Close: plan claims checked against the landed code: the per-repo grant modules are gone, the hook label reads "verified command approval" in the source and the render, `modules/delivery/commit.mjs` and the native Codex checks exist, and the Codex rule names `roborepo delivery commit`. The docs in Documentation impact were updated in the reviewed pull request and checked by the review validator passes; no further drift was found at close
+- Close: `roborepo delivery post-merge` ran `roborepo update` from merged main; the desktop-app check passed (see Post-merge checks)
 
 ### Result
 - Status: complete
