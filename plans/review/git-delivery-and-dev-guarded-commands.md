@@ -1,6 +1,6 @@
 ---
 id: w4n8tq2d
-next_action: Review complete at 56914dca; waiting on the owner's approval in `/plan-review`. After approval and the merge of pull request 180, run `/plan-close`.
+next_action: Review complete at 4524d3b8 after merging main 868fb1eb; waiting on the owner's approval of the merge resolution and the two follow-up commits in `/plan-review`. After approval and the merge of pull request 180, run `/plan-close`.
 blocked_by: []
 depends_on: [1byrqfpb, f0jwe76j]
 related: [h7c3pz5k, qkbk9i19, kqgr1d65, developer-runtime-remote-branch-status]
@@ -369,6 +369,8 @@ The guard changes come first: they remove the most prompts and need nothing from
 - [x] Review pass 7: a relative dangling-link target was read from the link's logical folder, so a link inside a linked workspace folder could lead setup's writes outside scratch — fixed in review (0cfcfb18)
 - [x] Review pass 7: with Git's drop output unreadable, `move-edits` could store back an entry another session had popped, or claim no other entry left when one pushed after its read was dropped — fixed in review (ee35dec7)
 - [x] Review pass 8: the unreadable-drop branch where the move's own entry is gone had no test — fixed in review (8a131a8a)
+- [x] After-approval pass 1 (merge of main 868fb1eb): `move-edits` skipped the sandbox check main added for Git-writing delivery commands, so a sandboxed run could stash the edits and then fail to apply them — fixed in review (4fa0ca56)
+- [x] After-approval pass 2: the blocked `move-edits` had no test through the CLI (exit code, printed block, `--json`) — fixed in review (4524d3b8)
 
 ### Verification
 - Validation pass 1 at b9d1feb7 (fresh-context subagent): 3 actionable `fix` findings, fixed in 9eb181e8
@@ -403,10 +405,16 @@ The guard changes come first: they remove the most prompts and need nothing from
 - Base merged cleanly: origin/main cdca76fa into the branch at 56914dca. The only path both sides changed, the pr-followup skill, reads consistently. pr-followup-skill, delivery-ci, delivery-follow-up (outside the sandbox, which blocks its network), delivery-review-threads, delivery-move-edits, delivery-pr-open, dev-scratch and `npm run check:prose` passed at 56914dca
 - CI at 56914dca: `check (ubuntu-latest)` and windows-installer passed; `check (macos-latest)` cancelled for lack of a runner (6 commits in a row). macOS evidence is the local gate at ee35dec7 plus the suites above
 
+- Base merged by hand: origin/main 868fb1eb ("Codex Runs RoboRepo's Plan and Delivery Commands in Any Trusted Repo") into the branch at 1b44c78d. Conflicts in scripts/cli/delivery.mjs and manifests/inventory/agent-permissions.json kept both sides' commands; the three generated harness configs were rebuilt with `node scripts/build/render-agent-permissions.mjs` (`--check` current). Approval at 56914dca went stale for those 5 paths
+- At 1b44c78d: agent-permission, codex-guarded-approval, codex-command-permission, delivery-operations, delivery-commit, delivery-move-edits, delivery-pr-open, delivery-review-threads, delivery-follow-up, delivery-ci, dev-scratch, plan-suite-skills, agent-run-coverage, protected-branch-push, safeguard, hook-policy-snapshot, scratch-command, sandbox-preflight and worktree-discard passed; `bash scripts/doctor.sh --quiet` passed (105 checks); `npm run check:prose` passed
+- After-approval Validator passes (fresh-context subagents): pass 1 at 1b44c78d, 1 actionable `fix` (fixed in 4fa0ca56); pass 2 at 4fa0ca56, 1 actionable `fix` (fixed in 4524d3b8); pass 3 at 4524d3b8 clean (one note: the plain-output case does not assert the block is the only output; the `--json` case catches that)
+- CI at 4524d3b8: `check (ubuntu-latest)` and windows-installer passed; `check (macos-latest)` cancelled, no runner assigned ("not acquired by Runner of type hosted"), 7 commits in a row
+- Local gate on macOS at 4524d3b8 (`npm run check`, in place of macOS CI): passed — doctor (106 checks), roborepo tests 415/415, check suites 153/153, clean-machine installs, portal UI 319/319. A first run failed 2 plan lifecycle tests only because this session's shell passed its own Git settings (`GIT_CONFIG_*`: hooks path, include file, proxy credential helper) into the tests' throwaway repos; both pass without them, and both pass on main's code
+
 ### Result
 - Status: complete
-- Reviewed implementation commit: 56914dcaadc67a6f705622d730aad7cdfe10c9e9
-- Base commit: cdca76faaf01cc222c8912a4343bd96c4cbc196f
+- Reviewed implementation commit: 4524d3b8a87ac3bc808630f39c08cb623917a7f3
+- Base commit: 868fb1ebfc4d7428007c4595bac97f41d4fd4932
 
 ### Approval
 - Decision: approved
