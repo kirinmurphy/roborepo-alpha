@@ -418,7 +418,7 @@ The guard changes come first: they remove the most prompts and need nothing from
 
 ### Approval
 - Decision: approved
-- Reviewed implementation commit: 56914dcaadc67a6f705622d730aad7cdfe10c9e9
+- Reviewed implementation commit: 4524d3b8a87ac3bc808630f39c08cb623917a7f3
 - Confirmed by: human
 
 ## Decision Log
