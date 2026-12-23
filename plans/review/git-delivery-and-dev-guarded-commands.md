@@ -411,6 +411,8 @@ The guard changes come first: they remove the most prompts and need nothing from
 - CI at 4524d3b8: `check (ubuntu-latest)` and windows-installer passed; `check (macos-latest)` cancelled, no runner assigned ("not acquired by Runner of type hosted"), 7 commits in a row
 - Local gate on macOS at 4524d3b8 (`npm run check`, in place of macOS CI): passed — doctor (106 checks), roborepo tests 415/415, check suites 153/153, clean-machine installs, portal UI 319/319. A first run failed 2 plan lifecycle tests only because this session's shell passed its own Git settings (`GIT_CONFIG_*`: hooks path, include file, proxy credential helper) into the tests' throwaway repos; both pass without them, and both pass on main's code
 
+- Approval: the owner approved 56914dca ("Approve 56914dca", 2026-12-22), then, after the merge of main 868fb1eb went stale, approved 4524d3b8 ("Approve 4524d3b8", 2026-12-23) after seeing the resolved hunks and the two follow-up commits, in the /plan-review session
+
 ### Result
 - Status: complete
 - Reviewed implementation commit: 4524d3b8a87ac3bc808630f39c08cb623917a7f3
