@@ -1,6 +1,6 @@
 ---
 id: w4n8tq2d
-next_action: Review complete at 4524d3b8 after merging main 868fb1eb; waiting on the owner's approval of the merge resolution and the two follow-up commits in `/plan-review`. After approval and the merge of pull request 180, run `/plan-close`.
+next_action: Merged in main at c6a9bece; /plan-close is waiting on three post-merge checks. Rerun /plan-close once you have run the default-mode prompt check in a new Claude session, the prompt count has three working days of data after 2026-12-23, and a later pull request that changes a permission file has merged.
 blocked_by: []
 depends_on: [1byrqfpb, f0jwe76j]
 related: [h7c3pz5k, qkbk9i19, kqgr1d65, developer-runtime-remote-branch-status]
@@ -318,9 +318,9 @@ The guard changes come first: they remove the most prompts and need nothing from
       on a branch with a pull request. Expected: no permission prompt for any of them, and
       `roborepo git worktrees discard <name> --receipt <r> --apply` still prompts. Needs the merge: the
       installed allow rules and hook come from the merged base.
-- [ ] After the merge, the first `roborepo update` prints "Merged permission changes install without a
+- [x] After the merge, the first `roborepo update` prints "Merged permission changes install without a
       prompt from: <repo>". Expected: `github.com/kirinmurphy/roborepo-alpha`. Needs the merge: the
-      first update records the repo through the guard installed before this change, which cannot name it.
+      first update records the repo through the guard installed before this change, which cannot name it. — Verified by agent 2026-12-23 at c6a9bece: `roborepo delivery post-merge` ran the first `roborepo update` after the merge → exit 0, and `~/.roborepo/hook-snapshot/applied-policy.json` now records `"repository": "github.com/kirinmurphy/roborepo-alpha"`. That record is where the printed line takes its repo name. The line itself was printed before the update report, so it fell outside the last 9 lines `post-merge` kept and was not read. A second `roborepo update` printed no such line, as expected once a repo is recorded
 
 ## Risks
 
@@ -411,6 +411,9 @@ The guard changes come first: they remove the most prompts and need nothing from
 - CI at 4524d3b8: `check (ubuntu-latest)` and windows-installer passed; `check (macos-latest)` cancelled, no runner assigned ("not acquired by Runner of type hosted"), 7 commits in a row
 - Local gate on macOS at 4524d3b8 (`npm run check`, in place of macOS CI): passed — doctor (106 checks), roborepo tests 415/415, check suites 153/153, clean-machine installs, portal UI 319/319. A first run failed 2 plan lifecycle tests only because this session's shell passed its own Git settings (`GIT_CONFIG_*`: hooks path, include file, proxy credential helper) into the tests' throwaway repos; both pass without them, and both pass on main's code
 - Clean base merge (`roborepo plans sync-base`, no conflicts): origin/main 2090029380 ("Case studies name outside settings, fit limits, and only useful build detail", case-study skill text only, no overlap with this branch) at 479cf3053dd27e2b518a1f96e8af7aa6d4b4aef7; approval stayed fresh. Prose checks 5/5 and doctor (106 checks) passed there. CI at 479cf305: `check (ubuntu-latest)` and windows-installer passed; `check (macos-latest)` cancelled again with no runner assigned (8 commits in a row). The merge changes only skill text, which the macOS gate's code tests do not read, so the local macOS gate at 4524d3b8 still stands for the code
+
+- Landed: pull request 180 merged into main; `roborepo plans landed` scanned base history (not reused) and found the absorbing commit below. `roborepo delivery post-merge` at c6a9bece: base ok, landing ok, post-merge command `roborepo update` exit 0. CI at c6a9bece on main: windows-installer passed, `check (macos-latest)` cancelled for lack of a runner, `check (ubuntu-latest)` still running when read on 2026-12-23
+- Absorbing commit: c6a9bece5ea0c75843579355a47c4fef890d63d8
 
 - Approval: the owner approved 56914dca ("Approve 56914dca", 2026-12-22), then, after the merge of main 868fb1eb went stale, approved 4524d3b8 ("Approve 4524d3b8", 2026-12-23) after seeing the resolved hunks and the two follow-up commits, in the /plan-review session
 
