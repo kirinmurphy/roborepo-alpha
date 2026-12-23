@@ -7,6 +7,7 @@ import { claudePermissions, renderCodexRules } from "../harnesses/permissions-re
 import { ROBOREPO_UNSANDBOXED_SUBCOMMANDS } from "../harnesses/claude/sandbox-settings.mjs";
 import { setCommandBucket } from "../cli/config-mutate.mjs";
 import { POLICY_GUARDED_COMMANDS } from "../cli/hook-snapshot.mjs";
+import { opencodePermissionLists } from "../harnesses/opencode/permissions.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -54,7 +55,7 @@ const GUARDED_BEHAVIORS = new Set(["plan-store-commands", "plan-lifecycle", "gua
 // The skill, config, workspace, package dev, and dev checks print a report and write nothing; each
 // writing form either has another verb or lacks the `--check` that follows the verb directly.
 const REVIEWED_READ_ONLY = new Set([
-  "git worktrees archives",
+  "git worktrees archives", "git worktrees discard-preview",
   "skill audit --check", "skill triggers --check", "skill render-commands --check", "skill inspect",
   "config status", "config rules --check", "config rules check-home", "config root inspect",
   "workspace status", "workspace validate", "package dev validate", "dev status", "dev fixture status",
@@ -118,7 +119,7 @@ assert.ok(codex.includes('pattern=["roborepo", "delivery", "post-merge"], decisi
 const askPrefixes = claude.ask.map((rule) => /^Bash\((.*):\*\)$/.exec(rule)?.[1]).filter(Boolean);
 for (const command of ["roborepo skill audit --check", "roborepo skill triggers --check", "roborepo config status",
   "roborepo config rules --check", "roborepo workspace status", "roborepo package dev validate", "roborepo dev status",
-  "roborepo dev fixture status"]) {
+  "roborepo dev fixture status", "roborepo git worktrees discard-preview"]) {
   assert.ok(claude.allow.includes(`Bash(${command}:*)`), `Claude allows ${command}`);
   const covering = askPrefixes.filter((prefix) => command === prefix || command.startsWith(`${prefix} `));
   assert.deepEqual(covering, [], `no ask rule covers ${command}`);
@@ -127,6 +128,19 @@ for (const command of ["roborepo skill audit --check", "roborepo skill triggers 
 for (const command of ["roborepo config apply", "roborepo skill sync-global", "roborepo workspace use", "roborepo package dev create", "roborepo dev fixture start",
   "roborepo dev start", "roborepo dev stop"]) {
   assert.ok(claude.ask.includes(`Bash(${command}:*)`), `Claude asks for ${command}`);
+}
+// The discard preview deletes nothing, so no harness's ask on `discard` may reach it. Each harness
+// matches whole words: Claude's `Bash(x:*)`, Codex's token patterns, and OpenCode's `x *` globs.
+{
+  const preview = ["roborepo", "git", "worktrees", "discard-preview", "feature", "--scope", "all"];
+  const codexPrompts = [...codex.matchAll(/prefix_rule\(pattern=(\[[^\]]*\]), decision="(prompt|forbidden)"\)/g)].map((match) => JSON.parse(match[1]));
+  assert.ok(codexPrompts.some((pattern) => pattern.join(" ") === "roborepo git worktrees discard"), "Codex prompts for discard");
+  assert.deepEqual(codexPrompts.filter((pattern) => isPrefix(pattern, preview)), [], "no Codex prompt rule covers discard-preview");
+  const shell = opencodePermissionLists(defaults).permissions.filter((rule) => rule.action === "shell");
+  const matches = (rule) => new RegExp(`^${rule.resource.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`).test(preview.join(" "));
+  assert.ok(shell.some((rule) => rule.resource === "roborepo git worktrees discard *" && rule.effect === "ask"), "OpenCode asks for discard");
+  assert.deepEqual(shell.filter((rule) => rule.effect !== "allow" && matches(rule)).map((rule) => rule.resource), [], "no OpenCode ask or deny covers discard-preview");
+  assert.ok(shell.some((rule) => rule.effect === "allow" && matches(rule)), "OpenCode allows discard-preview");
 }
 // A writing form that shares a check's prefix is in no rule, so it prompts by default.
 for (const command of ["roborepo skill audit", "roborepo skill render-commands", "roborepo config rules"]) {

@@ -16,6 +16,7 @@ import { activeWorktreeNames, findPlanAbsorbingCommit, findPlanWorktree, worktre
 import { previewWorktreeDiscard, applyWorktreeDiscard } from "../../modules/repositories/worktree-discard.mjs";
 import { legacyRecovery, restoreLegacyBackup, legacyRecoveryCount } from "../../modules/repositories/worktree-legacy-recovery.mjs";
 import { STATE_ROOT } from "./paths.mjs";
+import { shellQuote } from "../harnesses/shell-quote.mjs";
 
 // `baseRef` names the full ref landing is checked against, for a caller that already chose one (a
 // wrap-up that could not update the local base checks the remote branch instead). `exactName` makes
@@ -67,7 +68,7 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
         activePlan: activePlans.has(worktree.name), running: running.has(worktree.path),
         preservationEvidence: preservation?.state === "preserved",
       });
-      if (preservation?.state !== "preserved") { guard.ok = false; guard.reason = `${preservation?.reason || "preservation unknown"}; use roborepo git worktrees discard for explicit loss preview`; }
+      if (preservation?.state !== "preserved") { guard.ok = false; guard.reason = `${preservation?.reason || "preservation unknown"}; use roborepo git worktrees discard-preview for explicit loss preview`; }
       const row = { cleanupWarnings: preservation?.cleanupWarnings || landing.cleanupWarnings || [], preservation: preservation?.state || null, remainingPaths: preservation?.remainingPaths || [], blockingPaths: preservation?.blockingPaths || [], assessedTip: preservation?.tip || surveyTip, assessedBase: preservation?.baseCommit || null, evidenceCommit: preservation?.evidenceCommit || null, outcomes: [], path: worktree.path, name: worktree.name, branch: worktree.branch, state: landing.landed ? "landed" : landing.reason === "scan unavailable" ? "unknown" : "not landed", eligible: guard.ok, reason: landing.reason === "scan unavailable" ? "landed scan unavailable" : activePlans.unreadable && guard.reason === "plan not closed" ? "plans store unreadable" : guard.reason, warning: guard.warning, landingEvidence: landing.landed ? (landing.reused ? "reused" : "scanned") : null, action: "kept" };
       if (apply && guard.ok) {
         if (preservation?.fingerprint) {
@@ -278,31 +279,61 @@ export async function worktreeArchiveCommand(args) {
   return result;
 }
 
+// The preview and the delete are two commands because a harness's ask rule outranks its allow rule:
+// one ask on `discard` would cover the preview too, and stop the owner for a read. `discard-preview`
+// deletes nothing and is allowed; `discard` deletes only with a receipt the preview issued, and asks.
+export async function worktreeDiscardPreviewCommand(args) {
+  const options = parseDiscardArgs(args);
+  if (options.apply || options.receipt) throw new Error("discard-preview deletes nothing; apply its receipt with `roborepo git worktrees discard <branch-or-name> --receipt <id> --apply`");
+  const { main, worktree } = resolveDiscardTarget(options);
+  if (options.plan && options.scope === "all") throw new Error("--plan cannot authorize all scope");
+  if (!options.plan && !options.scope) throw new Error("discard-preview requires --scope leftovers|all");
+  const found = await discoverInstances();
+  if (!Array.isArray(found?.instances)) throw new Error("server discovery unavailable");
+  const result = await previewWorktreeDiscard({
+    ...discardContext(main, worktree), servers: checkoutServers(found.instances, worktree.path, await callerProcessIds()),
+    scope: options.plan ? "leftovers" : options.scope, base: options.base || (options.plan ? "refs/heads/main" : null),
+  });
+  if (result.receipt) result.discardCommand = discardCommandFor(options, result.receipt);
+  console.log(JSON.stringify(result, null, 2));
+  if (!result.receipt) process.exitCode = 1;
+  return result;
+}
+
+// The discard command a preview prints, quoted for the shell: a branch such as `feature/a&b` would
+// otherwise split it into two commands.
+export function discardCommandFor({ plan, selector }, receipt) {
+  const target = plan ? `--plan ${shellQuote(plan)}` : shellQuote(selector);
+  return `roborepo git worktrees discard ${target} --receipt ${shellQuote(receipt)} --apply`;
+}
+
 export async function worktreeDiscardCommand(args) {
   const options = parseDiscardArgs(args);
+  if (!options.receipt || !options.apply) {
+    throw new Error("discard deletes only with a receipt: run `roborepo git worktrees discard-preview <branch-or-name> --scope leftovers|all` (or `--plan <id>`), review it, then run the discard command it prints");
+  }
+  if (options.scope || options.base) throw new Error("apply uses the receipt's scope and base");
+  const { main, worktree } = resolveDiscardTarget(options);
+  const result = await applyWorktreeDiscard({
+    ...discardContext(main, worktree), receipt: options.receipt, requiredScope: options.plan ? "leftovers" : null, stop: stopCheckoutServers,
+  });
+  console.log(JSON.stringify(result, null, 2));
+  if (result.action !== "removed") process.exitCode = 1;
+  return result;
+}
+
+function resolveDiscardTarget(options) {
   const main = mainCheckout(process.cwd());
   if (!main) throw new Error("a non-bare Git checkout is required");
   const selector = options.plan ? findPlanWorktree(main, options.plan, { completed: true }) : options.selector;
   if (!selector) throw new Error("a worktree selector or --plan is required");
-  if (options.plan && options.scope === "all") throw new Error("--plan cannot authorize all scope");
-  if (!options.apply && !options.plan && !options.scope) throw new Error("preview requires --scope leftovers|all");
-  if (options.apply && !options.receipt) throw new Error("--apply requires --receipt");
-  if (options.receipt && !options.apply) throw new Error("--receipt requires --apply");
-  if (options.apply && (options.scope || options.base)) throw new Error("apply uses the receipt's scope and base");
   const worktree = linkedWorktrees(path.join(main, ".git")).find((item) => item.branch === selector || item.name === selector);
   if (!worktree) throw new Error(`worktree not found: ${selector}`);
-  const common = { mainPath: main, repositoryId: main, worktree, stateRoot: STATE_ROOT, currentPath: process.cwd(), activePlans: () => activeWorktreeNames(main) };
-  if (!options.apply) {
-    const found = await discoverInstances();
-    if (!Array.isArray(found?.instances)) throw new Error("server discovery unavailable");
-    common.servers = checkoutServers(found.instances, worktree.path, await callerProcessIds());
-  }
-  const result = options.apply
-    ? await applyWorktreeDiscard({ ...common, receipt: options.receipt, requiredScope: options.plan ? "leftovers" : null, stop: stopCheckoutServers })
-    : await previewWorktreeDiscard({ ...common, scope: options.plan ? "leftovers" : options.scope, base: options.base || (options.plan ? "refs/heads/main" : null) });
-  console.log(JSON.stringify(result, null, 2));
-  if (options.apply ? result.action !== "removed" : !result.receipt) process.exitCode = 1;
-  return result;
+  return { main, worktree };
+}
+
+function discardContext(main, worktree) {
+  return { mainPath: main, repositoryId: main, worktree, stateRoot: STATE_ROOT, currentPath: process.cwd(), activePlans: () => activeWorktreeNames(main) };
 }
 
 function parseDiscardArgs(args) {

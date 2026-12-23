@@ -147,7 +147,8 @@ export function readGuardedFile(file, { roots, label, location, extension = null
   }
 }
 
-// The body file `roborepo delivery pr-body` sends to the pull request.
-export function readBodyFile(file, roots = bodyRoots()) {
-  return readGuardedFile(file, { roots, label: "PR body file", location: "a system temp directory or the scratch folder" });
+// The body file `roborepo delivery pr-body` and `pr-open` send to the pull request, and the reply
+// `review-threads reply` posts. `label` names the file in refusals.
+export function readBodyFile(file, { roots = bodyRoots(), label = "PR body file" } = {}) {
+  return readGuardedFile(file, { roots, label, location: "a system temp directory or the scratch folder" });
 }

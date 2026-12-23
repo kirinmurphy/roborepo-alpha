@@ -76,16 +76,17 @@ Do not start an automatic run in plan mode, or when the user has said to leave t
    automatic run, the last message gives the answer to the user's message first, then the report.
    New comments on these fixes wait for the next message on the branch, or the next request.
 
-## Answering a thread on GitHub
+## Answering a thread
 
-Write each call out in full, with the thread's `id`.
+Write the reply to a file in your scratch folder or a system temp folder, then pass the thread's `id`.
+Both commands act as the agent account and refuse a thread that is not on this pull request.
 
 ```bash
-gh api graphql -f query='mutation($thread: ID!, $body: String!) { addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $thread, body: $body }) { comment { url } } }' -f thread=<thread id> -f body='Fixed in <commit>.'
+roborepo delivery review-threads reply <thread id> --body-file <file>
 ```
 
 ```bash
-gh api graphql -f query='mutation($thread: ID!) { resolveReviewThread(input: { threadId: $thread }) { thread { isResolved } } }' -f thread=<thread id>
+roborepo delivery review-threads resolve <thread id>
 ```
 
 ## Limits

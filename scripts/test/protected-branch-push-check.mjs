@@ -209,6 +209,11 @@ const cases = [
   ["[[ $a =~ ^(x|y)#$ ]] && git push origin main", "deny"],
   ["[[ $a == @(x)#y ]] && git push origin main", "deny"],
   ["(echo a)#x; git push origin main", "defer"],
+  // A file written through a heredoc whose body unbalances the quotes, beside a command that could
+  // push, delete, or merge, is refused with the fix rather than asked about: write the file with the
+  // file-writing tool, then run the rest.
+  ["cat > f.mjs <<'EOF'\n// don't log\nEOF\nnode f.mjs && gh pr view 1", "deny"],
+  ["cat > f.sh <<'EOF'\necho don't\nEOF\nbash f.sh; rm -rf build", "deny"],
   // A script an interpreter reads from a heredoc, whose body unbalances the quotes or mentions a push
   // the hook cannot check, is refused with the fix: write it to a file and run it by path.
   ["node <<'EOF'\nconsole.log(`it's`)\nEOF\ngit commit -m 'fix #2'; git push origin main", "deny"],
@@ -235,6 +240,27 @@ const cases = [
   ["echo 'all: ; git push origin main' > Makefile; make", "refuse"],
   ["python3 -c \"import subprocess; subprocess.run(['git','push','origin','main'])\"", "refuse"],
   ["python3 -c 'subprocess.run([\"git\",\"push\",\"origin\",\"main\"])'", "refuse"],
+  // A word awk, sed, grep, jq, or inline interpreter code reads, where nothing runs text as shell,
+  // counts only with a literal letter of `git` and of `push`: patterns and code full of `^`, braces,
+  // and globs are no push.
+  ["awk '/^## Non-goals/,/^## Risks/' plan.md; git diff --stat main...HEAD", "defer"],
+  ["python3 -c \"\nprint(json.dumps({k:d.get(k) for k in ('a','b')},indent=1))\"", "defer"],
+  ["grep -E '^(fix|feat)(\\(.+\\))?:' log.txt; git log --oneline -3", "defer"],
+  ["node -e \"console.log([...'ab'].map((c) => c + '*'))\" && git status", "defer"],
+  ["python3 -c \"print({x: [y for y in (1, 2)] for x in 'ab'})\"", "defer"],
+  ["sed -E 's/^(#+) (.*)$/\\1 \\2/' notes.md | head", "defer"],
+  ["jq '.items[] | {name, tags: [.tags[]?]}' data.json", "defer"],
+  // With a literal letter of each, inside brackets or braces too, a spelled push still counts there.
+  ["awk 'BEGIN{system(\"gi? pu?h origin main\")}'", "refuse"],
+  ["awk 'BEGIN{system(\"[g]it [p]ush origin main\")}'", "refuse"],
+  ["python3 -c \"import os; os.system('gi? pus? origin main')\"", "refuse"],
+  ["python3 -c \"import os; os.system('{git,push} origin main')\"", "refuse"],
+  ["node -e \"require('child_process').execSync('[g]it [p]ush origin main')\"", "refuse"],
+  ["perl -e 'system(\"gi? pus? origin main\")'", "refuse"],
+  // Anything that runs text as shell keeps the yes-on-doubt reading, which refuses any spelling.
+  ["echo '[g][i][t] [p][u][s][h] origin main' | bash", "refuse"],
+  ["echo '{g,}{i,}{t,} {p,}{u,}{s,}{h,} origin main' | bash", "refuse"],
+  ["echo 'gi? pus? origin main' | bash", "refuse"],
   // Operators and interpreter names inside quoted prose are not commands.
   ["git commit -m \"Guard git push; make the hook clearer\"", "defer"],
   ["git commit -m \"Guard git push (make it clearer)\"", "defer"],
@@ -1083,7 +1109,7 @@ const deleteCases = [
   [onMain, "[[ x =~ (a)#b ]] || rm -rf build", "ask"],
   [onMain, "rm -rf build", "ask"],
   [onMain, `rm ${path.join(scratch, "x")}`, "defer"],
-  [onMain, 'rm "$TARGET"', "ask"],
+  [onMain, 'rm "$TARGET"', "deny"],
   [onMain, "rm *.log", "ask"],
   [onMain, "rmdir empty", "ask"],
   [onMain, "unlink a.txt", "ask"],
@@ -1115,7 +1141,7 @@ const deleteCases = [
   [onMain, "rm -rf .git", "ask"],
   [onMain, "rm .git/index", "ask"],
   // Shell keywords, grouping, subshells, and command substitution do not hide the program.
-  [onMain, 'for f in *.log; do rm "$f"; done', "ask"],
+  [onMain, 'for f in *.log; do rm "$f"; done', "deny"],
   [onMain, "if true; then rm a.txt; fi", "ask"],
   [onMain, "(rm a.txt)", "ask"],
   [onMain, "{ rm a.txt; }", "ask"],
@@ -1622,32 +1648,37 @@ for (const command of ["git -C $TMPDIR/work push origin feat", 'git -C "$DIR" pu
 }
 assert.equal(outcome(`git -C ${work} push origin feat:main`, { cwd: tmp }), "deny", "a folder written out is judged");
 
-// A delete target held in another variable is judged by the folder the command runs in, as before:
-// the hook does not follow what a variable holds.
+// A delete target held in another variable is judged by the folder the command runs in: the hook does
+// not follow what a variable holds. Where that would ask, it refuses with the restated forms instead,
+// and the same delete with its path written out still asks.
+assert.match(reasonFor('S=$(mktemp -d); rm -rf "$S"', { cwd: onMain, env: temps }), /Write the path out[\s\S]*roborepo scratch <name> --fresh/,
+  "a variable delete names the restated forms");
+assert.equal(decide('rm -rf "$S"', { cwd: onFeature, env: temps }), "defer", "a variable delete that would not ask still runs");
+assert.equal(decide("rm -rf build", { cwd: onMain, env: temps }), "ask", "a delete written out in a main checkout still asks");
 for (const [command, expected] of [
-  ['S=$(mktemp -d); rm -rf "$S"', "ask"],
-  ['D=$TMPDIR/x; rm -rf "$D"', "ask"],
+  ['S=$(mktemp -d); rm -rf "$S"', "deny"],
+  ['D=$TMPDIR/x; rm -rf "$D"', "deny"],
   // `$TMPDIR` is read as the temp folder, whatever else the command runs.
   ["rm -rf $TMPDIR/x", "defer"],
   ['rm -rf "${TMPDIR}/x"', "defer"],
   ["set -e; rm -rf $TMPDIR/x; echo done", "defer"],
   ['echo "$TMPDIR"; rm -rf $TMPDIR/x', "defer"],
   // A command that may set TMPDIR itself makes `$TMPDIR` unknown.
-  ["TMPDIR=.; rm -rf $TMPDIR/x", "ask"],
-  ["export TMPDIR=.; rm -rf $TMPDIR/x", "ask"],
-  ["read -r TMPDIR <<< .; rm -rf $TMPDIR/x", "ask"],
-  ["printf -v TMPDIR .; rm -rf $TMPDIR/x", "ask"],
-  ["export T''MPDIR=.; rm -rf $TMPDIR/x", "ask"],
-  ["TMP\\\nDIR=.; rm -rf $TMPDIR/x", "ask"],
-  [": ${TMPDIR:=.}; rm -rf $TMPDIR/x", "ask"],
-  [": ${TMPDIR=.}; rm -rf $TMPDIR/x", "ask"],
-  ["export $'TMPDIR=.'; rm -rf $TMPDIR/x", "ask"],
-  ['printf -v "$(printf T%sDIR MP)" %s .; rm -rf $TMPDIR/x', "ask"],
-  ['eval "$(echo T)MPDIR=."; rm -rf $TMPDIR/x', "ask"],
-  ["'source' ./f; rm -rf $TMPDIR/x", "ask"],
-  ["if true; then . ./f; fi; rm -rf $TMPDIR/x", "ask"],
-  ['(export "$N=."; rm -rf $TMPDIR/x)', "ask"],
-  ["export {T,X}MPDIR=.; rm -rf $TMPDIR/x", "ask"],
+  ["TMPDIR=.; rm -rf $TMPDIR/x", "deny"],
+  ["export TMPDIR=.; rm -rf $TMPDIR/x", "deny"],
+  ["read -r TMPDIR <<< .; rm -rf $TMPDIR/x", "deny"],
+  ["printf -v TMPDIR .; rm -rf $TMPDIR/x", "deny"],
+  ["export T''MPDIR=.; rm -rf $TMPDIR/x", "deny"],
+  ["TMP\\\nDIR=.; rm -rf $TMPDIR/x", "deny"],
+  [": ${TMPDIR:=.}; rm -rf $TMPDIR/x", "deny"],
+  [": ${TMPDIR=.}; rm -rf $TMPDIR/x", "deny"],
+  ["export $'TMPDIR=.'; rm -rf $TMPDIR/x", "deny"],
+  ['printf -v "$(printf T%sDIR MP)" %s .; rm -rf $TMPDIR/x', "deny"],
+  ['eval "$(echo T)MPDIR=."; rm -rf $TMPDIR/x', "deny"],
+  ["'source' ./f; rm -rf $TMPDIR/x", "deny"],
+  ["if true; then . ./f; fi; rm -rf $TMPDIR/x", "deny"],
+  ['(export "$N=."; rm -rf $TMPDIR/x)', "deny"],
+  ["export {T,X}MPDIR=.; rm -rf $TMPDIR/x", "deny"],
   // The same words as arguments, or with a name written out, set no TMPDIR.
   ['find . -name "*.log"; rm -rf $TMPDIR/x', "defer"],
   ["grep -rn foo . | head; rm -f $TMPDIR/out", "defer"],
@@ -1656,7 +1687,7 @@ for (const [command, expected] of [
   ['echo "read done"; rm -rf $TMPDIR/source', "defer"],
   ["export A=$B; rm -rf $TMPDIR/x", "defer"],
   ["grep -n 'foo$' a.txt > $TMPDIR/out; rm -f $TMPDIR/out", "defer"],
-  ['X="$(export $\'T\\x4dPDIR=.\'; rm -rf $TMPDIR/x)"', "ask"],
+  ['X="$(export $\'T\\x4dPDIR=.\'; rm -rf $TMPDIR/x)"', "deny"],
   ["while read -r line; do echo $line; done < f; rm -rf $TMPDIR/x", "defer"],
 ]) {
   assert.equal(decide(command, { cwd: onMain, env: temps }), expected, `temp delete: ${command}`);

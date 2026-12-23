@@ -502,9 +502,10 @@ scratch folders past the store's bounds without a prompt. The guarded delivery c
 These commands run outside the shell sandbox, so each one is allowed only because it checks what it
 acts on. Other `roborepo` commands are allowed only when they are read-only and listed by name
 (`telemetry status`, `telemetry report`, `telemetry oracle`, `git inventory`,
-`git worktrees archives`, `git trusted`, `case-study where`): a whole namespace such as `roborepo git` is never allowed. The
+`git worktrees archives`, `git worktrees discard-preview`, `git trusted`, `case-study where`): a whole namespace such as `roborepo git` is never allowed. The
 `discard-local-data` behavior prompts for the three that erase data or remove a worktree:
-`telemetry disable`, `telemetry purge`, and `git worktrees discard`. `mutate-harness-config` prompts
+`telemetry disable`, `telemetry purge`, and `git worktrees discard`; its receipt comes from
+`git worktrees discard-preview`, which deletes nothing and needs no prompt. `mutate-harness-config` prompts
 for `git trust` and `git untrust`, which run outside the sandbox and decide whether agent Git
 commands may run a repo's own hooks, and for `case-study config`, which decides where `case-study save`
 may write.

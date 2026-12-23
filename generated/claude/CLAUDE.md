@@ -163,15 +163,16 @@ worktree has no edits you did not make. If any of these fails, create a new work
 instead.
 
 If your own edits for the work already sit uncommitted in the primary checkout, move only those
-paths: `git stash push --include-untracked -m <tag> -- <paths>` there, then apply that stash entry
-in the new worktree and drop it. A stash takes whole files, so a path that also holds edits you did
-not make stays put: ask the user how to move it. Move edits you did not make only when the user asks. If the apply
-fails, leave the stash in place and report it.
+paths: run `roborepo delivery move-edits --to <worktree> -- <paths>` there. It moves whole files, so a
+path that also holds edits you did not make stays put: ask the user how to move it. Move edits you
+did not make only when the user asks. A failed apply keeps the stash entry and prints its id: report it.
 
 Stage only the paths or hunks from the requested work. Check what the commit will include so any
 unrelated staged edits stay out of it. Commit on the feature branch. Confirm the target repository,
-base, and outgoing commits before pushing. Push the feature branch, open or update its pull
-request with a written body, and follow CI at the pushed head (Follow CI, below). After opening a
+base, and outgoing commits before pushing. Push the feature branch with a plain
+`git push -u <remote> <branch>`, then open its draft pull request with
+`roborepo delivery pr-open --body-file <file>`, or update an open one with
+`roborepo delivery pr-body <file>`. Follow CI at the pushed head (Follow CI, below). After opening a
 pull request, run `roborepo delivery request-review` to request a review from its automated
 reviewers, and report the lines it prints. Report the CI
 result and leave the merge to the user. If the push is refused, report the exact command and reason.
@@ -226,8 +227,11 @@ Write temporary files in one of two places, never in the checkout or straight in
 | A throwaway file in Claude | The session scratchpad Claude names | By Claude |
 | Anything else temporary: throwaway files in Codex, notes for a later session, a long investigation's intermediate results | The folder `roborepo scratch <name>` prints; `<name>` is the plan id or a short topic | By a later `roborepo scratch` call: once unchanged for 14 days, or sooner, oldest first, while the store is over 500 MB; a folder changed in the last hour is never removed for size |
 
-Reach the scratch folder through the shell, where the sandbox allows it. Screenshots go through
-`roborepo browser`; anything that must outlive the work belongs in the plan or the repo.
+Reach the scratch folder through the shell, where the sandbox allows it. For an empty folder, run
+`roborepo scratch <name> --fresh`: it prints a new one inside `<name>` each call. Never empty or
+delete a scratch folder to reuse it, and never delete a folder through a variable (`rm -rf "$S"`):
+the push guard refuses that delete in a protected checkout or outside the sandbox. Screenshots go through `roborepo browser`; anything that must
+outlive the work belongs in the plan or the repo.
 
 A script longer than a line or two (an edit script, a probe) goes in a file in one of these places,
 run by its path. Do not feed it to `python3 -` or `node -` through a heredoc: the push guard cannot

@@ -144,7 +144,23 @@ try {
     }
   }
 
-  console.log("ok: roborepo scratch (create, prune, keep named folder, refuse bad names)");
+  // ---- --fresh prints a new empty folder each call and leaves the named folder's files alone ----
+  const shared = path.join(scratch, "shared-topic");
+  fs.mkdirSync(shared, { recursive: true });
+  fs.writeFileSync(path.join(shared, "keep.txt"), "another session's file");
+  const firstFresh = run(["shared-topic", "--fresh"]);
+  const secondFresh = run(["--fresh", "shared-topic"]);
+  for (const result of [firstFresh, secondFresh]) assert.equal(result.status, 0, result.stderr);
+  const [one, two] = [firstFresh.stdout.trim(), secondFresh.stdout.trim()];
+  assert.notEqual(one, two, "each --fresh call prints a different folder");
+  for (const folder of [one, two]) {
+    assert.equal(path.dirname(folder), shared, "inside the named folder");
+    assert.deepEqual(fs.readdirSync(folder), [], "and empty");
+  }
+  assert.equal(fs.readFileSync(path.join(shared, "keep.txt"), "utf8"), "another session's file", "the named folder's files stay");
+  assert.equal(run(["shared-topic", "--fresh", "--fresh"]).status, 2, "a repeated --fresh is refused as usage");
+
+  console.log("ok: roborepo scratch (create, prune, keep named folder, refuse bad names, --fresh)");
 } finally {
   fs.rmSync(stateRoot, { recursive: true, force: true });
 }

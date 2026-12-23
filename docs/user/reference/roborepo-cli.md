@@ -52,7 +52,7 @@ run `roborepo harness refresh`.
 
 | Command | What it does |
 | --- | --- |
-| `roborepo update [--dry-run] [--verbose] [--on-conflict keep\|overwrite\|abort]` | Re-applies harness config on this machine: copied files, rendered rules, root config, command install, and shell wiring. Use after pulling repo changes or upgrading the package; `--verbose` includes unchanged items in the report. `--on-conflict` sets the [collision policy](../guides/install-workflows.md#collision-policy). |
+| `roborepo update [--dry-run] [--verbose] [--on-conflict keep\|overwrite\|abort] [--accept-repo]` | Re-applies harness config on this machine: copied files, rendered rules, root config, command install, and shell wiring. Use after pulling repo changes or upgrading the package; `--verbose` includes unchanged items in the report. `--on-conflict` sets the [collision policy](../guides/install-workflows.md#collision-policy). It records the GitHub repo the app folder's `origin` names, whose merged permission files then install without a prompt; when `origin` names another repo it refuses, and `--accept-repo` records the new one (the push guard asks you first). |
 | `roborepo version` | Prints the package version and the directories RoboRepo runs from. |
 | `roborepo config status` | Shows enabled behaviors and packages. |
 | `roborepo config root inspect` | Read-only report of each harness root config (`~/.claude/settings.json`, `~/.codex/config.toml`): baseline vs. active file and its drift state — `in sync`, `has local changes` (changed since RoboRepo's last write; the next update keeps them and adds RoboRepo's entries), or untracked — plus the last logged RoboRepo write to each file and what triggered it (`~/.roborepo/logs/config-writes.jsonl`). |
@@ -353,6 +353,7 @@ See [RoboRepo Skills Interface](roborepo-skills.md) for the managed/native bound
 | Command | What it does |
 | --- | --- |
 | `roborepo scratch <name>` | Prints `~/.roborepo/scratch/<name>/`, creating it if needed. `<name>` is a plan id or a short topic: one path segment of letters, digits, `.`, `_`, and `-`. |
+| `roborepo scratch <name> --fresh` | Prints a new, empty folder inside `~/.roborepo/scratch/<name>/`, under a name no other call used. Use it instead of `mktemp -d` or emptying a folder: it deletes nothing, and the store's cleanup removes it with `<name>`. |
 
 Agents write temporary files that are not throwaway files in Claude here: throwaway files in Codex,
 notes handed between sessions, a long investigation's intermediate results. Both harness sandboxes
@@ -365,6 +366,16 @@ kept. A folder's age is the newest change anywhere inside it. The store appears 
 When the printed folder is outside what `roborepo delivery pr-body` reads (an overridden `HOME` or
 `ROBOREPO_STATE_ROOT` moved it), the command also prints a note on stderr: write a pull request body
 in the system temp folder instead.
+
+## Development checkout helpers
+
+These run only from a development checkout, inside the harness's shell sandbox, and write only under
+the scratch store. Each refuses a scratch store that sits inside a Git checkout.
+
+| Command | What it does |
+| --- | --- |
+| `roborepo dev git-fixture <name> [--bare-remote] [--default-branch <branch>] [--branch <branch>] [--commits <n>]` | Creates a throwaway Git repo in a new folder under `~/.roborepo/scratch/<name>/` and prints its path: `--commits` commits (1 by default) on the default branch (`main`), then with `--bare-remote` a bare clone wired up as `origin`, then `--branch` checked out. User and system Git config, hooks included, do not apply |
+| `roborepo dev sandbox-home run <name> -- <init\|setup> [<args>…]` | Runs `init` or `setup` with `HOME`, the state root, and the working folder under `~/.roborepo/scratch/<name>/`, with no terminal attached, so `init` does not open the portal. Variables that name a harness home (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, the XDG folders) are cleared. Any other subcommand is refused: a moved `HOME` does not isolate the current repo. A reused folder whose workspace, or a folder `setup` writes into, leads outside it through a link is refused |
 
 ## Case Studies
 
@@ -433,9 +444,9 @@ See [worktree states and cleanup](repositories.md#worktree-states-and-cleanup) f
 | Command | Behavior |
 | --- | --- |
 | `roborepo git worktrees cleanup --remove <branch-or-name> --confirm --apply [--json]` | Remove only proven-preserved work, or retry recorded branch retirement |
-| `roborepo git worktrees discard <branch-or-name> --scope leftovers\|all [--base <branch>] [--json]` | Preview complete loss and issue a one-use receipt |
-| `roborepo git worktrees discard --plan <id> [--base <branch>] [--json]` | Preview leftovers for a completed plan whose committed work is landed |
-| `roborepo git worktrees discard <branch-or-name> --receipt <receipt> --apply [--json]` | Apply the reviewed receipt; also accepts `--plan <id>` instead of the selector |
+| `roborepo git worktrees discard-preview <branch-or-name> --scope leftovers\|all [--base <branch>] [--json]` | Preview complete loss, issue a one-use receipt, and print the exact `discard` command that applies it. Deletes nothing and runs without a prompt |
+| `roborepo git worktrees discard-preview --plan <id> [--base <branch>] [--json]` | Preview leftovers for a completed plan whose committed work is landed |
+| `roborepo git worktrees discard <branch-or-name> --receipt <receipt> --apply [--json]` | Apply the reviewed receipt; also accepts `--plan <id>` instead of the selector. Refuses without a receipt, naming `discard-preview`, and keeps its prompt |
 | `roborepo git worktrees legacy-recovery [--discard <ref>]... [--json]` | Inventory legacy refs and propose resolutions |
 | `roborepo git worktrees legacy-recovery [--discard <ref>]... --approve <digest> --apply [--json]` | Apply the exact reviewed migration inventory |
 | `roborepo git worktrees archives [--json]` | List existing snapshots and committed-tip backups |
@@ -589,18 +600,22 @@ main after it merges.
 | `roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json]` | Report what CI says about the current branch's open PR at the local commit, or with `--wait` wait until it has a result |
 | `roborepo delivery commit --message-file <file> [--json] -- <path>...` | Commit exactly the named paths on the current feature branch (a named folder commits every non-ignored file under it, new files included, each checked like a named file), with the message read from a file in a temp directory or the scratch folder. Other staged changes stay staged and out of the commit. Refuses a protected branch (`main`, `master`, the remote's default branch, `ROBOREPO_PROTECTED_BRANCHES`, the plans branch), a detached HEAD, a merge or rebase in progress, a path outside the checkout or in `.git`, a credential file, and a file with a Git filter set in the repo's own config, which RoboRepo turns off. The repo's commit hooks do not run; the report lists each one with the `git hook run` command to run it |
 | `roborepo delivery fetch <remote>` | Refresh heads under `refs/remotes/<remote>/` using a configured remote name |
+| `roborepo delivery move-edits --to <worktree> [--json] -- <path>…` | Move uncommitted edits to the named paths into another linked worktree of this repo: stash only those paths, apply them there, and drop the stash entry only after a clean apply. A failed apply keeps the entry and prints its id. When another session's stash push lands just before the drop, so the drop removes that session's entry, the command stores it back and keeps its own entry for you to drop. Refuses a path with no changes, a target that is not a linked worktree, a target with its own uncommitted edits to a named path, and staged changes outside the named paths, which a stash would carry along |
 | `roborepo delivery pr-body <body-file>` | Replace the current branch's open PR body with a UTF-8 file in a temp directory or the scratch folder |
+| `roborepo delivery pr-open [--title <title>] [--body-file <file>] [--base <branch>] [--json]` | After a plain `git push -u`, check that the remote branch is at the local head, then open a draft PR into the default branch (or `--base`). The title defaults to the first commit's subject and the body to the list of commit subjects. Refuses a remote head that differs, a PR already open for the branch, a base the branch has no commits beyond or no history with, and a protected branch. It never pushes. When the host opens the PR at another commit (a push that arrived meanwhile), or the opened PR cannot be read back, it prints the PR's link with what it could not confirm and exits 1 |
 | `roborepo delivery pr-ready` | Mark that PR ready for review |
 | `roborepo delivery retry-ci <run-id>` | Rerun failed jobs in a completed, failed or timed-out run at that PR head |
 | `roborepo delivery request-review` | Ask each automated reviewer installed on that PR (CodeRabbit today) for a review, once per head commit or again when the last request did not start one, and print how it answered |
 | `roborepo delivery review-threads list [--json]` | List that PR's unresolved review threads, reviews, and comments from trusted authors, and only count the rest |
+| `roborepo delivery review-threads reply <thread-id> --body-file <file> [--json]` | Reply in one thread, by the id `list` prints, as the agent account. The body file follows the `pr-body` rule. Refuses without an agent account and for a thread that is not on this PR |
+| `roborepo delivery review-threads resolve <thread-id> [--json]` | Resolve one thread as the agent account. Refuses without an agent account and for a thread that is not on this PR |
 | `roborepo delivery update-main [<remote>] [--base <branch>] [--json]` | Fast-forward the local default branch, or the branch `--base` names, to `<remote>/<branch>` (remote `origin` by default), from any worktree of the repo |
 | `roborepo delivery worktree <branch> [<remote>] [--json]` | Create `<branch>` in a new worktree at `<worktree folder>/<branch>`, started from `<remote>/<default>` with no upstream (remote `origin` by default), and print its path, its Git worktree name, and how to open it as a new session. Refuses a branch that exists locally or on the remote, and a folder that exists |
 | `roborepo delivery post-merge (--plan <id> \| --branch <name>) [--remote <name>] [--base <branch>] [--json]` | After a pull request merges and `update-main` ran: prove the merge landed, check CI, and run the repo's post-merge commands |
 | `roborepo delivery wrap-up [--branch <name> \| --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]` | After a pull request merges: update main, prove the merge landed, check CI, stop the worktree's dev servers, and remove the remote branch, worktree, and local branch |
 
 Under a harness sandbox that keeps `.git` read-only (Codex), the commands that write Git data
-(`commit`, `fetch`, `worktree`, `update-main`, `wrap-up`, and the `roborepo plans` commands that
+(`commit`, `fetch`, `move-edits`, `worktree`, `update-main`, `wrap-up`, and the `roborepo plans` commands that
 write the store) first check they can. If they cannot, they change nothing and print one message
 (with `--json`, the same facts under the error code `SANDBOX_BLOCKED`):
 
@@ -684,11 +699,14 @@ the base branch and cleans nothing up. Its steps, in order:
 | Merge evidence, Landing, CI | The same proof as `wrap-up`, against `<remote>/<base>` | As in `wrap-up`; also when a plan in review has no readable branch and no recorded absorbing commit that is in the base |
 | Post-merge commands | Runs them from the primary checkout | The local base has commits the remote lacks, or the primary checkout has another branch out, since its files are not the merged base |
 
-Agents run `post-merge` without a prompt, with one exception. When the merge changed agent permission
-rules or hooks, Claude asks you first, and Codex refuses so that you run the command yourself. The
-check compares files once, before a shell call starts, so `post-merge` is also stopped when it shares
-a call with any other command, and `roborepo update` when it shares one with a command that updates
-the base branch: `update-main`, `wrap-up`, or `roborepo plans sync-base`.
+Agents run `post-merge` without a prompt, with one exception. When agent permission rules or hooks
+differ from what the last update applied, and are not exactly the files on the default branch of the
+GitHub repo `roborepo update` recorded, Claude asks you first, and Codex refuses so that you run the
+command yourself. A change you merged therefore installs without a prompt; a local edit, a link, a
+checkout of another repo, or no answer from GitHub still asks. The check compares files once, before a
+shell call starts, so `post-merge` is also stopped when it shares a call with any other command, and
+`roborepo update` and `roborepo web` when they share one with anything beyond a `cd`, an output
+redirect, or a `head`, `tail`, `cat`, or `grep` reading their output.
 
 `wrap-up` cleans up after a merged pull request, in one command. It does not run the post-merge
 commands. `--branch` names a quick change's branch (the default is the current
@@ -732,8 +750,8 @@ not stop the ones after it, but the session is then not safe to archive. A missi
 nothing; an invalid one is reported and runs nothing. Commands run on every `post-merge`, so list only
 commands that are safe to repeat.
 
-A normal workflow refreshes the configured remote, pushes the feature branch with its upstream,
-writes the finished PR description to a file, and updates the existing PR. The body file must
+A normal workflow pushes the feature branch with its upstream (`git push -u origin <branch>`), opens
+the draft PR with `pr-open`, writes the finished PR description to a file, and updates the PR. The body file must
 resolve, after symlinks, to a regular file under a fixed system temp location (`/tmp`,
 `/var/tmp`, macOS `/var/folders`, or a Windows per-user `AppData\Local\Temp`) or under the
 scratch folder (`~/.roborepo/scratch/`), and the `read-secrets` credential denylist must not
@@ -744,7 +762,7 @@ file and refuses a path swapped mid-check; on macOS and Windows it narrows that 
 close it.
 
 ```sh
-roborepo delivery fetch origin
+roborepo delivery pr-open --body-file /tmp/pr-body.md
 roborepo delivery ci --wait
 roborepo delivery pr-body /tmp/pr-body.md
 roborepo delivery pr-ready

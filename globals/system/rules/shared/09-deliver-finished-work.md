@@ -32,15 +32,16 @@ worktree has no edits you did not make. If any of these fails, create a new work
 instead.
 
 If your own edits for the work already sit uncommitted in the primary checkout, move only those
-paths: `git stash push --include-untracked -m <tag> -- <paths>` there, then apply that stash entry
-in the new worktree and drop it. A stash takes whole files, so a path that also holds edits you did
-not make stays put: ask the user how to move it. Move edits you did not make only when the user asks. If the apply
-fails, leave the stash in place and report it.
+paths: run `roborepo delivery move-edits --to <worktree> -- <paths>` there. It moves whole files, so a
+path that also holds edits you did not make stays put: ask the user how to move it. Move edits you
+did not make only when the user asks. A failed apply keeps the stash entry and prints its id: report it.
 
 Stage only the paths or hunks from the requested work. Check what the commit will include so any
 unrelated staged edits stay out of it. Commit on the feature branch. Confirm the target repository,
-base, and outgoing commits before pushing. Push the feature branch, open or update its pull
-request with a written body, and follow CI at the pushed head (Follow CI, below). After opening a
+base, and outgoing commits before pushing. Push the feature branch with a plain
+`git push -u <remote> <branch>`, then open its draft pull request with
+`roborepo delivery pr-open --body-file <file>`, or update an open one with
+`roborepo delivery pr-body <file>`. Follow CI at the pushed head (Follow CI, below). After opening a
 pull request, run `roborepo delivery request-review` to request a review from its automated
 reviewers, and report the lines it prints. Report the CI
 result and leave the merge to the user. If the push is refused, report the exact command and reason.

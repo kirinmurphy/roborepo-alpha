@@ -1,0 +1,16 @@
+{
+  "path": [
+    "dev",
+    "git-fixture"
+  ],
+  "kind": "command",
+  "title": "Git fixture",
+  "description": "Create a throwaway Git repo, and optionally a bare remote, under the scratch folder and print its path",
+  "order": 20,
+  "usage": "roborepo dev git-fixture <name> [--bare-remote] [--default-branch <branch>] [--branch <branch>] [--commits <n>]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/dev-scratch.mjs",
+    "export": "devGitFixtureCommand"
+  }
+}

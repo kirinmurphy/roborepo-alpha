@@ -9,7 +9,9 @@ import { STATE_ROOT, appRoot } from "./roots.mjs";
 import { followUpNote, refreshAccountNames, renewClaim } from "../../modules/delivery/follow-up.mjs";
 import { ciExitCode, ciReport, formatCiReport } from "../../modules/delivery/ci-status.mjs";
 import { requestReviews } from "../../modules/delivery/review-requests.mjs";
-import { formatReviewThreads, reviewThreadsReport } from "../../modules/delivery/review-threads.mjs";
+import { formatReviewThreads, formatThreadWrite, reviewThreadsReport, writeReviewThread } from "../../modules/delivery/review-threads.mjs";
+import { formatPullRequestOpened, openPullRequest } from "../../modules/delivery/pr-open.mjs";
+import { formatMoveEdits, moveEdits } from "../../modules/delivery/move-edits.mjs";
 import { formatUpdateMain, updateMain } from "../../modules/delivery/update-main.mjs";
 import { formatPostMerge, postMerge } from "../../modules/delivery/post-merge-commands.mjs";
 import { formatWrapUp, wrapUp } from "../../modules/delivery/wrap-up.mjs";
@@ -19,9 +21,9 @@ import { formatSandboxBlock, sandboxBlockJson, sandboxPreflight } from "./sandbo
 
 // What each Git-writing delivery command writes and which remote it contacts, checked before it
 // changes anything. Returns true, after printing the block, when a sandbox would stop the command.
-function stoppedBySandbox(operation, args, { remote = null, git, folder = false }) {
+function stoppedBySandbox(operation, args, { remote = null, git, folder = false, extraPaths = [] }) {
   const cwd = process.cwd();
-  const paths = folder ? [resolveWorktreeFolder(cwd, { stateRoot: STATE_ROOT })?.folder].filter(Boolean) : [];
+  const paths = [...(folder ? [resolveWorktreeFolder(cwd, { stateRoot: STATE_ROOT })?.folder].filter(Boolean) : []), ...extraPaths];
   const block = sandboxPreflight({ cwd, commandWords: ["delivery", operation, ...args], git, paths, remote });
   if (!block) return false;
   if (args.includes("--json")) console.log(JSON.stringify({ ok: false, status: "error", reason: formatSandboxBlock(block), error: sandboxBlockJson(block) }, null, 2));
@@ -145,17 +147,29 @@ async function ciCommand(args) {
   }
 }
 
-const REVIEW_THREADS_USAGE = "Usage: roborepo delivery review-threads list [--json]";
+const REVIEW_THREADS_USAGE = "Usage: roborepo delivery review-threads list [--json] | reply <thread-id> --body-file <file> [--json] | resolve <thread-id> [--json]";
 
-// Prints the comments an agent may read, and only a count and links for the rest. Exits 1 for a
+// `list` prints the comments an agent may read, and only a count and links for the rest. `reply` and
+// `resolve` write to one thread on the current pull request as the agent's account. Exits 1 for a
 // refusal or error.
 async function reviewThreadsCommand(args) {
   const json = args.includes("--json");
-  const rest = args.filter((arg) => arg !== "--json");
   try {
-    if (rest.join(" ") !== "list") throw new Error(REVIEW_THREADS_USAGE);
-    const report = await reviewThreadsReport(process.cwd(), { stateRoot: STATE_ROOT, packageEnabled: agentIdentityPackageEnabled });
-    console.log(json ? JSON.stringify(report, null, 2) : formatReviewThreads(report));
+    const { options, positional } = parseOptions(args, { values: ["body-file"], flags: ["json"] }, REVIEW_THREADS_USAGE);
+    const [action, threadId, ...extra] = positional;
+    const context = { stateRoot: STATE_ROOT, packageEnabled: agentIdentityPackageEnabled };
+    let report;
+    if (action === "list" && threadId === undefined && !options["body-file"]) {
+      report = await reviewThreadsReport(process.cwd(), context);
+      console.log(json ? JSON.stringify(report, null, 2) : formatReviewThreads(report));
+      return;
+    }
+    const valid = threadId !== undefined && extra.length === 0
+      && ((action === "reply" && options["body-file"]) || (action === "resolve" && !options["body-file"]));
+    if (!valid) throw new Error(REVIEW_THREADS_USAGE);
+    const body = action === "reply" ? readBodyFile(options["body-file"], { label: "Reply body file" }) : null;
+    report = await writeReviewThread(process.cwd(), threadId, action, { ...context, body });
+    console.log(json ? JSON.stringify(report, null, 2) : formatThreadWrite(report));
   } catch (error) {
     if (json) console.log(JSON.stringify({ ok: false, status: "error", reason: error.message }, null, 2));
     else console.error(`Refused: ${error.message}`);
@@ -209,6 +223,53 @@ function refreshAccountsInBackground(cwd) {
   // A failed start arrives as an event, such as when the checkout is gone. The next message tries again.
   child.on("error", () => {});
   child.unref();
+}
+
+const PR_OPEN_USAGE = "Usage: roborepo delivery pr-open [--title <title>] [--body-file <file>] [--base <branch>] [--json]";
+
+// Opens a draft pull request for a branch already pushed with `git push -u`. Exits 1 for a refusal.
+async function prOpenCommand(args) {
+  const json = args.includes("--json");
+  try {
+    const { options, positional } = parseOptions(args, { values: ["title", "body-file", "base"], flags: ["json"] }, PR_OPEN_USAGE);
+    if (positional.length > 0 || options.title?.trim() === "") throw new Error(PR_OPEN_USAGE);
+    const body = options["body-file"] ? readBodyFile(options["body-file"]) : null;
+    const report = await openPullRequest(process.cwd(), { title: options.title ?? null, body, base: options.base ?? null });
+    if (json) console.log(JSON.stringify(report, null, 2));
+    else if (report.ok) console.log(formatPullRequestOpened(report));
+    else console.error(report.reason);
+    if (!report.ok) process.exitCode = 1;
+  } catch (error) {
+    if (json) console.log(JSON.stringify({ ok: false, status: "error", reason: error.message }, null, 2));
+    else console.error(`Refused: ${error.message}`);
+    process.exitCode = 1;
+  }
+}
+
+const MOVE_EDITS_USAGE = "Usage: roborepo delivery move-edits --to <worktree> [--json] -- <path>…";
+
+// Moves uncommitted edits to the named paths into another linked worktree. A failed apply keeps the
+// stash entry and names it. Exits 1 for a refusal or a failed apply.
+async function moveEditsCommand(args) {
+  const separator = args.indexOf("--");
+  const head = separator === -1 ? args : args.slice(0, separator);
+  const json = head.includes("--json");
+  try {
+    const { options, positional } = parseOptions(head, { values: ["to"], flags: ["json"] }, MOVE_EDITS_USAGE);
+    if (separator === -1 || positional.length > 0 || !options.to) throw new Error(MOVE_EDITS_USAGE);
+    // The move stashes in the shared Git folder, then writes the target worktree and its index.
+    const blockedWrites = async (extraPaths) => stoppedBySandbox("move-edits", args, { git: { common: true, index: true }, extraPaths });
+    const report = await moveEdits(process.cwd(), { to: options.to, paths: args.slice(separator + 1), blockedWrites });
+    if (report.status === "sandbox-blocked") return;
+    if (json) console.log(JSON.stringify(report, null, 2));
+    else if (report.ok) console.log(formatMoveEdits(report));
+    else console.error(formatMoveEdits(report));
+    if (!report.ok) process.exitCode = 1;
+  } catch (error) {
+    if (json) console.log(JSON.stringify({ ok: false, status: "error", reason: error.message }, null, 2));
+    else console.error(`Refused: ${error.message}`);
+    process.exitCode = 1;
+  }
 }
 
 const COMMIT_USAGE = "Usage: roborepo delivery commit --message-file <file> [--json] -- <path>...";
@@ -268,6 +329,8 @@ export async function deliveryCommand(argv) {
   if (operation === "review-threads") return reviewThreadsCommand(argv.slice(1));
   if (operation === "follow-up") return followUpCommand(argv.slice(1));
   if (operation === "worktree") return worktreeCommand(argv.slice(1));
+  if (operation === "pr-open") return prOpenCommand(argv.slice(1));
+  if (operation === "move-edits") return moveEditsCommand(argv.slice(1));
   if (operation === "commit") return commitCommand(argv.slice(1));
   try {
     const valid = extra.length === 0 && (
@@ -277,7 +340,7 @@ export async function deliveryCommand(argv) {
       || (operation === "retry-ci" && /^[1-9][0-9]*$/.test(value || "") && Number.isSafeInteger(Number(value)))
       || (operation === "request-review" && value === undefined)
     );
-    if (!valid) throw new Error("Usage: roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json] | commit --message-file <file> [--json] -- <path>... | fetch <remote> | post-merge (--plan <id> | --branch <name>) [--remote <name>] [--base <branch>] [--json] | pr-body <body-file> | pr-ready | retry-ci <run-id> | request-review | review-threads list [--json] | update-main [<remote>] [--base <branch>] [--json] | worktree <branch> [<remote>] [--json] | wrap-up [--branch <name> | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]");
+    if (!valid) throw new Error("Usage: roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json] | commit --message-file <file> [--json] -- <path>... | fetch <remote> | post-merge (--plan <id> | --branch <name>) [--remote <name>] [--base <branch>] [--json] | move-edits --to <worktree> [--json] -- <path>… | pr-body <body-file> | pr-open [--title <title>] [--body-file <file>] [--base <branch>] [--json] | pr-ready | retry-ci <run-id> | request-review | review-threads (list [--json] | reply <thread-id> --body-file <file> | resolve <thread-id>) | update-main [<remote>] [--base <branch>] [--json] | worktree <branch> [<remote>] [--json] | wrap-up [--branch <name> | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]");
     if (operation === "request-review") {
       // Every outcome, a rate limit or refusal included, exits 0: a review that could not start
       // does not make delivery fail.

@@ -52,6 +52,9 @@ export function makeScene(root, { branch = "feature/ci" } = {}) {
     // `account` is the agent's own account on the host; null means agents act as the user.
     account: { login: "agent-bot", user: "project-owner" },
     timeline: [], baseChecks: [], pullRequests: null, attempts: {}, timedOut: [], logs: {}, threads: null,
+    // Review threads the host knows by id ({ number, repo, resolved }), the writes made to them, and
+    // the pull requests opened.
+    hostThreads: {}, threadWrites: [], opened: [],
   };
   scene.push();
   const called = (name, value) => { scene.calls.push(name); return value; };
@@ -68,6 +71,8 @@ export function makeScene(root, { branch = "feature/ci" } = {}) {
     repositoryInfo: async () => called("repositoryInfo", { url: "https://forge.example.test/example/project", fullName: "example/project", defaultBranch: "main" }),
     async findPullRequests(_cwd, _repo, _branch, options = {}) {
       called("findPullRequests");
+      // `failReadBack`: the host stops answering once a pull request was opened.
+      if (scene.failReadBack && scene.opened.length > 0) throw new Error("host unreachable");
       // How long this read takes, for a command whose limits start before it.
       scene.now += scene.slowRead ?? 0;
       scene.lastOptions = options;
@@ -104,6 +109,28 @@ export function makeScene(root, { branch = "feature/ci" } = {}) {
     async reviewThreads(_cwd, _repo, _number, options = {}) {
       scene.lastOptions = options;
       return called("reviewThreads", { author: "agent-bot", threads: [], reviews: [], comments: [], ...scene.threads });
+    },
+    async reviewThread(_cwd, _repo, threadId, options = {}) {
+      scene.lastOptions = options;
+      const found = scene.hostThreads[threadId];
+      return called("reviewThread", found ? { id: threadId, number: 160, repo: "example/project", resolved: false, ...found } : null);
+    },
+    async replyToThread(_cwd, _repo, threadId, body, options = {}) {
+      scene.threadWrites.push({ action: "reply", threadId, body, env: options.env });
+      return called("replyToThread", { url: `https://forge.example.test/example/project/pull/160#reply-${scene.threadWrites.length}` });
+    },
+    async resolveThread(_cwd, _repo, threadId, options = {}) {
+      scene.threadWrites.push({ action: "resolve", threadId, env: options.env });
+      return called("resolveThread", { resolved: true });
+    },
+    // Opens from the branch as the host holds it: the remote-tracking ref, or `scene.hostHead` for a
+    // push that reached the host after the command checked.
+    async createPullRequest(_cwd, repo, request) {
+      scene.opened.push({ repo, ...request });
+      const url = "https://forge.example.test/example/project/pull/161";
+      const headRefOid = scene.hostHead ?? git(checkout, "rev-parse", `refs/remotes/origin/${request.head}`);
+      scene.pullRequests = [...(scene.pullRequests ?? []), scene.pullRequest({ number: 161, url, headRefOid })];
+      return called("createPullRequest", { number: 161, url });
     },
     ...Object.fromEntries(["editBody", "markReady", "rerunFailedChecks", "readConversation", "comment", "findMergedPullRequests",
       "commitCheckRuns", "deleteBranch", "branchStatuses"].map((name) => [name, unused])),
