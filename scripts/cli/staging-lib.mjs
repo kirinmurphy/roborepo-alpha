@@ -54,12 +54,12 @@ export function findSiblingArtifacts(target, tag) {
   const base = path.basename(target);
   const ext = path.extname(base);
   const name = ext ? base.slice(0, -ext.length) : base;
-  const prefix = `${name}_${tag}_`;
-  const suffix = ext || "";
+  // timestampedPath keeps the whole name when a folder sits at the target (script.mjs_update_...).
+  const forms = [[`${name}_${tag}_`, ext], [`${base}_${tag}_`, ""]];
 
   if (!pathExists(dir)) return [];
   return fs.readdirSync(dir)
-    .filter((entry) => entry.startsWith(prefix) && entry.endsWith(suffix))
+    .filter((entry) => forms.some(([prefix, suffix]) => entry.startsWith(prefix) && entry.endsWith(suffix)))
     .sort()
     .map((entry) => path.join(dir, entry));
 }
@@ -87,9 +87,14 @@ export function stageCandidate(sourcePath, targetPath) {
   return updatePath;
 }
 
+// False when either side cannot be read, so an unreadable old copy never blocks staging a new one.
 function sameFileContent(left, right) {
-  return [left, right].every((file) => fs.lstatSync(file).isFile())
-    && fs.readFileSync(left).equals(fs.readFileSync(right));
+  try {
+    return [left, right].every((file) => fs.lstatSync(file).isFile())
+      && fs.readFileSync(left).equals(fs.readFileSync(right));
+  } catch {
+    return false;
+  }
 }
 
 // Move the existing file aside, tagged "original", so a new version can take its place.

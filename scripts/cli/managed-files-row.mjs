@@ -16,7 +16,8 @@ import { backupOriginal, findSiblingArtifact, pathExists, stageCandidate } from 
 export class SharedTargetConflictAbort extends Error {}
 
 export function managedFilesInstalled(row) {
-  return sourceFiles(row).every(({ target }) => pathExists(target));
+  // Follows links: one to a missing file leaves nothing for the harness to run.
+  return sourceFiles(row).every(({ target }) => fs.existsSync(target));
 }
 
 export function managedFilesRemnants(row) {
@@ -135,7 +136,8 @@ export function removeManagedFiles(row, { dryRun }) {
   removeArtifact(findSiblingArtifact(row.homeAbs, "update"), { dryRun });
   if (dryRun) return;
   writeManagedFiles(recorded);
-  removeEmptyDirs(row.homeAbs);
+  // A folder at a single-file target is the user's, even when it is empty.
+  if (!isSingleFileRow(row)) removeEmptyDirs(row.homeAbs);
   // The user's own file that an overwrite moved aside goes back once RoboRepo's copies are gone.
   const original = findSiblingArtifact(row.homeAbs, "original");
   if (original && !pathExists(row.homeAbs)) {

@@ -39,6 +39,7 @@ try {
   retiredScriptsDoNotOutliveTheirSource();
   singleFileHookFollowsItsRecordedHash();
   bashStagingReusesAnIdenticalCopy();
+  stagingAndInstalledChecksTolerateBrokenFiles();
   console.log("shared-target-rows-check: ok");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -410,9 +411,39 @@ function singleFileHookFollowsItsRecordedHash() {
   fs.mkdirSync(hook);
   fs.writeFileSync(path.join(hook, "mine.txt"), "mine");
   run(env, rowsCli, "apply", ...row);
+  run({ ...env, ROBOREPO_INSTALL_TIMESTAMP: "20260101-000007" }, rowsCli, "apply", ...row);
   assert.deepEqual(fs.readdirSync(hook), ["mine.txt"], "keep leaves a folder in the way alone");
+  const besideFolder = () => fs.readdirSync(hooksDir).filter((entry) => entry.startsWith(`${name}_update_`));
+  assert.equal(besideFolder().length, 1, "the copy staged beside a folder is reused");
+  fs.rmSync(path.join(hook, "mine.txt"));
+  run(env, rowsCli, "remove", ...row);
+  assert.deepEqual(fs.readdirSync(hook), [], "removal leaves the user's empty folder");
+  assert.deepEqual(besideFolder(), [], "removal clears the copy staged beside it");
+  fs.writeFileSync(path.join(hook, "mine.txt"), "mine");
   run({ ...env, ROBOREPO_ON_CONFLICT: "overwrite" }, rowsCli, "apply", ...row);
   assert.equal(fs.readFileSync(hook, "utf8"), source(name), "overwrite moves the folder aside");
+}
+
+function stagingAndInstalledChecksTolerateBrokenFiles() {
+  const { home, env } = makeHome("broken-files");
+  const evaluate = (code) => run(env, "--input-type=module", "-e", code);
+  const target = path.join(home, "script.mjs");
+  const candidate = path.join(home, "candidate.mjs");
+  const unreadable = path.join(home, "script_update_20260101-000001.mjs");
+  fs.writeFileSync(target, "// user edit\n");
+  fs.writeFileSync(candidate, "// candidate\n");
+  fs.writeFileSync(unreadable, "// candidate\n", { mode: 0o000 });
+  const staged = evaluate(`import { stageCandidate } from ${JSON.stringify(path.join(repoRoot, "scripts/cli/staging-lib.mjs"))}; console.log(stageCandidate(${JSON.stringify(candidate)}, ${JSON.stringify(target)}));`).trim();
+  assert.equal(fs.readFileSync(staged, "utf8"), "// candidate\n", "staging works beside an unreadable old copy");
+
+  const hook = path.join(home, "hook.mjs");
+  const row = { kind: "managed_files", harness: "opencode", srcRel: "globals/harnesses/codex/hooks/minimize-bash-output.mjs", homeAbs: hook };
+  const installed = () => evaluate(`import { sharedTargetInstalled } from ${JSON.stringify(rowsCli)}; console.log(sharedTargetInstalled(${JSON.stringify(row)}));`).trim();
+  fs.symlinkSync(path.join(home, "missing.mjs"), hook);
+  assert.equal(installed(), "false", "a dangling link is not an installed hook");
+  fs.rmSync(hook);
+  fs.copyFileSync(path.join(repoRoot, row.srcRel), hook);
+  assert.equal(installed(), "true");
 }
 
 // The bash installer has its own staging step for `managed_copy` rows; it must reuse a copy too.
