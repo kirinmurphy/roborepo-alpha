@@ -77,11 +77,19 @@ export function copyTree(source, target) {
   }
 }
 
-// Stage a repo candidate beside an existing file the user is keeping, tagged "update".
+// Stage a repo candidate beside an existing file the user is keeping, tagged "update". Every update
+// repeats an unresolved conflict, so a file already staged with this content is reused.
 export function stageCandidate(sourcePath, targetPath) {
+  const staged = findSiblingArtifact(targetPath, "update");
+  if (staged && sameFileContent(sourcePath, staged)) return staged;
   const updatePath = timestampedPath(targetPath, "update");
   copyTree(sourcePath, updatePath);
   return updatePath;
+}
+
+function sameFileContent(left, right) {
+  return [left, right].every((file) => fs.lstatSync(file).isFile())
+    && fs.readFileSync(left).equals(fs.readFileSync(right));
 }
 
 // Move the existing file aside, tagged "original", so a new version can take its place.

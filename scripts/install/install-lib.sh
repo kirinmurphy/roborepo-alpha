@@ -335,11 +335,17 @@ choose_path_conflict_action() {
   [[ "${CONFIG_COLLISION_ACTION}" == "abort" ]] || export ROBOREPO_ON_CONFLICT="${CONFIG_COLLISION_ACTION}"
 }
 
+# Every update repeats an unresolved conflict, so a file already staged with this content is reused.
 stage_update_item() {
   local repo_rel="$1"
   local home_path="$2"
   local src="${repo_root}/${repo_rel}"
   local update_path
+  update_path="$(latest_timestamped_sibling "${home_path}" update)"
+  if [[ -n "${update_path}" ]] && content_matches_repo_source "${src}" "${update_path}"; then
+    echo "stage: ${update_path} already holds ${src}"
+    return 0
+  fi
   update_path="$(timestamped_path "${home_path}" update)"
 
   if [[ "${dry_run}" -eq 0 ]]; then
