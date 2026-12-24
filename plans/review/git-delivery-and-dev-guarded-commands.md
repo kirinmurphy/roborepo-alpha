@@ -1,6 +1,6 @@
 ---
 id: w4n8tq2d
-next_action: Merged in main at c6a9bece; /plan-close is waiting on three post-merge checks. Rerun /plan-close once you have run the default-mode prompt check in a new Claude session, the prompt count has three working days of data after 2026-12-23, and a later pull request that changes a permission file has merged.
+next_action: Merged in main at c6a9bece; /plan-close is waiting on two post-merge checks. Rerun /plan-close once the prompt count has three working days of data after 2026-12-23 and a later pull request that changes a permission file has merged.
 blocked_by: []
 depends_on: [1byrqfpb, f0jwe76j]
 related: [h7c3pz5k, qkbk9i19, kqgr1d65, developer-runtime-remote-branch-status]
@@ -312,19 +312,12 @@ The guard changes come first: they remove the most prompts and need nothing from
 - [ ] Merge a pull request that changes a permission file, then run `roborepo delivery post-merge` in
       a Claude session. Expected: no prompt. Needs the merge: the new guard must be installed before
       another merge can exercise it.
-- [ ] After the merge and `roborepo update`, in a new Claude session in default mode, run
+- [x] After the merge and `roborepo update`, in a new Claude session in default mode, run
       `roborepo git worktrees discard-preview <a worktree> --scope all`, `roborepo web --detach` then
       `roborepo web stop`, `roborepo dev git-fixture probe`, and `roborepo delivery review-threads list`
       on a branch with a pull request. Expected: no permission prompt for any of them, and
       `roborepo git worktrees discard <name> --receipt <r> --apply` still prompts. Needs the merge: the
-      installed allow rules and hook come from the merged base.
-      Attempt 2026-12-23 at c6a9bece, in a new default-mode session: all six commands ran. The
-      user did not remember seeing a prompt for any of them, which leaves it unsettled. The installed
-      `~/.claude/settings.json` lists `Bash(roborepo git worktrees discard:*)` under `ask`, and the
-      `--apply` call returned about 19 hours after it started, so its prompt likely sat waiting and
-      was then allowed. The `--apply` call refused for lack of a receipt and deleted nothing.
-      `review-threads list` ran but timed out reaching GitHub. Rerun it with the user watching for
-      prompts as each call starts.
+      installed allow rules and hook come from the merged base. — Confirmed by the user 2026-12-24: in a new default-mode session at c6a9bece, run a second time with the user watching, only `roborepo git worktrees discard guarded-delivery-dev-commands --receipt none --apply` prompted. `discard-preview` (exit 0), `web --detach` (exit 0), `web stop` (exit 0), `dev git-fixture probe` (exit 0) and `delivery review-threads list` showed no prompt. `review-threads list` exited 1 when the sandbox failed GitHub's certificate check, so only its lack of a prompt was shown. The user allowed the `--apply` prompt rather than denying it; the command refused for lack of a receipt and deleted nothing. A first attempt on 2026-12-23 was inconclusive.
 - [x] After the merge, the first `roborepo update` prints "Merged permission changes install without a
       prompt from: <repo>". Expected: `github.com/kirinmurphy/roborepo-alpha`. Needs the merge: the
       first update records the repo through the guard installed before this change, which cannot name it. — Verified by agent 2026-12-23 at c6a9bece: `roborepo delivery post-merge` ran the first `roborepo update` after the merge → exit 0, and `~/.roborepo/hook-snapshot/applied-policy.json` now records `"repository": "github.com/kirinmurphy/roborepo-alpha"`. That record is where the printed line takes its repo name. The line itself was printed before the update report, so it fell outside the last 9 lines `post-merge` kept and was not read. A second `roborepo update` printed no such line, as expected once a repo is recorded
