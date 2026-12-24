@@ -156,12 +156,12 @@ Each capability maps to a required adapter group and method set, defined in
 | `session-launch` | `session` | `launch` |
 | `session-resume` | `session` | `resume` |
 | `session-title` | `sessionTitle` | `readHookInput(text)` returns `{ prompt, title }` from a prompt hook's input (`title` null when the session has no custom title); `hookOutput({ title })` returns the text a hook prints to set that title |
-| `session-title-rename` | `sessionTitle` | No methods: the agent renames its own session with its own tool, from the `sessionTitle` that `roborepo plans report --harness <id>` returns. Requiring the `sessionTitle` group keeps a harness that cannot set any title from declaring it. A per-provider upper bound: Claude declares it for the desktop app, though Claude Code in a terminal has no rename tool, and the agent's own tool list is the last gate |
+| `session-title-rename` | `sessionTitle` | No methods: the agent renames its own session with its own tool, from the `Rename this session to:` line that ends `roborepo plans report --harness <id>`'s output. Requiring the `sessionTitle` group keeps a harness that cannot set any title from declaring it. A per-provider upper bound: Claude declares it for the desktop app, though Claude Code in a terminal has no rename tool, and the agent's own tool list is the last gate |
 | `paired-skill-gate` | `pairedSkillGate` | `readHookInput(text)` returns `{ command, ... }` from a pre-tool hook's input (`command` empty for a tool that runs no shell command); `loadedSkills(hookInput)` returns the skills the session has loaded, read from its transcript; `denyOutput({ reason })` returns the text a hook prints to refuse the tool call. Both read methods throw on input they cannot read, and the caller fails open. The platform side, `roborepo plans skill-gate` in `scripts/cli/plans-skill-gate.mjs` and `modules/plan-suite/skill-gate.mjs`, decides which commands are held and which skills are required |
 | `background-wake` | `rules` | No methods: an idle session resumes when a background command it started ends. Declaring it adds the rules in `globals/system/rules/capabilities/background-wake/`, which have the agent wait for CI in the background. Declare it only after seeing it happen; a per-provider upper bound, since a headless session of the same harness does not wake |
 | `prompt-context` | `promptContext` | `readHookInput(text)` returns `{ prompt, sessionId, cwd }` from a message hook's input, with the prompt as the person typed it (empty when the input has none) and `null` for a missing session or folder, and throws on input it cannot read; `hookOutput({ context })` returns the text a hook prints to show the agent `context` with that message. `promptContextAdapter` in `scripts/harnesses/prompt-context.mjs` covers harnesses that share Claude's hook shape, input and output both, and any other format needs its own adapter; a provider passes `typed` when its harness changes the prompt first (Codex's `$name`) |
 
-### Optional groups: project inventory, agent shell, and safeguards
+### Optional groups: project inventory, agent shell, safeguards, and sandbox
 
 Some adapter groups belong to no capability. `OPTIONAL_ADAPTER_GROUPS` in `contract.mjs` lists
 them; a provider may omit one, and one it supplies must have every method.
@@ -171,6 +171,7 @@ them; a provider may omit one, and one it supplies must have every method.
 | `projectInventory` | `classify(relPath, { symlink })`, `describe(entry, text)`, optional `startupEntries(entries)` | The Agents repo inspector |
 | `agentShell` | `envValue(rootConfigText, name)` | The bot account's "Agents use the bot" check, which loops over enabled providers with this group to find live configs missing the bot's Git settings; the safeguard floor, which treats a provider without it as having no agent-shell environment |
 | `safeguards` | `describe(rows)` | The safeguard floor (below) |
+| `sandbox` | `commandEnvironment()`, `remoteBlock({ remoteUrl, env, secretsHidden })`, `advice({ kind, primary, commandWords, command, hookApproved, env })` | The guarded-command preflight, which stops a command the harness's sandbox would block and prints the provider's next step ([Guarded commands under a harness sandbox](#guarded-commands-under-a-harness-sandbox)) |
 | `hostService` | `install({ dryRun })`, `remove({ dryRun })`, `check()` | Settings a harness keeps in a background service, reached only through its own CLI (OpenCode's service environment). Bundle apply calls `install` with the `base` bundle; uninstall and withdraw call `remove` through `scripts/cli/harness-host-service.mjs`; `doctor --installed` prints `check()`'s findings, each `{ level: ok \| warn \| fail, message }` |
 
 `agentShell.envValue` reads one variable from the environment the harness gives its agents' shell
@@ -213,6 +214,7 @@ permission rows:
 | `nativeWriteBoundary` | The harness enforces `repo-write-boundary` through its own outside-workspace rule |
 | `staticAsk` | The harness's static rules can express `ask` |
 | `osSandbox` | The provider renders an enabled OS sandbox for these rows (Claude: false when `sandbox-shell` is `deny`) |
+| `notes` | Optional `{ [behaviorId]: sentence }`: how the provider renders a row differently, shown on the row without changing its bucket (Codex: its exact-name credential list) |
 
 With the `agentShell` group, these are the facts the **safeguard floor**
 (`scripts/harnesses/safeguard-floor.mjs`) reads. `resolveBehaviors(manifest, overrides, { provider })`
@@ -530,59 +532,57 @@ uses to replace the default:
 | Provider | Worktree trust |
 | --- | --- |
 | Default (no override) | `renderPermissionsTo` passes the trusted roots from `scripts/harnesses/permission-workspace-roots.mjs` (the worktree folder plus the plans config's extra `workspaceRoots`) to `permissions.render` as `options.workspaceRoots` |
-| Codex | The default, which its render turns into sandbox workspace roots |
+| Codex | Override returning `[]`: an agent edits a feature worktree from a session opened in it, where Codex already allows writes, and guarded commands reach Git data through the approval hook (below) |
 | Claude | Override returning `[]`: the `EnterWorktree` safety check ignores every rendered setting, so the `PermissionRequest` hook `globals/harnesses/claude/hooks/worktree-entry-trust.mjs` asks `worktreeEntryDecision` at runtime and answers allow or nothing |
 
 A provider without an override renders per repository, so doctor's drift preview skips it from
 other folders. `scripts/test/delivery-synthetic-provider-check.mjs` proves a fabricated provider
 gets the default and one with an override gets only its own answer.
 
-### Writable paths
+### Guarded commands under a harness sandbox
 
-`permissions.writablePaths({ cwd })` is an optional adapter method. `renderPermissionsTo` calls it
-with the current directory and passes the result to the same provider's `permissions.render` as
-`options.writablePaths`. The platform never inspects the values, so a provider decides what its own
-sandbox needs.
+A harness sandbox that keeps `.git` read-only cannot run RoboRepo's plan and delivery commands that
+write Git data. No provider grants per-repository Git paths for them. Instead:
 
-`permissions.readOnlyPaths({ cwd })` is its optional companion, passed as `options.readOnlyPaths`:
-paths inside a writable grant that must stay read-only.
+- **Approval at run time.** The agent reruns the plain command with the harness's escalation
+  request, and the harness's approval hook approves it only for the repository the session is in.
+  `modules/repositories/command-approval.mjs` holds that decision and names no harness:
+  `guardedCommandScope({ commandCwd, sessionCwd, stateRoot })` approves a primary checkout or a
+  linked worktree its Git folder lists, of the same repository as the session, never the plan store
+  worktree, and only when the repo's worktree folder passes `approvedWorktreeFolder` (inside
+  `~/.worktrees`, or the folder the user confirmed for cleanup). Codex's hook
+  (`globals/harnesses/codex/hooks/permission-check.mjs`) adds its own checks: the command is one
+  plain `roborepo` call from an `allow` behavior it lists, not `plans repair`, with no folder flag,
+  no ask or deny rule of the person's matches it, and Codex trusts the repo.
+- **No allow rule for an approved command.** Codex ignores an escalation request for a command an
+  `allow` prefix rule matches, so `scripts/harnesses/codex/hook-approved-commands.mjs` lists the
+  behaviors the hook approves, and the Codex rules render no allow rule for them, nor for raw
+  `git add`, `git commit`, and `git push`. `codex-guarded-approval-check.mjs` keeps the hook's
+  copy of the list equal to the provider's.
+- **A blocked run says so first.** The optional `sandbox` group (`commandEnvironment()`,
+  `remoteBlock({ remoteUrl, env, secretsHidden })`, `advice({ kind, primary, commandWords, command,
+  hookApproved, env })`) lets `scripts/cli/sandbox-preflight.mjs` stop a guarded command before it
+  changes anything. `commandEnvironment()` names the variable every command under the harness
+  inherits (Codex: `CODEX_THREAD_ID`), which picks the provider; the preflight checks the Git paths
+  the command writes with `modules/repositories/sandbox-access.mjs`, then asks the provider whether
+  the remote is reachable, and prints the provider's next step. Without a matching provider the
+  advice is generic.
+- **Rules that defeat escalation.** `permissions.escalationFindings()` is an optional method that
+  `roborepo doctor` prints (`scripts/cli/permission-rules-doctor.mjs`). Codex's lists every
+  "always allow" line in the person's own rules files that covers an approved command
+  (`scripts/harnesses/codex/escalation-rules.mjs`).
 
-Codex is the only implementer, and its profile needs both, because under a permission profile a
-command its rules allow, or one rerun with `require_escalated`, still runs inside the profile:
-
-- `scripts/harnesses/codex/plans-store-grants.mjs` lists the exact paths a plans store commit and
-  fetch write in the common Git directory.
-- `scripts/harnesses/codex/delivery-grants.mjs` lists what `roborepo delivery worktree`, its fetch,
-  and commits in the new worktree write: `objects/**`, `worktrees/**`, `refs/heads/**`,
-  `refs/remotes/**` and their logs, and `FETCH_HEAD`. Its read-only paths are each protected
-  branch's ref, lock, and log (`main`, `master`, each remote's recorded default branch,
-  `ROBOREPO_PROTECTED_BRANCHES` except the plans store branch, which the store's grants write),
-  which Codex applies over `refs/heads/**`, so no sandboxed command
-  creates, moves, or deletes one. Each remote's `HEAD` is read-only too, because the
-  protected-branch push guards read the remote's default branch from it. A reftable repository
-  gets neither.
-- Every Codex render, in any repo, adds the folders of `codexSandboxWritablePaths`
-  (`scripts/harnesses/codex/index.mjs`): the scratch folder, and the delivery record folders
-  `~/.roborepo/delivery/ci/` and `~/.roborepo/delivery/follow-up/` from the list Claude shares
-  (`scripts/harnesses/delivery-records.mjs`), where a CI wait and a pull request follow-up record
-  what other sessions must know. Nothing else under `~/.roborepo` is writable.
-
-`hooks/`, `config`, and `packed-refs` stay denied. `scripts/test/codex-plans-store-grants-check.mjs`
-pins the rendered lists.
-
-Workspace roots, writable paths, and read-only paths depend on the repository the render runs in, so they appear only
-after `roborepo update` runs inside a repository. The tracked `generated/codex/config.toml` has
-neither.
-
-Writable paths that hold for every checkout are not adapter output: `codexSandboxWritablePaths` in
+The only paths Codex's profile grants are the same for every checkout: `codexSandboxWritablePaths` in
 `scripts/harnesses/codex/index.mjs` (the manifest's `temporaryLocations` for Codex under the home
-folder, today `~/.roborepo/scratch/**`) is merged into every Codex render, so the tracked
+folder, today `~/.roborepo/scratch/**`, plus the delivery record folders `~/.roborepo/delivery/ci/**`
+and `~/.roborepo/delivery/follow-up/**` from the list Claude shares,
+`scripts/harnesses/delivery-records.mjs`) is merged into every Codex render, so the tracked
 `generated/codex/config.toml` carries it, the way Claude's sandbox lists `~/.npm` and, while
 `write-scope` is `allow`, its own home-folder temporary locations and the same two delivery record
 folders. Claude needs them because it matches `excludedCommands` against the whole call: a chained
 `roborepo delivery follow-up --claim <code>; echo` stays sandboxed.
 
-Claude renders a sandbox too, but implements neither method. Its `permissions.render` sets the
+Claude renders a sandbox too, but needs no `sandbox` group: the `roborepo` subcommands in `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` run outside it. Its `permissions.render` sets the
 `sandbox` key of `settings.json` from `scripts/harnesses/claude/sandbox-settings.mjs`, and
 everything there holds for any checkout, because `~/.claude/settings.json` is user-level:
 

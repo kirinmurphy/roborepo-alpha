@@ -10,7 +10,11 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // parseRemote(url) -> { host, repo } for a remote URL on one of the provider's hosts, else null.
   // repository(context, repo) -> the host's record of the repo.
   // fileUrl({ host, repo }, ref, filePath) -> the web page showing one file at a branch or commit.
-  repository: { group: "repository", methods: ["parseRemote", "repository", "fileUrl"] },
+  // defaultBranchFiles(cwd, repo, { env, timeoutMs }) -> { branch, truncated, files: { <path>: { sha,
+  // mode } } }: every file on the default branch as the host lists it, `sha` being the Git blob id and
+  // `mode` Git's file mode ("100644", "120000" for a link). `repo` is `<host>/<owner>/<name>`;
+  // `truncated` says the host left files out.
+  repository: { group: "repository", methods: ["parseRemote", "repository", "fileUrl", "defaultBranchFiles"] },
   // The bot account agents act as on this provider, and the guided setup that creates it.
   // readRepoAccess(bot, repo, botLogin, { userAdmin, host }) gets the repo's host, since one provider
   // may serve several. The group also carries `setupOnlyWarnings`, a Set of finding ids.
@@ -64,12 +68,20 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // request's author and everything said on it, unfiltered. A remark is { id, author, association,
   // viewerDidAuthor, body, createdAt, url }, oldest first, `association` being the author's
   // standing in the repo ("OWNER", "MEMBER", "COLLABORATOR", or any other word).
+  // reviewThread(cwd, repo, threadId, { env, timeoutMs }) -> { id, number, repo: "<owner>/<name>"
+  // (lowercase), resolved } for the review thread `threadId` names, or null when it names no thread.
+  // replyToThread(cwd, repo, threadId, body, { env, timeoutMs }) -> { url } of the new comment, and
+  // resolveThread(cwd, repo, threadId, { env, timeoutMs }) -> { resolved: true }, each made as the
+  // account `env` signs in.
+  // createPullRequest(cwd, repo, { head, base, title, body, draft }) -> { number, url } of the pull
+  // request it opens from the branch `head`, already on the host, into `base`.
   "pull-requests": {
     group: "pullRequests",
     methods: [
       "repositoryUrl", "pullRequestUrl", "checkRunUrl", "repositoryInfo", "findPullRequests", "checkRun", "editBody", "markReady",
       "rerunFailedChecks", "readConversation", "comment", "findMergedPullRequests", "commitCheckRuns", "deleteBranch",
       "branchStatuses", "pullRequestChecks", "commitChecks", "jobLog", "timedOutJobs", "reviewThreads",
+      "reviewThread", "replyToThread", "resolveThread", "createPullRequest",
     ],
   },
 });

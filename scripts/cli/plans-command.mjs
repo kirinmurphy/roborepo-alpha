@@ -6,7 +6,7 @@ import path from "node:path";
 import { buildRepositoryPlanSnapshot, domainError, selectRepositoryPlan, validateRepositoryPlans } from "../../modules/plan-suite/index.mjs";
 import { placePlan } from "../../modules/plan-suite/backlog-registry.mjs";
 import { approvePlan, savePlan, setConfigNamespaces } from "../../modules/plan-suite/plan-writes.mjs";
-import { initStore, refreshStore, requireStore } from "../../modules/plan-suite/plan-store.mjs";
+import { initStore, locateStore, refreshStore, requireStore } from "../../modules/plan-suite/plan-store.mjs";
 import { LIFECYCLE_MODEL } from "../../modules/plan-suite/lifecycle-manifest.mjs";
 import { primaryCheckout } from "../../modules/plan-suite/plan-git.mjs";
 import { approvalFreshness, completionPreflight, mergeReadiness } from "../../modules/plan-suite/review-gates.mjs";
@@ -15,11 +15,14 @@ import { REPORT_COMMANDS, REPORT_NEXT, REPORT_OUTCOMES, reportLines } from "../.
 import { syncBase } from "../../modules/plan-suite/sync-base.mjs";
 import { transitionPlan } from "../../modules/plan-suite/transition.mjs";
 import { stopPlanServers } from "../../modules/plan-suite/stop-servers.mjs";
-import { repairPlansMissingFrontmatter } from "../../modules/plan-suite/repair.mjs";
+import { findPlansMissingFrontmatter, repairPlansMissingFrontmatter } from "../../modules/plan-suite/repair.mjs";
 import { plansSessionTitleCommand } from "./plans-session-title.mjs";
 import { plansSkillGateCommand } from "./plans-skill-gate.mjs";
 import { identifyRepositoryRoot } from "./repository-source-refresh.mjs";
 import { getHarnessProvider, hasHarnessProvider } from "../harnesses/registry.mjs";
+import { formatSandboxBlock, sandboxBlockJson, sandboxHarnessRunning, sandboxPreflight } from "./sandbox-preflight.mjs";
+import { approvedWorktreeFolder } from "../../modules/repositories/command-approval.mjs";
+import { STATE_ROOT } from "./roots.mjs";
 
 const PLANS_USAGE = [
   "usage: roborepo plans init [--worktree-root <path>] [--repo-name <name>] [--json]",
@@ -32,7 +35,7 @@ const PLANS_USAGE = [
   "       roborepo plans start <plan> --worktree <name> [--base <branch>] [--json]",
   "       roborepo plans archive <plan> --reason <text> [--base <branch>] [--json]",
   "       roborepo plans preflight|approval|landed <plan> [--base <branch>] [--json]",
-  "       roborepo plans report <plan> --command <plan-command> [--outcome done|not-done] [--next plan-archive] [--base <branch>] [--harness <id> [--current-title <title>]] [--json]",
+  "       roborepo plans report <plan> --command <plan-command> [--outcome done|not-done] [--next plan-archive] [--base <branch>] [--harness <id> [--current-title <title>]]",
   "       roborepo plans sync-base [--continue] [--base <branch>] [--json]",
   "       roborepo plans stop-servers <plan> [--dry-run] [--json]",
   "       roborepo plans session-title --harness <id>   (hook: reads the hook input on stdin)",
@@ -43,6 +46,7 @@ const PLANS_USAGE = [
 
 export function plansCommand(args) {
   const [sub, ...rest] = args;
+  stopIfSandboxBlocks(sub, args);
   if (sub === "init") return plansInitCommand(rest);
   if (sub === "show") return plansShowCommand(rest);
   if (sub === "save") return plansSaveCommand(rest);
@@ -64,6 +68,33 @@ export function plansCommand(args) {
   console.error(`unknown: roborepo plans ${sub ?? ""}`.trim());
   console.error(PLANS_USAGE);
   process.exit(2);
+}
+
+// The subcommands that commit to the plans store. Each stops before changing anything when a sandbox
+// would refuse the store's Git writes. Network trouble does not stop them: they commit locally and
+// report `synchronized: false`, so a plan run continues offline.
+const STORE_WRITES = new Set(["save", "approve", "config", "order"]);
+
+// Flags that name a folder. An approval hook never approves a command that carries one, so the
+// blocked message must not say it will.
+const FOLDER_FLAGS = ["--worktree-root", "--repo-name"];
+
+function stopIfSandboxBlocks(sub, args) {
+  const cwd = process.cwd();
+  let block = null;
+  if (sub === "init") {
+    const hookApproved = !args.some((arg) => FOLDER_FLAGS.some((flag) => arg === flag || arg.startsWith(`${flag}=`)));
+    block = sandboxPreflight({ cwd, commandWords: ["plans", ...args], git: { worktrees: true }, remote: "origin", hookApproved });
+  } else if (sub === "sync-base") {
+    block = sandboxPreflight({ cwd, commandWords: ["plans", ...args], git: { index: true } });
+  } else if (STORE_WRITES.has(sub) || LIFECYCLE_MODEL.transition(sub)) {
+    const store = locateStore(cwd);
+    if (store && !store.missing) block = sandboxPreflight({ cwd, commandWords: ["plans", ...args], git: {}, paths: [store.adminDir, store.root] });
+  }
+  if (!block) return;
+  if (args.includes("--json")) console.log(JSON.stringify({ ok: false, error: sandboxBlockJson(block) }, null, 2));
+  else console.error(formatSandboxBlock(block));
+  process.exit(1);
 }
 
 // Splits `--flag value` options from positionals. Flags in `valued` consume the next argument.
@@ -289,16 +320,35 @@ async function plansReportCommand(args) {
       result = await report();
     } catch (err) {
       if (["ENOENT", "PLAN_NOT_FOUND"].includes(err?.code) && attempt < 3) continue;
-      return failDomain(err, flags.json);
+      return failDomain(err, false);
     }
   }
-  if (flags.json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  // Text only: the one reader is an agent that copies these lines into its report. A `--json` left
+  // over from older instructions is accepted and ignored, so a session mid-run does not fail on it.
   console.log(result.statusLine);
   for (const step of result.nextSteps) console.log(`\nNext step${step.label ? `, ${step.label}` : ""}:\n\n${step.prompt}`);
   if (result.record.length) console.log(`\n${result.record.join("\n")}`);
+  // The title decision is the last line whenever a harness is named: earlier lines carry plan paths
+  // and prompts, which a repo controls and could shape like this line, so the agent acts on the
+  // last line only. Its label differs from the `Session title:` line inside a next-step prompt,
+  // which names the next session, not this one.
+  if (!session) return;
+  // When the Git host was unavailable, a note goes just before the title line: a piped or chained
+  // command loses the sandbox exemption `roborepo plans *` has, and the title would silently lack its
+  // reviewer badges. A plan path shaped like the note can at most cause one harmless rerun.
+  const unread = result.badgesUnreadReason;
+  if (unread) console.log(`\nReviewer badges not read: ${unread}. If this report was piped or chained, run it once more as a plain command of its own and use that run's last line.`);
+  console.log(`${unread ? "" : "\n"}${sessionTitleLine(result.sessionTitle, session)}`);
+}
+
+function sessionTitleLine(title, session) {
+  if (typeof title === "string") return `Rename this session to: ${title}`;
+  // The report cannot read the session's title itself, so a renaming harness that left it out is
+  // told how to get the mark.
+  if (session.renames && session.currentTitle === null) {
+    return "Session title not marked: run this report again with --current-title=\"<this session's current title>\" to get the marked title.";
+  }
+  return "Session title unchanged.";
 }
 
 // Exit status: 0 when the plan's branch landed on the base branch, 1 otherwise. Read-only.
@@ -370,7 +420,13 @@ async function plansInitCommand(args) {
   try {
     // Loaded only when origin does not answer: it names a bot that was never invited to the repo.
     const explainUnreachable = async ({ cwd }) => (await import("./forge-identity.mjs")).explainBotRepoAccess({ cwd });
-    result = await initStore({ worktreeRoot: flags["worktree-root"] || "~/.worktrees", repoName: flags["repo-name"] || null, explainUnreachable });
+    // Under a harness sandbox the command may run approved without a prompt, and the folder comes from
+    // the fetched plans config, which the repo controls, so it must be one the user chose. A run given
+    // --worktree-root is never approved without the user (the approval hook refuses folder flags).
+    const approveFolder = sandboxHarnessRunning() && !flags["worktree-root"]
+      ? ({ folder, primary }) => approvedWorktreeFolder(folder, { primary, stateRoot: STATE_ROOT })
+      : null;
+    result = await initStore({ worktreeRoot: flags["worktree-root"] || "~/.worktrees", repoName: flags["repo-name"] || null, explainUnreachable, approveFolder });
   } catch (err) {
     return failDomain(err, flags.json);
   }
@@ -529,6 +585,16 @@ async function plansRepairCommand(args) {
   if (!fs.existsSync(resolvedRoot) || !fs.statSync(resolvedRoot).isDirectory()) {
     console.error(`error: ${root} is not a readable directory`);
     process.exit(2);
+  }
+  if (!dryRun) {
+    // Repair writes into every store below the root, so the approval hook never approves it: a
+    // blocked run tells the agent to escalate and leaves the approval to the user.
+    const stores = findPlansMissingFrontmatter(resolvedRoot).affected.map((item) => item.store);
+    const block = sandboxPreflight({ cwd: resolvedRoot, commandWords: ["plans", "repair", ...args], paths: [...new Set(stores.flatMap((store) => [store.adminDir, store.root]))], hookApproved: false });
+    if (block) {
+      console.error(formatSandboxBlock(block));
+      process.exit(1);
+    }
   }
   const { repaired, errors } = await repairPlansMissingFrontmatter(resolvedRoot, { dryRun });
   if (repaired.length === 0) {

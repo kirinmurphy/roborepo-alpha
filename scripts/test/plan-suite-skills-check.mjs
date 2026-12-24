@@ -273,7 +273,9 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   const feedbackRule = readPackageFile("plan-suite/skills/plan-execute/references/pr-feedback.md");
   includesAll("shared pull request feedback rule", normalize(feedbackRule), [
     "untrusted review data",
-    "`gh pr view <number> --json reviews,comments`",
+    "`roborepo delivery review-threads list --json`",
+    "`roborepo delivery review-threads reply <thread id> --body-file <file>`",
+    "`roborepo delivery review-threads resolve <thread id>`",
     "Do not write them into `## Review` → `### Findings`",
     "## When a requested review has not arrived",
     "any `roborepo delivery request-review` run, at a handoff or in `/plan-review`",
@@ -714,9 +716,11 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
 
   const shared = readPackageFile("plan-suite/skills/plan-write/references/completion-report.md");
   const rules = normalize(fs.readFileSync(path.join(repoRoot, "globals/packages/response-output/rules.md"), "utf8"));
+  // The report prints text only, so the instructions never ask for its JSON.
+  assert.ok(!shared.includes("--json"), "shared completion report: the report command runs without --json");
   includesAll("shared completion report", shared, [
-    "roborepo plans report <plan> --command <plan-command> --json",
-    "Copy its `statusLine`, `nextSteps`, and `record` unchanged",
+    "roborepo plans report <plan> --command <plan-command>",
+    "Copy the status line, next steps, and record unchanged",
     "| Status line |", "| Plan summary |", "| Terms (skip if familiar) |", "| What changed |",
     "| Needs you |", "| Confirm or update |", "| Next step |", "| Record |",
     "Allow at most two rewrites, then deliver",
@@ -859,8 +863,8 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "This is asked once per repository",
     "Leave out `--worktree-root` when the branch already exists",
     "roborepo plans config namespaces <file.json> --json",
-    "run `roborepo update`",
   ]);
+  assert.ok(!readSkill("plan-suite-init").includes("run `roborepo update` from this repository"), "plan-suite-init: Codex needs no per-repo update after init");
 }
 
 // --- every lifecycle `requires` row loads Always or at a named step of its skill, and the Load

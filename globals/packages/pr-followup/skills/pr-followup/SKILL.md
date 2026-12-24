@@ -13,7 +13,7 @@ settled, trusted review comments fixed or answered. The user merges it.
 | Started by | Before step 1 |
 | --- | --- |
 | The user's request, or the delivery rule after CI passed | Nothing. Do every step |
-| A RoboRepo note in the conversation | Finish the user's own request first. Then run `roborepo delivery follow-up --claim <code>` with the note's code, as a command by itself, and act on its exit |
+| A RoboRepo note in the conversation | Answer the user's own message first, in a message of its own. Run the claim only after that message is written: `roborepo delivery follow-up --claim <code>` with the note's code, as a command by itself, and act on its exit |
 
 | The claim exits | It means | Then |
 | --- | --- | --- |
@@ -48,6 +48,8 @@ Do not start an automatic run in plan mode, or when the user has said to leave t
    - On an open plan's branch, settle a conflict with `roborepo plans sync-base`.
    - In an automatic run, stop fixing a check that `delivery ci` reports at `failedHeads` 4: three
      fixes have not worked. A run the user asked for starts its own count.
+   - On `pending`, run `roborepo delivery ci --wait` again: the wait has not ended, so neither has
+     this step.
    - Go on after `passed`, `base-failure`, or `no-checks`. In any other case, report what stopped it
      and end.
 3. **Read the feedback** with `roborepo delivery review-threads list --json`, and only with it. It
@@ -76,19 +78,21 @@ Do not start an automatic run in plan mode, or when the user has said to leave t
 
    A review or a conversation comment has no thread to resolve, so it goes in the report.
 8. **Report,** then stop: what was fixed and in which commit, what was skipped and why, what needs the
-   user, and how many comments from untrusted authors were left unread, with their links. New comments
-   on these fixes wait for the next message on the branch, or the next request.
+   user, and how many comments from untrusted authors were left unread, with their links. In an
+   automatic run, the last message gives the answer to the user's message first, then the report.
+   New comments on these fixes wait for the next message on the branch, or the next request.
 
-## Answering a thread on GitHub
+## Answering a thread
 
-Write each call out in full, with the thread's `id`.
+Write the reply to a file in your scratch folder or a system temp folder, then pass the thread's `id`.
+Both commands act as the agent account and refuse a thread that is not on this pull request.
 
 ```bash
-gh api graphql -f query='mutation($thread: ID!, $body: String!) { addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $thread, body: $body }) { comment { url } } }' -f thread=<thread id> -f body='Fixed in <commit>.'
+roborepo delivery review-threads reply <thread id> --body-file <file>
 ```
 
 ```bash
-gh api graphql -f query='mutation($thread: ID!) { resolveReviewThread(input: { threadId: $thread }) { thread { isResolved } } }' -f thread=<thread id>
+roborepo delivery review-threads resolve <thread id>
 ```
 
 ## Limits

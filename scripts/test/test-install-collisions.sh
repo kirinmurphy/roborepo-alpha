@@ -864,6 +864,19 @@ test_codex_default_rules_migration() {
   [[ "${#backups[@]}" -eq 2 ]] && grep -q 'pattern=\["make", "test"\]' "${backups[0]}" \
     && pass "a second migration keeps the first backup" \
     || fail "a second migration keeps the first backup (${#backups[@]} backups)" "$home_dir/out2"
+
+  # Allow rules RoboRepo no longer ships are removed too: they would make Codex ignore an escalation
+  # request for a guarded command or a raw commit. A user's longer rule for the same command stays.
+  {
+    echo 'prefix_rule(pattern=["git", "commit"], decision="allow")'
+    echo 'prefix_rule(pattern=["roborepo", "plans", "save"], decision="allow")'
+    echo 'prefix_rule(pattern=["roborepo", "delivery", "worktree"], decision="allow")'
+    echo 'prefix_rule(pattern=["roborepo", "delivery", "worktree", "feat-x"], decision="allow")'
+  } > "$home_dir/.codex/rules/default.rules"
+  HOME="$home_dir" "$repo_root/scripts/install/install-harness.sh" codex >"$home_dir/out3" 2>&1
+  [[ "$(cat "$home_dir/.codex/rules/default.rules")" == 'prefix_rule(pattern=["roborepo", "delivery", "worktree", "feat-x"], decision="allow")' ]] \
+    && pass "migration removes retired allow rules and keeps the user's other lines" \
+    || fail "migration removes retired allow rules and keeps the user's other lines" "$home_dir/out3"
 }
 
 # Shell wiring written by a checkout that has since moved (or been deleted) must still be pruned.

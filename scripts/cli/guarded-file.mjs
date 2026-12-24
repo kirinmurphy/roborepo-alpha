@@ -20,7 +20,8 @@ function secretPatternRegExp(pattern, home) {
   return new RegExp(`^${drive}${source}$`, process.platform === "linux" ? "" : "i");
 }
 
-function isDeniedSecret(resolved) {
+// Whether the read-secrets credential denylist names this resolved path.
+export function isDeniedSecret(resolved) {
   const manifest = JSON.parse(fs.readFileSync(permissionsManifest, "utf8"));
   const patterns = manifest.behaviors.find((behavior) => behavior.id === "read-secrets")?.paths ?? [];
   const slashed = (value) => value.split(path.sep).join("/");
@@ -90,7 +91,8 @@ export function databaseHome() {
   }
 }
 
-function bodyRoots() {
+// The folders a PR body or commit message file may come from: system temp folders and the scratch folder.
+export function bodyRoots() {
   return [...new Set([...temporaryRoots(), ...scratchRoots()])];
 }
 
@@ -145,7 +147,8 @@ export function readGuardedFile(file, { roots, label, location, extension = null
   }
 }
 
-// The body file `roborepo delivery pr-body` sends to the pull request.
-export function readBodyFile(file, roots = bodyRoots()) {
-  return readGuardedFile(file, { roots, label: "PR body file", location: "a system temp directory or the scratch folder" });
+// The body file `roborepo delivery pr-body` and `pr-open` send to the pull request, and the reply
+// `review-threads reply` posts. `label` names the file in refusals.
+export function readBodyFile(file, { roots = bodyRoots(), label = "PR body file" } = {}) {
+  return readGuardedFile(file, { roots, label, location: "a system temp directory or the scratch folder" });
 }

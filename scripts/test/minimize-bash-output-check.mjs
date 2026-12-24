@@ -122,7 +122,7 @@ const writesOrRuns = [
   "git mv a b",
   "bash scripts/install/../../x.sh",
   "bash scripts/doctor.sh/../../x.sh",
-  "node scripts/cli/main.mjs git worktrees discard x --scope all",
+  "node scripts/cli/main.mjs git worktrees discard x --receipt r --apply",
   // The shell removes quotes and backslashes before the program sees its arguments, so the same
   // options written with them are the same options. A variable or glob could become one too.
   'git diff "--output=F"',

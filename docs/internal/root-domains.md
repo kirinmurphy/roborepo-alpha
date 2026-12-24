@@ -103,23 +103,33 @@ by `roborepo init`, `roborepo update`, a package enable or disable, and a permis
 may run `roborepo update`, and `roborepo delivery post-merge`, which runs it after a merge, without a prompt, so the snapshot also records a digest of each policy
 file it applied (`applied-policy.json`): the manifest, the hook-loaded modules, the source of the
 permission hooks, the hook wiring (`hooks-claude.json`, `hooks-codex.json`), and the pre-rendered
-harness config under `generated/` that the installer merges into each harness home. The push guard hook asks before either command (Codex: refuses it) while
-those files in `appRoot` differ from the record, so a merge that leaves the policy alone updates
-with no prompt and one that changes it, or an agent's edit, needs the developer. The record keeps
+harness config under `generated/` that the installer merges into each harness home, and the GitHub
+repo `appRoot`'s `origin` named when the record was first written (`repository`, carried forward on
+every refresh). The push guard hook asks before either command, and before `roborepo web`, whose
+first run applies the policy too (Codex: refuses it), while those files in `appRoot` differ from the
+record, unless they are exactly the files on that repo's default branch. That list comes from GitHub
+through the forge's `defaultBranchFiles` (`modules/forge/policy-evidence.mjs`, run from the
+snapshot), never from local refs or objects, which an agent can rewrite. Each path under the policy
+entries must be present on both sides with the same Git blob id, no file may be a link on either side,
+`origin` must still name the recorded repo, and a truncated or failed answer asks. So a merge
+updates with no prompt, whether or not it changed the policy, and an agent's edit needs the
+developer. `roborepo update` refuses when `origin` names another repo; `--accept-repo` records the new one,
+and the hook asks before it. The record keeps
 naming that folder until a CLI run from the folder `roborepo` on PATH resolves to (a new install
 after a Node upgrade) moves it there, or until the folder is gone; either keeps the approved digests.
 A run from any other folder, such as a worktree's `node scripts/cli/main.mjs`, leaves it put.
 The check runs once, before the shell call starts, so the hook also stops `delivery post-merge` in one
-call with any other command, and `roborepo update` in one call with a command that fast-forwards the
-base (`delivery update-main`, `delivery wrap-up`, `plans sync-base`): merged files could arrive in the
-same call, after the check. The check and the copy are two steps: a background
+call with any other command, and `roborepo update` or `roborepo web` in one call with anything but a
+`cd`, an output redirect, or a `head`, `tail`, `cat`, or `grep` reading its output: files could
+change in the same call, after the check (`cat evil.json > manifests/…`). The check and the copy are two steps: a background
 process that swaps the files between them goes unseen until the next update. A hook with no snapshot has no policy: the Claude write-scope hook
 defers to the static rules, and the Codex permission hook denies shell commands until
 `roborepo update` writes one. `scripts/cli/hook-snapshot.mjs` lists what the snapshot holds.
 
 The snapshot covers the hooks' policy and imports, not the CLI. In development mode `roborepo`
 itself runs from the checkout: the telemetry hooks call `roborepo telemetry capture`, and commands
-such as `roborepo plans` are allowed and run outside the sandbox. An agent edit to `scripts/cli` or
+such as `roborepo plans` are allowed and run outside the sandbox (in Codex, after the approval hook
+approves their escalation). An agent edit to `scripts/cli` or
 to a module the CLI loads therefore runs unsandboxed at the next hook or allowed command. This is
 accepted for development installs, where the person at the keyboard is developing RoboRepo; a
 package install is not affected, because its `appRoot` is not agent-writable.

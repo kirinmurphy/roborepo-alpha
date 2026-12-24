@@ -163,15 +163,16 @@ worktree has no edits you did not make. If any of these fails, create a new work
 instead.
 
 If your own edits for the work already sit uncommitted in the primary checkout, move only those
-paths: `git stash push --include-untracked -m <tag> -- <paths>` there, then apply that stash entry
-in the new worktree and drop it. A stash takes whole files, so a path that also holds edits you did
-not make stays put: ask the user how to move it. Move edits you did not make only when the user asks. If the apply
-fails, leave the stash in place and report it.
+paths: run `roborepo delivery move-edits --to <worktree> -- <paths>` there. It moves whole files, so a
+path that also holds edits you did not make stays put: ask the user how to move it. Move edits you
+did not make only when the user asks. A failed apply keeps the stash entry and prints its id: report it.
 
 Stage only the paths or hunks from the requested work. Check what the commit will include so any
 unrelated staged edits stay out of it. Commit on the feature branch. Confirm the target repository,
-base, and outgoing commits before pushing. Push the feature branch, open or update its pull
-request with a written body, and follow CI at the pushed head (Follow CI, below). After opening a
+base, and outgoing commits before pushing. Push the feature branch with a plain
+`git push -u <remote> <branch>`, then open its draft pull request with
+`roborepo delivery pr-open --body-file <file>`, or update an open one with
+`roborepo delivery pr-body <file>`. Follow CI at the pushed head (Follow CI, below). After opening a
 pull request, run `roborepo delivery request-review` to request a review from its automated
 reviewers, and report the lines it prints. Report the CI
 result and leave the merge to the user. If the push is refused, report the exact command and reason.
@@ -226,8 +227,11 @@ Write temporary files in one of two places, never in the checkout or straight in
 | A throwaway file in Claude | The session scratchpad Claude names | By Claude |
 | Anything else temporary: throwaway files in Codex, notes for a later session, a long investigation's intermediate results | The folder `roborepo scratch <name>` prints; `<name>` is the plan id or a short topic | By a later `roborepo scratch` call: once unchanged for 14 days, or sooner, oldest first, while the store is over 500 MB; a folder changed in the last hour is never removed for size |
 
-Reach the scratch folder through the shell, where the sandbox allows it. Screenshots go through
-`roborepo browser`; anything that must outlive the work belongs in the plan or the repo.
+Reach the scratch folder through the shell, where the sandbox allows it. For an empty folder, run
+`roborepo scratch <name> --fresh`: it prints a new one inside `<name>` each call. Never empty or
+delete a scratch folder to reuse it, and never delete a folder through a variable (`rm -rf "$S"`):
+the push guard refuses that delete in a protected checkout or outside the sandbox. Screenshots go through `roborepo browser`; anything that must
+outlive the work belongs in the plan or the repo.
 
 A script longer than a line or two (an edit script, a probe) goes in a file in one of these places,
 run by its path. Do not feed it to `python3 -` or `node -` through a heredoc: the push guard cannot
@@ -266,15 +270,18 @@ The code-style skill covers where a script goes and what makes it safe to run un
 - Stable global Codex config is version-controlled in this repo.
 - Prefer editing tracked repo files instead of adding ad hoc files under `~/.codex`.
 - If useful config is added directly under `~/.codex`, capture it in the repo or update `scripts/sync-from-home.sh` / `scripts/install/main.sh`.
-- `roborepo delivery` commands, `roborepo delivery worktree` included, match an allow rule and run
-  without a prompt, inside the sandbox. The sandbox profile lets them write this repo's `.git`
-  paths for fetching, creating worktrees, and committing; `main`, `master`, and the remote's
-  default branch stay read-only. A failure on a `.git` path (`Operation not permitted`) usually
-  means the profile was rendered without this repo: running outside the sandbox does not help, so
-  tell the user to run `roborepo update` from this repo. A repo that stores refs in reftable format
-  gets no `.git` grants, so an update does not help there: tell the user this is unsupported and
-  ask them to run the delivery command themselves. A write to a protected branch fails the
-  same way, by design. Never run the raw `git worktree add` or `git fetch`
-  a delivery command wraps instead.
+- Codex keeps `.git` read-only inside its sandbox, so RoboRepo's plan and delivery commands that
+  write Git data (`roborepo plans save`, `roborepo delivery worktree`, `roborepo delivery commit`,
+  and the rest of the plan and delivery commands) need an approved run. Request it with
+  `require_escalated` on the plain command, in the repo the session is in: RoboRepo's approval hook
+  approves it there with no prompt. A chained, quoted, or redirected command, or one aimed at another
+  repo, goes to the user instead. When one of these commands prints "Blocked by the Codex sandbox",
+  follow its `Next:` line: rerun with escalation when it names the agent, otherwise tell the user
+  the step it names.
+- Edit files in a feature worktree from a session opened in that worktree; after
+  `roborepo delivery worktree`, tell the user to open the folder it prints as a new session.
+- Commit with `roborepo delivery commit --message-file <file> -- <paths>`, the message in a file in
+  the scratch folder. Never escalate a raw `git add`, `git commit`, `git worktree add`, or
+  `git fetch` that a RoboRepo command wraps.
 - In restricted Codex sandboxes, npm commands can fail writing `~/.npm/_logs`, and localhost tests can fail binding `127.0.0.1`; if that exact behavior blocks required verification, rerun once with escalation instead of repeating sandbox attempts.
 

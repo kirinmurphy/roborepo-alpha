@@ -68,21 +68,18 @@ and terminal flow share one implementation:
 Writes target the user's **live** config, not the repo template (`globals/`). The repo
 template is changed only by the install/render pipeline.
 
-When `roborepo config apply` or package-mode `roborepo update` runs from inside a repository with
-a plans store, the post-apply permissions refresh updates Codex's live profile with that repository
-family's concrete worktree root. With `"worktreeRoot": "~/.worktrees"` and `"worktreeRepoName": "my-repo"`
-in `plans/plans-config.json`, a normal checkout and a nested worktree such as
-`~/.worktrees/my-repo/feature` both render `~/.worktrees/my-repo`. The refresh also asks each provider
-for `permissions.writablePaths({ cwd })` and `permissions.readOnlyPaths({ cwd })`, where the Codex
-provider lists the exact Git paths a plans commit writes (`scripts/harnesses/codex/plans-store-grants.mjs`)
-and the paths creating and committing in a worktree write, with protected branches kept read-only
-(`scripts/harnesses/codex/delivery-grants.mjs`). Codex profiles require
-concrete `workspace_roots`, so the Codex provider materializes the path instead of using a glob for
-every repository under `~/.worktrees`. Separately from that per-repository output, every Codex render
-adds `codexSandboxWritablePaths` (`scripts/harnesses/codex/index.mjs`): the manifest's
+Codex's live profile is the same in every repo: `roborepo config apply` and package-mode
+`roborepo update` render no repository's paths into it. It grants only
+`codexSandboxWritablePaths` (`scripts/harnesses/codex/index.mjs`): the manifest's
 `temporaryLocations` for Codex under the home folder, today `~/.roborepo/scratch/**`, and the two
 folders of delivery records, `~/.roborepo/delivery/ci/**` and `~/.roborepo/delivery/follow-up/**`,
 from the list Claude's sandbox shares (`scripts/harnesses/delivery-records.mjs`).
+Guarded plan and delivery commands reach a repo's Git data through Codex's approval hook instead
+([Harness Provider Interface](harness-provider-interface.md#guarded-commands-under-a-harness-sandbox)).
+
+The credential row also shows each harness's own note (`harnessFloors`, from a provider's
+`safeguards.describe(rows).notes`): Codex matches key and `.env` files by exact name, and keeps a
+`*.pem` wildcard only in `~/Downloads` and `~/Desktop`, so folders stay deletable on macOS.
 
 ## Web endpoints
 
@@ -256,7 +253,8 @@ The flow is:
 3. The generic permission renderer passes that folder, plus the plans config's extra
    `workspaceRoots`, to every provider's render as `workspaceRoots`, unless the provider overrides
    `permissions.trustWorktreeFolder`.
-4. Codex takes the default and writes the folder to `workspace_roots`.
+4. Codex overrides it with an empty list: its agent edits a worktree from a session opened in that
+   worktree, and its approval hook approves the guarded commands that write Git data.
 5. Claude overrides it with an empty list and trusts the folder at runtime through its
    `EnterWorktree` permission hook.
 
@@ -345,7 +343,9 @@ every provider renders them; `delete-files` and `switch-branches` depend on the 
 | `delete-files` | Default `ask` → `allow` | Claude's shell sandbox confines deletes; `protected-branch-push.mjs` asks (Codex: denies) before deletes and discarded work in a checkout on a protected branch. |
 | `merge-pull-requests` | New, default `deny` | Split from `change-github-directly` so it shows as its own row; agents never merge into the base branch. The protected-branch hook's `HOST_CLIS.github.denied` list also names `pr merge`, for the flag-first form |
 | `push-code` | Default stays `ask`; `askDecidedByHook` | Claude renders no rule for its ask (`permissions-render.mjs`), because an ask rule outranks the protected-branch hook's allow of a verified push; the hook asks about the rest. Codex renders it as before. Under the GitHub agent identity, Claude keeps this default (no `git push` rule), while Codex renders its `agentIdentityBucket` (`allow`) |
-| `apply-roborepo-update` | New, default `allow`; `allowGuardedByHook` | `roborepo update`, split from `mutate-harness-config` so agents can update after a merge. `protected-branch-push.mjs` asks (Codex: refuses) while the permission policy in the application folder differs from what the last update applied (`hook-snapshot.mjs` `POLICY_ENTRIES`) |
+| `apply-roborepo-update` | New, default `allow`; `allowGuardedByHook` | `roborepo update`, split from `mutate-harness-config` so agents can update after a merge. `protected-branch-push.mjs` asks (Codex: refuses) while the permission policy in the application folder differs from what the last update applied (`hook-snapshot.mjs` `POLICY_ENTRIES`) and is not exactly the recorded GitHub repo's default branch |
+| `run-local-portal` | New, default `allow`; `allowGuardedByHook` | `roborepo web`, which covers `web --detach` and `web stop`. A first run applies the permission policy, so the same hook checks `web` as it checks `update`, reading which commands the call launches; `web stop` and a command that only mentions `web` are not checked |
+| `dev-helpers` | New, default `allow` | `roborepo dev git-fixture` and `roborepo dev sandbox-home run`. Both stay inside Claude's shell sandbox (`dev` is not in `ROBOREPO_UNSANDBOXED_SUBCOMMANDS`), write only under the scratch store, and refuse a store inside a Git checkout; `sandbox-home run` accepts only `init` and `setup` |
 | `run-post-merge-commands` | New, default `allow`; `allowGuardedByHook` | `roborepo delivery post-merge`, kept out of `guarded-delivery` because the commands it runs can include `roborepo update`. The same hook asks (Codex: refuses) under the same comparison, and also when the command shares a shell call with another one (`classifySharedCall`) |
 | `switch-branches` | Default stays `ask` | `git checkout *` and `git switch *` are now in `excludedCommands`, because the desktop app runs sandboxed commands without consulting ask rules. `protected-branch-push.mjs` denies, not asks, a move of a checkout on a protected branch and creating and checking out a branch in the primary checkout; its deny outranks this ask. It also denies a file checkout written with `--` or `--ours`/`--theirs`, naming the matching `git restore`, which this ask does not cover |
 | `check-harness-config` | New, default `allow` | The read-only `skill`, `config`, `workspace`, `package dev`, and `dev` checks, split from `mutate-harness-config`, which now lists those namespaces' writing verbs instead of the namespaces. An ask rule outranks an allow rule, so an allow beside the old `Bash(roborepo skill:*)` ask would have changed nothing. Check forms are allowed as `<command> --check`; the same command without it (`skill audit`, `skill render-commands`, `skill triggers`, `config rules`) is in neither behavior and prompts by default. `agent-permission-defaults-check.mjs` lists each check as reviewed read-only |
@@ -388,6 +388,7 @@ while preserving foreign root keys such as `notify` and unrelated tables.
 
 The rendered block describes unsupported prompting and unverified surfaces. It does not detect
 an older binary or override inherited policy. Native verification is explicit and exits unavailable
-when the runtime/platform cannot be tested. Linux/Windows global unbounded globs require separate
-platform characterization; there is no verified claim for those platforms. See
+when the runtime/platform cannot be tested. On Linux, Codex refuses root-anchored globs and starts
+no session, so the render scopes each one to `~` and `/tmp`; Windows still renders them unbounded.
+There is no verified enforcement claim for either platform. See
 [testing](testing.md#codex-credential-verification) before relying on a rendered boundary.

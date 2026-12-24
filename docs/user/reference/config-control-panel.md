@@ -502,9 +502,10 @@ scratch folders past the store's bounds without a prompt. The guarded delivery c
 These commands run outside the shell sandbox, so each one is allowed only because it checks what it
 acts on. Other `roborepo` commands are allowed only when they are read-only and listed by name
 (`telemetry status`, `telemetry report`, `telemetry oracle`, `git inventory`,
-`git worktrees archives`, `git trusted`, `case-study where`): a whole namespace such as `roborepo git` is never allowed. The
+`git worktrees archives`, `git worktrees discard-preview`, `git trusted`, `case-study where`): a whole namespace such as `roborepo git` is never allowed. The
 `discard-local-data` behavior prompts for the three that erase data or remove a worktree:
-`telemetry disable`, `telemetry purge`, and `git worktrees discard`. `mutate-harness-config` prompts
+`telemetry disable`, `telemetry purge`, and `git worktrees discard`; its receipt comes from
+`git worktrees discard-preview`, which deletes nothing and needs no prompt. `mutate-harness-config` prompts
 for `git trust` and `git untrust`, which run outside the sandbox and decide whether agent Git
 commands may run a repo's own hooks, and for `case-study config`, which decides where `case-study save`
 may write.
@@ -570,6 +571,21 @@ verify the selected profile before relying on this boundary. These denies preven
 **reads and writes**, including credential-file edits. The enumerated environment-file patterns
 leave `.env.example` and `.env.sample` readable. Setting the behavior to `allow` removes these
 denies; `ask` also removes them and reports that path-specific prompting is unsupported.
+
+**Codex matches some credential files by exact name.** On macOS, a Codex deny with a wildcard in
+its file name stops every sandboxed command from deleting or renaming folders. So in Codex, `*.pem`
+becomes common key names (`key.pem`, `privkey.pem`, `private-key.pem`, and similar) everywhere, plus
+the `*.pem` wildcard in `~/Downloads` and `~/Desktop` only; `.env.*.local` becomes
+`.env.development.local`, `.env.production.local`, `.env.test.local`, and `.env.staging.local`. An
+unusually named key inside a project, such as `my-server.pem` or `.env.preview.local`, is readable
+to Codex. `cert.pem`, usually a public certificate bundle, stays readable. Claude's list is
+unchanged. The credential row says this for Codex.
+
+On Linux, Codex refuses a pattern that starts at the filesystem root, such as `/**/.env`, and then
+starts no session at all. RoboRepo therefore renders each such pattern twice on Linux, under your
+home folder and under `/tmp` (`~/**/.env`, `/tmp/**/.env`). Codex on Linux matches these against the
+files that exist when a command starts, so a credential file elsewhere on the machine, or one a
+command creates while it runs, is readable to that command. macOS keeps the root patterns.
 
 Native enforcement was verified on macOS with Codex CLI `0.163.0-alpha.11.2`, using synthetic
 files and freshly launched sandboxed commands. This covers commands and their descendants;
@@ -668,15 +684,11 @@ in-flight work, so writes stay inside the checkout in use and prompt anywhere el
 
 Codex enforces only the write half of this table. Every Codex profile that can write also gets
 the temporary locations for Codex under the home folder (today `~/.roborepo/scratch`); its
-workspace profile already covers system temp. Inside a Git repository, Codex also gets write access
-to that repository's worktree folder — `~/.worktrees/<repo name>` by default, or the folder its
-plans config or a confirmed cleanup folder names, never all of `~/.worktrees`. A repository with a
-plans store also gets write access to the exact paths in the
-repository's Git directory that a plans commit writes: its objects, the plans worktree's
-administrative folder, and the plans branch's refs. It does not get `hooks/`, `config`, or other
-branches. A repository using Git's reftable ref format isn't covered by those paths, so Codex can't
-save plans there. These are filled in when `roborepo config apply` or `roborepo update` runs from inside the repository, or when you change
-a permission.
+workspace profile already covers system temp. The profile names no repo and is the same in every
+folder, so it never needs an update run from inside a repo. RoboRepo's plan and delivery commands
+that write Git data or a worktree folder run escalated instead, outside the profile; RoboRepo's
+approval hook approves them without a prompt when they run in the trusted repo the session has open
+(see [Codex hooks](codex-hooks.md)).
 
 The fixed directories are the manifest's `temporaryLocations`, the one list of places agents keep
 temporary files. Each entry names what cleans it up:

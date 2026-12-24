@@ -106,7 +106,10 @@ try {
       const note = await say(scene);
       assert.match(note, words, label("the reason"));
       assert.match(note, /pull request 160/);
-      assert.match(note, /Finish the user's request first/);
+      assert.match(note, /Answer the user first: write your full reply to their message as a message of its own, and run no follow-up command until that message is written/, label("the answer comes before the follow-up"));
+      assert.ok(note.indexOf("Answer the user first") < note.indexOf("--claim"), label("the note names the answer before the claim"));
+      assert.match(note, /while `roborepo delivery ci --wait` returns pending, run it again/, label("pending is not an end"));
+      assert.match(note, /last message repeats the answer to the user's message first/, label("the final message keeps the answer"));
       assert.match(note, /load the pr-followup skill/);
       assert.ok(codeIn(note), label("the claim code"));
       assert.equal(await say(scene), null, label("a second message in that session is silent"));

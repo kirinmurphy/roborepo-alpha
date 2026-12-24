@@ -140,7 +140,7 @@ Implication: runtime trust, hook approvals, local profiles, and machine-specific
 Agent permission defaults are authored in `manifests/inventory/agent-permissions.json` and rendered by `roborepo config permissions --render`.
 
 - `generated/codex/config.toml` receives generated session defaults such as `sandbox_mode`, `approval_policy`, and workspace network access.
-- `generated/codex/rules/roborepo.rules` receives generated shell command prefix policy such as allowed local commands and denied Git remote commands.
+- `generated/codex/rules/roborepo.rules` receives generated shell command prefix policy such as allowed local commands and denied Git remote commands. It has no allow rule for raw `git add`, `git commit`, or `git push`, nor for the RoboRepo plan and delivery commands the approval hook approves, because Codex ignores an escalation request for an allowed command.
 - `generated/claude/settings.json` receives generated `permissions.allow`, `permissions.deny`, and `permissions.ask` arrays from the same behavior and command buckets.
 - `generated/opencode/opencode.json` receives generated `permissions` and `policies` lists, and the plugin's options, from the same buckets.
 

@@ -1,0 +1,19 @@
+{
+  "path": [
+    "delivery",
+    "pr-open"
+  ],
+  "kind": "command",
+  "title": "pr-open",
+  "description": "Open a draft pull request for the pushed feature branch, after checking the remote head equals the local one",
+  "order": 5,
+  "usage": "roborepo delivery pr-open [--title <title>] [--body-file <file>] [--base <branch>] [--json]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/delivery.mjs",
+    "export": "deliveryCommand",
+    "prependArgs": [
+      "pr-open"
+    ]
+  }
+}

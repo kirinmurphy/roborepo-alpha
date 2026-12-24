@@ -116,6 +116,43 @@ and with the quotes deleted, so a script string such as `sh -c 'git pus?'` or
 backtick, or `=`, is refused. A heredoc body's `\$(…)` is text, not a substitution. `scanPushes` runs
 it on nested scripts and on quoted words a script may run (`echo 'gi? push' | sh`).
 
+Words a program other than a shell reads are read strictly. When `readsWordsAsCode` finds such a
+reader (`PATTERN_READERS`: `awk`, `sed`, `grep`, `jq`, and an interpreter's inline-code option such
+as `python3 -c` or `node -e`) and `mayRunShellText` finds nothing that runs shell text (a shell, a
+script or command runner, `env -S`, a program from a variable or a path, process substitution, an
+interpreter reading a script), `globbedGitPush` runs in `'strict'` mode: `mayExpandTo` then needs at
+least one literal letter of `git` and of `push` in a place that matches them (letters in a bracket
+count, a flat brace list is read as its alternatives, and a leading `^` matches nothing on its own).
+That keeps `awk '/^## Non-goals/'` and `grep -E '^[a-z]+:'` from being read as spelled pushes, while
+`[g][i][t] [p][u][s][h] | bash` and `{g,}i{t,} {p,}ush | bash` still read under the loose rule.
+
+Two refusals replace asks. A delete whose path starts with a variable the guard cannot read
+(`classifyDelete`) is denied where it would ask, in a protected checkout or outside the sandbox, with
+`refuseVariableDelete`'s fix: write the path out, or use `roborepo scratch <name> --fresh`. A heredoc
+body that unbalances the quotes in a command that could push, delete, or merge is denied with
+`refuseHeredocBody`'s fix: write the file with the file tool. That refusal is applied last in `decide`,
+so a push refusal found in the same command keeps its own reason.
+
+**Merged permission files.** `classifyPolicyApply` guards `roborepo update`, `roborepo delivery
+post-merge`, and `roborepo web` (`POLICY_GUARDED_COMMANDS`; for `web` it reads `launchedCommands`, so
+`web stop` and a mention do not count). On every such call whose record names a repository,
+`mergedPolicyProblem` runs `modules/forge/policy-evidence.mjs` from the hook snapshot to read
+`origin`; only when files under `POLICY_ENTRIES` differ from `applied-policy.json` does it also ask
+the forge's `defaultBranchFiles` for the default branch's file list. The call runs when every policy path on disk matches that list by Git blob id, the two sets of
+paths are equal, no file is a link on either side, and `origin` still names the recorded repository.
+Anything else asks: a missing record, a different origin, a failed or truncated answer. An
+`--accept-repo` update always asks and names both repositories. When the call may run the guarded
+command (a command it launches runs `roborepo` and holds the verb after it, skipping option words, as
+`runsWords` reads them; `roborepo` runs when it is the program, follows a launcher such as `find
+-exec`, `env`, or `npm exec`, or sits in a package runner's call; a verb word the shell fills in,
+such as `$(… echo update)` or `${X:-update}`, matches any verb; or it could run shell text per
+`mayRunShellText`; or it spans lines or defines an alias or function), two more rules apply:
+`unsharedCompanion` lets `update` and `web` share a call only with a `cd`, an output redirect, and a
+`head`, `tail`, `cat`, or `grep` reading the output, and a call whose words hold a `$`, backtick,
+backslash, or glob outside single quotes asks, since the hook cannot read the options they become. A
+call that only names the command, such as `grep -rn "roborepo update" docs`, `echo roborepo update`, or
+`roborepo plans show x | grep update`, gets the file comparison alone.
+
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
 spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is
 not trusted to allow on its own: shell grammar has more spellings than it models, and each one it
@@ -357,7 +394,18 @@ as `allow`, `prompt`, or `forbidden`; a missing manifest produces a hook denial.
 | Event | Response |
 | --- | --- |
 | `PreToolUse` | Emits deny for classified forbidden commands; emits nothing for allow and ask entries |
-| `PermissionRequest` | Approves only a verified generic push, denies classified forbidden requests, otherwise defers |
+| `PermissionRequest` | Approves a verified generic push, or a guarded RoboRepo command (below); denies classified forbidden requests; otherwise defers |
+
+A guarded command is one plain `roborepo` call (only bare words, no chain, quote, variable, or
+redirect) whose behavior is `allow` and listed in `HOOK_APPROVED_BEHAVIORS` (`plan-store-commands`,
+`plan-lifecycle`, `guarded-delivery`), with no ask or deny rule of the person's matching it, not
+`roborepo plans repair`, and no folder flag (`--worktree-root`, `--repo-name`). The hook then approves it only
+when `guardedCommandScope` (`modules/repositories/command-approval.mjs`, loaded from the hook
+snapshot) accepts the command's folder (the input's `cwd`, and `tool_input.workdir` when given)
+against the session's folder (the hook's own working directory), and `~/.codex/config.toml` trusts
+the repo's primary checkout. Any doubt, a missing module included, defers to Codex, which asks the
+user. `codex-guarded-approval-check.mjs` runs the hook against throwaway repos;
+`codex-hook-folders-check.mjs` confirms on a real Codex binary which folders Codex passes.
 
 A generic `git push` delegates to the sibling `protected-branch-push.mjs` process using the
 original payload and `--report-allow`, whichever bucket `push-code` is in: `ask` by default, or `allow` under an agent

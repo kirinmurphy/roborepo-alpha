@@ -611,6 +611,12 @@
         [
           "roborepo",
           "git",
+          "worktrees",
+          "discard-preview"
+        ],
+        [
+          "roborepo",
+          "git",
           "trusted"
         ],
         [
@@ -1070,7 +1076,7 @@
     {
       "id": "guarded-delivery",
       "label": "Guarded feature delivery",
-      "description": "Refresh a configured remote tracking namespace, update the current feature PR body, mark it ready, read or wait for CI at its pushed head, rerun failed jobs there, list its review comments from trusted authors, claim its follow-up, post the fixed review request its automated reviewer answers, fast-forward the local base branch after a merge, create a new branch in a new worktree in the repo's worktree folder, or wrap up a merged pull request: prove it landed, then remove its worktree and branches. Each command validates its target.",
+      "description": "Refresh a configured remote tracking namespace, commit named paths on the current feature branch, update the current feature PR body, mark it ready, read or wait for CI at its pushed head, rerun failed jobs there, list its review comments from trusted authors, claim its follow-up, post the fixed review request its automated reviewer answers, fast-forward the local base branch after a merge, create a new branch in a new worktree in the repo's worktree folder, or wrap up a merged pull request: prove it landed, then remove its worktree and branches. Each command validates its target.",
       "kind": "commands",
       "commands": [
         [
@@ -1081,12 +1087,27 @@
         [
           "roborepo",
           "delivery",
+          "commit"
+        ],
+        [
+          "roborepo",
+          "delivery",
+          "move-edits"
+        ],
+        [
+          "roborepo",
+          "delivery",
           "pr-body"
         ],
         [
           "roborepo",
           "delivery",
           "pr-ready"
+        ],
+        [
+          "roborepo",
+          "delivery",
+          "pr-open"
         ],
         [
           "roborepo",
@@ -1103,6 +1124,18 @@
           "delivery",
           "review-threads",
           "list"
+        ],
+        [
+          "roborepo",
+          "delivery",
+          "review-threads",
+          "reply"
+        ],
+        [
+          "roborepo",
+          "delivery",
+          "review-threads",
+          "resolve"
         ],
         [
           "roborepo",
@@ -1166,6 +1199,42 @@
       ],
       "bucket": "allow",
       "category": "files"
+    },
+    {
+      "id": "dev-helpers",
+      "label": "Build throwaway Git fixtures and setup homes",
+      "description": "Create a throwaway Git repo (and bare remote) under the scratch folder, and run `init` or `setup` against a throwaway home under it. Each refuses a path inside a real checkout or outside the scratch folder, and runs inside the shell sandbox.",
+      "kind": "commands",
+      "commands": [
+        [
+          "roborepo",
+          "dev",
+          "git-fixture"
+        ],
+        [
+          "roborepo",
+          "dev",
+          "sandbox-home",
+          "run"
+        ]
+      ],
+      "bucket": "allow",
+      "category": "files"
+    },
+    {
+      "id": "run-local-portal",
+      "label": "Start and stop the local portal",
+      "description": "Start the RoboRepo portal (`roborepo web --detach`) and stop it (`roborepo web stop`, which stops only the process the portal recorded). Starting it applies the permission files the way `roborepo update` does, so the push guard checks it the same way.",
+      "kind": "commands",
+      "commands": [
+        [
+          "roborepo",
+          "web"
+        ]
+      ],
+      "bucket": "allow",
+      "allowGuardedByHook": true,
+      "category": "configuration"
     },
     {
       "id": "save-case-study",

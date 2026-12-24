@@ -72,7 +72,7 @@ try {
       "",
     ].join("\n"), { mode: 0o755 });
     const sandboxed = delivery(checkout, ["fetch", "origin"], { PATH: `${sandboxBin}${path.delimiter}${process.env.PATH}` });
-    refused(sandboxed, /Fetch from remote origin failed .*Git could not write this repo's \.git directory, which a sandbox causes: run the same command outside the sandbox, or, .*run `roborepo update` from this repo first/);
+    refused(sandboxed, /Fetch from remote origin failed .*Git could not write this repo's \.git directory, which a sandbox causes: run the same command again outside the sandbox$/m);
     assert.ok(!sandboxed.stderr.includes("ghp_lockPathSecret"), "a sandboxed fetch failure never quotes Git's output");
   }
   console.log("✓ Guarded fetch refreshed origin/main and preserved local branches and tags.");
@@ -174,7 +174,7 @@ try {
     refused(runDelivery(["request-review"], [{ ...pr, headRefOid: latest }]), /head commit is/);
     assert.deepEqual(requestComments(), [], "a pull request at another head gets no request");
     conversation({ failView: true });
-    refused(runDelivery(["request-review"]), /gh pr view|Command failed/);
+    refused(runDelivery(["request-review"]), /GitHub could not be reached/);
     assert.deepEqual(requestComments(), [], "an unreachable host posts nothing");
     refused(runDelivery(["request-review", "--now"]), /usage/i);
     console.log("✓ request-review posted one request, reported the reply, and posted nothing at a head already asked.");
@@ -209,36 +209,38 @@ try {
       assert.deepEqual(await requestReviews(checkout, { ...fast, providers: [testReviewer] }), ["TestBot: request not completed. Check the pull request"]);
       assert.deepEqual(requestComments().map((call) => call.input), ["@testbot please"]);
 
-      // Title badges: read-only, and only for a review of the head commit, submitted or accepted.
+      // Title badges: read-only, for a review of the pull request at any commit, submitted or accepted.
+      const badgesOf = async (...args) => (await reviewBadges(...args)).badges;
       conversation();
       await requestReviews(checkout, fast);
       fs.writeFileSync(gh.log, "");
-      assert.deepEqual(await reviewBadges(checkout), ["🐇"], "an accepted request at the head shows the badge");
+      assert.deepEqual(await reviewBadges(checkout), { badges: ["🐇"], unreadReason: null }, "an accepted request shows the badge");
       assert.deepEqual(requestComments(), [], "reading badges posts nothing");
       conversation({ reply: "rate-limited" });
       await requestReviews(checkout, fast);
-      assert.deepEqual(await reviewBadges(checkout), [], "a rate-limited request shows no badge");
+      assert.deepEqual(await badgesOf(checkout), [], "a rate-limited request shows no badge");
       conversation();
-      assert.deepEqual(await reviewBadges(checkout), [], "no request or review at the head shows no badge");
+      assert.deepEqual(await badgesOf(checkout), [], "no request or review shows no badge");
       conversation({ reviews: [{ author: "coderabbitai", oid: initial }] });
-      assert.deepEqual(await reviewBadges(checkout), ["🐇"], "a review submitted on the head commit shows the badge with no request answered");
+      assert.deepEqual(await badgesOf(checkout), ["🐇"], "a submitted review shows the badge with no request answered");
       conversation({ reviews: [{ author: "coderabbitai", oid: initial }], commits: [] });
-      assert.deepEqual(await reviewBadges(checkout), ["🐇"], "a submitted review counts even when the commit list leaves the head out");
+      assert.deepEqual(await badgesOf(checkout), ["🐇"], "a submitted review counts even when the commit list leaves the head out");
       conversation({ reviews: [{ author: "coderabbitai", oid: latest }] });
-      assert.deepEqual(await reviewBadges(checkout), [], "a review on another commit shows no badge");
+      assert.deepEqual(await badgesOf(checkout), ["🐇"], "a review on another commit still shows the badge");
       conversation({ comments: [] });
-      assert.deepEqual(await reviewBadges(checkout), [], "no reviewer installed shows no badge");
-      assert.deepEqual(await reviewBadges(checkout, { providers: [testReviewer] }), [], "a reviewer with no badge adds none");
-      conversation();
-      await requestReviews(checkout, fast);
+      assert.deepEqual(await badgesOf(checkout), [], "no reviewer installed shows no badge");
+      assert.deepEqual(await badgesOf(checkout, { providers: [testReviewer] }), [], "a reviewer with no badge adds none");
+      conversation({ reviews: [{ author: "coderabbitai", oid: initial }] });
       process.env.FAKE_GH_PRS = JSON.stringify([{ ...pr, headRefOid: latest }]);
-      assert.deepEqual(await reviewBadges(checkout), [], "a pull request currentPullRequest refuses shows no badge, without failing");
+      assert.deepEqual(await badgesOf(checkout), ["🐇"], "a pull request at another head than the local one keeps its badge");
       process.env.FAKE_GH_PRS = JSON.stringify([]);
-      assert.deepEqual(await reviewBadges(checkout), [], "no open pull request shows no badge");
+      assert.deepEqual(await reviewBadges(checkout), { badges: [], unreadReason: null }, "no open pull request shows no badge, and is not an unread host");
       process.env.FAKE_GH_PRS = JSON.stringify([pr]);
       conversation({ failView: true });
-      assert.deepEqual(await reviewBadges(checkout), [], "an unreachable host shows no badge");
-      console.log("✓ Review badges show only for a review of the head commit, and fail open.");
+      const unread = await reviewBadges(checkout);
+      assert.deepEqual(unread.badges, [], "an unreachable host shows no badge");
+      assert.equal(unread.unreadReason, "GitHub could not be reached", "and says the host was not read");
+      console.log("✓ Review badges show for a review at any commit, fail open, and say when the host was not read.");
 
       // A rerun the host never shows as started is reported, so nobody waits on the old failure.
       Object.assign(process.env, { FAKE_GH_RUN: JSON.stringify(run), FAKE_GH_RERUN_SILENT: "1" });
@@ -324,11 +326,11 @@ try {
       assert.deepEqual(scratchRoots, [fs.realpathSync(scratchRoot)], "a home's real scratch folder is a body root");
       // The read itself, through the location check, with that home's scratch folder as the only
       // root: a scratch body is read, and a file elsewhere in the state root is refused.
-      assert.equal(readBodyFile(scratchBody, scratchRoots), body, "a body in the scratch folder is read");
+      assert.equal(readBodyFile(scratchBody, { roots: scratchRoots }), body, "a body in the scratch folder is read");
       const stateBody = path.join(outsideHome, ".roborepo", "telemetry", "body.md");
       fs.mkdirSync(path.dirname(stateBody), { recursive: true });
       fs.writeFileSync(stateBody, body);
-      assert.throws(() => readBodyFile(stateBody, scratchRoots), /inside a system temp directory or the scratch folder/,
+      assert.throws(() => readBodyFile(stateBody, { roots: scratchRoots }), /inside a system temp directory or the scratch folder/,
         "a body elsewhere in ~/.roborepo/ is refused");
       const homeEnv = { HOME: outsideHome, USERPROFILE: outsideHome };
       refused(runDelivery(["pr-body", scratchBody], [pr], run, null, repository, homeEnv), /inside a system temp directory or the scratch folder/);

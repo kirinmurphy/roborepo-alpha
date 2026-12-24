@@ -13,10 +13,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   APPLIED_POLICY_FILENAME, HOOK_SNAPSHOT_DIRNAME, HOOK_SNAPSHOT_ENTRIES, POLICY_ENTRIES, POLICY_GUARDED_COMMANDS,
-  hookSnapshotDir, pathResolvedAppRoot, policyFileDigests, relocateAppliedPolicy, writeHookSnapshot,
+  hookSnapshotDir, pathResolvedAppRoot, policyFileDigests, recordedRepository, relocateAppliedPolicy, setRecordedRepository, writeHookSnapshot,
 } from "../cli/hook-snapshot.mjs";
 import { snapshotManifestPath } from "./lib/hook-snapshot.mjs";
 
@@ -68,7 +68,8 @@ try {
   // The modules hooks load, and everything they import or read beside themselves, stay inside the
   // snapshot: a file outside it would load from the checkout the snapshot was copied from, or fail.
   const inSnapshot = (relative) => HOOK_SNAPSHOT_ENTRIES.some((entry) => relative === entry || relative.startsWith(`${entry}/`));
-  const HOOK_LOADED_MODULES = ["modules/retention/index.mjs", "modules/repositories/worktree-folder.mjs"];
+  // The push guard runs policy-evidence.mjs from the snapshot as a child process.
+  const HOOK_LOADED_MODULES = ["modules/retention/index.mjs", "modules/repositories/worktree-folder.mjs", "modules/forge/policy-evidence.mjs"];
   const pending = [...HOOK_LOADED_MODULES];
   const visited = new Set();
   while (pending.length) {
@@ -416,6 +417,276 @@ try {
     fs.writeFileSync(path.join(npmPrefix, "node_modules", "roborepo", "bin", "roborepo"), "#!/bin/sh\n", { mode: 0o755 });
     fs.writeFileSync(path.join(npmPrefix, "roborepo.cmd"), "@echo off\r\n", { mode: 0o755 });
     assert.equal(pathResolvedAppRoot(npmPrefix), fs.realpathSync(path.join(npmPrefix, "node_modules", "roborepo")), "an npm shim names the package installed beside it");
+  }
+
+  // The evidence script runs main only when run directly; importing it from code read on stdin, as
+  // the clean-machine sandbox does, leaves argv[1] as `-`, which is not a path.
+  {
+    const imported = spawnSync(process.execPath, ["--input-type=module", "-"], {
+      input: `await import(${JSON.stringify(pathToFileURL(path.join(repoRoot, "modules/forge/policy-evidence.mjs")).href)}); console.log("imported");`,
+      encoding: "utf8",
+    });
+    assert.equal(imported.status, 0, imported.stderr);
+    assert.equal(imported.stdout.trim(), "imported", "importing the evidence script runs nothing");
+  }
+
+  // --- Permission files the owner merged install without a prompt --------------------------------
+  // The recorded repo's default branch on GitHub is the evidence: a fake `gh` serves its file list.
+  {
+    const app = path.join(tmp, "merged-app");
+    for (const entry of POLICY_ENTRIES) fs.cpSync(path.join(repoRoot, entry), path.join(app, entry), { recursive: true });
+    const hostedGit = (...args) => {
+      const result = spawnSync("git", ["-C", app, ...args], { encoding: "utf8", env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: path.join(tmp, "no-gitconfig"), GIT_AUTHOR_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@example.com", GIT_COMMITTER_NAME: "Fixture", GIT_COMMITTER_EMAIL: "fixture@example.com" } });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    hostedGit("init", "-q", "-b", "main");
+    hostedGit("remote", "add", "origin", "https://github.com/example/merged-app.git");
+    const mergedState = path.join(tmp, "merged-state");
+    fs.mkdirSync(mergedState);
+    writeHookSnapshot(app, mergedState);
+    assert.deepEqual(recordedRepository(mergedState), { recorded: true, repository: "github.com/example/merged-app" }, "the first record takes origin's repo");
+
+    // The default branch on GitHub, as a map from path to blob id; `merge()` makes it match the disk.
+    const fakeBin = path.join(tmp, "fake-gh-bin");
+    fs.mkdirSync(fakeBin);
+    const treeFile = path.join(tmp, "fake-tree.json");
+    const blobId = (absolute) => hostedGit("hash-object", "--no-filters", absolute);
+    const merge = () => {
+      const tree = [];
+      for (const entry of POLICY_ENTRIES) {
+        const absolute = path.join(app, entry);
+        if (!fs.existsSync(absolute)) continue;
+        const files = fs.statSync(absolute).isDirectory() ? fs.readdirSync(absolute, { recursive: true }).map((name) => path.join(entry, name)) : [entry];
+        for (const relative of files) {
+          const full = path.join(app, relative);
+          if (fs.lstatSync(full).isFile()) tree.push({ path: relative.split(path.sep).join("/"), mode: "100644", type: "blob", sha: blobId(full) });
+        }
+      }
+      tree.push({ path: "README.md", mode: "100644", type: "blob", sha: "0".repeat(40) });
+      fs.writeFileSync(treeFile, JSON.stringify({ tree, truncated: false }));
+    };
+    const fakeGh = path.join(fakeBin, "gh");
+    fs.writeFileSync(fakeGh, `#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (process.env.FAKE_GH_FAIL) process.exit(1);
+const endpoint = args.at(-1);
+if (endpoint === "repos/example/merged-app") process.stdout.write(JSON.stringify({ default_branch: "main" }));
+else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
+  const tree = JSON.parse(fs.readFileSync(process.env.FAKE_GH_TREE, "utf8"));
+  if (process.env.FAKE_GH_TRUNCATED) tree.truncated = true;
+  process.stdout.write(JSON.stringify(tree));
+} else process.exit(1);
+`, { mode: 0o755 });
+    const mergedEnv = { ...env, ROBOREPO_STATE_ROOT: mergedState, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`, FAKE_GH_TREE: treeFile };
+    const guard = (command, extra = {}, hook = HOOKS.claudePush) => {
+      const result = spawnSync(process.execPath, [hook], {
+        input: JSON.stringify({ cwd: project, tool_name: "Bash", tool_input: { command } }), encoding: "utf8", env: { ...mergedEnv, ...extra },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim() ? JSON.parse(result.stdout).hookSpecificOutput : { permissionDecision: "defer", permissionDecisionReason: "" };
+    };
+    const decision = (command, extra) => guard(command, extra).permissionDecision;
+
+    merge();
+    assert.equal(decision("roborepo update"), "defer", "an unchanged policy runs");
+    const manifest = path.join(app, "manifests/inventory/agent-permissions.json");
+    const original = fs.readFileSync(manifest, "utf8");
+    fs.writeFileSync(manifest, original.replace('"bucket": "deny"', '"bucket": "allow"'));
+    const local = guard("roborepo update");
+    assert.equal(local.permissionDecision, "ask", "a local edit asks");
+    assert.match(local.permissionDecisionReason, /differ from github\.com\/example\/merged-app's default branch \(manifests\/inventory\/agent-permissions\.json\)/, "and names the file that differs");
+    assert.equal(guard("roborepo update", {}, HOOKS.codexPush).permissionDecision, "deny", "Codex refuses it");
+    merge();
+    for (const command of ["roborepo update", "roborepo update 2>&1 | tail -15", "cd /repo && roborepo update", "roborepo update --dry-run >/dev/null 2>&1", "roborepo update | grep -i error", "roborepo delivery post-merge --branch x", "roborepo web --detach --no-open"]) {
+      assert.equal(decision(command), "defer", `merged permission files need no prompt: ${command}`);
+    }
+    for (const command of [
+      "roborepo update | cat evil.json > manifests/inventory/agent-permissions.json",
+      "roborepo update; cp x manifests/inventory/agent-permissions.json",
+      "git pull && roborepo update",
+      "roborepo update > log.txt",
+      "roborepo update | tail -15 notes.txt",
+      "roborepo update && echo $(cat x)",
+      "roborepo delivery post-merge --branch x | tail -5",
+    ]) assert.equal(decision(command), "ask", `a call that could write a permission file after the check asks: ${command}`);
+    // A word the shell fills in could become --accept-repo, so it asks even with nothing changed.
+    for (const command of ["roborepo update $'--accept-repo'", "roborepo update $A", "roborepo update --accept-r?po", "roborepo update \\--accept-repo"]) {
+      assert.equal(decision(command), "ask", `an option the hook cannot read asks: ${command}`);
+    }
+    assert.equal(decision("roborepo update 2>&1 | grep -i 'err*'"), "defer", "a single-quoted pattern is plain text");
+    // A call that only names a guarded command runs nothing it guards: unchanged files defer.
+    for (const command of [
+      'grep -rn "roborepo update" docs',
+      'git commit -m "Run roborepo update after merge"',
+      'sed -n 1,5p "docs/roborepo update.md"',
+      'ls $HOME; echo "roborepo delivery post-merge"',
+      // Another roborepo subcommand beside the word `update` runs nothing the guard checks.
+      "roborepo plans show w4n8tq2d --local | grep -n update",
+      "roborepo doctor; git log --oneline -5 | grep update",
+      "roborepo scratch update",
+      "roborepo package status update",
+      "roborepo plans save w4n8tq2d --file /private/tmp/update.md",
+      'roborepo delivery pr-body --body-file /private/tmp/notes.md --title "Docs update"',
+      "grep -rn roborepo docs | grep update",
+      // The CLI drops this legacy flag before dispatch; alone in its call it is a plain update.
+      "roborepo --no-presets-onboard update",
+    ]) assert.equal(decision(command), "defer", `a mention of a guarded command needs no prompt: ${command}`);
+    // With nothing changed since the last update, a mention needs no lookup, so a failed one cannot
+    // make it ask; a run still asks, because only the lookup reads the origin.
+    const evidenceScript = path.join(mergedState, "hook-snapshot", "modules", "forge", "policy-evidence.mjs");
+    const pending = fs.readFileSync(manifest, "utf8");
+    fs.writeFileSync(manifest, original);
+    fs.renameSync(evidenceScript, `${evidenceScript}.off`);
+    try {
+      assert.equal(decision('grep -rn "roborepo update" docs'), "defer", "a mention defers while the lookup cannot run");
+      assert.equal(decision("roborepo update"), "ask", "a run asks while the lookup cannot run");
+    } finally {
+      fs.renameSync(`${evidenceScript}.off`, evidenceScript);
+      fs.writeFileSync(manifest, pending);
+    }
+    // A run the CLI still dispatches, however it is spelled, keeps both asks.
+    for (const command of [
+      "bash -c 'roborepo update; cat evil.json > manifests/inventory/agent-permissions.json'",
+      "cp evil.json manifests/inventory/agent-permissions.json; roborepo --no-presets-onboard update",
+      "roborepo --no-presets-onboard update $'--accept-repo'",
+      "roborepo --no-presets-onboard update --accept-r?po",
+      "cp evil.json manifests/inventory/agent-permissions.json; find . -maxdepth 0 -exec roborepo update \\;",
+      "alias r=roborepo\nr update; cp a b",
+      "roborepo --no-presets-onboard delivery post-merge --branch $(cp a b)",
+      "cp a b; roborepo --no-presets-onboard web --detach",
+      "cp a b; roborepo --no-presets-onboard delivery post-merge --branch x",
+      // A verb the shell fills in could be the guarded one.
+      "roborepo $(cp evil.json manifests/inventory/agent-permissions.json; echo update)",
+      "roborepo delivery $(cp evil.json manifests/inventory/agent-permissions.json; echo post-merge)",
+      "cp a b; roborepo ${X:-update}",
+      "cp a b; roborepo {update,}",
+    ]) assert.equal(decision(command), "ask", `a call that runs a guarded command is still checked: ${command}`);
+    assert.equal(decision("roborepo plans show $ID | grep update"), "defer", "a plain verb that is not guarded needs no prompt");
+    // `roborepo` as a search pattern runs nothing, whatever words follow it.
+    for (const command of [
+      "grep -rn roborepo $DIR | grep update",
+      "rg -n roborepo docs/*.md | grep update",
+      "grep -rn roborepo $DIR | grep web",
+      "echo roborepo $X update",
+      'echo roborepo update "$HOME"',
+      "ls $HOME; echo roborepo delivery post-merge",
+      "grep -rn roborepo web docs; ls $HOME",
+    ]) assert.equal(decision(command), "defer", `a search for roborepo needs no prompt: ${command}`);
+    for (const command of [
+      "cp a b; find . -maxdepth 0 -exec env roborepo update \\;",
+      "cp a b; npm exec roborepo update",
+      "cp a b; pnpm dlx roborepo update",
+      "cp a b; bunx roborepo update",
+      "cp a b; npm run roborepo -- update",
+      // A runner that runs the command after its own options and argument hides nothing either.
+      "cp a b; stdbuf -oL roborepo delivery post-merge",
+      "cp a b; caffeinate roborepo delivery post-merge",
+      "cp a b; setsid roborepo delivery post-merge",
+      "cp a b; flock /x roborepo delivery post-merge",
+      "cp a b; doas roborepo delivery post-merge",
+      "cp a b; ionice -c3 roborepo delivery post-merge",
+      "cp a b; gstdbuf -oL roborepo update",
+    ]) assert.equal(decision(command), "ask", `a launcher that runs roborepo still counts: ${command}`);
+    assert.equal(decision("cp a b; find . -maxdepth 0 -exec roborepo ${X:-update} \\;"), "ask", "find -exec runs roborepo, so a filled-in verb still counts");
+    // A mention of `web` beside an update is not a portal launch, and must not hide the update.
+    fs.writeFileSync(manifest, original.replace('"bucket": "deny"', '"bucket": "ask"'));
+    assert.equal(decision("roborepo update"), "ask", "an unmerged change asks");
+    for (const command of ["roborepo update 2>&1 | grep web", "roborepo update && echo web", "roborepo update # web", "roborepo delivery post-merge --branch web"]) {
+      assert.equal(decision(command), "ask", `a local edit still asks when the call mentions web: ${command}`);
+    }
+    merge();
+    // The guard runs the evidence script from the snapshot; a state root reached through a link
+    // still gets an answer.
+    const linkedState = path.join(tmp, "linked-merged-state");
+    fs.symlinkSync(mergedState, linkedState);
+    assert.equal(decision("roborepo update", { ROBOREPO_STATE_ROOT: linkedState }), "defer", "merged files need no prompt through a linked state root");
+    assert.equal(decision("roborepo update", { FAKE_GH_FAIL: "1" }), "ask", "no answer from GitHub asks");
+    assert.equal(decision("roborepo update", { FAKE_GH_TRUNCATED: "1" }), "ask", "a truncated file list asks");
+    // A rewritten local ref or object changes nothing: the guard reads only GitHub's list.
+    hostedGit("update-ref", "refs/remotes/origin/main", hostedGit("commit-tree", hostedGit("write-tree"), "-m", "x"));
+    assert.equal(decision("roborepo update"), "defer", "a local ref changes no answer");
+
+    // Added and deleted permission files count, and so does a link.
+    const added = path.join(app, "globals/system/hooks/new-hook.mjs");
+    fs.writeFileSync(added, "export {}\n");
+    assert.equal(decision("roborepo update"), "ask", "a permission file GitHub does not have asks");
+    merge();
+    assert.equal(decision("roborepo update"), "defer", "until it is merged");
+    fs.rmSync(added);
+    assert.equal(decision("roborepo update"), "ask", "a permission file deleted only on disk asks");
+    merge();
+    fs.symlinkSync(path.join(app, "globals/system/hooks", fs.readdirSync(path.join(app, "globals/system/hooks")).find((name) => name.endsWith(".mjs") || fs.statSync(path.join(app, "globals/system/hooks", name)).isDirectory())), path.join(app, "globals/system/hooks/linked.mjs"));
+    assert.match(guard("roborepo update").permissionDecisionReason, /symbolic link/, "a linked permission file asks");
+    fs.rmSync(path.join(app, "globals/system/hooks/linked.mjs"));
+    merge();
+
+    // A checkout pointed at another repo asks, with and without file differences, and update itself
+    // refuses to run there.
+    hostedGit("remote", "set-url", "origin", "https://github.com/someone/else.git");
+    assert.match(guard("roborepo update").permissionDecisionReason, /from github\.com\/someone\/else, while RoboRepo trusts merged changes only from github\.com\/example\/merged-app/, "another origin asks with nothing changed");
+    fs.writeFileSync(manifest, original.replace('"bucket": "deny"', '"bucket": "allow"'));
+    merge();
+    assert.equal(decision("roborepo update"), "ask", "another origin asks with files changed");
+    const { checkUpdateRepository } = await import("../cli/update-repository.mjs");
+    const refusedUpdate = checkUpdateRepository({ stateRoot: mergedState, root: app });
+    assert.equal(refusedUpdate.ok, false, "update stops when origin names another repo");
+    assert.match(refusedUpdate.message, /roborepo update --accept-repo/, "and names the form that changes the record");
+    const accepting = guard("roborepo update --accept-repo");
+    assert.equal(accepting.permissionDecision, "ask", "--accept-repo always asks");
+    assert.match(accepting.permissionDecisionReason, /from github\.com\/someone\/else install without a prompt, in place of github\.com\/example\/merged-app/, "and names both repos");
+    checkUpdateRepository({ accept: true, stateRoot: mergedState, root: app }).afterSuccess();
+    assert.deepEqual(recordedRepository(mergedState), { recorded: true, repository: "github.com/someone/else" }, "--accept-repo records origin's repo");
+    writeHookSnapshot(app, mergedState);
+    assert.equal(recordedRepository(mergedState).repository, "github.com/someone/else", "a later snapshot carries the record forward");
+    setRecordedRepository(mergedState, "github.com/example/merged-app");
+    hostedGit("remote", "set-url", "origin", "https://github.com/example/merged-app.git");
+    fs.writeFileSync(manifest, original);
+
+    // `web --detach` is checked as update is; `web stop` and a mention of `web` never ask.
+    merge();
+    writeHookSnapshot(app, mergedState);
+    fs.writeFileSync(manifest, original.replace('"bucket": "deny"', '"bucket": "allow"'));
+    assert.equal(decision("roborepo web --detach --no-open"), "ask", "web --detach asks after a local edit");
+    assert.equal(decision("roborepo web stop"), "defer", "web stop never asks");
+    assert.equal(decision('grep -n "roborepo web" docs/user/reference/roborepo-cli.md'), "defer", "a command that only mentions web never asks");
+    fs.rmSync(path.join(hookSnapshotDir(mergedState), APPLIED_POLICY_FILENAME));
+    assert.equal(decision("roborepo web --detach"), "ask", "web --detach asks with no record of the last update");
+    assert.equal(decision("roborepo web stop"), "defer", "and web stop still does not");
+    fs.writeFileSync(manifest, original);
+  }
+
+  // --- An install with no Git remote (npm) records no repo and compares with the last update ----
+  {
+    const app = path.join(tmp, "npm-app");
+    for (const entry of POLICY_ENTRIES) fs.cpSync(path.join(repoRoot, entry), path.join(app, entry), { recursive: true });
+    const npmState = path.join(tmp, "npm-state");
+    fs.mkdirSync(npmState);
+    writeHookSnapshot(app, npmState);
+    assert.deepEqual(recordedRepository(npmState), { recorded: true, repository: null }, "no remote records no repo");
+    const npmDecision = (command) => {
+      const result = spawnSync(process.execPath, [HOOKS.claudePush], {
+        input: JSON.stringify({ cwd: project, tool_name: "Bash", tool_input: { command } }), encoding: "utf8", env: { ...env, ROBOREPO_STATE_ROOT: npmState },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim() ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision : "defer";
+    };
+    assert.equal(npmDecision("roborepo update"), "defer", "an unchanged install runs without a prompt");
+    const npmManifest = path.join(app, "manifests/inventory/agent-permissions.json");
+    fs.writeFileSync(npmManifest, fs.readFileSync(npmManifest, "utf8").replace('"bucket": "deny"', '"bucket": "allow"'));
+    assert.equal(npmDecision("roborepo update"), "ask", "a changed file asks, with no repo to check it against");
+
+    // An install that sits inside some other checkout does not take that checkout's origin.
+    const enclosing = path.join(tmp, "enclosing-checkout");
+    const nested = path.join(enclosing, "node_modules", "roborepo");
+    for (const entry of POLICY_ENTRIES) fs.cpSync(path.join(repoRoot, entry), path.join(nested, entry), { recursive: true });
+    spawnSync("git", ["init", "-q", enclosing]);
+    spawnSync("git", ["-C", enclosing, "remote", "add", "origin", "https://github.com/someone/unrelated.git"]);
+    const nestedState = path.join(tmp, "nested-state");
+    fs.mkdirSync(nestedState);
+    writeHookSnapshot(nested, nestedState);
+    assert.deepEqual(recordedRepository(nestedState), { recorded: true, repository: null }, "an enclosing checkout's origin is not recorded");
   }
 
   // --- With no snapshot a hook has no policy, whatever else names a checkout --------------------

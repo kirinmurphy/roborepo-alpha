@@ -15,8 +15,9 @@ import { mergeCodexHooks } from "./hooks-merge.mjs";
 import { codexHookGuidance } from "./hook-guidance.mjs";
 import { mergeCodexConfig, normalizeRootConfigContent, withdrawCodexConfig } from "../../cli/root-config-merge.mjs";
 import { resolveBehaviors, resolveArbitraryCommands, renderCodexConfig, temporaryLocationGlobs } from "../permissions-render.mjs";
-import { codexPlansStoreWritablePaths } from "./plans-store-grants.mjs";
-import { codexDeliveryGitGrants } from "./delivery-grants.mjs";
+import { codexEscalationBlockingRules, escalatedCommandPatterns } from "./escalation-rules.mjs";
+import { CODEX_COMMAND_ENVIRONMENT, codexBlockedAdvice, codexRemoteBlock } from "./sandbox-advice.mjs";
+import { CODEX_CREDENTIAL_NOTE } from "./credential-permissions.mjs";
 import { DELIVERY_RECORD_FOLDERS } from "../delivery-records.mjs";
 import { addCodexMcpBlock, removeCodexMcpBlock, codexHasMcp, listCodexMcpServers } from "../mcp-codex-toml.mjs";
 import { transcriptStats, privacySafeRateLimits } from "../transcript-parse.mjs";
@@ -28,7 +29,7 @@ import { promptContextAdapter } from "../prompt-context.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-// Writable for every checkout, unlike the per-repository plans-store grants: the manifest's
+// Writable for every checkout, and the only paths the profile grants: the manifest's
 // temporaryLocations that Codex can reach and that sit under the home folder. Codex's `:workspace`
 // profile already lets shells write the workspace, $TMPDIR, and /tmp, but nothing under the home
 // folder; Codex accepts `write` only on an exact path or a trailing `/**`. Beside them, the delivery
@@ -180,26 +181,36 @@ export const codexProvider = defineHarnessProvider({
     // The push guard runs as a PreToolUse command hook. Codex has no file-tool hook: its sandbox,
     // read-only or workspace-write, always bounds file scope. Codex renders ask rules as `prompt`.
     safeguards: {
-      describe: () => ({
+      describe: (rows = []) => ({
         push: "shell-hook",
         writeScope: null,
         nativeWriteBoundary: false,
         staticAsk: true,
         osSandbox: true,
+        notes: rows.find((row) => row.id === "read-secrets")?.bucket === "deny" ? { "read-secrets": CODEX_CREDENTIAL_NOTE } : {},
       }),
+    },
+    // What a guarded command says when Codex's sandbox would block it (scripts/cli/sandbox-preflight.mjs).
+    sandbox: {
+      commandEnvironment: () => CODEX_COMMAND_ENVIRONMENT,
+      remoteBlock: codexRemoteBlock,
+      advice: codexBlockedAdvice,
     },
     projectInventory: codexProjectInventory,
     pairedSkillGate: codexPairedSkillGate({ locate }),
     // A person picks a skill in Codex as `$name`, which is `/name` everywhere else.
     promptContext: promptContextAdapter({ typed: (prompt) => prompt.replace(/^\s*\$(?=[a-z])/, "/") }),
     permissions: {
-      writablePaths: (options) => [...codexPlansStoreWritablePaths(options), ...codexDeliveryGitGrants(options).writable],
-      readOnlyPaths: (options) => codexDeliveryGitGrants(options).readOnly,
+      // The profile names no repository: guarded commands that write Git data run escalated, approved
+      // by the permission hook for the repository they run in, so the same profile serves every
+      // session at once and doctor can compare it from any folder.
+      trustWorktreeFolder: () => [],
+      escalationFindings: ({ home, manifest }) => codexEscalationBlockingRules({ codexHome: home, patterns: escalatedCommandPatterns(manifest) })
+        .map((rule) => `Codex: ${rule.file} line ${rule.line} allows \`${rule.text}\`, so Codex ignores escalation for that command and RoboRepo cannot approve it; remove the line.`),
       render: (current, manifest, overrides, target, options = {}) => {
         const behaviors = resolveBehaviors(manifest, overrides.behaviors, { agentIdentityProviders: options.agentIdentityProviders, provider: codexProvider });
         const arbitraryCommands = resolveArbitraryCommands(manifest, overrides.commands);
-        const writablePaths = [...codexSandboxWritablePaths(manifest), ...(options.writablePaths ?? [])];
-        return renderCodexConfig(current, behaviors, arbitraryCommands, target, { ...options, writablePaths });
+        return renderCodexConfig(current, behaviors, arbitraryCommands, target, { ...options, writablePaths: codexSandboxWritablePaths(manifest) });
       },
     },
     mcp: {

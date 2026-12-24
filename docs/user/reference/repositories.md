@@ -329,14 +329,14 @@ applies:
 
 `roborepo delivery worktree <branch>` creates a new branch in a new worktree there, from the
 remote's default branch, and agents run it without asking you. An agent entering a worktree of
-the current repo in that folder needs no permission prompt in Claude or Codex. In Claude, another
-repo's worktree and the plan store worktree still ask, even inside that folder. Codex grants the
-whole folder as a workspace root, so it does not make those two exceptions. Entering any other
-folder still asks in both.
+the current repo in that folder needs no permission prompt in Claude. Another repo's worktree and
+the plan store worktree still ask, even inside that folder, and entering any other folder asks too.
 
-Codex's sandbox lets agents create worktrees and commit in them only in the repo you last ran
-`roborepo update` from. In another repo, the agent asks you to run `roborepo update` there first.
-In every repo, Codex's sandbox can't move `main`, `master`, or the remote's default branch.
+In Codex, the agent asks you to open the new worktree as a new session and edits there. Codex runs
+RoboRepo's plan and delivery commands in any repo you trust in Codex, with no update first: its
+approval hook approves them for the repo the session is in. Commits go through
+`roborepo delivery commit`, which refuses `main`, `master`, the remote's default branch, and your
+other protected branches.
 
 ### Worktree states and cleanup
 
@@ -447,9 +447,12 @@ stays protected. An ignored parent is searched for artifacts; the entire parent 
 Preview exactly what would be lost before approving removal:
 
 ```sh
-roborepo git worktrees discard <branch-or-name> --scope all --json
+roborepo git worktrees discard-preview <branch-or-name> --scope all --json
 roborepo git worktrees discard <branch-or-name> --receipt <receipt> --apply --json
 ```
+
+The preview deletes nothing, so agents run it without a prompt; it prints the `discard` command
+that applies its receipt. `discard` itself deletes, refuses without a receipt, and still prompts.
 
 Use `--scope leftovers` to require landed committed work, or `--plan <id>` to select that scope
 for a closed plan. `/plan-close` and `/quick-change-close` never discard: through

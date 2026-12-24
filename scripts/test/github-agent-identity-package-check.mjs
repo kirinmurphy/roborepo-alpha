@@ -124,7 +124,7 @@ try {
   // Codex's prefix rules follow the identity: enable rewrites the live rules file.
   const rulesOn = codexRules();
   assert.match(rulesOn, /pattern=\["gh", "api"\], decision="allow"/, "on: Codex rules allow gh api");
-  assert.match(rulesOn, /pattern=\["git", "push"\], decision="allow"/, "on: Codex rules allow git push");
+  assert.doesNotMatch(rulesOn, /pattern=\["git", "push"\], decision=/, "on: no git push rule, so its escalation reaches the approval hook");
   assert.match(rulesOn, /pattern=\["gh", "pr", "comment"\], decision="allow"/, "on: Codex rules allow posting");
   assert.match(rulesOn, /pattern=\["git", "push", "--force"\], decision="forbidden"/, "on: force pushes stay forbidden");
 
