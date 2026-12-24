@@ -318,6 +318,13 @@ The guard changes come first: they remove the most prompts and need nothing from
       on a branch with a pull request. Expected: no permission prompt for any of them, and
       `roborepo git worktrees discard <name> --receipt <r> --apply` still prompts. Needs the merge: the
       installed allow rules and hook come from the merged base.
+      Attempt 2026-12-23 at c6a9bece, in a new default-mode session: all six commands ran. The
+      user did not remember seeing a prompt for any of them, which leaves it unsettled. The installed
+      `~/.claude/settings.json` lists `Bash(roborepo git worktrees discard:*)` under `ask`, and the
+      `--apply` call returned about 19 hours after it started, so its prompt likely sat waiting and
+      was then allowed. The `--apply` call refused for lack of a receipt and deleted nothing.
+      `review-threads list` ran but timed out reaching GitHub. Rerun it with the user watching for
+      prompts as each call starts.
 - [x] After the merge, the first `roborepo update` prints "Merged permission changes install without a
       prompt from: <repo>". Expected: `github.com/kirinmurphy/roborepo-alpha`. Needs the merge: the
       first update records the repo through the guard installed before this change, which cannot name it. — Verified by agent 2026-12-23 at c6a9bece: `roborepo delivery post-merge` ran the first `roborepo update` after the merge → exit 0, and `~/.roborepo/hook-snapshot/applied-policy.json` now records `"repository": "github.com/kirinmurphy/roborepo-alpha"`. That record is where the printed line takes its repo name. The line itself was printed before the update report, so it fell outside the last 9 lines `post-merge` kept and was not read. A second `roborepo update` printed no such line, as expected once a repo is recorded
