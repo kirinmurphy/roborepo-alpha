@@ -1,6 +1,6 @@
 ---
 id: 4s526aq4
-next_action: "The work is built, checked, and on its pull request; run /plan-review on this plan to review and approve it."
+next_action: "The review found nothing left to fix; approve the reviewed work in the /plan-review session, then merge its pull request."
 blocked_by: []
 depends_on: []
 related: ["f0jwe76j", "jwm5udx3"]
@@ -267,6 +267,14 @@ Touching harness config and permissions puts this in the install and harness tie
 - Validation: clean on pass 4 at 0e3b183d (fresh-context subagent), with 2 notes, both recorded in the Decision Log
 - CI at 0e3b183d: passed on ubuntu, macos and the windows installer. The first macos job never ran, because GitHub had no runner for it, and was retried once
 - Checks at f516e97c, committed after pass 4: `delivery-follow-up-check`, `delivery-ci-check`, `delivery-operations-check`, `pr-followup-skill-check`, and `claude-sandbox-enforcement-check` pass
+- CI at f516e97c: passed on ubuntu, macos and the windows installer. Main at 43925fde is already merged in
+- Review on 2026-12-25 at f516e97c, rerun by the agent: the Validation table's five checks, `delivery-ci-check`, `delivery-operations-check`, `maintenance-stores-check`, `agent-git-hook-trust-check`, and `roborepo doctor` pass
+- Validation: clean on the review's pass 1 at f516e97c (fresh-context subagent), with 2 notes and no fixes made
+
+### Result
+- Status: complete
+- Reviewed implementation commit: f516e97cdc0d0b3cbb4572f52cb614ea2064fbca
+- Base commit: 43925fde29ce4daa2695499ddc05d27fedc8110b
 
 ## Decision Log
 
