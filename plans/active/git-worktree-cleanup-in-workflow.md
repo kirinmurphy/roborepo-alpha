@@ -1,6 +1,6 @@
 ---
 id: aai90j9l
-next_action: Run /plan-execute on this plan; the discard commands it builds on are now in main.
+next_action: Implementation is committed and pushed; run the validation passes, then hand off the pull request.
 blocked_by: []
 depends_on: [w4n8tq2d]
 related: [b2sgiejd, 46qth5z8, f0jwe76j]
@@ -298,48 +298,48 @@ The archive record names the kept branch. Archiving still removes nothing unless
 
 ## Implementation plan
 
-- [ ] `removeWorktree` checks the folder after removal, deletes empty and marker-only remains
+- [x] `removeWorktree` checks the folder after removal, deletes empty and marker-only remains
       with `rmdir`, reports anything else as a warning, and removes empty parents only
       inside the worktree folder, which its callers pass in
       (`modules/repositories/worktree-removal.mjs`)
-- [ ] `merged-pr-wrapup` leaves the worktree before `wrap-up`; `quick-change-close` and `plan-close`
+- [x] `merged-pr-wrapup` leaves the worktree before `wrap-up`; `quick-change-close` and `plan-close`
       inherit the step (`globals/packages/merged-pr-wrapup/skills/merged-pr-wrapup/SKILL.md`)
-- [ ] The sweep clears each prunable registration in its two folders by path, keeps locked and
+- [x] The sweep clears each prunable registration in its two folders by path, keeps locked and
       detached ones, and reports their branches' unlanded commits
       (`scripts/cli/worktree-cleanup.mjs`)
-- [ ] The sweep deletes unregistered marker-only folders and reports other unregistered folders
-- [ ] Kept rows name the step that frees them: `/plan-close <id>` with the plan's `next_action`,
+- [x] The sweep deletes unregistered marker-only folders and reports other unregistered folders
+- [x] Kept rows name the step that frees them: `/plan-close <id>` with the plan's `next_action`,
       `discard-preview … --scope all --keep-branch` for an archived plan's worktree (`/plan-archive`
       refuses a plan already archived), or `discard-preview` for an unused worktree.
       This replaces the generic "use roborepo git worktrees discard-preview for explicit loss
       preview" reason the sweep adds today. `scripts/cli/worktree-policy.mjs` returns only worktree
       names now, so it gains a lookup from worktree name to plan id, folder, and `next_action`
-- [ ] The automatic sweep keeps a worktree whose landing commit is under 24 hours old
+- [x] The automatic sweep keeps a worktree whose landing commit is under 24 hours old
       (`modules/repositories/worktree-guards.mjs`, `scripts/cli/worktree-cleanup.mjs`)
-- [ ] The automatic sweep looks for dev servers only before a removal, and skips itself with a reason
+- [x] The automatic sweep looks for dev servers only before a removal, and skips itself with a reason
       when a path it must write is blocked (`scripts/cli/worktree-cleanup.mjs`)
-- [ ] `cleanupWorktrees` gains an option to leave out `cleanupDetachedBranches`, which wrap-up and
+- [x] `cleanupWorktrees` gains an option to leave out `cleanupDetachedBranches`, which wrap-up and
       `delivery worktree` pass (`scripts/cli/worktree-cleanup.mjs`)
-- [ ] `cleanupWorktrees` takes an optional time budget and a record of when each worktree's landing
+- [x] `cleanupWorktrees` takes an optional time budget and a record of when each worktree's landing
       proof last ran. With a budget, it checks the oldest proofs first, starts no new proof once the
       budget is spent, and returns how many it skipped (`scripts/cli/worktree-cleanup.mjs`)
-- [ ] Wrap-up runs the whole sweep once its own cleanup is `ok` or `skipped`, and adds an `Other
+- [x] Wrap-up runs the whole sweep once its own cleanup is `ok` or `skipped`, and adds an `Other
       worktrees` row that never affects `ok` or `safeToArchive`
       (`modules/delivery/wrap-up.mjs`, `WRAP_UP_STEPS`)
-- [ ] `delivery worktree` runs the sweep with a 3 s budget after its fetch, before it creates the new
+- [x] `delivery worktree` runs the sweep with a 3 s budget after its fetch, before it creates the new
       worktree, and returns it as `otherWorktrees`
       (`createDeliveryWorktree` in `modules/delivery/operations.mjs`, printed by
       `scripts/cli/delivery.mjs`)
-- [ ] `discard-preview` gains `--keep-branch`, in the command and in its usage
+- [x] `discard-preview` gains `--keep-branch`, in the command and in its usage
       (`manifests/platform/cli/command-definitions/git/worktrees-discard-preview.command.json`).
       The receipt stores it next to `scope` and `digest`, and `discard --receipt` follows it. `removeWorktree` then skips `retireBranch`, deletes its
       removal record, and logs `branchKept: true`, and neither command prints a retry command
       (`modules/repositories/worktree-removal.mjs`, `modules/repositories/worktree-discard.mjs`,
       `scripts/cli/worktree-cleanup.mjs`)
-- [ ] `/plan-archive` offers to remove the checkout with `--keep-branch`, and its description and
+- [x] `/plan-archive` offers to remove the checkout with `--keep-branch`, and its description and
       its "commits will be lost" line change to match
       (`globals/packages/plan-suite/skills/plan-archive/SKILL.md`)
-- [ ] Docs listed under Documentation impact
+- [x] Docs listed under Documentation impact
 
 ## Validation
 
@@ -386,7 +386,7 @@ The archive record names the kept branch. Archiving still removes nothing unless
 | The sweep removes a worktree an open session still uses | It removes only work that landed over 24 hours ago, inside the worktree folder. A fresh worktree reads as `no own work`, so it is kept. A session left idle for more than a day after its merge does lose its folder, but no work |
 | The sweep slows `delivery worktree` | The 3 s budget (section 2). Wrap-up runs the whole sweep |
 | The budget skips the one landed worktree that matters for many runs | The oldest landing proofs go first, so each run reaches different worktrees, and wrap-up checks them all |
-| The marker-only folders have another cause | Section 3 deletes them whatever the cause. See Open questions |
+| The marker-only folders have another cause | Section 3 deletes them whatever the cause. See the Decision Log |
 | A sandbox lets the sweep start and then blocks a write | The sweep checks its paths first and skips itself (section 2) |
 
 ## Decision Log
@@ -426,12 +426,21 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - 2026-12-24: The sweeps added here leave local branches without a worktree alone. The existing sweep
   deletes landed ones in every repo; running that on each new worktree would widen what the user
   approved, and no time limit covers it.
-
-## Open questions
-
-- Is a session still inside the worktree the cause of the marker-only folders? `/plan-execute` can
-  confirm it by running wrap-up from inside a test worktree in a Claude session. The design does not
-  change either way.
+- 2026-12-25: The cause of the marker-only folders stays unconfirmed. Confirming it needs a second
+  Claude session run from inside a throwaway worktree, and no design choice depends on the answer.
+- 2026-12-25: Both commands pass the sweep the remote default branch they just fetched. The sweep's own
+  default is `origin/HEAD`, and a clone without it falls back to local `main`, which missed work that
+  had landed only on the remote. Relying on `origin/HEAD` was rejected for that reason.
+- 2026-12-25: The status of wrap-up's own cleanup alone (`ok` or `skipped`) decides whether it sweeps. An
+  earlier remote-branch failure does not matter to the other worktrees.
+- 2026-12-25: `createDeliveryWorktree` takes the sweep as a function from the CLI, so the module that
+  creates worktrees does not import the module that removes them.
+- 2026-12-25: The row lists each worktree that has a next step, and only counts worktrees with work in
+  progress and app-made ones. Listing all of them would bury the ones a reader can act on.
+- 2026-12-25: A landed worktree with local files the base lacks names `discard-preview --scope
+  leftovers`, a case the plan did not list. `leftovers` proves again that the commits landed.
+- 2026-12-25: The sweep cases live in a new file, `scripts/test/worktree-sweep-check.mjs`, instead of
+  `worktree-lifecycle-check.mjs`, which covers guards and landing proofs.
 
 ## Documentation impact
 
