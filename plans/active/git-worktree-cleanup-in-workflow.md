@@ -1,6 +1,6 @@
 ---
 id: aai90j9l
-next_action: Answer the open question about two agent-facing texts, then rerun /plan-execute to apply the answer, merge main in, read CI, and move the plan to review.
+next_action: Answer the open question about two agent-facing texts, then rerun /plan-execute to apply the answer, read CI, and move the plan to review.
 blocked_by: []
 depends_on: [w4n8tq2d]
 related: [b2sgiejd, 46qth5z8, f0jwe76j]
