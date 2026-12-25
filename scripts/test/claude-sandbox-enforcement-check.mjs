@@ -149,7 +149,7 @@ try {
   fs.writeFileSync(claim, [
     "#!/bin/sh",
     `cd ${JSON.stringify(claimCheckout)}`,
-    `${JSON.stringify(process.execPath)} ${JSON.stringify(fileURLToPath(new URL("../cli/main.mjs", import.meta.url)))} delivery follow-up --claim abc123 2> ${JSON.stringify(claimErrors)}; echo "chained-claim=exit $?" >> ${JSON.stringify(results)}`,
+    `ROBOREPO_STATE_ROOT=${JSON.stringify(path.join(os.homedir(), ".roborepo"))} ${JSON.stringify(process.execPath)} ${JSON.stringify(fileURLToPath(new URL("../cli/main.mjs", import.meta.url)))} delivery follow-up --claim abc123 2> ${JSON.stringify(claimErrors)}; echo "chained-claim=exit $?" >> ${JSON.stringify(results)}`,
     "",
   ].join("\n"));
 

@@ -24,10 +24,14 @@ export function writePullRequestFile(stateRoot, storeId, fileName, data) {
 
 const recordFile = (stateRoot, repo, number) => path.join(findRetentionStore(stateRoot, CI_RECORD_STORE_ID).target, pullRequestFileName(repo, number));
 
-// `{ head, readAt, state, checks: { <check key>: { failedHeads, head } } }`, or null.
+// `{ head, readAt, state, checks: { <check key>: { failedHeads, head } } }`, or null. An agent's sandbox
+// may write the file, and counts decide whether to act and are printed for agents to read, so a count
+// that is not a whole number counts as absent.
 export function readCiRecord(stateRoot, repo, number) {
   const record = readJsonState(recordFile(stateRoot, repo, number), null);
-  return record && typeof record.head === "string" ? record : null;
+  if (typeof record?.head !== "string") return null;
+  const checks = Object.entries(record.checks ?? {}).filter(([, check]) => Number.isSafeInteger(check?.failedHeads));
+  return { ...record, checks: Object.fromEntries(checks) };
 }
 
 // A record only informs later runs, so failing to write one never fails the wait.
@@ -41,14 +45,13 @@ export function writeCiRecord(stateRoot, repo, number, record) {
 
 // The failure counts after one more read at `head`. Each entry holds the newest head the check failed
 // on, so a check rerun at that head is not counted twice. A pass ends the row of failures; a check
-// that was skipped, is still running, or is missing says nothing either way. A stored count that is
-// not a whole number is ignored, since the count is printed for agents to read.
+// that was skipped, is still running, or is missing says nothing either way.
 export function countFailedHeads(previous, head, checks) {
   const counts = { ...previous };
   for (const { key, outcome } of checks) {
     if (outcome === "succeeded") delete counts[key];
     if (outcome !== "failed") continue;
-    const before = Number.isSafeInteger(counts[key]?.failedHeads) ? counts[key] : null;
+    const before = counts[key];
     counts[key] = { failedHeads: before ? before.failedHeads + (before.head === head ? 0 : 1) : 1, head };
   }
   return counts;

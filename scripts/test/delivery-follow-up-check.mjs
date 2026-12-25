@@ -184,6 +184,7 @@ try {
     ["a conflict beside a base-failure", { checks: FAILED, mergeable: "conflicting" }, { state: "base-failure" }, false],
     ["3 failed heads", { checks: FAILED }, { checks: { [linux]: { failedHeads: 3, head: "old" } } }, false],
     ["4 failed heads", { checks: FAILED }, { checks: { [linux]: { failedHeads: 4, head: "old" } } }, true],
+    ["a planted count that reads as 4", { checks: FAILED }, { checks: { [linux]: { failedHeads: "4", head: "old" } } }, false],
     ["4 failed heads, and another check failing", { checks: [...FAILED, check("docs", "failure")] }, { checks: { [linux]: { failedHeads: 4, head: "old" } } }, false],
   ]) {
     const scene = await newScene(frame);
@@ -478,6 +479,12 @@ if [ "$1" = pr ]; then cat pulls.json; else echo page >> calls; sleep 1; cat pag
   assert.equal(granted.status, 0, granted.stderr);
   assert.match(granted.stdout, /follows up on pull request 160\. .*open plan in review\/: push nothing/, "the command prints what the plan allows");
   assert.notEqual(claimTime(), givenAt);
+  // The session's own wait has just ended: the refusal still says what the plan allows now.
+  writeCiRecord(claimState, "github.com/example/project", 160, { head: "a", readAt: new Date().toISOString(), state: "failed", checks: {} });
+  const waited = claim();
+  assert.equal(waited.status, 1);
+  assert.match(waited.stderr, /^Refused: a CI wait is already watching pull request 160\. .*open plan in review\/: push nothing/);
+  fs.rmSync(path.join(claimState, "delivery", "ci"), { recursive: true });
   // A record folder the claim cannot write, as inside a sandbox that does not grant it, is not a
   // refusal: it exits 2 and says to run the claim on its own.
   const renewedAt = claimTime();

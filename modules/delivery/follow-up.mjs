@@ -236,7 +236,8 @@ function recordWrite(update) {
 // Renews the claim `code` names for another 30 minutes, when the follow-up it was given for begins.
 // Throws a refusal when another session has the pull request by now, or a CI wait is live on it, and
 // a RECORD_UNWRITABLE error when the record cannot be written. The plan can have moved since the
-// note, so `limit` says what the follow-up may do as of now.
+// note, so `limit` says what the follow-up may do as of now. The refusal over a CI wait says it too:
+// the session that ran the wait goes on from its result.
 export async function renewClaim({ cwd, code, stateRoot, providers, now = Date.now }) {
   const target = await localDeliveryTarget(cwd, { providers });
   // Read first, so a plan store that cannot be read refuses without renewing the claim.
@@ -246,7 +247,7 @@ export async function renewClaim({ cwd, code, stateRoot, providers, now = Date.n
     const at = now();
     if (!record.claim) refusal = "no follow-up was given for this branch";
     else if (record.claim.code !== code) refusal = `another session follows up on pull request ${record.claim.number}`;
-    else if (isWaitLive(stateRoot, target.repo, record.claim.number, at)) refusal = `a CI wait is already watching pull request ${record.claim.number}`;
+    else if (isWaitLive(stateRoot, target.repo, record.claim.number, at)) refusal = `a CI wait is already watching pull request ${record.claim.number}${limit && `.${limit}`}`;
     else return { ...record, claim: { ...record.claim, at: new Date(at).toISOString() } };
     return null;
   }));
