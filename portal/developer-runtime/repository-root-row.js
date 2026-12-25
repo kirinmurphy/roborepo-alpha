@@ -41,7 +41,13 @@ const WORKTREE_BADGES = { stale: "stale", landed: "merged" };
 // A merged worktree adds a note only when there is something to act on: the guard that keeps it, or
 // that the installed cleanup hook removes it on the next pull. An open plan is not worth a note: a
 // closed plan's worktree is removed, so a merged row that is still listed already says its plan is open.
-const SILENT_WORKTREE_REASONS = new Set(["plan not closed"]);
+// Nor is the day automatic cleanup waits, which ends by itself.
+const SILENT_WORKTREE_REASONS = new Set([
+  "plan not closed",
+  "landed less than a day ago; its close command has not run",
+  "its last commit is less than a day old",
+  "created less than a day ago",
+]);
 
 function worktreeStateNote(root) {
   if (root.worktreeState !== "landed") return null;

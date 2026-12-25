@@ -115,7 +115,7 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
   report.add("cleanup", cleaned.status, cleaned.summary, { ...cleaned.evidence, legacyRecoveryPending: pending });
   if (["ok", "skipped"].includes(cleaned.status)) {
     const others = await d.sweep({
-      cwd: primary, currentPath: cwd, stateRoot: d.stateRoot, apply: !dryRun, exclude: target.worktree?.name ?? null,
+      cwd: primary, currentPath: cwd, stateRoot: d.stateRoot, apply: !dryRun, exclude: target.worktree?.path ?? null,
       baseRef: `refs/remotes/${remote}/${defaultBranch}`, ...serverDeps(d),
     });
     report.add("other-worktrees", others.status, others.summary, { rows: others.rows });

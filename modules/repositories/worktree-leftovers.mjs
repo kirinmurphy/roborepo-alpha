@@ -12,11 +12,13 @@ import { appendRemoval } from "./worktree-removal.mjs";
 
 // Clears each registration whose folder is gone and keeps its branch. One at a time rather than
 // `git worktree prune`, which would also clear a registration on a disk that is only unplugged.
-export async function clearLostRegistrations(mainPath, { folders, apply, stateRoot, runGit = runGitProcess }) {
+// `baseRef` is the base whose missing commits a row counts, or null for the default one.
+export async function clearLostRegistrations(mainPath, { folders, apply, stateRoot, baseRef = null, runGit = runGitProcess }) {
   const gitDir = path.join(mainPath, ".git");
   const lost = linkedWorktrees(gitDir).filter((worktree) => worktree.prunable);
   if (!lost.length) return [];
-  const base = await defaultLandingBase((args) => runGit(mainPath, args));
+  const base = baseRef || await defaultLandingBase((args) => runGit(mainPath, args));
+  const moved = movedWorktrees(gitDir, folders);
   const rows = [];
   for (const worktree of lost) {
     const target = resolveMissing(worktree.path);
@@ -25,8 +27,9 @@ export async function clearLostRegistrations(mainPath, { folders, apply, stateRo
       : worktree.locked ? "its folder is missing, and it is locked"
         : !worktree.branch ? "its folder is missing, and no branch holds its commit"
           : present(worktree.path) ? "its folder could not be read"
-            : null;
-    const row = { kind: "registration", path: worktree.path, name: worktree.name, branch: worktree.branch, state: "folder missing", eligible: !blocker, action: "kept", reason: blocker, unmergedCommits: null, base: shortBranchName(base) };
+            : moved.has(worktree.name) ? "its folder was moved"
+              : null;
+    const row = { kind: "registration", path: worktree.path, name: worktree.name, branch: worktree.branch, state: "folder missing", eligible: !blocker, action: "kept", reason: blocker, unmergedCommits: null, base: shortBranchName(base), movedTo: moved.get(worktree.name) ?? null };
     rows.push(row);
     if (blocker) continue;
     row.unmergedCommits = await commitsMissingFrom(mainPath, base, worktree.branch, runGit);
@@ -51,7 +54,9 @@ export async function clearLostRegistrations(mainPath, { folders, apply, stateRo
 // Deletes each folder no registration names that holds nothing but empty folders, such as the marker
 // an agent harness puts in any folder a session edits in. Any other unregistered folder is only reported.
 export function sweepUnregisteredFolders(mainPath, { folders, apply }) {
-  const registeredPaths = () => [mainPath, ...linkedWorktrees(path.join(mainPath, ".git"), { includeReserved: true }).map((worktree) => worktree.path)];
+  const gitDir = path.join(mainPath, ".git");
+  const lost = new Set(linkedWorktrees(gitDir).filter((worktree) => worktree.prunable).map((worktree) => worktree.name));
+  const registeredPaths = () => [mainPath, ...linkedWorktrees(gitDir, { includeReserved: true }).map((worktree) => worktree.path)];
   const registered = registeredPaths();
   const rows = [];
   const visit = (folder, root) => {
@@ -62,7 +67,10 @@ export function sweepUnregisteredFolders(mainPath, { folders, apply }) {
     const claimed = apply && holdsAny(folder, registeredPaths());
     if (claimed) return;
     const { removed, remaining } = removeEmptyTree(folder, { apply });
-    const foreign = [path.join(folder, ".git"), ...remaining].some(linksToGitDir);
+    const links = [path.join(folder, ".git"), ...remaining].map(linkedGitDir).filter(Boolean);
+    // A worktree of this repo moved by hand: its registration's row already says how to reconnect it.
+    if (links.some((link) => lost.has(registrationName(link, gitDir)))) return;
+    const foreign = links.some((link) => !registrationName(link, gitDir));
     rows.push({
       kind: "folder", path: folder, name: path.relative(root, folder), branch: null, state: "unregistered",
       eligible: removed, action: removed && apply ? "removed" : "kept",
@@ -104,11 +112,35 @@ function present(target) {
   try { fs.lstatSync(target); return true; } catch (error) { return !["ENOENT", "ENOTDIR"].includes(error.code); }
 }
 
-// Whether `file` is a worktree's `.git` file whose Git directory exists.
-function linksToGitDir(file) {
-  if (path.basename(file) !== ".git") return false;
+// The existing Git directory a worktree's `.git` file names, or null for any other file.
+function linkedGitDir(file) {
+  if (path.basename(file) !== ".git") return null;
   try {
     const target = /^gitdir: (.+)$/m.exec(fs.readFileSync(file, "utf8"))?.[1];
-    return Boolean(target) && fs.existsSync(path.resolve(path.dirname(file), target.trim()));
-  } catch { return false; }
+    return target ? fs.realpathSync(path.resolve(path.dirname(file), target.trim())) : null;
+  } catch { return null; }
+}
+
+// The registration in this repo's `gitDir` that a linked Git directory is, or null for another repo's.
+function registrationName(link, gitDir) {
+  return path.dirname(link) === path.join(fs.realpathSync(gitDir), "worktrees") ? path.basename(link) : null;
+}
+
+// How far below a swept folder a worktree is looked for: `fix/<name>` is two levels down.
+const MOVED_SEARCH_DEPTH = 4;
+
+// Registration name to the folder whose `.git` file names it, for every worktree inside `folders`.
+function movedWorktrees(gitDir, folders) {
+  const found = new Map();
+  const visit = (folder, depth) => {
+    const link = linkedGitDir(path.join(folder, ".git"));
+    const name = link && registrationName(link, gitDir);
+    if (name) found.set(name, folder);
+    if (link || depth === MOVED_SEARCH_DEPTH) return;
+    let entries;
+    try { entries = fs.readdirSync(folder, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) if (entry.isDirectory()) visit(path.join(folder, entry.name), depth + 1);
+  };
+  for (const folder of folders) visit(folder, 0);
+  return found;
 }

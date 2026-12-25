@@ -7,7 +7,7 @@ import { stopCheckoutServers } from "../../modules/developer-runtime/stop.mjs";
 import { callerProcessIds } from "../../modules/developer-runtime/process-ancestry.mjs";
 import { findProjectRoot, mainCheckoutPath, resolveGitDir } from "../../modules/repositories/identity.mjs";
 import { RESERVED_PLANS_BRANCH, linkedWorktrees, worktreeCreatedAt } from "../../modules/repositories/worktree-inventory.mjs";
-import { commitTime, inspectBranchLanding, shortBranchName } from "../../modules/repositories/worktree-landed.mjs";
+import { commitTime, defaultLandingBase, inspectBranchLanding, shortBranchName } from "../../modules/repositories/worktree-landed.mjs";
 import { clearLostRegistrations, commitsMissingFrom, sweepUnregisteredFolders } from "../../modules/repositories/worktree-leftovers.mjs";
 import { isAppManagedWorktreePath } from "../../modules/repositories/worktree-spare.mjs";
 import { readProofTimes, writeProofTimes } from "../../modules/repositories/landing-proof-times.mjs";
@@ -73,7 +73,7 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
   const action = async () => {
     const rows = [];
     if (sweep) {
-      rows.push(...await clearLostRegistrations(mainPath, { folders, apply, stateRoot }));
+      rows.push(...await clearLostRegistrations(mainPath, { folders, apply, stateRoot, baseRef: landingBase }));
       rows.push(...sweepUnregisteredFolders(mainPath, { folders, apply }));
     }
     context.activePlans = activeWorktreeNames(mainPath);
@@ -225,14 +225,19 @@ async function describeKept(context, { worktree, row, preservation, landing, che
     if (!inside.ok) row.reason = inside.reason;
   }
   row.nextStep = context.activePlans.unreadable || worktree.locked || isCurrentCheckout(worktree.path, context.currentPath) ? null
-    : freeingStep({ worktree, plan, row, landing, inFolder: Boolean(context.worktreeRoot && isInside(worktree.path, context.worktreeRoot)) });
+    : freeingStep({ worktree, plan, row, landing, base: await nonDefaultBase(context), inFolder: Boolean(context.worktreeRoot && isInside(worktree.path, context.worktreeRoot)) });
 }
 
-function freeingStep({ worktree, plan, row, landing, inFolder }) {
+// The base this sweep checked, when a discard preview would not pick it by itself.
+async function nonDefaultBase({ mainPath, landingBase }) {
+  return landingBase && landingBase !== await defaultLandingBase((args) => runGitProcess(mainPath, args)) ? landingBase : null;
+}
+
+function freeingStep({ worktree, plan, row, landing, base, inFolder }) {
   // Only a plan in review can be closed; an active one is reviewed first.
   if (plan?.unfinished) return landing.landed ? { command: `/plan-${plan.lifecycle === "active" ? "review" : "close"} ${plan.id}`, note: plan.nextAction } : null;
   if (!inFolder || row.preservation === "preserved") return null;
-  const preview = (scope) => ({ command: `roborepo git worktrees discard-preview ${shellQuote(worktree.name)} --scope ${scope}`, note: null });
+  const preview = (scope) => ({ command: `roborepo git worktrees discard-preview ${shellQuote(worktree.name)} --scope ${scope}${base ? ` --base ${shellQuote(base)}` : ""}`, note: null });
   if (landing.reason === "no own work" && row.unmergedCommits === 0) return preview("all");
   if (landing.landed) return row.preservation === "remaining" ? preview("leftovers") : null;
   return plan?.lifecycle === "archived" ? preview("all --keep-branch") : null;
@@ -244,6 +249,7 @@ export function keptPhrase(row) {
   const commits = row.unmergedCommits ? `${row.unmergedCommits} commit${row.unmergedCommits === 1 ? "" : "s"} not in ${row.base ?? "the base branch"}` : null;
   if (row.plan && ["active", "review"].includes(row.plan.lifecycle) && row.state === "not landed") return `open plan ${row.plan.id}, ${commits ?? "nothing committed yet"}`;
   const why = row.kind === "folder" ? `${row.reason}${row.remainingPaths.length ? `: ${row.remainingPaths.slice(0, 3).join(", ")}` : ""}${row.remainingPaths.length > 3 ? ", …" : ""}`
+    : row.movedTo ? `${row.reason}; to reconnect it, run git worktree repair ${shellQuote(row.movedTo)}`
     : row.kind === "registration" ? [row.reason, commits].filter(Boolean).join("; ")
       : row.reason === "no own work" && row.unmergedCommits === 0 ? (row.hasLocalFiles ? `no commits ${row.base} lacks, but uncommitted files` : "never used, or already merged")
         : row.state === "landed" && row.preservation === "remaining" ? `landed, but local files are not all in ${row.base} (${row.reason})`
@@ -334,7 +340,9 @@ export async function worktreeCleanupCommand(args) {
     if (!row.action) continue;
     const action = row.action === "kept" && row.eligible ? "eligible" : row.action;
     const cleared = row.kind === "registration" && (row.action === "removed" || row.eligible);
-    const detail = [cleared ? `only its registration${row.unmergedCommits ? `; branch ${row.branch} holds ${keptPhrase(row)}` : ""}` : null,
+    // The same run deletes the branch too when it proves landed, and that row speaks for its commits.
+    const branchGone = rows.some((other) => !other.kind && other.branch === row.branch && other.action === "removed");
+    const detail = [cleared ? `only its registration${row.unmergedCommits && !branchGone ? `; branch ${row.branch} holds ${keptPhrase(row)}` : ""}` : null,
       row.action === "kept" && row.reason && !options.remove && !options.plan ? keptPhrase(row) : row.reason,
       row.leftoverPaths?.length ? `left in the folder: ${row.leftoverPaths.join(", ")}` : null].filter(Boolean).join("; ");
     console.log(`${row.branch || row.name || "worktree"}: ${action} (${row.state || "unknown"})${detail ? ` — ${detail}` : ""}`);

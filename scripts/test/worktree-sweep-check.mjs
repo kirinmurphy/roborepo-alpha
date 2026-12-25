@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { ageWorktrees } from "./lib/worktree-age.mjs";
 import { addPlansStore } from "./lib/plan-store-fixture.mjs";
@@ -268,6 +269,44 @@ async function unreadableFolder() {
   assert.match(git(worktree, "status", "--porcelain"), /^A {2}staged\.txt$/m, "the worktree and its index still work");
 }
 
+async function movedFolder() {
+  const repo = repository("moved");
+  const worktree = repo.work("before");
+  write(path.join(worktree, "staged.txt"), "staged\n");
+  git(worktree, "add", "staged.txt");
+  const target = path.join(repo.folder, "fix", "after");
+  fs.mkdirSync(path.dirname(target));
+  fs.renameSync(worktree, target);
+  const { rows, summary } = await sweepOtherWorktrees({ ...repo.options });
+  assert.deepEqual(rows.map((row) => [row.kind, row.action]), [["registration", "kept"]]);
+  assert.ok(summary.includes(`before: its folder was moved; to reconnect it, run git worktree repair ${target}`), summary);
+  assert.match(git(target, "status", "--porcelain"), /^A {2}staged\.txt$/m, "the moved worktree and its index still work");
+  git(repo.main, "worktree", "repair", target);
+  assert.equal(byBranch(await repo.sweep(), "before").path, target, "the command the row gives reconnects it");
+}
+
+// A caller's base decides every count, and the step a row names has to work against it.
+async function callersBase() {
+  const repo = repository("base");
+  repo.landed("lost");
+  write(path.join(repo.landed("dirty"), "extra.md"), "extra\n");
+  const baseRef = "refs/remotes/origin/main";
+  git(repo.main, "update-ref", baseRef, "main");
+  git(repo.main, "merge", "-q", "--no-edit", "lost");
+  git(repo.main, "update-ref", baseRef, "main");
+  git(repo.main, "reset", "-q", "--hard", "HEAD~3");
+  fs.rmSync(path.join(repo.folder, "lost"), { recursive: true });
+  const { rows, summary } = await sweepOtherWorktrees({ ...repo.options, baseRef });
+  assert.equal(byBranch(rows, "lost").unmergedCommits, 0, "commits are counted against the caller's base");
+  assert.doesNotMatch(summary, /not in main/);
+  const { command } = byBranch(rows, "dirty").nextStep;
+  assert.equal(command, `roborepo git worktrees discard-preview dirty --scope leftovers --base ${baseRef}`);
+  const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "../cli/main.mjs");
+  const run = (args) => spawnSync(process.execPath, [cli, ...args], { cwd: repo.main, encoding: "utf8", env: { ...process.env, ROBOREPO_STATE_ROOT: repo.stateRoot } });
+  const preview = run(command.split(" ").slice(1));
+  assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+}
+
 async function cleanupCommandOutput() {
   const repo = repository("printed");
   fs.rmSync(repo.work("lost"), { recursive: true });
@@ -421,7 +460,7 @@ async function skippedSweeps() {
 
 const CASES = [
   leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, newWorktreeOfLandedBranch, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
-  unreadableFolder, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, honestReasons, withoutWorktreeFolder, branchesWithoutWorktree, skippedSweeps,
+  unreadableFolder, movedFolder, callersBase, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, honestReasons, withoutWorktreeFolder, branchesWithoutWorktree, skippedSweeps,
 ];
 
 try {

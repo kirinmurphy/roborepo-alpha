@@ -12,10 +12,10 @@ export const NEW_WORKTREE_SWEEP_MS = 3000;
 const INDENT = "\n    ";
 
 // Returns `{ status, summary, rows }` for every outcome, an error included: the command it runs beside
-// must go on. `status` is "ok" or "skipped". `exclude` names a worktree the caller reports itself.
+// must go on. `status` is "ok" or "skipped". `exclude` is the path of a worktree the caller reports itself.
 export async function sweepOtherWorktrees({ exclude = null, apply = true, ...options }) {
   try {
-    const rows = (await cleanupWorktrees({ ...options, apply, detachedBranches: false })).filter((row) => row.action && (!exclude || row.name !== exclude));
+    const rows = (await cleanupWorktrees({ ...options, apply, detachedBranches: false })).filter((row) => row.action && (!exclude || row.path !== exclude));
     const stopped = rows.find((row) => row.action === "skipped" || row.reason === CLEANUP_RUNNING);
     if (stopped) return skipped(stopped.reason);
     return { status: "ok", summary: describeSweep(rows, { apply }), rows };

@@ -363,8 +363,8 @@ Files Git ignores, such as `.env` or build output, are not checked: editing one 
 worktree hidden.
 
 A merged row adds a note only when there is something to act on: the reason a guard keeps it (such
-as **plan not closed** or **not in worktree folder**), or **removed on next pull** when the
-cleanup hook is installed and the work landed more than a day ago.
+as **not in worktree folder**), or **removed on next pull** when the cleanup hook is installed. An
+open plan and the day that cleanup waits after landing add no note.
 
 **Stop Server** stops the dev servers listening from that worktree, as `/plan-close` does.
 Cleanup and discard never count the process that runs them, or its parents, as a server: an agent
@@ -437,9 +437,10 @@ The two delivery commands print the result as one **Other worktrees** row:
 The sweep also tidies what Git has lost track of, in the worktree folder and `.claude/worktrees/`:
 
 - **A registration whose folder is gone** is cleared, and its branch kept. The row says when that
-  branch holds commits the base lacks. From then on it is a branch with no worktree, which
-  `cleanup --apply` deletes if it landed. A locked or detached registration stays, and so does one
+  branch holds commits the base lacks. It is then a branch with no worktree, which the
+  same `cleanup --apply` run deletes if it landed. A locked or detached registration stays, and so does one
   whose folder cannot be read, or one outside those two folders, which may be on an unplugged disk.
+  When the folder was only moved within them, the row gives the `git worktree repair` command.
 - **An unregistered folder that holds only empty folders** is deleted. An unregistered folder with any
   file is reported and never deleted.
 
