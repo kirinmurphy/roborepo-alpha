@@ -299,7 +299,8 @@ Codex, and OpenCode. The decision is in `modules/delivery/follow-up.mjs`; each h
   records in `~/.roborepo/delivery/ci/`. Both are retention stores: 14 days, 5 MB. Sandboxed Claude
   (while `write-scope` is `allow`) and Codex shells may write both folders, and nothing else under
   `~/.roborepo` beside the scratch folder (`scripts/harnesses/delivery-records.mjs`), so a chained claim or CI wait still keeps
-  its record.
+  its record. Another session can therefore write them, so a stored number, count, or claim code of
+  the wrong form counts as absent, and no record is written through a link.
 - **Any error is silent,** so a message is never blocked.
 
 ### Reference notes

@@ -43,7 +43,17 @@ const digest = (text) => createHash("sha256").update(text).digest("hex").slice(0
 const branchFile = ({ repo, branch }) => `${digest(`${repo}@${branch}`)}.json`;
 const accountsFile = (providerId) => `accounts-${digest(providerId)}.json`;
 const storeFile = (stateRoot, name) => path.join(findRetentionStore(stateRoot, FOLLOW_UP_STORE_ID).target, name);
-const readRecord = (stateRoot, name) => readJsonState(storeFile(stateRoot, name), null) ?? {};
+const CLAIM_CODE = /^[0-9a-f]{1,32}$/;
+
+// An agent's sandbox may write the record folder, and a note repeats a record's numbers and claim code
+// as an instruction. An answer or claim holding anything else there counts as absent.
+function readRecord(stateRoot, name) {
+  const { answer, claim, ...rest } = readJsonState(storeFile(stateRoot, name), null) ?? {};
+  const whole = Number.isSafeInteger;
+  const goodAnswer = answer && (answer.number === null || whole(answer.number)) && (answer.threads == null || whole(answer.threads.count));
+  const goodClaim = claim && whole(claim.number) && typeof claim.code === "string" && CLAIM_CODE.test(claim.code);
+  return { ...rest, ...(goodAnswer && { answer }), ...(goodClaim && { claim }) };
+}
 
 // Reads, changes, and writes one record with no other process in between. `change` gets the record
 // and returns the new one, or null to leave it. Returns what `change` returned, or null when another

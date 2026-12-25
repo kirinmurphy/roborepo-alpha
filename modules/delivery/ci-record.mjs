@@ -11,9 +11,11 @@ import { CI_RECORD_STORE_ID, findRetentionStore, measureFileSet } from "../reten
 export const pullRequestFileName = (repo, number) => `${createHash("sha256").update(`${repo}#${number}`).digest("hex").slice(0, 24)}.json`;
 
 // Writes one file of a bounded per-pull-request store. A file that is new to the store is the moment
-// to drop the ones nothing has touched within the store's limit.
+// to drop the ones nothing has touched within the store's limit. An agent's sandbox may write these
+// folders, and so can swap one for a link: writing or pruning through it would change files elsewhere.
 export function writePullRequestFile(stateRoot, storeId, fileName, data) {
   const store = findRetentionStore(stateRoot, storeId);
+  if (fs.lstatSync(store.target, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${store.target} is a link, so no record is written there. Remove the link`);
   const file = path.join(store.target, fileName);
   const isNew = !fs.existsSync(file);
   writeJsonStateAtomic(file, data);
@@ -39,13 +41,14 @@ export function writeCiRecord(stateRoot, repo, number, record) {
 
 // The failure counts after one more read at `head`. Each entry holds the newest head the check failed
 // on, so a check rerun at that head is not counted twice. A pass ends the row of failures; a check
-// that was skipped, is still running, or is missing says nothing either way.
+// that was skipped, is still running, or is missing says nothing either way. A stored count that is
+// not a whole number is ignored, since the count is printed for agents to read.
 export function countFailedHeads(previous, head, checks) {
   const counts = { ...previous };
   for (const { key, outcome } of checks) {
     if (outcome === "succeeded") delete counts[key];
     if (outcome !== "failed") continue;
-    const before = counts[key];
+    const before = Number.isSafeInteger(counts[key]?.failedHeads) ? counts[key] : null;
     counts[key] = { failedHeads: before ? before.failedHeads + (before.head === head ? 0 : 1) : 1, head };
   }
   return counts;
