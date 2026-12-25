@@ -484,6 +484,8 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - [x] A worktree folder moved by hand inside the worktree folder loses its registration — fixed (6b01db2d)
 - [x] The suggested `discard-preview` omits the base the sweep used, so it is refused — fixed (6b01db2d)
 - [x] A cleared registration's commits are counted against local `main`, not the caller's base — fixed (6b01db2d)
+- [x] A moved worktree with a relative Git link still loses its registration — fixed (650856f6)
+- [x] A plan in review whose branch was fast-forwarded is counted as unfinished work, with no `/plan-close` — fixed (650856f6)
 
 ### Verification
 
