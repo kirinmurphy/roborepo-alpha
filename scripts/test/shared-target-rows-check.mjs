@@ -37,6 +37,9 @@ try {
   scriptCopiesFollowConflictPolicy();
   linksOutsideTheCheckoutAreNeverWrittenThrough();
   retiredScriptsDoNotOutliveTheirSource();
+  singleFileHookFollowsItsRecordedHash();
+  bashStagingReusesAnIdenticalCopy();
+  stagingAndInstalledChecksTolerateBrokenFiles();
   console.log("shared-target-rows-check: ok");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -362,6 +365,104 @@ function retiredScriptsDoNotOutliveTheirSource() {
   recordHashes(env, { [retired]: sha256("// shipped by an older version\n") });
   run(env, rowsCli, "remove", ...row);
   assert.ok(!fs.existsSync(retired), "uninstall removes a retired script");
+}
+
+// OpenCode's row installs one file, not a folder. Its manifest kind decides whether an older copy
+// RoboRepo wrote is refreshed or mistaken for a user's edit, so this runs the real bundle.
+function singleFileHookFollowsItsRecordedHash() {
+  const { home, env } = makeHome("single-file");
+  const hooksDir = path.join(home, ".config", "opencode", "roborepo", "hooks");
+  const name = "minimize-bash-output.mjs";
+  const hook = path.join(hooksDir, name);
+  fs.mkdirSync(path.join(home, ".config", "opencode"), { recursive: true });
+  const update = (timestamp) => run({ ...env, ROBOREPO_INSTALL_TIMESTAMP: timestamp }, cli, "bundle", "apply", "hooks");
+
+  update("20260101-000000");
+  assert.equal(fs.readFileSync(hook, "utf8"), source(name), "first install copies the hook");
+
+  const older = "// an older version RoboRepo shipped\n";
+  fs.writeFileSync(hook, older);
+  recordHashes(env, { [hook]: sha256(older) });
+  update("20260101-000001");
+  assert.equal(fs.readFileSync(hook, "utf8"), source(name), "an unedited older copy is refreshed");
+  assert.deepEqual(fs.readdirSync(hooksDir), [name], "a refresh stages nothing");
+
+  fs.writeFileSync(hook, "// user edit\n");
+  update("20260101-000002");
+  update("20260101-000003");
+  assert.equal(fs.readFileSync(hook, "utf8"), "// user edit\n", "keep leaves the edit");
+  const staged = "minimize-bash-output_update_20260101-000002.mjs";
+  assert.deepEqual(fs.readdirSync(hooksDir).sort(), [name, staged], "a repeated conflict reuses the identical staged copy");
+  fs.writeFileSync(path.join(hooksDir, staged), "// an older candidate\n");
+  update("20260101-000004");
+  assert.equal(fs.readdirSync(hooksDir).length, 3, "a changed candidate is staged again");
+
+  const row = ["managed_files", "opencode", `globals/harnesses/codex/hooks/${name}`, hook];
+  run({ ...env, ROBOREPO_ON_CONFLICT: "overwrite", ROBOREPO_INSTALL_TIMESTAMP: "20260101-000005" }, rowsCli, "apply", ...row);
+  assert.equal(fs.readFileSync(hook, "utf8"), source(name), "overwrite installs RoboRepo's version");
+  assert.match(run(env, rowsCli, "remnants", ...row), new RegExp(escape(name)), "the installed copy is reported as a remnant");
+  run(env, rowsCli, "remove", ...row);
+  assert.equal(fs.readFileSync(hook, "utf8"), "// user edit\n", "removal puts the user's version back");
+  run(env, rowsCli, "remove", ...row);
+  assert.equal(fs.readFileSync(hook, "utf8"), "// user edit\n", "removal never deletes an edited file");
+
+  // A folder in the way is the user's: it is kept or moved aside, never written into.
+  fs.rmSync(hook);
+  fs.mkdirSync(hook);
+  fs.writeFileSync(path.join(hook, "mine.txt"), "mine");
+  run(env, rowsCli, "apply", ...row);
+  run({ ...env, ROBOREPO_INSTALL_TIMESTAMP: "20260101-000007" }, rowsCli, "apply", ...row);
+  assert.deepEqual(fs.readdirSync(hook), ["mine.txt"], "keep leaves a folder in the way alone");
+  const besideFolder = () => fs.readdirSync(hooksDir).filter((entry) => entry.startsWith(`${name}_update_`));
+  assert.equal(besideFolder().length, 1, "the copy staged beside a folder is reused");
+  fs.rmSync(path.join(hook, "mine.txt"));
+  run(env, rowsCli, "remove", ...row);
+  assert.deepEqual(fs.readdirSync(hook), [], "removal leaves the user's empty folder");
+  assert.deepEqual(besideFolder(), [], "removal clears the copy staged beside it");
+  fs.writeFileSync(path.join(hook, "mine.txt"), "mine");
+  run({ ...env, ROBOREPO_ON_CONFLICT: "overwrite" }, rowsCli, "apply", ...row);
+  assert.equal(fs.readFileSync(hook, "utf8"), source(name), "overwrite moves the folder aside");
+}
+
+function stagingAndInstalledChecksTolerateBrokenFiles() {
+  const { home, env } = makeHome("broken-files");
+  const evaluate = (code) => run(env, "--input-type=module", "-e", code);
+  const target = path.join(home, "script.mjs");
+  const candidate = path.join(home, "candidate.mjs");
+  const unreadable = path.join(home, "script_update_20260101-000001.mjs");
+  fs.writeFileSync(target, "// user edit\n");
+  fs.writeFileSync(candidate, "// candidate\n");
+  fs.writeFileSync(unreadable, "// candidate\n", { mode: 0o000 });
+  const staged = evaluate(`import { stageCandidate } from ${JSON.stringify(path.join(repoRoot, "scripts/cli/staging-lib.mjs"))}; console.log(stageCandidate(${JSON.stringify(candidate)}, ${JSON.stringify(target)}));`).trim();
+  assert.equal(fs.readFileSync(staged, "utf8"), "// candidate\n", "staging works beside an unreadable old copy");
+
+  const hook = path.join(home, "hook.mjs");
+  const row = { kind: "managed_files", harness: "opencode", srcRel: "globals/harnesses/codex/hooks/minimize-bash-output.mjs", homeAbs: hook };
+  const installed = () => evaluate(`import { sharedTargetInstalled } from ${JSON.stringify(rowsCli)}; console.log(sharedTargetInstalled(${JSON.stringify(row)}));`).trim();
+  fs.symlinkSync(path.join(home, "missing.mjs"), hook);
+  assert.equal(installed(), "false", "a dangling link is not an installed hook");
+  fs.rmSync(hook);
+  fs.copyFileSync(path.join(repoRoot, row.srcRel), hook);
+  assert.equal(installed(), "true");
+}
+
+// The bash installer has its own staging step for `managed_copy` rows; it must reuse a copy too.
+function bashStagingReusesAnIdenticalCopy() {
+  const { home, env } = makeHome("bash-staging");
+  const target = path.join(home, "script.mjs");
+  fs.writeFileSync(target, "// user edit\n");
+  const stage = (timestamp) => {
+    const result = spawnSync("bash", ["-c", 'repo_root="$1"; dry_run=0; source "$1/scripts/install/install-lib.sh"; stage_update_item "$2" "$3"', "bash",
+      repoRoot, "globals/harnesses/codex/hooks/minimize-bash-output.mjs", target], { env: { ...env, ROBOREPO_INSTALL_TIMESTAMP: timestamp }, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  stage("20260101-000001");
+  stage("20260101-000002");
+  const copies = () => fs.readdirSync(home).filter((name) => name.startsWith("script_update_"));
+  assert.deepEqual(copies(), ["script_update_20260101-000001.mjs"], "an identical staged copy is reused");
+  fs.writeFileSync(path.join(home, copies()[0]), "// an older candidate\n");
+  stage("20260101-000003");
+  assert.equal(copies().length, 2, "a changed candidate is staged again");
 }
 
 function recordHashes(env, files) {

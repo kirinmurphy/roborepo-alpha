@@ -2,6 +2,7 @@
 // ~/.codex/hooks/ (core scripts beside package scripts). Each source file is copied and tracked by
 // content hash, so a copy RoboRepo wrote and nobody edited can be updated or removed, an edited one
 // follows the install's conflict policy, and files packages add beside them are never touched.
+// A row's source can also be a single file, whose target is then the installed file itself.
 // shared-target-rows.mjs dispatches here and is the entry the installers call.
 
 import fs from "node:fs";
@@ -15,7 +16,8 @@ import { backupOriginal, findSiblingArtifact, pathExists, stageCandidate } from 
 export class SharedTargetConflictAbort extends Error {}
 
 export function managedFilesInstalled(row) {
-  return sourceFiles(row).every(({ target }) => pathExists(target));
+  // Follows links: one to a missing file leaves nothing for the harness to run.
+  return sourceFiles(row).every(({ target }) => fs.existsSync(target));
 }
 
 export function managedFilesRemnants(row) {
@@ -88,15 +90,21 @@ function removeRetiredFiles(row, recorded, { dryRun }) {
   }
 }
 
-// Whether the per-file copy can go ahead. Something other than a directory at the target (a user's
-// own file named `hooks`) conflicts with the whole row, so it follows the policy as a managed_copy
-// would: keep stages RoboRepo's directory beside it, overwrite moves it aside first.
+// Whether the per-file copy can go ahead. A target of the wrong type (a user's own file named
+// `hooks`, or a folder where a single-file row installs its file) conflicts with the whole row, so
+// it follows the policy as a managed_copy would: keep stages RoboRepo's version beside it, overwrite
+// moves it aside first.
 function resolveBlockingFile(row, { onConflict, dryRun }) {
-  if (!pathExists(row.homeAbs) || fs.statSync(row.homeAbs).isDirectory()) return true;
+  if (!pathExists(row.homeAbs)) return true;
   const source = path.join(repoRoot, row.srcRel);
-  if (onConflict === "abort") throw new SharedTargetConflictAbort(`${row.homeAbs} is not a directory; it was not changed`);
+  const singleFile = isSingleFileRow(row);
+  // A link at a single-file target goes to the per-file policy, which never writes through it.
+  const blocked = singleFile ? fs.lstatSync(row.homeAbs).isDirectory() : !fs.statSync(row.homeAbs).isDirectory();
+  if (!blocked) return true;
+  const problem = `${row.homeAbs} is ${singleFile ? "a directory" : "not a directory"}`;
+  if (onConflict === "abort") throw new SharedTargetConflictAbort(`${problem}; it was not changed`);
   if (dryRun) {
-    console.log(`conflict: ${row.homeAbs} is not a directory (${onConflict === "overwrite" ? "would back up and replace" : "would keep and stage"})`);
+    console.log(`conflict: ${problem} (${onConflict === "overwrite" ? "would back up and replace" : "would keep and stage"})`);
     return false;
   }
   if (onConflict === "overwrite") {
@@ -110,8 +118,8 @@ function resolveBlockingFile(row, { onConflict, dryRun }) {
 export function removeManagedFiles(row, { dryRun }) {
   if (refuseRepoLink(row.homeAbs, "remove")) return;
   const recorded = readManagedFiles();
-  const directory = pathExists(row.homeAbs) && fs.statSync(row.homeAbs).isDirectory();
-  for (const { source, target } of directory ? installedFiles(row, recorded) : []) {
+  const installable = isSingleFileRow(row) || (pathExists(row.homeAbs) && fs.statSync(row.homeAbs).isDirectory());
+  for (const { source, target } of installable ? installedFiles(row, recorded) : []) {
     // Copies RoboRepo staged beside an edited file are RoboRepo's own.
     removeArtifact(findSiblingArtifact(target, "update"), { dryRun });
     // An edited copy stays with the user.
@@ -128,7 +136,8 @@ export function removeManagedFiles(row, { dryRun }) {
   removeArtifact(findSiblingArtifact(row.homeAbs, "update"), { dryRun });
   if (dryRun) return;
   writeManagedFiles(recorded);
-  removeEmptyDirs(row.homeAbs);
+  // A folder at a single-file target is the user's, even when it is empty.
+  if (!isSingleFileRow(row)) removeEmptyDirs(row.homeAbs);
   // The user's own file that an overwrite moved aside goes back once RoboRepo's copies are gone.
   const original = findSiblingArtifact(row.homeAbs, "original");
   if (original && !pathExists(row.homeAbs)) {
@@ -150,6 +159,11 @@ function refuseRepoLink(dir, action) {
   if (!resolvesIntoRepo(dir, repoRoot)) return false;
   console.error(`refusing to ${action} ${dir}: it resolves into the repo tree (stale legacy symlink?)`);
   return true;
+}
+
+function isSingleFileRow(row) {
+  const source = path.join(repoRoot, row.srcRel);
+  return pathExists(source) && !fs.statSync(source).isDirectory();
 }
 
 function sourceFiles(row) {
