@@ -1,6 +1,6 @@
 ---
 id: aai90j9l
-next_action: Implementation is committed and pushed; run the validation passes, then hand off the pull request.
+next_action: Answer the open question about two agent-facing texts, then rerun /plan-execute to apply the answer, merge main in, read CI, and move the plan to review.
 blocked_by: []
 depends_on: [w4n8tq2d]
 related: [b2sgiejd, 46qth5z8, f0jwe76j]
@@ -463,6 +463,9 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - 2026-12-25: An unused branch fast-forwarded past a merge commit still counts as landed, so its worktree
   is removed after the day's wait instead of being listed. Telling it apart needs reflog actions, which
   expire, and no commit or file is lost. `repositories.md` says so.
+- 2026-12-25: Automatic cleanup protects `main`, `master`, and the default branch, not other long-lived
+  branches such as `develop`. A configured list would add a setting nobody has asked for; the docs say to
+  lock such a worktree. Every commit is in the base when one is removed.
 
 ## Open Questions
 
@@ -511,8 +514,11 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - [x] The help for `delivery worktree`, `delivery wrap-up`, and `git worktrees cleanup` omits what they now clean up — fixed (2e760683)
 - [ ] The `guarded-delivery` permission description and the branch safety rule omit it too — escalated, see Open Questions
 - [x] The sweep removes a worktree that has the base branch checked out, and deletes that branch — fixed (22d40309)
+- [x] The row promises a removal, and points to Home, where naming a folder would not help — fixed (6d6324cf)
 
 ### Verification
 
 - Base failure: `cli-surface-integration-check.mjs` fails intermittently in its remote-sync menu case at
   the fork point 43925fde too (one of two runs there).
+- Validation: ended at the soft limit after pass 9 (fresh-context subagents), which had no blocking
+  finding. Pass 9's fix (6d6324cf) was not revalidated.
