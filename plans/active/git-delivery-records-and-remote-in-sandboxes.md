@@ -1,6 +1,6 @@
 ---
 id: 4s526aq4
-next_action: "Changes 1 and 2 are built and change 3 was dropped after the Codex trial passed. Validate the work merged with main, then hand off the draft pull request and submit the plan for review."
+next_action: "The work is built, checked, and on its pull request; run /plan-review on this plan to review and approve it."
 blocked_by: []
 depends_on: []
 related: ["f0jwe76j", "jwm5udx3"]
@@ -264,6 +264,7 @@ Touching harness config and permissions puts this in the install and harness tie
 - Checks at 0e715837: the Validation table's in-repo checks, `delivery-operations-check`, `agent-git-hook-trust-check`, `codex-guarded-approval-check`, `hook-policy-snapshot-check`, `repo-write-scope-check`, prose checks, and `roborepo doctor` pass
 - Validation pass 3 at 5d2eceee (fresh-context subagent): 3 actionable fix findings and 4 notes, 0 blocking; all fixed
 - `node scripts/test/claude-sandbox-enforcement-check.mjs`, rerun by the agent on 2026-12-24 with Claude Code 2.1.309 on macOS: passed, with a chained `roborepo delivery follow-up --claim` exiting 0 and renewing its record inside the sandbox
+- Validation: clean on pass 4 at 0e3b183d (fresh-context subagent), with 2 notes, both recorded in the Decision Log
 
 ## Decision Log
 
@@ -298,5 +299,8 @@ Touching harness config and permissions puts this in the install and harness tie
 - 2026-12-24: Records are checked when read, and never written through a link. The grant lets one
   sandboxed session write a record another session's note repeats as an instruction, and a planted
   number did reach that note. Temporary record files are created exclusively under a random name, and
-  a store reset refuses a linked record folder. Alternative: sign the records, which needs a key
+  a store reset refuses a linked folder for every file-set store, as it already did for the scratch
+  store: someone who linked their browser evidence or telemetry folder elsewhere can no longer trim it
+  with `reset <id>`. The link check runs just before the write, so a folder swapped between the two is
+  still followed; that window is accepted. Alternative: sign the records, which needs a key
   the sandbox cannot read, for records that only coordinate sessions.
