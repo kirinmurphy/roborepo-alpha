@@ -276,6 +276,11 @@ Touching harness config and permissions puts this in the install and harness tie
 - Reviewed implementation commit: f516e97cdc0d0b3cbb4572f52cb614ea2064fbca
 - Base commit: 43925fde29ce4daa2695499ddc05d27fedc8110b
 
+### Approval
+- Decision: approved
+- Reviewed implementation commit: f516e97cdc0d0b3cbb4572f52cb614ea2064fbca
+- Confirmed by: human
+
 ## Decision Log
 
 - 2026-12-20: Claude's sandbox may write the two delivery record folders, matching Codex. User's
