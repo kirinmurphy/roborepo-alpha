@@ -9,7 +9,7 @@ import { recordConfigWrite } from "./write-log.mjs";
 import { installStatePath, presetsStatePath, recordAppRoot } from "./state-paths.mjs";
 import { readConfigSnapshot, buildBehaviorView } from "./config.mjs";
 import { mutatePackage, setBehaviorBucket } from "./config-mutate.mjs";
-import { CODEX_RULES_HOME_SUB, writeCodexRulesFile } from "./permissions-render.mjs";
+import { CODEX_RULES_HOME_SUB, ensureSandboxWritableFolders, writeCodexRulesFile } from "./permissions-render.mjs";
 import { renderHomeRules, removeHomeRules, isRenderedRulesOutput } from "./rules-render.mjs";
 import { migrateCodexDefaultRules } from "./codex-rules-migration.mjs";
 import { listHarnessProviders, getHarnessProvider } from "../harnesses/registry.mjs";
@@ -667,7 +667,11 @@ function applyRow(row, policy) {
   if (row.kind === "rendered_rules") return renderRulesItem(row);
   if (row.kind === "managed_copy" && rowHasFlag(row, "owned")) return copyOwnedItem(row);
   if (row.kind === "managed_copy" || row.kind === "link") return copyItem(row, policy);
-  if (row.kind === "root_config") return copyItem(row, policy);
+  if (row.kind === "root_config") {
+    copyItem(row, policy);
+    ensureSandboxWritableFolders(os.homedir());
+    return;
+  }
   if (SHARED_TARGET_KINDS.includes(row.kind)) return applySharedTarget(row, policy);
 }
 

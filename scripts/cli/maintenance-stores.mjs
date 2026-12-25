@@ -306,28 +306,34 @@ function describeBound(policy) {
 // behavior as a fault.
 // A store over its cap with every byte in folders the byte cap keeps (recently changed ones and the
 // newest) is reported as a hint, not a failure: a reset cannot act on it.
+// A linked store keeps its verdict, but the line names the link: a reset refuses it.
 export function checkStoreBounds() {
   const health = storeHealth();
   for (const store of health.filter((entry) => entry.spared)) {
     console.log(
       `hint: ${store.id} is ${formatBytes(store.bytes)}, over its ${formatBytes(store.maxBytes)} cap, but`
-      + ` ${KEPT_FOLDERS_TEXT}`,
+      + ` ${store.linked ? linkedStoreAdvice(store) : KEPT_FOLDERS_TEXT}`,
     );
   }
   const over = health.filter((store) => store.over);
   for (const store of over) {
     console.error(
       `fail: ${store.id} is ${formatBytes(store.bytes)}, over its ${formatBytes(store.maxBytes)} cap`
-      + ` — run: roborepo maintenance stores reset ${store.id}`,
+      + (store.linked ? `, but ${linkedStoreAdvice(store)}` : ` — run: roborepo maintenance stores reset ${store.id}`),
     );
   }
   return over.length === 0 ? 0 : 1;
 }
 
+function linkedStoreAdvice(store) {
+  return `${path.join(stateDir, store.path)} is a link, and a reset leaves a linked folder alone. Free space in the`
+    + ` folder it points to, or remove only the link: roborepo maintenance stores reset ${store.id} --all`;
+}
+
 // Registry-backed store list for doctor, which needs sizes and bounds without the CLI formatting.
 // `over`: over the cap with something a reset can remove (the byte walk removes quiet folders
 // first). `spared`: over the cap, but every byte is in folders the cap keeps: recently changed
-// folders and the newest folder.
+// folders and the newest folder. `linked`: the store's folder is a link, so its size is the target's.
 export function storeHealth() {
   return retentionStores(stateDir).map((store) => {
     const policy = policyFor(store);
@@ -342,6 +348,7 @@ export function storeHealth() {
       maxBytes: policy.maxBytes,
       over,
       spared: capped && !over,
+      linked: isLinkedStore(store),
       path: path.relative(stateDir, store.target),
     };
   });

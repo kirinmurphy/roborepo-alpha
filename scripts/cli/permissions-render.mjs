@@ -214,15 +214,21 @@ export function renderPermissionsTo(
     }
   }
 
-  // The rendered sandboxes list ~/.roborepo/scratch as writable. Claude on Linux and WSL2 can skip
-  // a writable path that does not exist when the sandbox starts, so the folder is made here, before
-  // any session, rather than left to the first `roborepo scratch` call. The delivery records' folders
-  // are made for the same reason: a sandbox that may write inside them may not create them.
-  const stateRoot = path.join(baseDir, ".roborepo");
-  const records = [CI_RECORD_STORE_ID, FOLLOW_UP_STORE_ID].map((id) => findRetentionStore(stateRoot, id).target);
-  if (touched.length) for (const dir of [path.join(stateRoot, "scratch"), ...records]) fs.mkdirSync(dir, { recursive: true });
+  if (touched.length) ensureSandboxWritableFolders(baseDir);
 
   return { touched };
+}
+
+// Whatever writes a harness config that grants these folders calls this: the render above, and the
+// first install, which copies the generated baseline without rendering.
+// The rendered sandboxes list ~/.roborepo/scratch as writable. Claude on Linux and WSL2 can skip
+// a writable path that does not exist when the sandbox starts, so the folder is made here, before
+// any session, rather than left to the first `roborepo scratch` call. The delivery records' folders
+// are made for the same reason: a sandbox that may write inside them may not create them.
+export function ensureSandboxWritableFolders(baseDir) {
+  const stateRoot = path.join(baseDir, ".roborepo");
+  const records = [CI_RECORD_STORE_ID, FOLLOW_UP_STORE_ID].map((id) => findRetentionStore(stateRoot, id).target);
+  for (const dir of [path.join(stateRoot, "scratch"), ...records]) fs.mkdirSync(dir, { recursive: true });
 }
 
 // What renderPermissionsTo would write into each provider's permissions file, without writing
