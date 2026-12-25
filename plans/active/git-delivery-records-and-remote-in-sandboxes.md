@@ -133,7 +133,9 @@ records stay unwritable there too and a chained claim gets the exit 2 path from 
 
 **Risk accepted:** a sandboxed command can now write a claim record in Claude, as it already can in
 Codex. The worst it can do is make a session skip a follow-up, or follow up on one another session
-holds. Both are recoverable, and the push guard still checks every push.
+holds. Both are recoverable, and the push guard still checks every push. That limit depends on two
+checks: a stored number, count, or claim code of the wrong form counts as absent, since the follow-up
+note repeats them as an instruction, and no record is written or pruned through a link.
 
 ### 2. A failed record write exits 2
 
@@ -212,10 +214,11 @@ Touching harness config and permissions puts this in the install and harness tie
 
 ## Post-merge checks
 
-- [ ] A fresh Claude session asked a question on a branch with an open pull request runs the claim
-      chained with another command, such as `roborepo delivery follow-up --claim <code>; echo done`.
-      Expected: the claim succeeds inside the sandbox. Needs the merge: `roborepo update` installs
-      the new `allowWrite` entries into `~/.claude/settings.json` from the merged base.
+- [ ] After `roborepo update` from the merged base, `~/.claude/settings.json` lists
+      `~/.roborepo/delivery/ci` and `~/.roborepo/delivery/follow-up` under the sandbox's `allowWrite`,
+      and in a fresh Claude session `touch ~/.roborepo/delivery/ci/probe; rm ~/.roborepo/delivery/ci/probe`
+      succeeds without leaving the sandbox. Needs the merge: the installed settings come from the
+      merged base. The chained claim itself already passed before the merge, under the same rendered policy.
 
 ## Documentation impact
 
@@ -225,6 +228,8 @@ Touching harness config and permissions puts this in the install and harness tie
 | `docs/internal/config-panel-internals.md` | Claude's `filesystem.allowWrite` row gains the two folders, and the Codex paragraph names the shared list |
 | `docs/internal/hooks-internals.md` | Follow-up records: sandboxed Claude and Codex commands may write them; a claim exits 2 when it cannot |
 | `globals/packages/pr-followup/skills/pr-followup/SKILL.md` | The exit 2 row |
+| `docs/user/reference/config-control-panel.md` | The sandbox's Writes row and the Codex paragraph name the two record folders |
+| `docs/internal/testing.md` | The enforcement probe's record writes and chained claim; passing runs are listed in its coverage file |
 | `docs/user/guides/harnesses/supported-harnesses.md` | No change: it describes the delivery rule, not where its records live |
 
 ## Relationship to other plans
@@ -246,6 +251,9 @@ Touching harness config and permissions puts this in the install and harness tie
 
 ### Findings
 - [x] The record folders' comments (`scripts/harnesses/delivery-records.mjs`, `docs/internal/hooks-internals.md`) said nothing else under `~/.roborepo` is writable, leaving out the scratch folder — fixed (a6594fec)
+- [x] `docs/user/reference/config-control-panel.md` left the record folders out of what a sandboxed command may write — added, for Claude and Codex
+- [x] `docs/internal/testing.md` described the enforcement probe as it was before the grant — updated
+- [x] The chained claim was left for after the merge although it can run before — now a control in the enforcement probe, passing
 
 ### Verification
 - Validation pass 1 at ea792db0 (fresh-context subagent): 1 actionable fix finding, 0 blocking
@@ -254,6 +262,8 @@ Touching harness config and permissions puts this in the install and harness tie
 - CI at ea792db0: `check (ubuntu-latest)` failed in runner setup (packages.microsoft.com answered 403 to `apt-get update`), passes on the base commit; not restarted, because the next push replaced the run
 - CI at 0e715837, the merge of main at c6a9bece: passed
 - Checks at 0e715837: the Validation table's in-repo checks, `delivery-operations-check`, `agent-git-hook-trust-check`, `codex-guarded-approval-check`, `hook-policy-snapshot-check`, `repo-write-scope-check`, prose checks, and `roborepo doctor` pass
+- Validation pass 3 at 5d2eceee (fresh-context subagent): 3 actionable fix findings and 4 notes, 0 blocking; all fixed
+- `node scripts/test/claude-sandbox-enforcement-check.mjs`, rerun by the agent on 2026-12-24 with Claude Code 2.1.309 on macOS: passed, with a chained `roborepo delivery follow-up --claim` exiting 0 and renewing its record inside the sandbox
 
 ## Decision Log
 
@@ -285,3 +295,8 @@ Touching harness config and permissions puts this in the install and harness tie
   anyway as a safety net, which would add code for a failure that no longer happens. A plain
   `git push -u` in the Claude desktop app records the remote too; it fails to only when the call is
   piped or chained, which keeps it in the sandbox.
+- 2026-12-24: Records are checked when read, and never written through a link. The grant lets one
+  sandboxed session write a record another session's note repeats as an instruction, and a planted
+  number did reach that note. Temporary record files are created exclusively under a random name, and
+  a store reset refuses a linked record folder. Alternative: sign the records, which needs a key
+  the sandbox cannot read, for records that only coordinate sessions.
