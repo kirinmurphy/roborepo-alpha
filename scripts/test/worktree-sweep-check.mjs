@@ -274,6 +274,34 @@ async function unreadableFolder() {
   assert.match(git(worktree, "status", "--porcelain"), /^A {2}staged\.txt$/m, "the worktree and its index still work");
 }
 
+// A session wrote its marker again after the folder was deleted by hand.
+async function hollowWorktree() {
+  const repo = repository("hollow");
+  for (const branch of ["marked", "locked"]) {
+    const worktree = repo.work(branch);
+    fs.rmSync(worktree, { recursive: true });
+    fs.mkdirSync(path.join(worktree, ".claude", ".cc-writes"), { recursive: true });
+  }
+  git(repo.main, "worktree", "lock", path.join(repo.folder, "locked"));
+  const preview = await repo.sweep({ apply: false });
+  assert.deepEqual(preview.map((row) => [row.name, row.kind, row.eligible]).sort(), [["locked", "registration", false], ["marked", "registration", true]]);
+  assert.equal(fs.existsSync(path.join(repo.folder, "marked")), true, "a dry run deletes nothing");
+  const rows = await repo.sweep();
+  assert.equal(byBranch(rows, "marked").action, "removed", byBranch(rows, "marked").reason);
+  assert.equal(byBranch(rows, "locked").reason, "its folder holds no files, and it is locked");
+  assert.equal(fs.existsSync(path.join(repo.folder, "marked")), false);
+  assert.deepEqual(repo.registered(), ["locked"]);
+  assert.equal(repo.hasBranch("marked"), true);
+}
+
+async function letterCase() {
+  const repo = repository("letters");
+  repo.add("lower", path.join(repo.folder, "fix", "lower"));
+  if (!fs.existsSync(path.join(repo.folder, "FIX"))) return; // A case-sensitive disk.
+  repo.add("upper", path.join(repo.folder, "Fix", "upper"));
+  assert.deepEqual((await repo.sweep()).filter((row) => row.kind), [], "a registered worktree is not an unregistered folder");
+}
+
 async function movedFolder() {
   await movedFolderCase("moved", "false");
   // The folder moves to another depth, which breaks a relative link.
@@ -383,6 +411,7 @@ async function namedNextSteps() {
     "review/forwarded.md": plan("forwd123", "forwarded", "Close it."),
     "active/started.md": plan("start123", "started", "Start it."),
     "active/early.md": plan("early123", "early", "Review it."),
+    "archived/detached.md": plan("detch123", "detached", "None."),
     "archived/dropped.md": plan("dropd123", "dropped", "None."),
   } });
   repo.work("forwarded");
@@ -392,6 +421,7 @@ async function namedNextSteps() {
   repo.add("started");
   repo.work("building");
   repo.work("dropped");
+  git(repo.work("detached"), "checkout", "-q", "--detach");
   repo.work("unlanded");
   repo.add("unused");
   write(path.join(repo.add("drafting"), "draft.md"), "draft\n");
@@ -405,6 +435,7 @@ async function namedNextSteps() {
   assert.equal(command("started"), undefined);
   assert.equal(command("early"), "/plan-review early123", "an active plan cannot be closed yet");
   assert.equal(command("dropped"), `${preview} dropped --scope all --keep-branch`);
+  assert.equal(rows.find((row) => row.name === "detached").nextStep, null, "a detached worktree has no branch to keep");
   assert.equal(command("unused"), `${preview} unused --scope all`);
   assert.equal(command("dirty"), `${preview} dirty --scope leftovers`);
   assert.equal(command("unlanded"), undefined);
@@ -416,9 +447,9 @@ async function namedNextSteps() {
     `unused: never used, or already merged; to free it, run ${preview} unused --scope all`,
     `drafting: no commits main lacks, but uncommitted files; to free it, run ${preview} drafting --scope all`,
   ]) assert.ok(summary.split("\n").some((shown) => shown.trim() === line), `${line}\nnot in\n${summary}`);
-  assert.match(summary, /^kept 10 —/);
+  assert.match(summary, /^kept 11 —/);
   assert.match(summary, /2 with work that has not landed: .*(building, unlanded|unlanded, building)/);
-  assert.equal(repo.registered().length, 10, "nothing was removed");
+  assert.equal(repo.registered().length, 11, "nothing was removed");
   assert.equal(repo.looks, 0);
 }
 
@@ -495,7 +526,7 @@ async function skippedSweeps() {
 
 const CASES = [
   leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, newWorktreeOfLandedBranch, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
-  unreadableFolder, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, honestReasons, withoutWorktreeFolder, branchesWithoutWorktree, skippedSweeps,
+  unreadableFolder, hollowWorktree, letterCase, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, honestReasons, withoutWorktreeFolder, branchesWithoutWorktree, skippedSweeps,
 ];
 
 try {

@@ -10,12 +10,12 @@ import { appendRemoval } from "./worktree-removal.mjs";
 // registration names. Both are looked for only inside `folders`, the folders the caller may clean.
 // Neither step runs a landing proof: no commit and no file is ever deleted here.
 
-// Clears each registration whose folder is gone and keeps its branch. One at a time rather than
+// Clears each registration whose folder is gone, or holds only empty folders, and keeps its branch. One at a time rather than
 // `git worktree prune`, which would also clear a registration on a disk that is only unplugged.
 // `baseRef` is the base whose missing commits a row counts, or null for the default one.
 export async function clearLostRegistrations(mainPath, { folders, apply, stateRoot, baseRef = null, runGit = runGitProcess }) {
   const gitDir = path.join(mainPath, ".git");
-  const lost = linkedWorktrees(gitDir).filter((worktree) => worktree.prunable);
+  const lost = lostWorktrees(gitDir);
   if (!lost.length) return [];
   const base = baseRef || await defaultLandingBase((args) => runGit(mainPath, args));
   const moved = movedWorktrees(gitDir, folders, new Set(lost.map((worktree) => worktree.name)));
@@ -23,10 +23,11 @@ export async function clearLostRegistrations(mainPath, { folders, apply, stateRo
   for (const worktree of lost) {
     const target = resolveMissing(worktree.path);
     const folder = folders.find((root) => isInside(target, root));
-    const blocker = !folder ? "its folder is missing, and is outside any worktree folder found here"
-      : worktree.locked ? "its folder is missing, and it is locked"
-        : !worktree.branch ? "its folder is missing, and no branch holds its commit"
-          : present(worktree.path) ? "its folder could not be read"
+    const gone = worktree.hollow ? "its folder holds no files" : "its folder is missing";
+    const blocker = !folder ? `${gone}, and is outside any worktree folder found here`
+      : worktree.locked ? `${gone}, and it is locked`
+        : !worktree.branch ? `${gone}, and no branch holds its commit`
+          : !worktree.hollow && present(worktree.path) ? "its folder could not be read"
             : moved.has(worktree.name) ? "its folder was moved"
               : null;
     const row = { kind: "registration", path: worktree.path, name: worktree.name, branch: worktree.branch, state: "folder missing", eligible: !blocker, action: "kept", reason: blocker, unmergedCommits: null, base: shortBranchName(base), movedTo: moved.get(worktree.name) ?? null };
@@ -34,6 +35,8 @@ export async function clearLostRegistrations(mainPath, { folders, apply, stateRo
     if (blocker) continue;
     row.unmergedCommits = await commitsMissingFrom(mainPath, base, worktree.branch, runGit);
     if (!apply) continue;
+    // Git refuses to remove a worktree whose folder is there without its `.git` file.
+    if (worktree.hollow) removeEmptyTree(worktree.path);
     const fresh = linkedWorktrees(gitDir).find((item) => item.name === worktree.name);
     // `remove --force` deletes a folder that has come back, so this must be the last check.
     if (!fresh?.prunable || fresh.locked || fresh.path !== worktree.path || present(worktree.path)) {
@@ -55,8 +58,9 @@ export async function clearLostRegistrations(mainPath, { folders, apply, stateRo
 // an agent harness puts in any folder a session edits in. Any other unregistered folder is only reported.
 export function sweepUnregisteredFolders(mainPath, { folders, apply }) {
   const gitDir = path.join(mainPath, ".git");
-  const lost = new Set(linkedWorktrees(gitDir).filter((worktree) => worktree.prunable).map((worktree) => worktree.name));
-  const registeredPaths = () => [mainPath, ...linkedWorktrees(gitDir, { includeReserved: true }).map((worktree) => worktree.path)];
+  const lost = new Set(lostWorktrees(gitDir).map((worktree) => worktree.name));
+  // Spelled as on disk: a registered path can differ in letter case there.
+  const registeredPaths = () => [mainPath, ...linkedWorktrees(gitDir, { includeReserved: true }).map((worktree) => worktree.path)].map(pathOnDisk);
   const registered = registeredPaths();
   const rows = [];
   const visit = (folder, root) => {
@@ -83,8 +87,20 @@ export function sweepUnregisteredFolders(mainPath, { folders, apply }) {
     try { entries = fs.readdirSync(parent, { withFileTypes: true }); } catch { return; }
     for (const entry of entries) if (entry.isDirectory()) visit(path.join(parent, entry.name), root);
   };
-  for (const root of folders) visitChildren(root, root);
+  for (const root of folders.map(pathOnDisk)) visitChildren(root, root);
   return rows;
+}
+
+// Registrations with no worktree behind them: the folder is gone, or it is `hollow`, with no `.git` file
+// and only empty folders, such as a marker an agent harness wrote after the folder was deleted.
+function lostWorktrees(gitDir) {
+  return linkedWorktrees(gitDir)
+    .map((worktree) => ({ ...worktree, hollow: !worktree.prunable && !present(path.join(worktree.path, ".git")) && removeEmptyTree(worktree.path, { apply: false }).removed }))
+    .filter((worktree) => worktree.prunable || worktree.hollow);
+}
+
+function pathOnDisk(target) {
+  try { return fs.realpathSync.native(target); } catch { return target; }
 }
 
 function holdsAny(folder, paths) {

@@ -79,8 +79,9 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
     context.activePlans = activeWorktreeNames(mainPath);
     context.plans = plansByWorktree(mainPath);
     const worktrees = linkedWorktrees(gitDir);
+    const reported = new Set(rows.filter((row) => row.kind === "registration").map((row) => row.name));
     const proofTimes = sweep ? readProofTimes(stateRoot, mainPath) : {};
-    const queue = worktrees.filter((item) => sweep ? !item.prunable : (!scopedName || item.name === scopedName) && (!remove || selects(item, remove)));
+    const queue = worktrees.filter((item) => sweep ? !item.prunable && !reported.has(item.name) : (!scopedName || item.name === scopedName) && (!remove || selects(item, remove)));
     if (budgetMs !== null) queue.sort((a, b) => (proofTimes[a.name] ?? 0) - (proofTimes[b.name] ?? 0));
     for (const worktree of queue) {
       if (context.outOfTime()) { rows.push(notChecked(worktree)); continue; }
@@ -242,7 +243,7 @@ function freeingStep({ worktree, plan, row, landing, base, inFolder }) {
   const preview = (scope) => ({ command: `roborepo git worktrees discard-preview ${shellQuote(worktree.name)} --scope ${scope}${base ? ` --base ${shellQuote(base)}` : ""}`, note: null });
   if (landing.reason === "no own work" && row.unmergedCommits === 0) return preview("all");
   if (landing.landed) return row.preservation === "remaining" ? preview("leftovers") : null;
-  return plan?.lifecycle === "archived" ? preview("all --keep-branch") : null;
+  return plan?.lifecycle === "archived" && worktree.branch ? preview("all --keep-branch") : null;
 }
 
 // Why the sweep kept a worktree, and the step that frees it, as one phrase for a person to read.

@@ -426,7 +426,7 @@ The two delivery commands print the result as one **Other worktrees** row:
 | A kept worktree | What frees it |
 | --- | --- |
 | Landed, but its plan is not closed | `/plan-close <id>`, or `/plan-review <id>` while the plan is still active |
-| Named by an archived plan | `discard-preview <name> --scope all --keep-branch` |
+| Named by an archived plan, with a branch checked out | `discard-preview <name> --scope all --keep-branch` |
 | Holds no commits the base lacks | `discard-preview <name> --scope all` |
 | Landed, with local files the base lacks | `discard-preview <name> --scope leftovers` |
 | Holds commits that have not landed | Finishing the work; the row only counts it |
@@ -436,7 +436,7 @@ The two delivery commands print the result as one **Other worktrees** row:
 
 The sweep also tidies what Git has lost track of, in the worktree folder and `.claude/worktrees/`:
 
-- **A registration whose folder is gone** is cleared, and its branch kept. The row says when that
+- **A registration whose folder is gone, or holds only empty folders,** is cleared, and its branch kept. The row says when that
   branch holds commits the base lacks. It is then a branch with no worktree, which the
   same `cleanup --apply` run deletes if it landed. A locked or detached registration stays, and so does one
   whose folder cannot be read, or one outside those two folders, which may be on an unplugged disk.
