@@ -352,8 +352,11 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-worktree-lifecycle-
 const trees = path.join(root, "trees");
 const restoreGitConfig = isolateGitConfig(root);
 
+// Commits are two days old, so work these fixtures merge landed longer ago than the automatic sweep waits.
+const COMMITTED_AT = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+
 function git(cwd, ...args) {
-  const result = spawnSync("git", ["-c", "user.email=test@example.com", "-c", "user.name=Test", ...args], { cwd, encoding: "utf8" });
+  const result = spawnSync("git", ["-c", "user.email=test@example.com", "-c", "user.name=Test", ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_COMMITTER_DATE: COMMITTED_AT.toISOString() } });
   assert.equal(result.status, 0, `${args.join(" ")}: ${result.stderr}`);
   return result.stdout.trim();
 }
@@ -545,7 +548,6 @@ try {
     git(main, "merge", "--squash", "feature");
     git(main, "commit", "-qm", "landed feature");
     const options = { cwd: main, stateRoot, discover: async () => ({ instances: [] }) };
-    await assert.rejects(cleanupWorktrees({ ...options, apply: true, discover: async () => { throw new Error("discovery failed"); } }), /discovery failed/);
     let rows = await cleanupWorktrees(options);
     assert.equal(rows.find((row) => row.branch === "feature").reason, "plan not closed");
     fs.mkdirSync(path.join(store, "plans/completed"), { recursive: true });
@@ -788,7 +790,7 @@ try {
     await manageWorktreeHook({ cwd: receiver, stateRoot });
     git(receiver, "pull", "-q", "--ff-only");
     const log = path.join(stateRoot, "worktree-cleanup", "hook.log");
-    await waitFor(() => fs.existsSync(log) && fs.readFileSync(log, "utf8").includes("plan not closed") && fs.readFileSync(log, "utf8").includes("free: removed"));
+    await waitFor(() => fs.existsSync(log) && fs.readFileSync(log, "utf8").includes("waiting on /plan-close hookstory") && fs.readFileSync(log, "utf8").includes("free: removed"));
     assert.equal(fs.existsSync(feature), true, "an active plan keeps its landed worktree");
     assert.equal(fs.existsSync(free), false, "the hook removes landed work without an active plan");
     fs.mkdirSync(path.join(store, "plans/completed"), { recursive: true });

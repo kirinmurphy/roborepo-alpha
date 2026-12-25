@@ -68,12 +68,52 @@ try {
   assert.equal(nested.status, "created");
   assert.equal(nested.path, path.join(folder, "team", "feat-n"), "a nested name makes its parent folder inside the worktree folder");
 
+  // ---------------------------------------------------------------- sweeps the other worktrees first
+  // Each branch is merged only on the remote, two days ago, so only a sweep after the fetch sees it land.
+  const landRemotely = (branch) => {
+    const worktree = path.join(folder, branch);
+    fixture.env.GIT_COMMITTER_DATE = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    try {
+      fixture.git(repo, "worktree", "add", "--quiet", "-b", branch, worktree, "origin/main");
+      fixture.commit(worktree, branch, { [`${branch}.txt`]: `${branch}\n` });
+      fixture.git(pusher, "fetch", "--quiet", repo, branch);
+      fixture.git(pusher, "merge", "--quiet", "--squash", "FETCH_HEAD");
+      fixture.git(pusher, "commit", "--quiet", "-m", `land ${branch}`);
+      fixture.git(pusher, "push", "--quiet", "origin", "main");
+    } finally { delete fixture.env.GIT_COMMITTER_DATE; }
+    return worktree;
+  };
+  const landed = landRemotely("landed-one");
+  fixture.git(repo, "branch", "landed-alone", "landed-one");
+  assert.equal(refusal(["feat-a"], "refused before the sweep").otherWorktrees, undefined);
+  assert.ok(fs.existsSync(landed), "a refused branch name sweeps nothing");
+  const swept = report(create(repo, "feat-s"), "create after a sweep");
+  assert.equal(swept.status, "created");
+  assert.equal(swept.otherWorktrees.status, "ok", swept.otherWorktrees.summary);
+  assert.match(swept.otherWorktrees.summary, /^removed landed-one/);
+  assert.equal(fs.existsSync(landed), false);
+  assert.equal(fixture.tryGit(repo, "show-ref", "--verify", "--quiet", "refs/heads/landed-alone").status, 0, "a landed branch without a worktree is left alone");
+
+  // A sweep that cannot run is reported and never stops the new worktree.
+  if (process.platform !== "win32" && process.getuid() !== 0) {
+    const kept = landRemotely("landed-two");
+    const cleanupState = path.join(fixture.env.ROBOREPO_STATE_ROOT, "worktree-cleanup");
+    fs.chmodSync(cleanupState, 0o555);
+    try {
+      const blocked = report(create(repo, "feat-blocked"), "create with a blocked sweep");
+      assert.equal(blocked.status, "created");
+      assert.deepEqual([blocked.otherWorktrees.status, blocked.otherWorktrees.summary], ["skipped", `not checked: cannot write ${cleanupState}`]);
+      assert.ok(fs.existsSync(kept) && fs.existsSync(blocked.path));
+    } finally { fs.chmodSync(cleanupState, 0o755); }
+  }
+
   // ---------------------------------------------------------------- plain output
   const plain = fixture.roborepo(["delivery", "worktree", "feat-d"], { cwd: repo });
   assert.equal(plain.status, 0, plain.stderr);
   assert.match(plain.stdout, new RegExp(`Created worktree ${path.join(folder, "feat-d").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
   assert.match(plain.stdout, /^Next: open a new session in .*feat-d and edit there/m, "the report says how to work in the new worktree");
   assert.match(plain.stdout, /Worktree name: feat-d/);
+  assert.match(plain.stdout, /^✓ Other worktrees: /m);
 
   // ---------------------------------------------------------------- a repo without a plan store
   const plainRepo = fixture.repository("no-store", {}, { store: false });

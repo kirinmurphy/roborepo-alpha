@@ -217,6 +217,7 @@ of it part of the portable profile.
 | PR follow-up records | `delivery/follow-up/` | one file per branch: which session follows up, and the host's last answer | 14 days, 5MB |
 | Worktree removal log | `worktree-cleanup/removals.jsonl` | append/compact JSONL | 30 days, 2 MiB |
 | Worktree transactions | `worktree-cleanup/transactions/` | one file per removal | 7 days, 5 MiB |
+| Worktree landing-check times | `worktree-cleanup/landing-proofs/` | one file per repo | 30 days, 1 MiB |
 | Usage snapshots | `usage/latest/<harness>.json` | overwritten per harness | self-bounding |
 
 Each store trims itself on write; nothing runs on a schedule. Browser evidence is trimmed when a

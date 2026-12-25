@@ -3,11 +3,17 @@ import path from "node:path";
 import { runGitProcess } from "./git-exec.mjs";
 
 import { discoverWorktreeArtifacts } from "./worktree-artifacts.mjs";
+import { isInside as inside } from "./empty-folders.mjs";
 import { RESERVED_PLANS_BRANCH } from "./worktree-inventory.mjs";
+
+const LANDING_GRACE_MS = 24 * 60 * 60 * 1000;
 
 // `allowCurrent` lets a removal the caller named and confirmed take the worktree it runs from, so an
 // agent session can clean up its own merged worktree. The main checkout is never removable.
-export async function checkWorktreeRemoval({ worktree, kind, landed = false, worktreeRoot = null, mainPath, currentPath, allowCurrent = false, activePlan = false, running = false, consent = false, preservationEvidence = false, runGit = runGitProcess, fsApi = fs }) {
+// `landedAt` (epoch ms, or null when unknown) makes an automatic removal wait a day after landing: the
+// session that did the work is often still open then, and no guard here can see a session. Leave it out
+// for a removal the caller named.
+export async function checkWorktreeRemoval({ worktree, kind, landed = false, worktreeRoot = null, mainPath, currentPath, allowCurrent = false, activePlan = false, running = false, consent = false, preservationEvidence = false, landedAt = undefined, now = Date.now(), runGit = runGitProcess, fsApi = fs }) {
   if (worktree.reserved || worktree.branch === RESERVED_PLANS_BRANCH) return blocked("reserved plans worktree");
   if (worktree.prunable) return blocked("prunable worktree");
   if (kind === "automatic" && !landed) return blocked("not landed");
@@ -18,6 +24,8 @@ export async function checkWorktreeRemoval({ worktree, kind, landed = false, wor
   if (samePath(worktree.path, mainPath)) return blocked("current or main checkout");
   if (!allowCurrent && isCurrentCheckout(worktree.path, currentPath)) return blocked("current or main checkout");
   if (kind === "automatic" && activePlan) return blocked("plan not closed");
+  if (kind === "automatic" && landedAt === null) return blocked("landing time unavailable");
+  if (kind === "automatic" && landedAt !== undefined && now - landedAt < LANDING_GRACE_MS) return blocked("landed less than a day ago; its close command has not run");
   if (running) return blocked("dev server running");
   const success = { ok: true, reason: null, warning: kind === "confirmed" && activePlan ? "plan still active" : null };
   if (preservationEvidence || (kind === "confirmed" && consent)) return success;
@@ -36,11 +44,6 @@ function blocked(reason) { return { ok: false, reason, warning: null }; }
 // Whether `currentPath` is the worktree or a folder inside it.
 export function isCurrentCheckout(worktreePath, currentPath) {
   return Boolean(currentPath && (samePath(worktreePath, currentPath) || inside(currentPath, worktreePath)));
-}
-
-function inside(candidate, root) {
-  const relative = path.relative(root, candidate);
-  return relative && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
 function samePath(left, right) {

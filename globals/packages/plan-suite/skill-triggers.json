@@ -138,7 +138,7 @@
       ],
       "skipPhrases": [
         "closing finished work",
-        "cleaning up worktrees",
+        "cleaning up worktrees no archived plan names",
         "deleting branches"
       ]
     },

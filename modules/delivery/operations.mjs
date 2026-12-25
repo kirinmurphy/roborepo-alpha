@@ -89,9 +89,12 @@ async function refExists(cwd, ref) {
 // Creates a new branch in a new linked worktree under the repository's worktree folder, started from
 // the remote's default branch with no upstream. It never reuses a branch, a remote branch, or a
 // folder: deciding whether an existing worktree is safe to continue in stays with the caller.
+// `sweep` cleans up the repo's other worktrees once nothing can refuse the new one, after the fetch so
+// landing is checked against the current base, which it is passed as `baseRef`; it must not throw, and
+// its result is `otherWorktrees`.
 // Returns a report for every outcome, `created` or `refused` with a reason; throws only when the
 // repository or remote cannot be read.
-export async function createDeliveryWorktree(cwd, branch, { remote = "origin", stateRoot = null } = {}) {
+export async function createDeliveryWorktree(cwd, branch, { remote = "origin", stateRoot = null, sweep = null } = {}) {
   const refuse = (reason) => ({ ok: false, status: "refused", branch, remote, reason });
   if (typeof branch !== "string" || !branch || branch.startsWith("-")) return refuse(`Expected a branch name, got ${JSON.stringify(String(branch ?? ""))}`);
   const format = await runGitProcess(cwd, ["check-ref-format", "--branch", branch], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
@@ -111,6 +114,7 @@ export async function createDeliveryWorktree(cwd, branch, { remote = "origin", s
   if (await refExists(cwd, `refs/remotes/${remote}/${branch}`)) return { ...base, ...refuse(`Branch ${branch} already exists on ${remote}`) };
   const defaultBranch = await remoteDefaultBranch(cwd, remote);
   const startPoint = `${remote}/${defaultBranch}`;
+  if (sweep) base.otherWorktrees = await sweep({ baseRef: `refs/remotes/${startPoint}` });
   const added = await runGitProcess(cwd, ["worktree", "add", "--quiet", "--no-track", "-b", branch, target, `refs/remotes/${startPoint}`], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
   if (!added.ok) return { ...base, ...refuse(`git worktree add failed: ${added.stderr.trim() || added.error || `exit ${added.code}`}`) };
   const adminDir = await runGitProcess(target, ["rev-parse", "--absolute-git-dir"], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });

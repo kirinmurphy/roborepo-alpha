@@ -3,6 +3,7 @@
 //
 //   target -> update main -> merge evidence -> landing -> CI
 //          -> stop servers -> remote branch -> guarded cleanup (moving untracked leftovers once)
+//          -> sweep of the repo's other worktrees
 //
 // It never runs the repo's post-merge commands: `roborepo delivery post-merge` does, as its own
 // command, because the push guard asks before that one while the merge changed agent permissions.
@@ -12,6 +13,9 @@
 // step, a server still running keeps everything after it, and a cleanup guard keeps the worktree
 // and local branch (the remote branch is gone by then, which is safe because landing is proven).
 // Work already done reports `skipped`, so a rerun is safe.
+//
+// The sweep runs only after cleanup removed the target or found it gone: it would otherwise judge a
+// worktree this run just decided to keep. Its row never fails the run or its safe-to-archive answer.
 import fs from "node:fs";
 import path from "node:path";
 import { runGitProcess } from "../repositories/git-exec.mjs";
@@ -25,17 +29,19 @@ import { openScratchFolder } from "../../scripts/cli/scratch.mjs";
 import { STATE_ROOT } from "../../scripts/cli/paths.mjs";
 import { defaultForge, git, proveLanding, proveMerge, Report, reportLines, resolveTarget, revParse, short, worktreeFor } from "./merged-change.mjs";
 import { fetchTrackingRefs } from "./operations.mjs";
+import { sweepOtherWorktrees } from "./other-worktrees.mjs";
 import { primaryCheckout, updateMain } from "./update-main.mjs";
 
 // A retry binding no record matches.
 const NO_RETRY = Object.freeze({ id: null, branch: null, tip: null });
 
-export const WRAP_UP_STEPS = Object.freeze(["target", "update-main", "merge-evidence", "landing", "ci", "servers", "remote-branch", "cleanup"]);
+export const WRAP_UP_STEPS = Object.freeze(["target", "update-main", "merge-evidence", "landing", "ci", "servers", "remote-branch", "cleanup", "other-worktrees"]);
 
 const DEFAULTS = Object.freeze({
   forge: defaultForge,
   stop: stopCheckoutServers,
   stopPlan: stopPlanServers,
+  sweep: sweepOtherWorktrees,
   discover: undefined,
   callerPids: null,
   stateRoot: STATE_ROOT,
@@ -52,7 +58,7 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
   report.primary = primary;
   const forge = await d.forge({ primary, remote });
 
-  const { target, base, protectedBranches } = await resolveTarget({
+  const { target, base, defaultBranch, protectedBranches } = await resolveTarget({
     cwd, primary, branch, plan, remote, requestedBase,
     planStates: { accepted: ["completed"], otherwise: "/plan-close closes it before wrapping up" },
   });
@@ -107,6 +113,13 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
   const pending = Math.max(0, ...(cleaned.evidence.rows || []).map((row) => row?.legacyRecoveryPending || 0));
   if (pending) cleaned.summary += `; ${pending} legacy recovery cop${pending === 1 ? "y is" : "ies are"} pending review: roborepo git worktrees legacy-recovery`;
   report.add("cleanup", cleaned.status, cleaned.summary, { ...cleaned.evidence, legacyRecoveryPending: pending });
+  if (["ok", "skipped"].includes(cleaned.status)) {
+    const others = await d.sweep({
+      cwd: primary, currentPath: cwd, stateRoot: d.stateRoot, apply: !dryRun, exclude: target.worktree?.name ?? null,
+      baseRef: `refs/remotes/${remote}/${defaultBranch}`, ...serverDeps(d),
+    });
+    report.add("other-worktrees", others.status, others.summary, { rows: others.rows });
+  }
   return report.finish();
 }
 
@@ -205,11 +218,15 @@ function cleanupOptions({ d, primary, cwd, target, base, baseRef, plan, tip, mer
     confirm: true,
     baseRef,
     ...(plan ? { plan: target.record.plan.id, base } : {}),
-    ...(d.discover ? { discover: d.discover } : {}),
-    ...(d.callerPids ? { callerPids: d.callerPids } : {}),
+    ...serverDeps(d),
   };
 }
 
+function serverDeps(d) {
+  return { ...(d.discover ? { discover: d.discover } : {}), ...(d.callerPids ? { callerPids: d.callerPids } : {}) };
+}
+
+const leftBehind = (row) => row.leftoverPaths?.length ? `; still in its folder: ${row.leftoverPaths.join(", ")}` : "";
 const describeRow = (row) => [row.action, row.reason].filter(Boolean).join(": ");
 
 async function cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, landing, mergedPullRequest, dryRun }) {
@@ -285,7 +302,7 @@ async function cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, land
 
   let [row] = await cleanupWorktrees(options);
   const evidence = { rows: [row] };
-  if (row?.action === "removed") return { status: "ok", summary: `removed worktree ${row.path} and branch ${row.branch}`, evidence };
+  if (row?.action === "removed") return { status: "ok", summary: `removed worktree ${row.path} and branch ${row.branch}${leftBehind(row)}`, evidence };
   if (dryRun && row?.eligible) return { status: "ok", summary: `would remove worktree ${row.path} and branch ${row.branch}`, evidence };
 
   // Leftovers: a landed worktree whose only remaining paths Git never tracked.
@@ -311,7 +328,7 @@ async function cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, land
   [row] = await cleanupWorktrees(options);
   evidence.rows.push(row);
   if (row?.action === "removed") {
-    return { status: "ok", summary: `moved ${moved.length} untracked leftover${moved.length === 1 ? "" : "s"} to ${folder} (deleted 14 days after its last change), then removed worktree ${row.path} and branch ${row.branch}`, evidence };
+    return { status: "ok", summary: `moved ${moved.length} untracked leftover${moved.length === 1 ? "" : "s"} to ${folder} (deleted 14 days after its last change), then removed worktree ${row.path} and branch ${row.branch}${leftBehind(row)}`, evidence };
   }
   return { status: "refused", summary: `moved ${moved.length} leftover${moved.length === 1 ? "" : "s"} to ${folder}, but cleanup still kept worktree ${worktree.path}: ${describeRow(row ?? {})}`, evidence };
 }

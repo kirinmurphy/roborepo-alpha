@@ -1,0 +1,344 @@
+#!/usr/bin/env node
+// The automatic sweep of a repo's worktrees (`cleanupWorktrees` without a named target): what it
+// removes, clears, deletes, and keeps, what it says would free each kept worktree, and how it spends a
+// time limit. Guards and landing proofs have their own cases in worktree-lifecycle-check.mjs.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { isolateGitConfig } from "./lib/git-config.mjs";
+import { addPlansStore, writePlansFiles } from "./lib/plan-store-fixture.mjs";
+import { cleanupWorktrees } from "../cli/worktree-cleanup.mjs";
+import { sweepOtherWorktrees } from "../../modules/delivery/other-worktrees.mjs";
+import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
+import { withCleanupLock } from "../../modules/repositories/worktree-cleanup-lock.mjs";
+import { linkedWorktrees } from "../../modules/repositories/worktree-inventory.mjs";
+import { assessWorktreePreservation } from "../../modules/repositories/worktree-preservation.mjs";
+import { removalLogPath, removeWorktree } from "../../modules/repositories/worktree-removal.mjs";
+
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-worktree-sweep-")));
+const trees = path.join(root, "trees");
+const restoreGitConfig = isolateGitConfig(root);
+const HOUR = 60 * 60 * 1000;
+// Git keeps whole seconds.
+const LANDED_AT = Math.floor((Date.now() - 48 * HOUR) / 1000) * 1000;
+
+function git(cwd, ...args) {
+  const result = spawnSync("git", ["-c", "user.email=test@example.com", "-c", "user.name=Test", ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_COMMITTER_DATE: new Date(LANDED_AT).toISOString() } });
+  assert.equal(result.status, 0, `${args.join(" ")}: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+function write(file, content = "") {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content);
+}
+
+// A repo whose worktree folder is <trees>/<name>, from its plans config unless `store` is false.
+// `sweep` runs the automatic sweep and `looks` counts how often it looked for dev servers.
+function repository(name, { store = true, plans = {} } = {}) {
+  const main = path.join(root, name);
+  const folder = path.join(trees, name);
+  const stateRoot = path.join(root, `${name}-state`);
+  fs.mkdirSync(main);
+  fs.mkdirSync(folder, { recursive: true });
+  git(main, "init", "-q", "-b", "main");
+  write(path.join(main, "seed.txt"), "seed\n");
+  git(main, "add", "seed.txt");
+  git(main, "commit", "-qm", "seed");
+  const repo = {
+    main, folder, stateRoot, looks: 0,
+    storeRoot: store ? addPlansStore(main, { "plans-config.json": JSON.stringify({ worktreeRoot: trees }), ...plans }) : null,
+    add(branch, target = path.join(folder, branch)) {
+      git(main, "worktree", "add", "-q", "-b", branch, target);
+      return target;
+    },
+    work(branch, target) {
+      const worktree = repo.add(branch, target);
+      write(path.join(worktree, `${branch.replaceAll("/", "-")}.txt`), `${branch}\n`);
+      git(worktree, "add", ".");
+      git(worktree, "commit", "-qm", branch);
+      return worktree;
+    },
+    landed(branch, target) {
+      const worktree = repo.work(branch, target);
+      git(main, "merge", "-q", "--squash", branch);
+      git(main, "commit", "-qm", `land ${branch}`);
+      return worktree;
+    },
+    options: { cwd: main, stateRoot, callerPids: [], discover: async () => { repo.looks += 1; return { instances: [] }; } },
+    sweep: (options = {}) => cleanupWorktrees({ ...repo.options, apply: true, ...options }),
+    hasBranch: (branch) => git(main, "branch", "--list", branch) !== "",
+    registered: () => linkedWorktrees(path.join(main, ".git")).map((item) => item.name).sort(),
+  };
+  return repo;
+}
+
+const byBranch = (rows, branch) => rows.find((row) => row.branch === branch && row.kind !== "folder");
+const byFolder = (rows, name) => rows.find((row) => row.kind === "folder" && row.name === name);
+// A clock that starts at the real time and moves `step` ms on every read.
+function steppingClock(step) {
+  let now = Date.now() - step;
+  return () => (now += step);
+}
+
+async function leftoversAfterRemoval() {
+  const repo = repository("leftovers");
+  for (const [branch, leave] of [["marker", (worktree) => fs.mkdirSync(path.join(worktree, ".claude", ".cc-writes"), { recursive: true })], ["file", (worktree) => write(path.join(worktree, "late.log"), "late\n")]]) {
+    const worktree = repo.landed(branch);
+    const item = linkedWorktrees(path.join(repo.main, ".git")).find((entry) => entry.branch === branch);
+    const proof = await assessWorktreePreservation(worktree, { branch });
+    assert.equal(proof.state, "preserved", proof.reason);
+    const result = await removeWorktree(repo.main, item, {
+      kind: "automatic", stateRoot: repo.stateRoot, tip: proof.tip, worktreeRoot: repo.folder,
+      baseEvidence: { ref: proof.baseRef, commit: proof.baseCommit },
+      authority: { scope: "proof", fingerprint: proof.fingerprint, evidenceCommit: proof.evidenceCommit },
+      // Another process writes into the folder right after Git deletes it.
+      runGit: async (cwd, args, options) => {
+        const done = await runGitProcess(cwd, args, options);
+        if (args[0] === "worktree" && args[1] === "remove") leave(worktree);
+        return done;
+      },
+    });
+    assert.equal(result.ok, true, result.reason);
+    assert.equal(repo.hasBranch(branch), false, "the branch is deleted either way");
+    if (branch === "marker") {
+      assert.equal(fs.existsSync(worktree), false, "a folder holding only empty folders is deleted");
+      assert.deepEqual(result.leftoverPaths, []);
+    } else {
+      assert.equal(fs.readFileSync(path.join(worktree, "late.log"), "utf8"), "late\n", "a file is never deleted");
+      assert.deepEqual(result.leftoverPaths, [path.join(worktree, "late.log")]);
+    }
+  }
+}
+
+async function emptyParents() {
+  const repo = repository("parents");
+  const inside = repo.landed("fix/one");
+  const outside = repo.landed("outside", path.join(root, "parents-outside", "outside"));
+  await repo.sweep();
+  assert.equal(fs.existsSync(inside), false);
+  assert.equal(fs.existsSync(path.join(repo.folder, "fix")), false, "no empty fix/ folder is left");
+  assert.equal(fs.existsSync(repo.folder), true, "the worktree folder itself stays");
+  const [named] = await cleanupWorktrees({ ...repo.options, remove: "outside", confirm: true, apply: true });
+  assert.equal(named.action, "removed", named.reason);
+  assert.equal(fs.existsSync(outside), false);
+  assert.equal(fs.existsSync(path.dirname(outside)), true, "a parent outside the worktree folder is left alone");
+}
+
+async function dayAfterLanding() {
+  const repo = repository("grace");
+  const worktree = repo.landed("fresh");
+  repo.landed("named");
+  const early = () => LANDED_AT + 24 * HOUR - 1000;
+  let row = byBranch(await repo.sweep({ clock: early }), "fresh");
+  assert.deepEqual([row.action, row.reason], ["kept", "landed less than a day ago; its close command has not run"]);
+  assert.equal(fs.existsSync(worktree), true);
+  const [named] = await cleanupWorktrees({ ...repo.options, remove: "named", confirm: true, apply: true, clock: early });
+  assert.equal(named.action, "removed", "a removal the caller names does not wait");
+  row = byBranch(await repo.sweep({ clock: () => LANDED_AT + 24 * HOUR }), "fresh");
+  assert.equal(row.action, "removed", row.reason);
+  assert.equal(fs.existsSync(worktree), false);
+}
+
+async function serversOnlyBeforeRemoval() {
+  const repo = repository("servers");
+  repo.work("unlanded");
+  repo.landed("waiting");
+  await repo.sweep({ clock: () => LANDED_AT + HOUR });
+  assert.equal(repo.looks, 0, "a sweep that removes nothing never looks for dev servers");
+  const second = repo.landed("second");
+  await repo.sweep();
+  assert.equal(repo.looks, 3, "one look shared by the sweep, then one right before each of two removals");
+  assert.equal(fs.existsSync(second), false);
+
+  const busy = repo.landed("busy");
+  const row = byBranch(await repo.sweep({ discover: async () => ({ instances: [{ process: { pid: 42 }, project: { projectRoot: busy } }] }) }), "busy");
+  assert.deepEqual([row.action, row.reason], ["kept", "dev server running"]);
+  const rows = await repo.sweep({ discover: async () => { throw new Error("discovery failed"); } });
+  assert.deepEqual([byBranch(rows, "busy").action, byBranch(rows, "busy").reason], ["failed", "discovery failed"]);
+  assert.equal(byBranch(rows, "unlanded").action, "kept", "one failure does not stop the other checks");
+  assert.equal(fs.existsSync(busy), true);
+}
+
+async function timeLimit() {
+  const repo = repository("budget");
+  repo.work("older");
+  await repo.sweep();
+  const landed = repo.landed("newer");
+  const lost = repo.work("lost");
+  fs.rmSync(lost, { recursive: true });
+  const marker = path.join(repo.folder, "marker-only");
+  fs.mkdirSync(path.join(marker, ".claude", ".cc-writes"), { recursive: true });
+
+  let rows = await repo.sweep({ budgetMs: 0 });
+  assert.equal(byBranch(rows, "lost").action, "removed", "a missing registration is cleared with no time left");
+  assert.equal(byFolder(rows, "marker-only").action, "removed", "so is an empty folder");
+  assert.deepEqual(["older", "newer"].map((branch) => byBranch(rows, branch).action), ["not-checked", "not-checked"]);
+
+  // One landing proof fits; the worktree never proven goes first, although Git lists `older` too.
+  const looks = repo.looks;
+  rows = await repo.sweep({ budgetMs: 1500, clock: steppingClock(1000) });
+  assert.deepEqual(rows.filter((row) => !row.kind).map((row) => row.branch), ["newer", "older"], "the worktree proven longest ago goes first");
+  assert.equal(byBranch(rows, "newer").state, "landed", "its landing was proven");
+  assert.equal(byBranch(rows, "newer").action, "not-checked", "no removal starts once the time is spent");
+  assert.equal(repo.looks, looks, "nor does the look for dev servers");
+  assert.equal(fs.existsSync(landed), true);
+  rows = await repo.sweep({ budgetMs: 10_000, clock: steppingClock(1) });
+  assert.equal(rows.find((row) => !row.kind).branch, "newer", "a landed worktree the limit skipped keeps its place");
+  assert.equal(byBranch(rows, "newer").action, "removed");
+
+  repo.work("third");
+  const shown = await sweepOtherWorktrees({ ...repo.options, budgetMs: 0 });
+  assert.match(shown.summary, /^2 not checked \(time limit\) —\n {4}run roborepo git worktrees cleanup to check them all$/);
+}
+
+async function lostRegistrations() {
+  const repo = repository("lost");
+  const gone = (branch, target) => { const worktree = repo.work(branch, target); fs.rmSync(worktree, { recursive: true }); return worktree; };
+  gone("inside");
+  gone("fix/nested");
+  gone("app-made", path.join(repo.main, ".claude", "worktrees", "app-made"));
+  gone("outside", path.join(root, "lost-outside"));
+  git(repo.main, "worktree", "lock", repo.work("locked"));
+  fs.rmSync(path.join(repo.folder, "locked"), { recursive: true });
+  git(repo.main, "worktree", "add", "-q", "--detach", path.join(repo.folder, "detached"));
+  fs.rmSync(path.join(repo.folder, "detached"), { recursive: true });
+
+  const preview = await repo.sweep({ apply: false });
+  assert.equal(byBranch(preview, "inside").eligible, true);
+  assert.equal(repo.registered().length, 6, "a dry run clears nothing");
+  const rows = await repo.sweep();
+  assert.deepEqual(repo.registered(), ["detached", "locked", "lost-outside"]);
+  for (const branch of ["inside", "fix/nested", "app-made", "outside", "locked"]) assert.equal(repo.hasBranch(branch), true, `${branch} keeps its branch`);
+  assert.equal(byBranch(rows, "inside").unmergedCommits, 1, "the row counts commits only the branch holds");
+  assert.match(byBranch(rows, "outside").reason, /not in the worktree folder/);
+  assert.match(byBranch(rows, "locked").reason, /locked/);
+  assert.match(rows.find((row) => row.name === "detached").reason, /no branch/);
+  assert.equal(rows.some((row) => /ENOENT/.test(row.reason ?? "")), false);
+  assert.ok(fs.readFileSync(removalLogPath(repo.stateRoot), "utf8").trim().split("\n").map((line) => JSON.parse(line)).every((entry) => entry.branchKept));
+}
+
+async function unregisteredFolders() {
+  const repo = repository("folders");
+  repo.work("fix/registered");
+  const marker = path.join(repo.folder, "old", ".claude", ".cc-writes");
+  const nestedMarker = path.join(repo.folder, "fix", "old", ".claude", ".cc-writes");
+  const appMarker = path.join(repo.main, ".claude", "worktrees", "app-old", ".claude", ".cc-writes");
+  for (const folder of [marker, nestedMarker, appMarker]) fs.mkdirSync(folder, { recursive: true });
+  write(path.join(repo.folder, "notes", "draft.md"), "draft\n");
+  const store = path.join(repo.folder, "store");
+  git(repo.main, "worktree", "move", repo.storeRoot, store);
+
+  assert.equal(byFolder(await repo.sweep({ apply: false }), "old").eligible, true);
+  assert.equal(fs.existsSync(marker), true, "a dry run deletes nothing");
+  const rows = await repo.sweep();
+  assert.equal(fs.existsSync(path.join(repo.folder, "old")), false);
+  assert.equal(fs.existsSync(path.join(repo.folder, "fix", "old")), false);
+  assert.equal(fs.existsSync(path.join(repo.main, ".claude", "worktrees", "app-old")), false);
+  assert.equal(fs.existsSync(path.join(repo.folder, "fix", "registered")), true);
+  assert.equal(fs.existsSync(store), true);
+  assert.equal(fs.readFileSync(path.join(repo.folder, "notes", "draft.md"), "utf8"), "draft\n");
+  assert.deepEqual(byFolder(rows, "notes").remainingPaths, [path.join(repo.folder, "notes", "draft.md")]);
+  assert.deepEqual(rows.filter((row) => row.kind === "folder").map((row) => row.name).sort(), ["app-old", path.join("fix", "old"), "notes", "old"],
+    "neither the plan store nor a parent of a registered worktree is reported");
+}
+
+async function namedNextSteps() {
+  const plan = (id, worktree, next) => `---\nid: ${id}\nnext_action: ${next}\nworktree: ${worktree}\n---\n`;
+  const repo = repository("steps", { plans: {
+    "review/stuck.md": plan("stuck123", "stuck", "A post-merge check failed."),
+    "active/building.md": plan("build123", "building", "Build it."),
+    "archived/dropped.md": plan("dropd123", "dropped", "None."),
+  } });
+  repo.landed("stuck");
+  repo.work("building");
+  repo.work("dropped");
+  repo.work("unlanded");
+  repo.add("unused");
+  write(path.join(repo.add("drafting"), "draft.md"), "draft\n");
+  write(path.join(repo.landed("dirty"), "extra.md"), "extra\n");
+  const { rows, summary, status } = await sweepOtherWorktrees({ ...repo.options });
+  assert.equal(status, "ok");
+  const command = (branch) => byBranch(rows, branch).nextStep?.command;
+  const preview = "roborepo git worktrees discard-preview";
+  assert.equal(command("stuck"), "/plan-close stuck123");
+  assert.equal(command("dropped"), `${preview} dropped --scope all --keep-branch`);
+  assert.equal(command("unused"), `${preview} unused --scope all`);
+  assert.equal(command("dirty"), `${preview} dirty --scope leftovers`);
+  assert.equal(command("unlanded"), undefined);
+  assert.equal(command("building"), undefined);
+  for (const line of [
+    "stuck: landed, waiting on /plan-close stuck123 (A post-merge check failed)",
+    `dropped: archived plan, 1 commit not in main; to free it, run ${preview} dropped --scope all --keep-branch`,
+    `unused: never used; to free it, run ${preview} unused --scope all`,
+    `drafting: no commits, but uncommitted files; to free it, run ${preview} drafting --scope all`,
+  ]) assert.ok(summary.split("\n").some((shown) => shown.trim() === line), `${line}\nnot in\n${summary}`);
+  assert.match(summary, /^kept 7 —/);
+  assert.match(summary, /2 with work that has not landed: .*(building, unlanded|unlanded, building)/);
+  assert.equal(repo.registered().length, 7, "nothing was removed");
+  assert.equal(repo.looks, 0);
+}
+
+async function withoutWorktreeFolder() {
+  const repo = repository("no-folder", { store: false });
+  const ready = repo.landed("ready");
+  repo.landed("spare", path.join(repo.main, ".claude", "worktrees", "spare"));
+  const { summary, rows } = await sweepOtherWorktrees({ ...repo.options });
+  assert.match(summary, /^would remove ready; kept 1 —\n {4}to turn removal on, confirm this repo's worktree folder on Home\n {4}1 the desktop app made, left to the app$/);
+  assert.equal(byBranch(rows, "ready").action, "kept");
+  assert.equal(fs.existsSync(ready), true);
+}
+
+async function branchesWithoutWorktree() {
+  const repo = repository("branches");
+  git(repo.main, "worktree", "remove", repo.landed("alone"));
+  assert.equal((await sweepOtherWorktrees({ ...repo.options })).summary, "nothing to clean up");
+  assert.equal(repo.hasBranch("alone"), true, "a delivery command's sweep leaves it");
+  assert.equal(byBranch(await repo.sweep(), "alone").action, "removed");
+  assert.equal(repo.hasBranch("alone"), false, "the cleanup command still deletes it");
+}
+
+async function skippedSweeps() {
+  const repo = repository("skipped");
+  const worktree = repo.landed("ready");
+  const held = await withCleanupLock(repo.stateRoot, () => sweepOtherWorktrees({ ...repo.options }), { repositoryPath: repo.main });
+  assert.deepEqual([held.result.status, held.result.summary], ["skipped", "not checked: cleanup already running"]);
+  assert.equal((await sweepOtherWorktrees({ ...repo.options, cwd: root })).status, "skipped", "an error becomes a skipped result");
+  if (process.platform !== "win32" && process.getuid() !== 0) {
+    const admin = path.join(repo.main, ".git", "worktrees");
+    fs.chmodSync(admin, 0o555);
+    try {
+      const blocked = await sweepOtherWorktrees({ ...repo.options });
+      assert.equal(blocked.status, "skipped");
+      assert.ok(blocked.summary.includes(`cannot write ${admin}`), blocked.summary);
+    } finally { fs.chmodSync(admin, 0o755); }
+  }
+  assert.equal(fs.existsSync(worktree), true, "a skipped sweep changes nothing");
+  assert.equal((await sweepOtherWorktrees({ ...repo.options, apply: false })).summary, "would remove ready");
+  assert.equal((await sweepOtherWorktrees({ ...repo.options })).summary, "removed ready");
+  assert.equal(fs.existsSync(worktree), false);
+}
+
+const CASES = [
+  leftoversAfterRemoval, emptyParents, dayAfterLanding, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
+  unregisteredFolders, namedNextSteps, withoutWorktreeFolder, branchesWithoutWorktree, skippedSweeps,
+];
+
+try {
+  // One at a time: a case's blocking setup would stall another case's Git call in flight, which then
+  // comes back with empty output.
+  for (const run of CASES) {
+    try {
+      await run();
+      console.log(`ok: ${run.name}`);
+    } catch (error) {
+      console.error(`FAIL: ${run.name}\n${error.stack}`);
+      process.exitCode = 1;
+    }
+  }
+} finally {
+  restoreGitConfig();
+  fs.rmSync(root, { recursive: true, force: true });
+}

@@ -12,10 +12,11 @@ import { createPlanFixture, planDoc } from "./lib/plan-git-fixture.mjs";
 
 const fixture = createPlanFixture("roborepo-wrap-up-");
 const { tmp, git, tryGit } = fixture;
-const { mergedScene, hostFor } = createMergedScenes(fixture);
+const { mergedScene, hostFor, addPlan } = createMergedScenes(fixture);
 const stateRoot = path.join(tmp, "home", ".roborepo");
 process.env.ROBOREPO_STATE_ROOT = stateRoot;
 const { wrapUp, formatWrapUp } = await import("../../modules/delivery/wrap-up.mjs");
+const { sweepOtherWorktrees } = await import("../../modules/delivery/other-worktrees.mjs");
 const { retryBranchRetirement } = await import("../../modules/repositories/worktree-removal.mjs");
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -103,6 +104,71 @@ try {
   assert.ok(fs.existsSync(scene.worktree.path));
   assert.equal(report.safeToArchive, false);
   console.log("✓ A tracked edit keeps the worktree and names the path.");
+
+  // Once its own target is gone, the wrap-up sweeps the repo's other worktrees. Its target landed just
+  // now and goes at once; the sweep takes only work that landed more than a day ago.
+  scene = mergedScene("sweep", { store: true });
+  const landedEarlier = otherWorktree(scene, "landed-earlier");
+  const unclosed = otherWorktree(scene, "unclosed");
+  const justLanded = otherWorktree(scene, "just-landed", { daysAgo: 0 });
+  addPlan(scene, { id: "unc12345", lifecycle: "review", worktree: "unclosed" });
+  git(scene.root, "branch", "no-worktree", git(landedEarlier, "rev-parse", "HEAD"));
+  report = await run(scene, { dryRun: true });
+  assertSteps(report, { cleanup: "ok", "other-worktrees": "ok" });
+  assert.match(step(report, "other-worktrees").summary, /^would remove landed-earlier; kept 2 —/);
+  assert.ok(fs.existsSync(landedEarlier), "a dry run removes nothing");
+  report = await run(scene);
+  assertSteps(report, { cleanup: "ok", "other-worktrees": "ok" });
+  assertGone(scene);
+  assert.equal(fs.existsSync(landedEarlier), false, "a second landed worktree is removed");
+  assert.ok(fs.existsSync(unclosed) && fs.existsSync(justLanded));
+  const others = step(report, "other-worktrees").summary;
+  assert.match(others, /^removed landed-earlier; kept 2 —/);
+  assert.match(others, /unclosed: landed, waiting on \/plan-close unc12345 \(Implement the first task\)/);
+  assert.match(others, /just-landed: landed less than a day ago; its close command has not run/);
+  assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", "refs/heads/no-worktree").status, 0, "a landed branch without a worktree is left alone");
+  assert.equal(report.safeToArchive, true);
+  assert.match(formatWrapUp(report), /✓ Other worktrees: removed landed-earlier; kept 2 —\n/);
+  console.log("✓ The wrap-up sweeps other worktrees: old landed work goes, and each kept one names what frees it.");
+
+  // A refused cleanup sweeps nothing, and a sweep that fails never affects the result.
+  let sweeps = 0;
+  scene = mergedScene("sweep-refused");
+  fs.appendFileSync(path.join(scene.worktree.path, "feature.txt"), "uncommitted\n");
+  report = await run(scene, { sweep: async () => { sweeps += 1; return { status: "ok", summary: "", rows: [] }; } });
+  assertSteps(report, { cleanup: "refused", "other-worktrees": "not-run" });
+  assert.equal(sweeps, 0);
+  scene = mergedScene("sweep-failed");
+  report = await run(scene, { sweep: (options) => sweepOtherWorktrees({ ...options, cwd: tmp }) });
+  assertSteps(report, { cleanup: "ok", "other-worktrees": "skipped" });
+  assert.match(step(report, "other-worktrees").summary, /^not checked: /);
+  assert.equal(report.ok, true);
+  assert.equal(report.safeToArchive, true);
+  console.log("✓ No sweep runs after a refused cleanup, and a failed sweep still leaves the session safe to archive.");
+
+  // A file another process writes into the folder as Git removes it is named, and cleanup is still ok.
+  if (process.platform === "win32") {
+    console.log("skip: the late-file case needs a POSIX executable fixture");
+  } else {
+    scene = mergedScene("late-file");
+    const realGit = process.env.PATH.split(path.delimiter).map((folder) => path.join(folder, "git")).find((file) => fs.existsSync(file));
+    const shim = path.join(tmp, "late-bin", "git");
+    write(shim, `#!/bin/sh
+"${realGit}" "$@"
+code=$?
+case " $* " in *" worktree remove "*) for last; do :; done; mkdir -p "$last"; echo late > "$last/late.log";; esac
+exit $code
+`);
+    fs.chmodSync(shim, 0o755);
+    const savedPath = process.env.PATH;
+    process.env.PATH = `${path.dirname(shim)}${path.delimiter}${savedPath}`;
+    try { report = await run(scene); } finally { process.env.PATH = savedPath; }
+    assertSteps(report, { cleanup: "ok" });
+    assert.ok(step(report, "cleanup").summary.endsWith(`; still in its folder: ${path.join(fs.realpathSync(scene.worktree.path), "late.log")}`), step(report, "cleanup").summary);
+    assert.notEqual(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "the branch is still deleted");
+    assert.equal(report.safeToArchive, true);
+    console.log("✓ A file left in a removed worktree's folder is kept and named, and the wrap-up still succeeds.");
+  }
 
   // The remote branch is already gone.
   scene = mergedScene("remote-gone");
@@ -731,7 +797,7 @@ if (args[0] === "api" && args.at(-1).endsWith("/gone")) {
   fixture.cleanup();
 }
 
-async function run(scene, { plan = null, dryRun = false, stop = null, stopPlan = null, ...host } = {}) {
+async function run(scene, { plan = null, dryRun = false, stop = null, stopPlan = null, sweep = null, ...host } = {}) {
   const noServers = async () => ({ ok: true, supported: true, warnings: [], servers: [] });
   return wrapUp({
     cwd: fs.existsSync(scene.worktree.path) ? scene.worktree.path : scene.root,
@@ -745,8 +811,27 @@ async function run(scene, { plan = null, dryRun = false, stop = null, stopPlan =
       discover: async () => ({ instances: [] }),
       callerPids: [process.pid],
       stateRoot,
+      ...(sweep ? { sweep } : {}),
     },
   });
+}
+
+// Another worktree of the scene's repo, in its configured worktree folder, whose branch was squash-merged
+// into origin/main `daysAgo`.
+function otherWorktree(scene, branch, { daysAgo = 2 } = {}) {
+  const worktree = path.join(tmp, "worktree-root", path.basename(scene.root), branch);
+  const seed = path.join(tmp, `seed-${path.basename(scene.root).replace(/^repo-/, "")}`);
+  fixture.env.GIT_COMMITTER_DATE = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString();
+  try {
+    git(scene.root, "worktree", "add", "--quiet", "-b", branch, worktree, "main");
+    fixture.commit(worktree, branch, { [`${branch}.txt`]: `${branch}\n` });
+    git(worktree, "push", "--quiet", "origin", branch);
+    git(seed, "fetch", "--quiet", "origin");
+    git(seed, "merge", "--quiet", "--squash", `origin/${branch}`);
+    git(seed, "commit", "--quiet", "-m", `${branch} (#2)`);
+    git(seed, "push", "--quiet", "origin", "main");
+  } finally { delete fixture.env.GIT_COMMITTER_DATE; }
+  return worktree;
 }
 
 function assertGone(scene) {

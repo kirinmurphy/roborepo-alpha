@@ -227,6 +227,36 @@ try {
   await Promise.all(Array.from({ length: 20 }, (_, i) => appendRemoval(logState, { at: new Date().toISOString(), i })));
   assert.equal(fs.readFileSync(removalLogPath(logState), "utf8").trim().split("\n").length, 20);
   console.log("worktree discard: stale receipts, scopes, raw inventory, intent-write refusal and serialized log assertions passed");
+  // A receipt can keep the branch: only the checkout goes, and nothing later deletes the branch.
+  const keeping = fixture();
+  fs.writeFileSync(path.join(keeping.work, "unique"), "unique"); git(keeping.work, "add", "."); git(keeping.work, "commit", "-qm", "unique commit");
+  const keptTip = git(keeping.work, "rev-parse", "HEAD");
+  const cliIn = (repo, ...args) => spawnSync(process.execPath, [cli, "git", "worktrees", ...args], {
+    cwd: repo.mainPath, encoding: "utf8", env: { ...process.env, ROBOREPO_STATE_ROOT: repo.stateRoot },
+  });
+  const keepPreview = JSON.parse(cliIn(keeping, "discard-preview", "feature", "--scope", "all", "--keep-branch", "--json").stdout);
+  assert.equal(keepPreview.keepBranch, true);
+  const flagOnApply = cliIn(keeping, "discard", "feature", "--receipt", keepPreview.receipt, "--keep-branch", "--apply");
+  assert.equal(flagOnApply.status, 1);
+  assert.match(flagOnApply.stderr, /apply uses the receipt's scope, base, and --keep-branch choice/);
+  assert.ok(fs.existsSync(keeping.work), "discard refuses the flag itself");
+  const keepApply = cliIn(keeping, "discard", "feature", "--receipt", keepPreview.receipt, "--apply", "--json");
+  assert.equal(keepApply.status, 0, keepApply.stderr || keepApply.stdout);
+  const keepResult = JSON.parse(keepApply.stdout);
+  assert.deepEqual([keepResult.action, keepResult.branchKept, keepResult.retryCommand], ["removed", true, undefined]);
+  assert.equal(fs.existsSync(keeping.work), false);
+  assert.equal(git(keeping.mainPath, "rev-parse", "refs/heads/feature"), keptTip);
+  assert.throws(() => readTransaction(keeping.stateRoot, keepPreview.receipt), /ENOENT/, "no record is left for a later branch retirement");
+  assert.equal(JSON.parse(fs.readFileSync(removalLogPath(keeping.stateRoot), "utf8").trim().split("\n").at(-1)).branchKept, true);
+  cliIn(keeping, "cleanup", "--remove", "feature", "--confirm", "--apply");
+  assert.equal(git(keeping.mainPath, "rev-parse", "refs/heads/feature"), keptTip, "a later cleanup retry leaves the kept branch alone");
+  const branchless = fixture(); git(branchless.work, "checkout", "--detach", "-q"); branchless.worktree = linkedWorktrees(path.join(branchless.mainPath, ".git"))[0];
+  assert.match((await previewWorktreeDiscard({ ...branchless, keepBranch: true })).reason, /no branch to keep/);
+  const deleting = fixture();
+  const deleted = await applyWorktreeDiscard({ ...deleting, receipt: (await preview(deleting)).receipt });
+  assert.equal(deleted.action, "removed", deleted.reason);
+  assert.equal(git(deleting.mainPath, "branch", "--list", "feature"), "", "without the flag the branch is deleted");
+  console.log("worktree discard: --keep-branch removes only the checkout");
   const planFixture = fixture();
   const planName = planFixture.worktree.name;
   const planStore = addPlansStore(planFixture.mainPath);

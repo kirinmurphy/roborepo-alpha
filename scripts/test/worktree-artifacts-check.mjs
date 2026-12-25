@@ -14,8 +14,10 @@ import { toInstance } from "../../modules/developer-runtime/instance-shape.mjs";
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-artifacts-")));
 const restoreConfig = isolateGitConfig(root);
 let cwd;
+// Two days old, so work these fixtures merge landed longer ago than the automatic sweep waits.
+const COMMITTED_AT = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
 function git(...args) {
-  const result = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd, encoding: "utf8" });
+  const result = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_COMMITTER_DATE: COMMITTED_AT } });
   assert.equal(result.status, 0, result.stderr);
   return result.stdout;
 }

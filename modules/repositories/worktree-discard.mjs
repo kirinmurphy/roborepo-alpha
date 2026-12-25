@@ -103,11 +103,12 @@ export async function previewWorktreeDiscard(options) {
     try {
       const assessment = await assessDiscard(options);
       if (!assessment.eligible) return assessment;
+      if (options.keepBranch && !assessment.target.branch) return kept("detached worktree has no branch to keep");
       const now = Date.now();
-      const record = { id: randomUUID(), state: "previewed", target: assessment.target, scope: assessment.scope, createdAt: new Date(now).toISOString(), expiresAt: new Date(now + DAY).toISOString(), digest: assessment.inventory.digest, warnings: assessment.warnings, identities: compactIdentities(assessment.inventory.identities) };
+      const record = { id: randomUUID(), state: "previewed", target: assessment.target, scope: assessment.scope, createdAt: new Date(now).toISOString(), expiresAt: new Date(now + DAY).toISOString(), digest: assessment.inventory.digest, ...(options.keepBranch ? { keepBranch: true } : {}), warnings: assessment.warnings, identities: compactIdentities(assessment.inventory.identities) };
       await saveTransaction(stateRoot, record);
       const { inventory, ...preview } = assessment;
-      return { ...preview, receipt: record.id, expiresAt: record.expiresAt };
+      return { ...preview, keepBranch: Boolean(options.keepBranch), receipt: record.id, expiresAt: record.expiresAt };
     } catch (error) { return kept(error.message); }
   }, { repositoryPath: mainPath });
   return locked.locked ? kept("cleanup already running") : locked.result;
@@ -132,7 +133,7 @@ export async function applyWorktreeDiscard(options) {
       difference = compareAssessment(record, fresh);
       if (difference) return difference;
       // The lock serializes cleanup commands, not arbitrary editor writes after this last check.
-      const result = await removeWorktree(mainPath, options.worktree, { kind: "confirmed", stateRoot, tip: record.target.tip, transaction: record, authority: { scope: record.scope, digest: record.digest } });
+      const result = await removeWorktree(mainPath, options.worktree, { kind: "confirmed", stateRoot, tip: record.target.tip, transaction: record, worktreeRoot: options.worktreeRoot ?? null, authority: { scope: record.scope, digest: record.digest } });
       return removalResult(result, options.worktree);
     } catch (error) { return kept(error.message); }
   }, { repositoryPath: mainPath });
@@ -190,7 +191,7 @@ function compareAssessment(record, fresh) {
 }
 
 export function removalResult(result, worktree) {
-  return { action: result.ok ? "removed" : result.kept ? "kept" : "failed", eligible: !result.kept, reason: result.reason || null, path: worktree.path, name: worktree.name, branch: worktree.branch, outcomes: result.outcomes || [], ...(result.entry?.branchDeleted === false ? { retryCommand: `roborepo git worktrees cleanup --remove ${worktree.name} --confirm --apply` } : {}) };
+  return { action: result.ok ? "removed" : result.kept ? "kept" : "failed", eligible: !result.kept, reason: result.reason || null, path: worktree.path, name: worktree.name, branch: worktree.branch, outcomes: result.outcomes || [], leftoverPaths: result.leftoverPaths || [], ...(result.entry?.branchKept ? { branchKept: true } : result.entry?.branchDeleted === false ? { retryCommand: `roborepo git worktrees cleanup --remove ${worktree.name} --confirm --apply` } : {}) };
 }
 function compactIdentities(identities) {
   return Buffer.byteLength(JSON.stringify(identities)) <= RECEIPT_DETAIL_LIMIT ? identities : Object.fromEntries(Object.entries(identities).map(([group, values]) => [group, typeof values === "string" ? values : digest(values)]));

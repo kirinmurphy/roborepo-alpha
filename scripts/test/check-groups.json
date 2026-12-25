@@ -35,6 +35,7 @@
     "git-exec-identity-check.mjs",
     "migrate-plans-once-check.mjs",
     "worktree-lifecycle-check.mjs",
+    "worktree-sweep-check.mjs",
     "worktree-folder-check.mjs",
     "worktree-spare-check.mjs",
     "process-folders-check.mjs",

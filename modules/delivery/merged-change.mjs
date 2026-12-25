@@ -82,7 +82,7 @@ export async function resolveTarget({ cwd, primary, branch, plan, remote, reques
       ? `the plan's worktree has ${target.public.branch} checked out, which is ${which}, not a merged feature branch`
       : `${target.public.branch} is ${which}; name the merged branch with --branch`;
   }
-  return { target, base, protectedBranches };
+  return { target, base, defaultBranch, protectedBranches };
 }
 
 // Adds the merge-evidence, landing, and ci rows, stopping at the first refusal. `proven` is false
@@ -277,6 +277,7 @@ const MARKS = { ok: "✓", skipped: "–", refused: "✗", failed: "✗", "not-r
 const LABELS = {
   target: "Target", "update-main": "Update main", base: "Local base", "merge-evidence": "Merge evidence", landing: "Landing", ci: "CI",
   "post-merge": "Post-merge commands", servers: "Dev servers", "remote-branch": "Remote branch", cleanup: "Worktree and branch",
+  "other-worktrees": "Other worktrees",
 };
 
 // One line per step, then the primary checkout, which a rerun is started from.

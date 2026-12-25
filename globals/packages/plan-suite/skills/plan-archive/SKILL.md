@@ -1,6 +1,6 @@
 ---
 name: plan-archive
-description: Use to retire one repository plan that will not be completed because it was superseded or abandoned. Accepts a plan in backlog, ready, active, or review. Records the reason in the plan and commits the move to the store's archived/ folder without removing any worktree or branch that holds unmerged work. Trigger on explicit /plan-archive or requests to archive this plan or retire this plan. Do not use for closing finished work (plan-close), cleaning up worktrees, deleting branches, or revising a plan (plan-write).
+description: Use to retire one repository plan that will not be completed because it was superseded or abandoned. Accepts a plan in backlog, ready, active, or review. Records the reason in the plan and commits the move to the store's archived/ folder, then offers to remove the plan's worktree while keeping its branch and commits. Trigger on explicit /plan-archive or requests to archive this plan or retire this plan. Do not use for closing finished work (plan-close), cleaning up worktrees no archived plan names, deleting branches, or revising a plan (plan-write).
 ---
 
 # Plan Archive
@@ -41,7 +41,8 @@ Load first: `technical-writing`.
 
 - If the plan's work has landed on the base branch, stop and direct the user to `/plan-close`.
 - If the plan names a worktree whose branch holds commits the base branch does not have, say so
-  plainly: that code is unmerged, and archiving will leave it exactly where it is.
+  plainly: that code is unmerged, and archiving leaves it where it is unless the user takes the
+  offer in step 4.
 
 ### 2. Archive
 
@@ -63,11 +64,25 @@ Run `roborepo plans archive <plan> --reason <text> --json`. Do not compose the G
   worktree:** someone wrote there directly; ask the user how to handle them.
 - Never force the move or reset a branch.
 
-### 4. Leave the work in place
+### 4. Offer to remove the checkout
 
-Archiving never removes a worktree or a branch. If the user explicitly asks to remove one that holds
-unmerged work, confirm that the commits will be lost, and use the repository's canonical worktree
-cleanup command so its guards still apply. Never remove one by hand.
+Archiving itself removes no worktree and no branch. When the plan names a worktree that still exists,
+ask whether to remove its folder and keep its branch. Without a yes, leave both in place.
+
+On a yes:
+
+1. Leave that worktree if the session is in it, and run the rest from the primary checkout.
+2. Run `roborepo git worktrees discard-preview <worktree> --scope all --keep-branch --json`. It deletes
+   nothing. Show the user every uncommitted or untracked file it lists: those are lost, while the
+   branch and its commits stay. When it lists any, ask again before going on.
+3. Run the `discard` command the preview prints.
+
+`git worktree add <path> <branch>` restores the checkout later. A preview that refuses names its
+reason; relay it and leave the worktree in place.
+
+Leave out `--keep-branch` only when the user asks to delete the branch too. Unmerged commits are then
+lost: name them from the preview, and get an explicit yes first. Never remove a worktree or a branch
+by hand.
 
 ## Final Report
 
@@ -78,8 +93,8 @@ copy its status line, next steps, and record. Needs you holds only what the read
 before the next step, such as the reason a refused archive needs; defaults the run chose that the
 reader may change go under Confirm or update. What is specific to this command:
 
-Give the archive reason. Name any worktree or branch holding unmerged work in the Record: archiving
-leaves it in place, so it needs no decision unless the user asked for its removal. Name affected
+Give the archive reason. Name in the Record any worktree left in place, and any branch holding
+unmerged work, including one kept when its checkout was removed. Name affected
 dependencies when the reader needs to act. For a refusal, give every reason and the action that
 resolves it.
 

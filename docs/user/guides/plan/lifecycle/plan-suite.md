@@ -529,7 +529,9 @@ closes only a plan in `review/`. In order, it:
    command `/quick-change-close` runs: it rechecks landing and CI, stops the dev servers still running
    in the worktree, deletes the plan's branch on the remote, and removes the worktree and local branch
    without a recovery copy when preservation is proven. Files Git never tracked move to a scratch folder deleted 14 days after its last change;
-   tracked edits that never reached the base keep the worktree;
+   tracked edits that never reached the base keep the worktree. It then
+   [sweeps the repo's other worktrees](../../../reference/repositories.md#when-the-sweep-runs) and
+   names what would free each one it keeps;
 10. with the case-study skill turned on, writes a case study about each plan marked
     `case_study: write` and saves it in the folder you set. See [Case studies](#case-studies).
 
@@ -599,7 +601,9 @@ Retires a plan from `backlog/`, `ready/`, `active/`, or `review/` that will not 
 runs `roborepo plans archive <plan> --reason "<why>"`, which writes the reason under an
 `## Archived` heading, clears `next_action`, and commits the move to `archived/`.
 
-Archiving never removes a worktree or branch; unmerged code stays where it is.
+Archiving itself removes no worktree or branch. When the plan names a worktree that still exists,
+`/plan-archive` offers to remove that folder and keep its branch, so unmerged commits stay reachable.
+It shows any uncommitted files first, since those would be lost.
 
 ## Not Tested
 

@@ -98,6 +98,20 @@ export async function defaultLandingBase(git) {
   return null;
 }
 
+// When `commit` reached the base, in epoch ms, or null when Git cannot say. The committer date: a
+// squash, merge, or rebase on the host writes it when the pull request merges.
+export async function commitTime(cwd, commit, runGit = runGitProcess) {
+  if (!commit) return null;
+  const shown = await runGit(cwd, ["show", "-s", "--format=%ct", commit], { timeoutMs: GIT_TIMEOUT_MS });
+  const seconds = shown.ok ? Number.parseInt(shown.stdout.trim(), 10) : NaN;
+  return Number.isFinite(seconds) ? seconds * 1000 : null;
+}
+
+// `refs/remotes/origin/main` and `refs/heads/main` both read as "main".
+export function shortBranchName(ref) {
+  return ref ? ref.replace(/^refs\/(remotes\/[^/]+|heads)\//, "") : null;
+}
+
 function verdict(reason, details = {}) {
   return { landed: false, reason, absorbingCommit: null, ...details };
 }
