@@ -110,6 +110,7 @@ Repo files are source input. The global harness path receives concrete files or 
 ~/.config/opencode/AGENTS.md    # rendered_rules
 ~/.config/opencode/commands     # managed_copy
 ~/.config/opencode/roborepo/{plugin,safeguards,git-hooks}  # managed_files
+~/.config/opencode/roborepo/hooks/minimize-bash-output.mjs  # managed_files (one file)
 ~/.config/opencode/roborepo/hooks.json  # hook_fragment: core entries merged beside package hooks
 ~/.config/opencode/skills/<name>  # symlink to ~/.roborepo/skills/<name>
 ~/.roborepo/skills/<name>       # managed skill cache with .builtin-managed marker

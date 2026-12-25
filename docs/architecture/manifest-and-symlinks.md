@@ -9,6 +9,7 @@
 | Kind | Meaning |
 | --- | --- |
 | `managed_copy` | Copy a roborepo-owned source path into the harness home. Re-run updates the copy. |
+| `managed_files` | Copy a directory's files, or one file, and record each copy's hash. Re-run updates only copies nobody edited; an edited one follows `onConflict`. |
 | `root_config` | Copy or stage mutable harness config such as `settings.json` and `config.toml`, using `onConflict`. |
 | `rendered_rules` | Generate the home rules file from base fragments plus enabled package fragments. |
 | `cleanup` | Remove an old repo-managed symlink from a retired path. This is migration-only. |
