@@ -165,6 +165,27 @@ async function freshBranchWithoutNetChange() {
   }
 }
 
+// With a merge commit in its history the base branch itself reads as landed; without one, as unused.
+async function baseBranchWorktree() {
+  for (const merged of [true, false]) {
+    const repo = repository(`base-branch-${merged}`);
+    if (merged) {
+      repo.work("feature");
+      git(repo.main, "merge", "-q", "--no-ff", "--no-edit", "feature");
+    }
+    git(repo.main, "update-ref", "refs/remotes/origin/main", "main");
+    git(repo.main, "switch", "-q", "-c", "other");
+    const worktree = path.join(repo.folder, "main");
+    git(repo.main, "worktree", "add", "-q", worktree, "main");
+    ageWorktrees(repo.main, LANDED_AT);
+    const { rows, summary } = await sweepOtherWorktrees({ ...repo.options, baseRef: "refs/remotes/origin/main" });
+    assert.equal(byBranch(rows, "main").action, "kept");
+    assert.match(summary, /^ {4}main: the base branch is checked out there$/m, "no discard is suggested");
+    assert.equal(fs.existsSync(worktree), true);
+    assert.equal(repo.hasBranch("main"), true);
+  }
+}
+
 async function newWorktreeOfLandedBranch() {
   const repo = repository("again");
   git(repo.main, "worktree", "remove", repo.landed("again"));
@@ -525,7 +546,7 @@ async function skippedSweeps() {
 }
 
 const CASES = [
-  leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, newWorktreeOfLandedBranch, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
+  leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, baseBranchWorktree, newWorktreeOfLandedBranch, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
   unreadableFolder, hollowWorktree, letterCase, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, honestReasons, withoutWorktreeFolder, branchesWithoutWorktree, skippedSweeps,
 ];
 

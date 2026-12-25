@@ -40,7 +40,7 @@ try {
   for (const file of [".venv/pyvenv.cfg", "__pycache__/a.pyc", "pkg.egg-info/PKG-INFO", "build/output", "node_modules/output", "test-results/output", "nested/node_modules/output", "nested/test-results/output", "nested/build/output", "src/.venv/pyvenv.cfg"]) { if (name !== "symlink-root" || file !== ".venv/pyvenv.cfg") write(file); }
   }
   fixture("recognized");
-  const guard = () => checkWorktreeRemoval({ worktree: { path: cwd, branch: "main" }, kind: "automatic", landed: true, worktreeRoot: root, mainPath: path.join(root, "other"), currentPath: path.join(root, "other") });
+  const guard = () => checkWorktreeRemoval({ worktree: { path: cwd, branch: "feature" }, kind: "automatic", landed: true, worktreeRoot: root, mainPath: path.join(root, "other"), currentPath: path.join(root, "other") });
   assert.equal((await inventoryWorktree(cwd)).entries.some((entry) => entry.path.startsWith(".venv/")), false, "Python environment is excluded from preservation inventory");
   assert.equal((await guard()).ok, true, "only recognized ignored artifacts permit cleanup");
   const all = await inventoryWorktree(cwd, { pruneDisposable: false });

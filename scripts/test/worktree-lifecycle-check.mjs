@@ -682,6 +682,9 @@ try {
     const item = linkedWorktrees(path.join(main, ".git"))[0];
     const base = { worktree: item, kind: "automatic", landed: true, worktreeRoot: fs.realpathSync(root), mainPath: main, currentPath: main };
     assert.equal((await checkWorktreeRemoval({ ...base, landed: false })).reason, "not landed");
+    for (const branch of ["main", "master", "trunk"]) {
+      assert.equal((await checkWorktreeRemoval({ ...base, worktree: { ...base.worktree, branch }, base: "refs/remotes/origin/trunk" })).reason, "the base branch is checked out there");
+    }
     assert.match((await checkWorktreeRemoval({ ...base, worktreeRoot: main })).reason, /not in worktree folder/);
     assert.equal((await checkWorktreeRemoval({ ...base, kind: "confirmed", worktreeRoot: main })).ok, true);
     assert.equal((await checkWorktreeRemoval({ ...base, currentPath: item.path })).reason, "current or main checkout");

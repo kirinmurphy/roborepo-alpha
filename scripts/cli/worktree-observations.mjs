@@ -74,7 +74,7 @@ export async function collectKnownWorktrees(registry, { stateRoot, settings, now
       const activityAt = [root?.lastRunningAt, lastCommit.ok ? lastCommit.stdout.trim() : null, sessionActivity.get(`${repositoryId}\0${worktree.branch}`)].filter(Boolean);
       const state = deriveWorktreeState({ running: runningRootIds.has(rootId), landed: landing.landed, activityAt, staleDays: threshold.days, now });
       const guard = landing.landed ? await checkWorktreeRemoval({
-        worktree, kind: "automatic", landed: true, worktreeRoot: policy.get(worktree.mainPath)?.root,
+        worktree, kind: "automatic", landed: true, base: landing.base, worktreeRoot: policy.get(worktree.mainPath)?.root,
         mainPath: worktree.mainPath, currentPath: null,
         activePlan: policy.get(worktree.mainPath)?.activePlans.has(worktree.name), running: runningRootIds.has(rootId),
         landedAt: await commitTime(worktree.path, landing.absorbingCommit), lastCommitAt: await commitTime(worktree.path, landing.tip),

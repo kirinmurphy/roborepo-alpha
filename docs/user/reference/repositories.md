@@ -415,6 +415,10 @@ The two delivery commands print the result as one **Other worktrees** row:
   session that did the work may still be open. It also keeps one created,
   switched to another branch, or committed to less than 24 hours ago. A removal you name
   (`--remove`, `--plan`, a wrap-up's own target, or a discard) does not wait.
+- **The base branch.** A worktree that has `main`, `master`, or the repo's default branch checked out is
+  always kept.
+- **Fast-forwarded branches.** An unused branch fast-forwarded past a merge commit counts as landed, so
+  its worktree is removed after the day's wait. The base holds every commit it had.
 - **The time limit.** Worktrees checked longest ago go first, so later runs reach the rest. The row
   says how many it did not check; `roborepo git worktrees cleanup` checks them all.
 - **Dev servers.** The sweep looks for running dev servers only when a worktree is about to be removed.

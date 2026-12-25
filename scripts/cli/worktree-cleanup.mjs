@@ -7,7 +7,7 @@ import { stopCheckoutServers } from "../../modules/developer-runtime/stop.mjs";
 import { callerProcessIds } from "../../modules/developer-runtime/process-ancestry.mjs";
 import { findProjectRoot, mainCheckoutPath, resolveGitDir } from "../../modules/repositories/identity.mjs";
 import { RESERVED_PLANS_BRANCH, linkedWorktrees, worktreeCheckedOutAt } from "../../modules/repositories/worktree-inventory.mjs";
-import { commitTime, defaultLandingBase, inspectBranchLanding, shortBranchName } from "../../modules/repositories/worktree-landed.mjs";
+import { commitTime, defaultLandingBase, inspectBranchLanding, isBaseBranch, shortBranchName } from "../../modules/repositories/worktree-landed.mjs";
 import { clearLostRegistrations, commitsMissingFrom, sweepUnregisteredFolders } from "../../modules/repositories/worktree-leftovers.mjs";
 import { isAppManagedWorktreePath } from "../../modules/repositories/worktree-spare.mjs";
 import { readProofTimes, writeProofTimes } from "../../modules/repositories/landing-proof-times.mjs";
@@ -140,6 +140,9 @@ function notChecked(worktree) {
 // Checks one worktree and, when `apply` allows it, removes it. Returns its report row.
 async function cleanupWorktree(context, worktree) {
   const { mainPath, kind, sweep, landingBase, recorded, landedTip, activePlans } = context;
+  if (sweep && isBaseBranch(worktree.branch, landingBase ?? await defaultLandingBase((args) => runGitProcess(mainPath, args)))) {
+    return { path: worktree.path, name: worktree.name, branch: worktree.branch, state: "base branch", eligible: false, action: "kept", reason: "the base branch is checked out there" };
+  }
   const surveyTip = await worktreeTip(mainPath, worktree);
   const preservation = await assessWorktreePreservation(worktree.path, { branch: worktree.branch, base: landingBase, recorded, landedTip });
   const landing = preservation.landing || (worktree.branch ? await inspectBranchLanding(mainPath, worktree.branch, { base: landingBase, recorded }) : { landed: false, reason: "detached" });
@@ -148,7 +151,7 @@ async function cleanupWorktree(context, worktree) {
   const lastCommitAt = sweep && landing.landed ? await commitTime(mainPath, surveyTip) : undefined;
   const checkedOutAt = sweep ? worktreeCheckedOutAt(context.gitDir, worktree.name) : undefined;
   const checkRemoval = ({ item = worktree, plans = activePlans, ...options } = {}) => checkWorktreeRemoval({
-    worktree: item, kind, landed: landing.landed, worktreeRoot: context.worktreeRoot, mainPath, currentPath: context.currentPath,
+    worktree: item, kind, landed: landing.landed, base: landing.base ?? landingBase, worktreeRoot: context.worktreeRoot, mainPath, currentPath: context.currentPath,
     // A worktree named with --remove and --confirm may be the one this command runs from: that is
     // how an agent session cleans up its own merged worktree. The automatic sweep never takes it.
     allowCurrent: kind === "confirmed",
