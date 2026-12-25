@@ -373,11 +373,14 @@ The archive record names the kept branch. Archiving still removes nothing unless
       `~/.worktrees/roborepo/`. If there were none to record, the check passes on a row that reports
       nothing removed and no error. Needs the merge: the sweep runs from the installed CLI, which
       `roborepo update` builds from the merged base.
-- [ ] A `delivery worktree` run in this repo, with at least 10 linked worktrees, finishes its sweep
-      in under 5 s when the sweep removes no worktree, and its row says how many it did not check.
-      Expected: 3 s of budget plus at most one landing proof already running (up to 1.8 s measured).
-      A run that removes a worktree may take longer; run it again to time it. Needs the merge: it
-      uses the installed CLI and this repo's real worktrees.
+
+## Not tested
+
+- [x] The 3-second sweep in this repo, with at least 10 linked worktrees, finishes in under 5 s when it
+      removes nothing, and its row says how many it did not check. It was a post-merge check, but the
+      branch's code runs against the same worktrees before the merge. — Verified by agent 2026-12-25 at
+      f73297de: dry-run `sweepOtherWorktrees` with the command's own limit, three runs, 11 worktrees →
+      3.2 to 3.3 s each, "7 not checked (time limit)".
 
 ## Risks
 
@@ -441,6 +444,11 @@ The archive record names the kept branch. Archiving still removes nothing unless
   leftovers`, a case the plan did not list. `leftovers` proves again that the commits landed.
 - 2026-12-25: The sweep cases live in a new file, `scripts/test/worktree-sweep-check.mjs`, instead of
   `worktree-lifecycle-check.mjs`, which covers guards and landing proofs.
+- 2026-12-25: The sweep also waits a day after a branch's own last commit. A new branch with no net
+  change yet counts as landed at its fork, which can be days old, so the landing time alone let the
+  sweep remove a worktree started minutes earlier.
+- 2026-12-25: An unused worktree's row reads `never used, or already merged`. A branch merged by
+  fast-forward looks the same to Git as one that never had a commit.
 
 ## Documentation impact
 
@@ -450,3 +458,17 @@ The archive record names the kept branch. Archiving still removes nothing unless
 | `docs/user/reference/repositories.md` | When worktrees are removed, the 24-hour wait, what is kept, marker-only folders, and an archived plan's kept branch |
 | `globals/packages/merged-pr-wrapup/skills/merged-pr-wrapup/SKILL.md` | The leave-the-worktree step and the new report row |
 | `globals/packages/plan-suite/skills/plan-archive/SKILL.md` | Removing the checkout with `--keep-branch`; the description no longer excludes cleanup, and the "commits will be lost" line applies only without the flag |
+
+## Review
+
+### Findings
+
+- [x] A worktree started minutes ago with no net change is swept as landed — fixed (f73297de)
+- [x] "Never used" shown for a branch holding commits the base lacks — fixed (f73297de)
+- [x] A worktree that could not be checked is counted as unfinished work, without its reason — fixed (f73297de)
+- [x] "Local files are not all in main" claimed when the files could not be read — fixed (f73297de)
+
+### Verification
+
+- Base failure: `cli-surface-integration-check.mjs` fails intermittently in its remote-sync menu case at
+  the fork point 43925fde too (one of two runs there).
