@@ -59,7 +59,7 @@ function describeSweep(rows, { apply }) {
   if (!parts.length) return "nothing to clean up";
 
   const lines = [
-    ...needFolder.length ? ["to turn removal on, confirm this repo's worktree folder on Home"] : [],
+    ...needFolder.length ? ["nothing was removed: neither the plans config nor Home names this repo's worktree folder"] : [],
     ...removed.filter((row) => row.leftoverPaths?.length).map((row) => `${row.name}: removed, but still in its folder: ${row.leftoverPaths.join(", ")}`),
     ...cleared.filter((row) => row.unmergedCommits).map((row) => `${row.name}: branch ${row.branch} kept, ${keptPhrase(row)}`),
     ...failed.map((row) => `${row.name}: ${row.reason}`),

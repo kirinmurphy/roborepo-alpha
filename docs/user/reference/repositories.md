@@ -416,14 +416,16 @@ The two delivery commands print the result as one **Other worktrees** row:
   switched to another branch, or committed to less than 24 hours ago. A removal you name
   (`--remove`, `--plan`, a wrap-up's own target, or a discard) does not wait.
 - **The base branch.** A worktree that has `main`, `master`, or the repo's default branch checked out is
-  always kept.
+  always kept. Another long-lived branch, such as `develop`, is not: lock its worktree
+  (`git worktree lock`) to keep it.
 - **Fast-forwarded branches.** An unused branch fast-forwarded past a merge commit counts as landed, so
   its worktree is removed after the day's wait. The base holds every commit it had.
 - **The time limit.** Worktrees checked longest ago go first, so later runs reach the rest. The row
   says how many it did not check; `roborepo git worktrees cleanup` checks them all.
 - **Dev servers.** The sweep looks for running dev servers only when a worktree is about to be removed.
 - **No worktree folder.** In a repo whose folder neither the plans config nor Home names, the sweep
-  removes no worktree. The row lists what it would remove.
+  removes no worktree. The row lists what it would remove if one named the folder they sit in. It
+  leaves out worktrees kept beside the main checkout, whose folder can never be the worktree folder.
 - **No write access.** When a sandbox blocks a path the sweep must write, it changes nothing, and the
   row says so.
 
@@ -444,7 +446,8 @@ The sweep also tidies what Git has lost track of, in the worktree folder and `.c
   branch holds commits the base lacks. It is then a branch with no worktree, which the
   same `cleanup --apply` run deletes if it landed. A locked or detached registration stays, and so does one
   whose folder cannot be read, or one outside those two folders, which may be on an unplugged disk.
-  When the folder was only moved within them, the row gives the `git worktree repair` command.
+  When the folder was only moved within them, the row gives the `git worktree repair` command. Moved
+  by hand to anywhere else, it looks deleted and is disconnected from Git; use `git worktree move`.
 - **An unregistered folder that holds only empty folders** is deleted. An unregistered folder with any
   file is reported and kept whole, including empty folders inside it.
 

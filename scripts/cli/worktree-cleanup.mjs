@@ -18,7 +18,7 @@ import { removeLandedBranch, removeWorktree, retryBranchRetirement } from "../..
 import { withCleanupLock } from "../../modules/repositories/worktree-cleanup-lock.mjs";
 import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
 import { checkoutRootsFor, loadRegistry, repositoryRecordFor } from "../../modules/repositories/registry.mjs";
-import { activeWorktreeNames, findPlanAbsorbingCommit, findPlanWorktree, plansByWorktree, worktreeFolder } from "./worktree-policy.mjs";
+import { activeWorktreeNames, findPlanAbsorbingCommit, findPlanWorktree, needsWorktreeFolder, plansByWorktree, worktreeFolder } from "./worktree-policy.mjs";
 import { previewWorktreeDiscard, applyWorktreeDiscard } from "../../modules/repositories/worktree-discard.mjs";
 import { legacyRecovery, restoreLegacyBackup, legacyRecoveryCount } from "../../modules/repositories/worktree-legacy-recovery.mjs";
 import { STATE_ROOT } from "./paths.mjs";
@@ -41,7 +41,8 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
   const mainPath = mainCheckout(cwd);
   if (!mainPath) throw new Error("a non-bare Git checkout is required");
   const gitDir = path.join(mainPath, ".git");
-  const worktreeRoot = worktreeFolder(mainPath, repositoryRecordFor(loadRegistry({ stateRoot }), mainPath));
+  const record = repositoryRecordFor(loadRegistry({ stateRoot }), mainPath);
+  const worktreeRoot = worktreeFolder(mainPath, record);
   const scopedName = plan ? findPlanWorktree(mainPath, plan) : null;
   const recorded = plan ? findPlanAbsorbingCommit(mainPath, plan) : null;
   // A plan closes against the local base branch, so its cleanup checks landing there too. The
@@ -65,7 +66,7 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
     if (blocked.length) return [{ action: "skipped", reason: `cannot write ${blocked.join(", ")}` }];
   }
   const context = {
-    mainPath, gitDir, stateRoot, apply, sweep, currentPath, worktreeRoot, landingBase, recorded, landedTip, clock,
+    mainPath, record, gitDir, stateRoot, apply, sweep, currentPath, worktreeRoot, landingBase, recorded, landedTip, clock,
     kind: remove ? "confirmed" : "automatic",
     outOfTime: () => budgetMs !== null && clock() - startedAt >= budgetMs,
     runningPaths: serverLookup(discover, callerPids),
@@ -223,7 +224,7 @@ async function describeKept(context, { worktree, row, preservation, landing, che
   if (row.state === "not landed") row.unmergedCommits = await commitsMissingFrom(context.mainPath, preservation.baseRef ?? landing.base, worktree.branch);
   row.hasLocalFiles = preservation.hasLocalContent ?? null;
   const appMade = isAppManagedWorktreePath(worktree.path);
-  if (!context.worktreeRoot && !appMade && preservation.state === "preserved") {
+  if (!appMade && preservation.state === "preserved" && needsWorktreeFolder(context.mainPath, context.record, worktree)) {
     const inside = await checkRemoval({ worktreeRoot: path.dirname(worktree.path) });
     row.needsFolder = inside.ok;
     if (!inside.ok) row.reason = inside.reason;

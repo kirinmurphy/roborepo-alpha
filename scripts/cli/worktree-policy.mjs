@@ -27,6 +27,12 @@ export function configuredRoot(mainPath) {
   return resolved?.source === "plan-store" ? existingFolder(resolved.folder) : null;
 }
 
+// Whether naming a worktree folder would let cleanup remove `worktree`: nothing names one yet, and the
+// folder it sits in is one the opt-in accepts.
+export function needsWorktreeFolder(mainPath, record, worktree) {
+  return resolveWorktreeFolder(mainPath, { record: record ?? null })?.source === "default" && proposedWorktreeFolder([worktree], mainPath) !== null;
+}
+
 function existingFolder(folder) {
   try { return fs.realpathSync(folder); } catch { return null; }
 }

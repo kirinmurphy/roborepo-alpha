@@ -510,9 +510,22 @@ async function withoutWorktreeFolder() {
   const ready = repo.landed("ready");
   repo.landed("spare", path.join(repo.main, ".claude", "worktrees", "spare"));
   const { summary, rows } = await sweepOtherWorktrees({ ...repo.options });
-  assert.match(summary, /^would remove ready; kept 1 —\n {4}to turn removal on, confirm this repo's worktree folder on Home\n {4}1 the desktop app made, left to the app$/);
+  assert.match(summary, /^would remove ready; kept 1 —\n {4}nothing was removed: neither the plans config nor Home names this repo's worktree folder\n {4}1 the desktop app made, left to the app$/);
   assert.equal(byBranch(rows, "ready").action, "kept");
   assert.equal(fs.existsSync(ready), true);
+}
+
+// Naming a folder would not free either worktree, so neither row says it would.
+async function folderWouldNotHelp() {
+  const beside = repository("beside", { store: false });
+  beside.landed("sibling", path.join(root, "beside-sibling"));
+  const configured = repository("configured");
+  configured.landed("elsewhere", path.join(root, "elsewhere", "elsewhere"));
+  fs.rmdirSync(configured.folder);
+  for (const [repo, name] of [[beside, "beside-sibling"], [configured, "elsewhere"]]) {
+    const { summary } = await sweepOtherWorktrees({ ...repo.options });
+    assert.equal(summary, `kept 1 —\n    ${name}: not in worktree folder`);
+  }
 }
 
 async function branchesWithoutWorktree() {
@@ -547,7 +560,7 @@ async function skippedSweeps() {
 
 const CASES = [
   leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, baseBranchWorktree, newWorktreeOfLandedBranch, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
-  unreadableFolder, hollowWorktree, letterCase, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, honestReasons, withoutWorktreeFolder, branchesWithoutWorktree, skippedSweeps,
+  unreadableFolder, hollowWorktree, letterCase, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, honestReasons, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, skippedSweeps,
 ];
 
 try {
