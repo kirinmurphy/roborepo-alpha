@@ -144,12 +144,13 @@ async function cleanupWorktree(context, worktree) {
   const landing = preservation.landing || (worktree.branch ? await inspectBranchLanding(mainPath, worktree.branch, { base: landingBase, recorded }) : { landed: false, reason: "detached" });
   const preserved = preservation.state === "preserved";
   const landedAt = sweep && landing.landed ? await commitTime(mainPath, preservation.evidenceCommit || landing.absorbingCommit) : undefined;
+  const lastCommitAt = sweep && landing.landed ? await commitTime(mainPath, surveyTip) : undefined;
   const checkRemoval = ({ item = worktree, plans = activePlans, ...options } = {}) => checkWorktreeRemoval({
     worktree: item, kind, landed: landing.landed, worktreeRoot: context.worktreeRoot, mainPath, currentPath: context.currentPath,
     // A worktree named with --remove and --confirm may be the one this command runs from: that is
     // how an agent session cleans up its own merged worktree. The automatic sweep never takes it.
     allowCurrent: kind === "confirmed",
-    activePlan: plans.has(item.name), preservationEvidence: preserved, landedAt, now: context.clock(), ...options,
+    activePlan: plans.has(item.name), preservationEvidence: preserved, landedAt, lastCommitAt, now: context.clock(), ...options,
   });
   let guard = await checkRemoval();
   if (!preserved) {
@@ -158,7 +159,7 @@ async function cleanupWorktree(context, worktree) {
   }
   const row = {
     path: worktree.path, name: worktree.name, branch: worktree.branch, action: "kept",
-    state: landing.landed ? "landed" : landing.reason === "scan unavailable" ? "unknown" : "not landed",
+    state: landing.landed ? "landed" : ["not absorbed", "no own work"].includes(landing.reason) ? "not landed" : "unknown",
     eligible: guard.ok, warning: guard.warning,
     reason: landing.reason === "scan unavailable" ? "landed scan unavailable" : activePlans.unreadable && guard.reason === "plan not closed" ? "plans store unreadable" : guard.reason,
     landingEvidence: landing.landed ? (landing.reused ? "reused" : "scanned") : null, landedAt: landedAt ?? null,
@@ -212,7 +213,9 @@ async function describeKept(context, { worktree, row, preservation, landing, che
   const plan = context.plans.get(worktree.name) ?? null;
   row.plan = plan ? { id: plan.id, lifecycle: plan.lifecycle } : null;
   row.base = shortBranchName(preservation.baseRef ?? landing.base);
-  if (landing.reason === "not absorbed") row.unmergedCommits = await commitsMissingFrom(context.mainPath, preservation.baseRef ?? landing.base, worktree.branch);
+  // "no own work" reads the reflog, which expires and starts empty for a branch made from someone
+  // else's, so it does not mean the base holds the branch's commits.
+  if (row.state === "not landed") row.unmergedCommits = await commitsMissingFrom(context.mainPath, preservation.baseRef ?? landing.base, worktree.branch);
   row.hasLocalFiles = preservation.hasLocalContent ?? null;
   const appMade = isAppManagedWorktreePath(worktree.path);
   if (!context.worktreeRoot && !appMade && preservation.state === "preserved") {
@@ -228,8 +231,8 @@ function freeingStep({ worktree, plan, row, landing, inFolder }) {
   if (plan?.unfinished) return landing.landed ? { command: `/plan-close ${plan.id}`, note: plan.nextAction } : null;
   if (!inFolder || row.preservation === "preserved") return null;
   const preview = (scope) => ({ command: `roborepo git worktrees discard-preview ${shellQuote(worktree.name)} --scope ${scope}`, note: null });
-  if (landing.reason === "no own work") return preview("all");
-  if (landing.landed) return preview("leftovers");
+  if (landing.reason === "no own work" && row.unmergedCommits === 0) return preview("all");
+  if (landing.landed) return row.preservation === "remaining" ? preview("leftovers") : null;
   return plan?.lifecycle === "archived" ? preview("all --keep-branch") : null;
 }
 
@@ -240,9 +243,10 @@ export function keptPhrase(row) {
   if (row.plan && ["active", "review"].includes(row.plan.lifecycle) && row.state === "not landed") return `open plan ${row.plan.id}, ${commits ?? "nothing committed yet"}`;
   const why = row.kind === "folder" ? `${row.reason}: ${row.remainingPaths.slice(0, 3).join(", ")}${row.remainingPaths.length > 3 ? ", …" : ""}`
     : row.kind === "registration" ? [row.reason, commits].filter(Boolean).join("; ")
-      : row.reason === "no own work" ? (row.hasLocalFiles ? "no commits, but uncommitted files" : "never used")
-        : row.state === "landed" && row.preservation !== "preserved" ? `landed, but local files are not all in ${row.base} (${row.reason})`
-          : [row.plan?.lifecycle === "archived" ? "archived plan" : null, commits ?? row.reason].filter(Boolean).join(", ");
+      : row.reason === "no own work" && row.unmergedCommits === 0 ? (row.hasLocalFiles ? `no commits ${row.base} lacks, but uncommitted files` : "never used, or already merged")
+        : row.state === "landed" && row.preservation === "remaining" ? `landed, but local files are not all in ${row.base} (${row.reason})`
+          : row.state === "landed" && row.preservation === "unknown" ? `landed, but its local files could not be checked (${row.reason})`
+            : [row.plan?.lifecycle === "archived" ? "archived plan" : null, commits ?? row.reason].filter(Boolean).join(", ");
   return row.nextStep ? `${why}; to free it, run ${row.nextStep.command}` : why;
 }
 

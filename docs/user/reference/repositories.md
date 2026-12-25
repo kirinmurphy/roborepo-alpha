@@ -408,11 +408,12 @@ The two delivery commands print the result as one **Other worktrees** row:
 ```text
 ✓ Other worktrees: removed plans-close-case-study; kept 2 —
     git-github-02-pr-autofix: landed, waiting on /plan-close f0jwe76j (A post-merge check failed)
-    portal-harness-setup-banners: never used; to free it, run roborepo git worktrees discard-preview portal-harness-setup-banners --scope all
+    portal-harness-setup-banners: never used, or already merged; to free it, run roborepo git worktrees discard-preview portal-harness-setup-banners --scope all
 ```
 
 - **A day's wait.** The sweep keeps a worktree whose work landed less than 24 hours ago, because the
-  session that did the work may still be open. A removal you name (`--remove`, `--plan`, a wrap-up's
+  session that did the work may still be open. It also keeps one whose last commit is less than 24
+  hours old, since a new branch with no net change yet reads as landed. A removal you name (`--remove`, `--plan`, a wrap-up's
   own target, or a discard) does not wait.
 - **The time limit.** Worktrees checked longest ago go first, so later runs reach the rest. The row
   says how many it did not check; `roborepo git worktrees cleanup` checks them all.
@@ -426,9 +427,10 @@ The two delivery commands print the result as one **Other worktrees** row:
 | --- | --- |
 | Landed, but its plan is not closed | `/plan-close <id>` |
 | Named by an archived plan | `discard-preview <name> --scope all --keep-branch` |
-| Never used (no commits of its own) | `discard-preview <name> --scope all` |
+| Holds no commits the base lacks | `discard-preview <name> --scope all` |
 | Landed, with local files the base lacks | `discard-preview <name> --scope leftovers` |
 | Holds commits that have not landed | Finishing the work; the row only counts it |
+| Could not be checked, such as a repo with a Git filter configured | Nothing automatic; the row gives the reason |
 
 #### Leftover registrations and folders
 

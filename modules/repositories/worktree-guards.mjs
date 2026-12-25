@@ -11,9 +11,11 @@ const LANDING_GRACE_MS = 24 * 60 * 60 * 1000;
 // `allowCurrent` lets a removal the caller named and confirmed take the worktree it runs from, so an
 // agent session can clean up its own merged worktree. The main checkout is never removable.
 // `landedAt` (epoch ms, or null when unknown) makes an automatic removal wait a day after landing: the
-// session that did the work is often still open then, and no guard here can see a session. Leave it out
-// for a removal the caller named.
-export async function checkWorktreeRemoval({ worktree, kind, landed = false, worktreeRoot = null, mainPath, currentPath, allowCurrent = false, activePlan = false, running = false, consent = false, preservationEvidence = false, landedAt = undefined, now = Date.now(), runGit = runGitProcess, fsApi = fs }) {
+// session that did the work is often still open then, and no guard here can see a session.
+// `lastCommitAt` makes it wait a day after the branch's own last commit too: a new branch with no net
+// change yet counts as landed at a base commit that may be old. Leave both out for a removal the
+// caller named.
+export async function checkWorktreeRemoval({ worktree, kind, landed = false, worktreeRoot = null, mainPath, currentPath, allowCurrent = false, activePlan = false, running = false, consent = false, preservationEvidence = false, landedAt = undefined, lastCommitAt = undefined, now = Date.now(), runGit = runGitProcess, fsApi = fs }) {
   if (worktree.reserved || worktree.branch === RESERVED_PLANS_BRANCH) return blocked("reserved plans worktree");
   if (worktree.prunable) return blocked("prunable worktree");
   if (kind === "automatic" && !landed) return blocked("not landed");
@@ -24,8 +26,9 @@ export async function checkWorktreeRemoval({ worktree, kind, landed = false, wor
   if (samePath(worktree.path, mainPath)) return blocked("current or main checkout");
   if (!allowCurrent && isCurrentCheckout(worktree.path, currentPath)) return blocked("current or main checkout");
   if (kind === "automatic" && activePlan) return blocked("plan not closed");
-  if (kind === "automatic" && landedAt === null) return blocked("landing time unavailable");
+  if (kind === "automatic" && (landedAt === null || lastCommitAt === null)) return blocked("landing time unavailable");
   if (kind === "automatic" && landedAt !== undefined && now - landedAt < LANDING_GRACE_MS) return blocked("landed less than a day ago; its close command has not run");
+  if (kind === "automatic" && lastCommitAt !== undefined && now - lastCommitAt < LANDING_GRACE_MS) return blocked("its last commit is less than a day old");
   if (running) return blocked("dev server running");
   const success = { ok: true, reason: null, warning: kind === "confirmed" && activePlan ? "plan still active" : null };
   if (preservationEvidence || (kind === "confirmed" && consent)) return success;

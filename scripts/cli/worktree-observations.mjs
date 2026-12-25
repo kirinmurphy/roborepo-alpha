@@ -76,7 +76,7 @@ export async function collectKnownWorktrees(registry, { stateRoot, settings, now
         worktree, kind: "automatic", landed: true, worktreeRoot: policy.get(worktree.mainPath)?.root,
         mainPath: worktree.mainPath, currentPath: null,
         activePlan: policy.get(worktree.mainPath)?.activePlans.has(worktree.name), running: runningRootIds.has(rootId),
-        landedAt: await commitTime(worktree.path, landing.absorbingCommit), now: now.getTime(),
+        landedAt: await commitTime(worktree.path, landing.absorbingCommit), lastCommitAt: await commitTime(worktree.path, worktree.branch), now: now.getTime(),
       }) : null;
       const count = worktree.branch && landing.base
         ? await runGitProcess(worktree.path, ["rev-list", "--count", `${landing.base}..${worktree.branch}`])

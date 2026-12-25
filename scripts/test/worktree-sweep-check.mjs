@@ -24,8 +24,10 @@ const HOUR = 60 * 60 * 1000;
 // Git keeps whole seconds.
 const LANDED_AT = Math.floor((Date.now() - 48 * HOUR) / 1000) * 1000;
 
-function git(cwd, ...args) {
-  const result = spawnSync("git", ["-c", "user.email=test@example.com", "-c", "user.name=Test", ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_COMMITTER_DATE: new Date(LANDED_AT).toISOString() } });
+const git = (cwd, ...args) => gitAt(LANDED_AT, cwd, ...args);
+
+function gitAt(time, cwd, ...args) {
+  const result = spawnSync("git", ["-c", "user.email=test@example.com", "-c", "user.name=Test", ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_COMMITTER_DATE: new Date(time).toISOString() } });
   assert.equal(result.status, 0, `${args.join(" ")}: ${result.stderr}`);
   return result.stdout.trim();
 }
@@ -140,6 +142,24 @@ async function dayAfterLanding() {
   row = byBranch(await repo.sweep({ clock: () => LANDED_AT + 24 * HOUR }), "fresh");
   assert.equal(row.action, "removed", row.reason);
   assert.equal(fs.existsSync(worktree), false);
+}
+
+// The landing proof counts a branch with no net change as landed at its fork, however new the branch is.
+async function freshBranchWithoutNetChange() {
+  const repo = repository("fresh");
+  const started = repo.add("just-started");
+  gitAt(Date.now(), started, "commit", "-q", "--allow-empty", "-m", "start a draft");
+  const tried = repo.add("experiment");
+  write(path.join(tried, "idea.txt"), "idea\n");
+  gitAt(Date.now(), tried, "add", ".");
+  gitAt(Date.now(), tried, "commit", "-qm", "idea");
+  gitAt(Date.now(), tried, "revert", "--no-edit", "HEAD");
+  const rows = await repo.sweep();
+  for (const [branch, worktree] of [["just-started", started], ["experiment", tried]]) {
+    assert.deepEqual([byBranch(rows, branch).action, byBranch(rows, branch).reason], ["kept", "its last commit is less than a day old"], branch);
+    assert.equal(fs.existsSync(worktree), true);
+    assert.equal(repo.hasBranch(branch), true);
+  }
 }
 
 async function serversOnlyBeforeRemoval() {
@@ -272,13 +292,41 @@ async function namedNextSteps() {
   for (const line of [
     "stuck: landed, waiting on /plan-close stuck123 (A post-merge check failed)",
     `dropped: archived plan, 1 commit not in main; to free it, run ${preview} dropped --scope all --keep-branch`,
-    `unused: never used; to free it, run ${preview} unused --scope all`,
-    `drafting: no commits, but uncommitted files; to free it, run ${preview} drafting --scope all`,
+    `unused: never used, or already merged; to free it, run ${preview} unused --scope all`,
+    `drafting: no commits main lacks, but uncommitted files; to free it, run ${preview} drafting --scope all`,
   ]) assert.ok(summary.split("\n").some((shown) => shown.trim() === line), `${line}\nnot in\n${summary}`);
   assert.match(summary, /^kept 7 —/);
   assert.match(summary, /2 with work that has not landed: .*(building, unlanded|unlanded, building)/);
   assert.equal(repo.registered().length, 7, "nothing was removed");
   assert.equal(repo.looks, 0);
+}
+
+// A row never calls commits unused, unfinished, or missing from the base unless that was established.
+async function honestReasons() {
+  const repo = repository("reasons");
+  repo.work("expired");
+  git(repo.main, "reflog", "expire", "--expire=all", "refs/heads/expired");
+  git(repo.main, "worktree", "add", "-q", "--detach", path.join(repo.folder, "detached"));
+  let { rows, summary } = await sweepOtherWorktrees({ ...repo.options });
+  assert.equal(byBranch(rows, "expired").unmergedCommits, 1);
+  assert.equal(byBranch(rows, "expired").nextStep, null, "no discard is suggested for commits the base lacks");
+  assert.match(summary, /1 with work that has not landed: expired/);
+  assert.match(summary, /^ {4}detached: .*detached/m, "a worktree that could not be judged is listed with its reason");
+  assert.doesNotMatch(summary, /never used/);
+
+  if (process.platform !== "win32") {
+    const odd = repo.landed("odd");
+    assert.equal(spawnSync("mkfifo", [path.join(odd, "pipe")]).status, 0);
+    ({ rows, summary } = await sweepOtherWorktrees({ ...repo.options }));
+    assert.match(summary, /odd: landed, but its local files could not be checked \(unsupported special file: pipe\)$/m);
+    assert.equal(byBranch(rows, "odd").nextStep, null);
+    fs.rmSync(path.join(odd, "pipe"));
+  }
+  repo.landed("filtered");
+  git(repo.main, "config", "filter.lfs.clean", "cat");
+  ({ rows, summary } = await sweepOtherWorktrees({ ...repo.options }));
+  assert.match(summary, /filtered: .*unsupported Git driver configuration/);
+  assert.equal(repo.hasBranch("filtered"), true);
 }
 
 async function withoutWorktreeFolder() {
@@ -322,8 +370,8 @@ async function skippedSweeps() {
 }
 
 const CASES = [
-  leftoversAfterRemoval, emptyParents, dayAfterLanding, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
-  unregisteredFolders, namedNextSteps, withoutWorktreeFolder, branchesWithoutWorktree, skippedSweeps,
+  leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
+  unregisteredFolders, namedNextSteps, honestReasons, withoutWorktreeFolder, branchesWithoutWorktree, skippedSweeps,
 ];
 
 try {
