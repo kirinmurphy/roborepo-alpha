@@ -247,7 +247,7 @@ async function lostRegistrations() {
   assert.deepEqual(repo.registered(), ["detached", "locked", "lost-outside"]);
   for (const branch of ["inside", "fix/nested", "app-made", "outside", "locked"]) assert.equal(repo.hasBranch(branch), true, `${branch} keeps its branch`);
   assert.equal(byBranch(rows, "inside").unmergedCommits, 1, "the row counts commits only the branch holds");
-  assert.match(byBranch(rows, "outside").reason, /not in the worktree folder/);
+  assert.match(byBranch(rows, "outside").reason, /outside any worktree folder/);
   assert.match(byBranch(rows, "locked").reason, /locked/);
   assert.match(rows.find((row) => row.name === "detached").reason, /no branch/);
   assert.equal(rows.some((row) => /ENOENT/.test(row.reason ?? "")), false);
@@ -270,7 +270,14 @@ async function unreadableFolder() {
 }
 
 async function movedFolder() {
-  const repo = repository("moved");
+  await movedFolderCase("moved", "false");
+  // The folder moves to another depth, which breaks a relative link.
+  await movedFolderCase("moved-relative", "true");
+}
+
+async function movedFolderCase(name, relativePaths) {
+  const repo = repository(name);
+  git(repo.main, "config", "worktree.useRelativePaths", relativePaths);
   const worktree = repo.work("before");
   write(path.join(worktree, "staged.txt"), "staged\n");
   git(worktree, "add", "staged.txt");
@@ -280,8 +287,8 @@ async function movedFolder() {
   const { rows, summary } = await sweepOtherWorktrees({ ...repo.options });
   assert.deepEqual(rows.map((row) => [row.kind, row.action]), [["registration", "kept"]]);
   assert.ok(summary.includes(`before: its folder was moved; to reconnect it, run git worktree repair ${target}`), summary);
-  assert.match(git(target, "status", "--porcelain"), /^A {2}staged\.txt$/m, "the moved worktree and its index still work");
   git(repo.main, "worktree", "repair", target);
+  assert.match(git(target, "status", "--porcelain"), /^A {2}staged\.txt$/m, "the moved worktree keeps its index");
   assert.equal(byBranch(await repo.sweep(), "before").path, target, "the command the row gives reconnects it");
 }
 
@@ -353,11 +360,16 @@ async function namedNextSteps() {
   const repo = repository("steps", { plans: {
     "review/stuck.md": plan("stuck123", "stuck", "A post-merge check failed."),
     "active/building.md": plan("build123", "building", "Build it."),
+    "review/forwarded.md": plan("forwd123", "forwarded", "Close it."),
+    "active/started.md": plan("start123", "started", "Start it."),
     "active/early.md": plan("early123", "early", "Review it."),
     "archived/dropped.md": plan("dropd123", "dropped", "None."),
   } });
+  repo.work("forwarded");
+  git(repo.main, "merge", "-q", "--ff-only", "forwarded");
   repo.landed("stuck");
   repo.landed("early");
+  repo.add("started");
   repo.work("building");
   repo.work("dropped");
   repo.work("unlanded");
@@ -369,6 +381,8 @@ async function namedNextSteps() {
   const command = (branch) => byBranch(rows, branch).nextStep?.command;
   const preview = "roborepo git worktrees discard-preview";
   assert.equal(command("stuck"), "/plan-close stuck123");
+  assert.equal(command("forwarded"), "/plan-close forwd123", "every commit of a plan in review is in the base");
+  assert.equal(command("started"), undefined);
   assert.equal(command("early"), "/plan-review early123", "an active plan cannot be closed yet");
   assert.equal(command("dropped"), `${preview} dropped --scope all --keep-branch`);
   assert.equal(command("unused"), `${preview} unused --scope all`);
@@ -378,12 +392,13 @@ async function namedNextSteps() {
   for (const line of [
     "stuck: landed, waiting on /plan-close stuck123 (A post-merge check failed)",
     `dropped: archived plan, 1 commit not in main; to free it, run ${preview} dropped --scope all --keep-branch`,
+    "started: open plan start123, nothing committed yet, or already merged",
     `unused: never used, or already merged; to free it, run ${preview} unused --scope all`,
     `drafting: no commits main lacks, but uncommitted files; to free it, run ${preview} drafting --scope all`,
   ]) assert.ok(summary.split("\n").some((shown) => shown.trim() === line), `${line}\nnot in\n${summary}`);
-  assert.match(summary, /^kept 8 —/);
+  assert.match(summary, /^kept 10 —/);
   assert.match(summary, /2 with work that has not landed: .*(building, unlanded|unlanded, building)/);
-  assert.equal(repo.registered().length, 8, "nothing was removed");
+  assert.equal(repo.registered().length, 10, "nothing was removed");
   assert.equal(repo.looks, 0);
 }
 

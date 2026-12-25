@@ -235,7 +235,9 @@ async function nonDefaultBase({ mainPath, landingBase }) {
 
 function freeingStep({ worktree, plan, row, landing, base, inFolder }) {
   // Only a plan in review can be closed; an active one is reviewed first.
-  if (plan?.unfinished) return landing.landed ? { command: `/plan-${plan.lifecycle === "active" ? "review" : "close"} ${plan.id}`, note: plan.nextAction } : null;
+  // A plan in review has commits of its own, so when the base lacks none of them it was fast-forwarded.
+  const merged = landing.landed || (plan?.lifecycle === "review" && row.unmergedCommits === 0);
+  if (plan?.unfinished) return merged ? { command: `/plan-${plan.lifecycle === "active" ? "review" : "close"} ${plan.id}`, note: plan.nextAction } : null;
   if (!inFolder || row.preservation === "preserved") return null;
   const preview = (scope) => ({ command: `roborepo git worktrees discard-preview ${shellQuote(worktree.name)} --scope ${scope}${base ? ` --base ${shellQuote(base)}` : ""}`, note: null });
   if (landing.reason === "no own work" && row.unmergedCommits === 0) return preview("all");
@@ -247,7 +249,7 @@ function freeingStep({ worktree, plan, row, landing, base, inFolder }) {
 export function keptPhrase(row) {
   if (row.nextStep?.command.startsWith("/plan-")) return `landed, waiting on ${row.nextStep.command}${row.nextStep.note ? ` (${row.nextStep.note.replace(/\.$/, "")})` : ""}`;
   const commits = row.unmergedCommits ? `${row.unmergedCommits} commit${row.unmergedCommits === 1 ? "" : "s"} not in ${row.base ?? "the base branch"}` : null;
-  if (row.plan && ["active", "review"].includes(row.plan.lifecycle) && row.state === "not landed") return `open plan ${row.plan.id}, ${commits ?? "nothing committed yet"}`;
+  if (row.plan && ["active", "review"].includes(row.plan.lifecycle) && row.state === "not landed") return `open plan ${row.plan.id}, ${commits ?? (row.unmergedCommits === 0 ? "nothing committed yet, or already merged" : row.reason)}`;
   const why = row.kind === "folder" ? `${row.reason}${row.remainingPaths.length ? `: ${row.remainingPaths.slice(0, 3).join(", ")}` : ""}${row.remainingPaths.length > 3 ? ", …" : ""}`
     : row.movedTo ? `${row.reason}; to reconnect it, run git worktree repair ${shellQuote(row.movedTo)}`
     : row.kind === "registration" ? [row.reason, commits].filter(Boolean).join("; ")

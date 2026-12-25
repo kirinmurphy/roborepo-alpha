@@ -18,12 +18,12 @@ export async function clearLostRegistrations(mainPath, { folders, apply, stateRo
   const lost = linkedWorktrees(gitDir).filter((worktree) => worktree.prunable);
   if (!lost.length) return [];
   const base = baseRef || await defaultLandingBase((args) => runGit(mainPath, args));
-  const moved = movedWorktrees(gitDir, folders);
+  const moved = movedWorktrees(gitDir, folders, new Set(lost.map((worktree) => worktree.name)));
   const rows = [];
   for (const worktree of lost) {
     const target = resolveMissing(worktree.path);
     const folder = folders.find((root) => isInside(target, root));
-    const blocker = !folder ? "its folder is missing, and was not in the worktree folder"
+    const blocker = !folder ? "its folder is missing, and is outside any worktree folder found here"
       : worktree.locked ? "its folder is missing, and it is locked"
         : !worktree.branch ? "its folder is missing, and no branch holds its commit"
           : present(worktree.path) ? "its folder could not be read"
@@ -67,10 +67,10 @@ export function sweepUnregisteredFolders(mainPath, { folders, apply }) {
     const claimed = apply && holdsAny(folder, registeredPaths());
     if (claimed) return;
     const { removed, remaining } = removeEmptyTree(folder, { apply });
-    const links = [path.join(folder, ".git"), ...remaining].map(linkedGitDir).filter(Boolean);
+    const links = [path.join(folder, ".git"), ...remaining].map(worktreeLink).filter(Boolean);
     // A worktree of this repo moved by hand: its registration's row already says how to reconnect it.
-    if (links.some((link) => lost.has(registrationName(link, gitDir)))) return;
-    const foreign = links.some((link) => !registrationName(link, gitDir));
+    if (links.some((link) => lost.has(registrationName(link, gitDir, lost)))) return;
+    const foreign = links.some((link) => link.gitDir && !registrationName(link, gitDir, lost));
     rows.push({
       kind: "folder", path: folder, name: path.relative(root, folder), branch: null, state: "unregistered",
       eligible: removed, action: removed && apply ? "removed" : "kept",
@@ -112,29 +112,34 @@ function present(target) {
   try { fs.lstatSync(target); return true; } catch (error) { return !["ENOENT", "ENOTDIR"].includes(error.code); }
 }
 
-// The existing Git directory a worktree's `.git` file names, or null for any other file.
-function linkedGitDir(file) {
+// What a worktree's `.git` file names: its Git directory, null when that does not exist from here, and
+// the registration name in its last segment. Null for any other file.
+function worktreeLink(file) {
   if (path.basename(file) !== ".git") return null;
-  try {
-    const target = /^gitdir: (.+)$/m.exec(fs.readFileSync(file, "utf8"))?.[1];
-    return target ? fs.realpathSync(path.resolve(path.dirname(file), target.trim())) : null;
-  } catch { return null; }
+  let target;
+  try { target = /^gitdir: (.+)$/m.exec(fs.readFileSync(file, "utf8"))?.[1]?.trim(); } catch { return null; }
+  if (!target) return null;
+  let gitDir = null;
+  try { gitDir = fs.realpathSync(path.resolve(path.dirname(file), target)); } catch { /* The link is broken. */ }
+  return { gitDir, name: path.basename(target) };
 }
 
-// The registration in this repo's `gitDir` that a linked Git directory is, or null for another repo's.
-function registrationName(link, gitDir) {
-  return path.dirname(link) === path.join(fs.realpathSync(gitDir), "worktrees") ? path.basename(link) : null;
+// The registration of this repo that `link` belongs to, or null. With `worktree.useRelativePaths` a
+// moved folder's link is broken, so a broken one belongs to the lost registration it names.
+function registrationName(link, gitDir, lost) {
+  if (!link.gitDir) return lost.has(link.name) ? link.name : null;
+  return path.dirname(link.gitDir) === path.join(fs.realpathSync(gitDir), "worktrees") ? path.basename(link.gitDir) : null;
 }
 
 // How far below a swept folder a worktree is looked for: `fix/<name>` is two levels down.
 const MOVED_SEARCH_DEPTH = 4;
 
 // Registration name to the folder whose `.git` file names it, for every worktree inside `folders`.
-function movedWorktrees(gitDir, folders) {
+function movedWorktrees(gitDir, folders, lost) {
   const found = new Map();
   const visit = (folder, depth) => {
-    const link = linkedGitDir(path.join(folder, ".git"));
-    const name = link && registrationName(link, gitDir);
+    const link = worktreeLink(path.join(folder, ".git"));
+    const name = link && registrationName(link, gitDir, lost);
     if (name) found.set(name, folder);
     if (link || depth === MOVED_SEARCH_DEPTH) return;
     let entries;

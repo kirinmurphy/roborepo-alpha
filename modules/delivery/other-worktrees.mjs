@@ -27,7 +27,7 @@ function skipped(reason) {
 }
 
 function holdsWork(row) {
-  return row.unmergedCommits > 0 || row.hasLocalFiles || ["active", "review"].includes(row.plan?.lifecycle);
+  return row.unmergedCommits > 0 || row.hasLocalFiles;
 }
 
 function describeSweep(rows, { apply }) {
