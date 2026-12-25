@@ -456,6 +456,10 @@ The archive record names the kept branch. Archiving still removes nothing unless
   which refuses an active plan.
 - 2026-12-25: A landing proof counts as done even when no time was left for the removal, so one slow
   proof cannot take the whole limit on every run.
+- 2026-12-25: The day after a worktree's creation also restarts when it switches branches, read from its
+  own HEAD reflog, so an open session that moves to a long-landed branch keeps its folder.
+- 2026-12-25: An unregistered folder that holds any file is kept whole. Deleting the empty folders
+  inside it was rejected, because they may belong to whatever wrote the file.
 
 ## Documentation impact
 
@@ -486,6 +490,7 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - [x] A cleared registration's commits are counted against local `main`, not the caller's base — fixed (6b01db2d)
 - [x] A moved worktree with a relative Git link still loses its registration — fixed (650856f6)
 - [x] A plan in review whose branch was fast-forwarded is counted as unfinished work, with no `/plan-close` — fixed (650856f6)
+- [x] A printed discard command can target another worktree whose branch has the same name — fixed (cdf69871)
 
 ### Verification
 
