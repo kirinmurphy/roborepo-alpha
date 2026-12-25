@@ -481,6 +481,9 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - [x] Home cannot date a branch whose name is also a path — fixed (5d507ed2)
 - [x] The cleanup command does not say a cleared registration's branch holds unlanded commits — fixed (5d507ed2)
 - [x] `/plan-execute` does not show the `Other worktrees` row — fixed (5d507ed2)
+- [x] A worktree folder moved by hand inside the worktree folder loses its registration — fixed (6b01db2d)
+- [x] The suggested `discard-preview` omits the base the sweep used, so it is refused — fixed (6b01db2d)
+- [x] A cleared registration's commits are counted against local `main`, not the caller's base — fixed (6b01db2d)
 
 ### Verification
 
