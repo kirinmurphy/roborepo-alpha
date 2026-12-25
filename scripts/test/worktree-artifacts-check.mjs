@@ -9,14 +9,18 @@ import { addPlansStore } from "./lib/plan-store-fixture.mjs";
 import { inventoryWorktree } from "../../modules/repositories/worktree-snapshot.mjs";
 import { checkWorktreeRemoval } from "../../modules/repositories/worktree-guards.mjs";
 import { cleanupWorktrees } from "../cli/worktree-cleanup.mjs";
+import { ageWorktrees } from "./lib/worktree-age.mjs";
 import { toInstance } from "../../modules/developer-runtime/instance-shape.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-artifacts-")));
 const restoreConfig = isolateGitConfig(root);
 let cwd;
+// Two days old, so work these fixtures merge landed longer ago than the automatic sweep waits.
+const COMMITTED_AT = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
 function git(...args) {
-  const result = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd, encoding: "utf8" });
+  const result = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_COMMITTER_DATE: COMMITTED_AT } });
   assert.equal(result.status, 0, result.stderr);
+  if (args[0] === "worktree" && args[1] === "add") ageWorktrees(cwd);
   return result.stdout;
 }
 function write(name, content = "fixture\n") {
@@ -36,7 +40,7 @@ try {
   for (const file of [".venv/pyvenv.cfg", "__pycache__/a.pyc", "pkg.egg-info/PKG-INFO", "build/output", "node_modules/output", "test-results/output", "nested/node_modules/output", "nested/test-results/output", "nested/build/output", "src/.venv/pyvenv.cfg"]) { if (name !== "symlink-root" || file !== ".venv/pyvenv.cfg") write(file); }
   }
   fixture("recognized");
-  const guard = () => checkWorktreeRemoval({ worktree: { path: cwd, branch: "main" }, kind: "automatic", landed: true, worktreeRoot: root, mainPath: path.join(root, "other"), currentPath: path.join(root, "other") });
+  const guard = () => checkWorktreeRemoval({ worktree: { path: cwd, branch: "feature" }, kind: "automatic", landed: true, worktreeRoot: root, mainPath: path.join(root, "other"), currentPath: path.join(root, "other") });
   assert.equal((await inventoryWorktree(cwd)).entries.some((entry) => entry.path.startsWith(".venv/")), false, "Python environment is excluded from preservation inventory");
   assert.equal((await guard()).ok, true, "only recognized ignored artifacts permit cleanup");
   const all = await inventoryWorktree(cwd, { pruneDisposable: false });

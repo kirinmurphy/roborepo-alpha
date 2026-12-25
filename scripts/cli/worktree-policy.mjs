@@ -27,6 +27,12 @@ export function configuredRoot(mainPath) {
   return resolved?.source === "plan-store" ? existingFolder(resolved.folder) : null;
 }
 
+// Whether naming a worktree folder would let cleanup remove `worktree`: nothing names one yet, and the
+// folder it sits in is one the opt-in accepts.
+export function needsWorktreeFolder(mainPath, record, worktree) {
+  return resolveWorktreeFolder(mainPath, { record: record ?? null })?.source === "default" && proposedWorktreeFolder([worktree], mainPath) !== null;
+}
+
 function existingFolder(folder) {
   try { return fs.realpathSync(folder); } catch { return null; }
 }
@@ -61,7 +67,7 @@ function planFields(file) {
   try {
     const { frontmatter } = parseFrontmatter(content);
     const field = (key) => typeof frontmatter[key] === "string" ? frontmatter[key].trim() : "";
-    return { id: field("id"), worktree: field("worktree") };
+    return { id: field("id"), worktree: field("worktree"), nextAction: field("next_action") };
   } catch { return {}; }
 }
 
@@ -97,6 +103,29 @@ export function activeWorktreeNames(mainPath) {
     }
     return claims;
   } catch { return UNREADABLE_CLAIMS; }
+}
+
+// The plan that names each worktree, as Map(worktree name -> { id, lifecycle, nextAction }), so a kept
+// worktree can say what would free it. An unfinished plan wins over an archived or completed one that
+// reused the name. A store or plan that cannot be read is left out: this only words a report, and
+// `activeWorktreeNames` decides what is protected.
+export function plansByWorktree(mainPath) {
+  const plans = new Map();
+  const store = locateStore(mainPath);
+  if (!store || store.missing) return plans;
+  const bound = LIFECYCLE_MODEL.worktreeBound;
+  const folders = [...LIFECYCLE_MODEL.folders].sort((a, b) => Number(bound.has(b)) - Number(bound.has(a)));
+  for (const lifecycle of folders) {
+    let files;
+    try { files = planFiles(store.root, lifecycle); } catch { continue; }
+    for (const file of files) {
+      let fields;
+      try { fields = planFields(file); } catch { continue; }
+      if (!fields.id || !fields.worktree || plans.has(fields.worktree)) continue;
+      plans.set(fields.worktree, { id: fields.id, lifecycle, unfinished: bound.has(lifecycle), nextAction: fields.nextAction || null });
+    }
+  }
+  return plans;
 }
 
 // The worktree a plan names, found by id, store-relative path, or file name in any lifecycle folder.

@@ -5,7 +5,7 @@
   ],
   "kind": "command",
   "title": "worktree",
-  "description": "Create a new branch in a new worktree in the repo's worktree folder, from the remote's default branch",
+  "description": "Create a new branch in a new worktree in the repo's worktree folder, from the remote's default branch, after up to 3 seconds of cleaning up the repo's other worktrees that landed over a day ago",
   "order": 60,
   "usage": "roborepo delivery worktree <branch> [<remote>] [--json]",
   "execution": {

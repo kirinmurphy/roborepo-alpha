@@ -1683,6 +1683,7 @@ test.describe("repository-first portal Home", () => {
           worktree("stale-tree", "feature/stale", "stale", { git: { branch: "feature/stale", shortHead: "abc1234", ...drift, provider: { ok: true } } }),
           worktree("landed-tree", "feature/landed", "landed", { mergedInto: "main", git: { branch: "feature/landed", ...drift, provider: { ok: true } } }),
           worktree("blocked-tree", "feature/blocked", "landed", { worktreeReason: "plan not closed" }),
+          worktree("waiting-tree", "feature/waiting", "landed", { worktreeReason: "landed less than a day ago; its close command has not run" }),
           worktree("guarded-tree", "feature/guarded", "landed", { worktreeReason: "uncommitted or untracked changes" }),
           worktree("running-tree", "feature/running", "running", { worktreeRunning: true }),
           worktree("app-tree", null, "idle", { projectRoot: "/private/app/runtime-row", git: { detached: true, shortHead: "d19c7b1", provider: { ok: true } } }),
@@ -1706,6 +1707,9 @@ test.describe("repository-first portal Home", () => {
     // A listed merged worktree already implies its plan is open, so that guard adds no note.
     await expect(checkoutRow(card, "feature/blocked").getByText("merged", { exact: true })).toBeVisible();
     await expect(checkoutRow(card, "feature/blocked").locator(".worktree-state-note")).toBeHidden();
+    // The day automatic cleanup waits ends by itself, so it adds none either.
+    await expect(checkoutRow(card, "feature/waiting").getByText("merged", { exact: true })).toBeVisible();
+    await expect(checkoutRow(card, "feature/waiting").locator(".worktree-state-note")).toBeHidden();
     await expect(checkoutRow(card, "feature/guarded").getByText("uncommitted or untracked changes")).toBeVisible();
     await expect(checkoutRow(card, "runtime-row (detached)")).toHaveCount(1);
     await expect(card.getByRole("button", { name: /^(Delete|Stop)/ })).toHaveCount(0);

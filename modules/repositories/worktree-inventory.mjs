@@ -72,6 +72,18 @@ export function linkedWorktrees(commonDir, { fsApi = fs, includeReserved = false
   return worktrees;
 }
 
+// When the worktree was created or its HEAD last moved, in epoch ms, or null when unknown. `commondir`
+// is written once, at creation. A repo without reflogs leaves the creation time alone.
+export function worktreeCheckedOutAt(commonDir, name, { fsApi = fs } = {}) {
+  const adminDir = path.join(commonDir, "worktrees", name);
+  let created;
+  try { created = fsApi.statSync(path.join(adminDir, "commondir")).mtimeMs; } catch { return null; }
+  // A reflog line reads "<old> <new> <who> <seconds> <zone>\t<action>".
+  const last = readOrNull(path.join(adminDir, "logs", "HEAD"), fsApi)?.trimEnd().split("\n").at(-1);
+  const moved = Number(/ (\d+) [+-]\d{4}(?:\t|$)/.exec(last ?? "")?.[1] ?? 0) * 1000;
+  return Math.max(created, moved);
+}
+
 // HEAD as its file would read in the files format: `ref: <branch>`, or the commit id when detached.
 function reftableHead(adminDir, fsApi) {
   const tables = readOrNull(path.join(adminDir, "reftable", "tables.list"), fsApi);

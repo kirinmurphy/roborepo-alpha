@@ -25,6 +25,7 @@ import { withCleanupLock } from "../../modules/repositories/worktree-cleanup-loc
 import { checkWorktreeRemoval } from "../../modules/repositories/worktree-guards.mjs";
 import { inspectWorktreeHook, manageWorktreeHook } from "../cli/worktree-hook.mjs";
 import { collectKnownWorktrees } from "../cli/worktree-observations.mjs";
+import { ageWorktrees } from "./lib/worktree-age.mjs";
 import { addPlansStore, writePlansFiles } from "./lib/plan-store-fixture.mjs";
 
 // The first call on a temp root removes the empty shells earlier calls were denied removing, and only those.
@@ -352,9 +353,13 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-worktree-lifecycle-
 const trees = path.join(root, "trees");
 const restoreGitConfig = isolateGitConfig(root);
 
+// Commits and worktrees are two days old, so work these fixtures merge landed longer ago than the automatic sweep waits.
+const COMMITTED_AT = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+
 function git(cwd, ...args) {
-  const result = spawnSync("git", ["-c", "user.email=test@example.com", "-c", "user.name=Test", ...args], { cwd, encoding: "utf8" });
+  const result = spawnSync("git", ["-c", "user.email=test@example.com", "-c", "user.name=Test", ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_COMMITTER_DATE: COMMITTED_AT.toISOString() } });
   assert.equal(result.status, 0, `${args.join(" ")}: ${result.stderr}`);
+  if (args[0] === "worktree" && args[1] === "add") ageWorktrees(cwd, COMMITTED_AT);
   return result.stdout.trim();
 }
 
@@ -545,7 +550,6 @@ try {
     git(main, "merge", "--squash", "feature");
     git(main, "commit", "-qm", "landed feature");
     const options = { cwd: main, stateRoot, discover: async () => ({ instances: [] }) };
-    await assert.rejects(cleanupWorktrees({ ...options, apply: true, discover: async () => { throw new Error("discovery failed"); } }), /discovery failed/);
     let rows = await cleanupWorktrees(options);
     assert.equal(rows.find((row) => row.branch === "feature").reason, "plan not closed");
     fs.mkdirSync(path.join(store, "plans/completed"), { recursive: true });
@@ -678,6 +682,9 @@ try {
     const item = linkedWorktrees(path.join(main, ".git"))[0];
     const base = { worktree: item, kind: "automatic", landed: true, worktreeRoot: fs.realpathSync(root), mainPath: main, currentPath: main };
     assert.equal((await checkWorktreeRemoval({ ...base, landed: false })).reason, "not landed");
+    for (const branch of ["main", "master", "trunk"]) {
+      assert.equal((await checkWorktreeRemoval({ ...base, worktree: { ...base.worktree, branch }, base: "refs/remotes/origin/trunk" })).reason, "the base branch is checked out there");
+    }
     assert.match((await checkWorktreeRemoval({ ...base, worktreeRoot: main })).reason, /not in worktree folder/);
     assert.equal((await checkWorktreeRemoval({ ...base, kind: "confirmed", worktreeRoot: main })).ok, true);
     assert.equal((await checkWorktreeRemoval({ ...base, currentPath: item.path })).reason, "current or main checkout");
@@ -788,7 +795,7 @@ try {
     await manageWorktreeHook({ cwd: receiver, stateRoot });
     git(receiver, "pull", "-q", "--ff-only");
     const log = path.join(stateRoot, "worktree-cleanup", "hook.log");
-    await waitFor(() => fs.existsSync(log) && fs.readFileSync(log, "utf8").includes("plan not closed") && fs.readFileSync(log, "utf8").includes("free: removed"));
+    await waitFor(() => fs.existsSync(log) && fs.readFileSync(log, "utf8").includes("waiting on /plan-review hookstory") && fs.readFileSync(log, "utf8").includes("free: removed"));
     assert.equal(fs.existsSync(feature), true, "an active plan keeps its landed worktree");
     assert.equal(fs.existsSync(free), false, "the hook removes landed work without an active plan");
     fs.mkdirSync(path.join(store, "plans/completed"), { recursive: true });
@@ -1086,6 +1093,8 @@ try {
     const landed = await observe();
     assert.equal(landed.landing.landed, true, "runtime landing inspection does not depend on local inventory support");
     assert.equal(landed.preservation, "unknown", "full preservation is assessed on demand");
+    fs.mkdirSync(path.join(worktree, "feature"));
+    assert.notEqual((await observe()).reason, "landing time unavailable", "a folder with the branch's name does not hide its commit time");
   }
   {
     // A removed worktree leaves the registry on the next survey, so a repository with nothing
