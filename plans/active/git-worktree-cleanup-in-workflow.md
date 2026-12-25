@@ -491,6 +491,8 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - [x] A moved worktree with a relative Git link still loses its registration — fixed (650856f6)
 - [x] A plan in review whose branch was fast-forwarded is counted as unfinished work, with no `/plan-close` — fixed (650856f6)
 - [x] A printed discard command can target another worktree whose branch has the same name — fixed (cdf69871)
+- [x] A registered worktree whose folder holds only a re-created marker is never cleaned up — fixed (66bae88b)
+- [x] An archived plan's detached worktree is given a `--keep-branch` command that is always refused — fixed (66bae88b)
 
 ### Verification
 
