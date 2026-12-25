@@ -449,6 +449,13 @@ The archive record names the kept branch. Archiving still removes nothing unless
   sweep remove a worktree started minutes earlier.
 - 2026-12-25: An unused worktree's row reads `never used, or already merged`. A branch merged by
   fast-forward looks the same to Git as one that never had a commit.
+- 2026-12-25: The sweep also waits a day after a worktree was created. Without it, a new worktree for a
+  branch that landed long ago was removed by the next sweep, against the Risks table. The alternative,
+  accepting that and correcting the table, would cost an open session its folder.
+- 2026-12-25: A landed worktree whose plan is still active names `/plan-review`, not `/plan-close`,
+  which refuses an active plan.
+- 2026-12-25: A landing proof counts as done even when no time was left for the removal, so one slow
+  proof cannot take the whole limit on every run.
 
 ## Documentation impact
 
@@ -467,6 +474,13 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - [x] "Never used" shown for a branch holding commits the base lacks — fixed (f73297de)
 - [x] A worktree that could not be checked is counted as unfinished work, without its reason — fixed (f73297de)
 - [x] "Local files are not all in main" claimed when the files could not be read — fixed (f73297de)
+- [x] A live worktree is unregistered when its folder cannot be read — fixed (5d507ed2)
+- [x] Unused worktrees outside the folder, locked, or current are counted as unfinished work — fixed (5d507ed2)
+- [x] An empty marker folder is reported as uncommitted files — fixed (5d507ed2)
+- [x] One slow landed worktree keeps the time-limited sweep from reaching any other — fixed (5d507ed2)
+- [x] Home cannot date a branch whose name is also a path — fixed (5d507ed2)
+- [x] The cleanup command does not say a cleared registration's branch holds unlanded commits — fixed (5d507ed2)
+- [x] `/plan-execute` does not show the `Other worktrees` row — fixed (5d507ed2)
 
 ### Verification
 
