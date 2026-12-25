@@ -1,6 +1,6 @@
 ---
 id: aai90j9l
-next_action: Answer the open question about two agent-facing texts, then rerun /plan-execute to apply the answer, read CI, and move the plan to review.
+next_action: Answer the open question about two agent-facing texts, then rerun /plan-execute to apply the answer and move the plan to review.
 blocked_by: []
 depends_on: [w4n8tq2d]
 related: [b2sgiejd, 46qth5z8, f0jwe76j]
@@ -522,3 +522,4 @@ The archive record names the kept branch. Archiving still removes nothing unless
   the fork point 43925fde too (one of two runs there).
 - Validation: ended at the soft limit after pass 9 (fresh-context subagents), which had no blocking
   finding. Pass 9's fix (6d6324cf) was not revalidated.
+- CI passed at 1f24d56f, with main merged in: Ubuntu, macOS, and the Windows installer.
