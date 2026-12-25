@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: [w4n8tq2d]
 related: [b2sgiejd, 46qth5z8, f0jwe76j]
 reviewed_commit: c6a9bece
-worktree:
+worktree: worktree-cleanup-in-workflow
 case_study: skip
 ---
 
