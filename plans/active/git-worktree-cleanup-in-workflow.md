@@ -460,6 +460,9 @@ The archive record names the kept branch. Archiving still removes nothing unless
   own HEAD reflog, so an open session that moves to a long-landed branch keeps its folder.
 - 2026-12-25: An unregistered folder that holds any file is kept whole. Deleting the empty folders
   inside it was rejected, because they may belong to whatever wrote the file.
+- 2026-12-25: An unused branch fast-forwarded past a merge commit still counts as landed, so its worktree
+  is removed after the day's wait instead of being listed. Telling it apart needs reflog actions, which
+  expire, and no commit or file is lost. `repositories.md` says so.
 
 ## Open Questions
 
@@ -507,6 +510,7 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - [x] An archived plan's detached worktree is given a `--keep-branch` command that is always refused — fixed (66bae88b)
 - [x] The help for `delivery worktree`, `delivery wrap-up`, and `git worktrees cleanup` omits what they now clean up — fixed (2e760683)
 - [ ] The `guarded-delivery` permission description and the branch safety rule omit it too — escalated, see Open Questions
+- [x] The sweep removes a worktree that has the base branch checked out, and deletes that branch — fixed (22d40309)
 
 ### Verification
 
