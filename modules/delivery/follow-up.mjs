@@ -229,7 +229,7 @@ function recordWrite(update) {
     return update();
   } catch (error) {
     if (!UNWRITABLE_CODES.has(error?.code)) throw error;
-    throw Object.assign(new Error(`could not write the follow-up record (${error.code})`), { code: RECORD_UNWRITABLE, cause: error });
+    throw Object.assign(new Error(`Could not write the follow-up record (${error.code})`), { code: RECORD_UNWRITABLE, cause: error });
   }
 }
 

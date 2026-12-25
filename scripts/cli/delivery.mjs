@@ -193,7 +193,7 @@ async function followUpCommand(args) {
       console.log(`This session follows up on pull request ${number}.${limit}`);
     } catch (error) {
       if (error.code === RECORD_UNWRITABLE) {
-        console.error(`Could not write the follow-up record (${error.cause.code}). Run this command again on its own, outside the sandbox.`);
+        console.error(`${error.message}. Run this command again on its own, outside the sandbox.`);
         process.exitCode = 2;
       } else {
         console.error(`Refused: ${error.message}`);

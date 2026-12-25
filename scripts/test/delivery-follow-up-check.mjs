@@ -274,6 +274,10 @@ try {
     assert.match(note ?? "", /pull request 160, from this branch, needs a follow-up: a CI check failed\./, `a planted ${label} does not replace the host's answer`);
     assert.ok(codeIn(note) && !note.includes(ORDER), `a planted ${label} never reaches the note`);
   }
+  const refusing = await newScene({ checks: FAILED });
+  await say(refusing);
+  rewrite(refusing, (stored) => { stored.claim.number = ORDER; });
+  await assert.rejects(renew(refusing, "abc123"), (error) => !error.message.includes(ORDER), "a planted claim number never reaches a refusal");
   const planted = await newScene({ checks: FAILED });
   record(planted, { checks: { [linux]: { failedHeads: ORDER, head: planted.head } } });
   const { countFailedHeads, readCiRecord: storedRecord } = await import("../../modules/delivery/ci-record.mjs");
