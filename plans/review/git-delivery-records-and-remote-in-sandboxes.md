@@ -328,6 +328,31 @@ Touching harness config and permissions puts this in the install and harness tie
   refusal more often, and it must still learn that a plan in review allows no push. Alternative: have
   the skill reread the plan's folder, which every session would have to remember.
 
+## Completion summary
+
+Claude's sandbox may now write the two delivery record folders, as Codex's already could, from one
+shared list (`scripts/harnesses/delivery-records.mjs`). A chained claim or CI wait therefore keeps its
+record. A claim that still cannot write its record exits 2 and says to run it again on its own, so it
+is no longer read as another session holding the pull request. Because sandboxed sessions can write
+the records, malformed values count as absent and nothing is written through a link. The branch remote
+fallback was dropped: Codex's push records the remote itself.
+
 ## Verification
 
+- Approved commit: f516e97cdc0d0b3cbb4572f52cb614ea2064fbca, approval fresh with no authored commit after it
 - Absorbing commit: a97550819f40cf106cc3b2a2d8e0182a37841a7f
+- Landed files: the approved and absorbing commits have the same Git tree,
+  aede235828253d3fc6d5f12bf84b98b255b3aa20
+- CI at a97550819f40 (run 51821133634): ubuntu and the windows installer passed. The macos job never
+  ran: GitHub had no runner for it on the first attempt or on one retry, so the run shows as failed.
+  The macos result relied on is the pull request's, at the identical tree of f516e97c: passed
+- Checks on 2026-12-25 at a97550819f40, on macOS: `claude-sandbox-projection-check`,
+  `temporary-locations-check`, `delivery-follow-up-check`, `pr-followup-skill-check`,
+  `delivery-ci-check`, `delivery-operations-check`, `maintenance-stores-check`,
+  `agent-git-hook-trust-check`, and `roborepo doctor` passed
+- Not rerun at close: `claude-sandbox-enforcement-check`, which passed at the identical tree of
+  f516e97c. The post-merge check exercised the installed settings instead
+- Docs: the landed changes to the docs under Documentation impact were read against the landed code;
+  no drift found
+- Implementation review of the landed change at close: no findings. Risk checkpoint: agent
+  permissions, limited to the two record folders and to `write-scope` at `allow`
