@@ -122,6 +122,12 @@ const KEPT_FOLDERS_TEXT = "a reset can remove none of it: it is in folders chang
   + " or in the newest folder, which is always kept";
 
 function trimStore(store) {
+  // Some file sets are writable from an agent's sandbox, so one can be swapped for a link too. Folder
+  // sets are refused where their entries are removed.
+  if (store.shape !== FOLDER_SET_SHAPE && isLinkedStore(store)) {
+    console.error(`${store.id}: left ${store.target} (it is a link, not a real folder)`);
+    return 0;
+  }
   const verdict = measureStore(store);
   if (!verdict.act) {
     console.log(`${store.id}: ${noActionText(verdict)}`);
@@ -142,7 +148,7 @@ function trimStore(store) {
 // --dry-run: what trimStore would remove, with sizes and ages, removing nothing. A log's records
 // carry no per-record listing worth printing, so a log reports the count.
 function previewTrim(store) {
-  if (isLinkedFolderSet(store)) {
+  if (isLinkedStore(store)) {
     console.log(`${store.id}: ${store.target} is a link, not a real folder; a reset would refuse it and remove nothing`);
     return 0;
   }
@@ -168,7 +174,7 @@ function previewClear(store) {
     console.log(`${store.id}: would clear ${detail === "absent" ? "nothing (absent)" : formatBytes(bytes)}`);
     return 0;
   }
-  if (isLinkedFolderSet(store)) {
+  if (isLinkedStore(store)) {
     console.log(`${store.id}: would remove only the link at ${store.target}; its target is left alone`);
     return 0;
   }
@@ -178,10 +184,10 @@ function previewClear(store) {
   return 0;
 }
 
-// A folder set whose root was replaced by a link: the reset refuses it (removeFolderSetEntries) and
+// A folder or file set whose root was replaced by a link: the reset refuses it and
 // --all removes only the link, so a preview must not list the link target's contents.
-function isLinkedFolderSet(store) {
-  if (store.shape !== FOLDER_SET_SHAPE) return false;
+function isLinkedStore(store) {
+  if (store.shape === LOG_SHAPE) return false;
   try {
     return fs.lstatSync(store.target).isSymbolicLink();
   } catch {

@@ -145,6 +145,19 @@ try {
   assert.equal(fs.readFileSync(path.join(outside, "keep.txt"), "utf8"), "must survive", "removing an old link leaves its target");
   assert.deepEqual(fs.readdirSync(scratch).sort(), ["link-out", "old-folder-new-file", "recent-topic"], "only the old link goes");
 
+  // Nor is a file set's: the CI records folder is writable from an agent's sandbox.
+  const linkedFiles = path.join(tempRoot, "linked-files");
+  fs.mkdirSync(linkedFiles);
+  fs.writeFileSync(path.join(linkedFiles, "old.json"), "{}");
+  fs.utimesSync(path.join(linkedFiles, "old.json"), old, old);
+  const ciStore = path.join(path.dirname(scratch), "delivery", "ci");
+  fs.mkdirSync(path.dirname(ciStore), { recursive: true });
+  fs.symlinkSync(linkedFiles, ciStore);
+  assert.match(run(["reset", "delivery-ci-records", "--dry-run"]).stdout, /is a link, not a real folder/);
+  assert.match(run(["reset", "delivery-ci-records"]).stderr, /it is a link, not a real folder/);
+  assert.deepEqual(fs.readdirSync(linkedFiles), ["old.json"], "a linked file set is not pruned through");
+  fs.rmSync(ciStore);
+
   // A store root replaced by a link is never pruned through.
   const linkedTarget = path.join(tempRoot, "linked-target");
   fs.mkdirSync(path.join(linkedTarget, "old"), { recursive: true });

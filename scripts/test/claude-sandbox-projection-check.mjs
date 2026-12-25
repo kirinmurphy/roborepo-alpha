@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { getHarnessProvider } from "../harnesses/registry.mjs";
 import { CLAUDE_SANDBOX_EXCLUDED_COMMANDS } from "../harnesses/claude/sandbox-settings.mjs";
+import { DELIVERY_RECORD_FOLDERS } from "../harnesses/delivery-records.mjs";
 import { claudePermissions } from "../harnesses/permissions-render.mjs";
 
 const manifest = JSON.parse(fs.readFileSync(new URL("../../manifests/inventory/agent-permissions.json", import.meta.url)));
@@ -32,7 +33,7 @@ assert.deepEqual(defaults, {
   enabled: true,
   autoAllowBashIfSandboxed: true,
   excludedCommands: [...CLAUDE_SANDBOX_EXCLUDED_COMMANDS],
-  filesystem: { allowWrite: ["~/.npm", ...homeTemporaryFolders], allowRead: secrets.readableExceptions },
+  filesystem: { allowWrite: ["~/.npm", ...homeTemporaryFolders, ...DELIVERY_RECORD_FOLDERS], allowRead: secrets.readableExceptions },
   network: { allowLocalBinding: false, allowedDomains: hosts.hosts, deniedDomains: logUpload.hosts },
 });
 assert.deepEqual(logUpload.hosts, ["http-intake.logs.us5.datadoghq.com"]);
@@ -40,6 +41,14 @@ assert.ok(secrets.paths.includes("//**/*.pem"), "the exceptions exist because *.
 assert.ok(secrets.readableExceptions.every((p) => p.endsWith(".pem") && p.startsWith("/")), "exceptions are absolute CA bundle paths");
 assert.ok(!("strictAllowlist" in defaults.network), "unlisted hosts prompt rather than fail");
 assert.ok(!defaults.filesystem.allowWrite.some((p) => p.includes("repo_plans")), "the plans store stays unwritable from the sandbox");
+assert.deepEqual(DELIVERY_RECORD_FOLDERS, ["~/.roborepo/delivery/ci", "~/.roborepo/delivery/follow-up"]);
+assert.deepEqual(defaults.filesystem.allowWrite.filter((p) => p.startsWith("~/.roborepo/") && !homeTemporaryFolders.includes(p)), DELIVERY_RECORD_FOLDERS, "only the delivery records are writable under ~/.roborepo besides scratch");
+
+// The delivery records follow the scratch folders: a write scope at ask or deny grants neither.
+for (const bucket of ["ask", "deny"]) {
+  const allowWrite = sandboxOf({ behaviors: { "write-scope": bucket } }).filesystem.allowWrite;
+  assert.ok(!allowWrite.some((p) => p.startsWith("~/.roborepo/")), `write-scope ${bucket} grants no ~/.roborepo folder`);
+}
 
 // Writable temp folders and unreadable credentials reach the sandbox through the permission rules
 // Claude merges into it, so the permissions key must keep carrying them.
