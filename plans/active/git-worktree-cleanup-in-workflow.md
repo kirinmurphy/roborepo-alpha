@@ -461,6 +461,18 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - 2026-12-25: An unregistered folder that holds any file is kept whole. Deleting the empty folders
   inside it was rejected, because they may belong to whatever wrote the file.
 
+## Open Questions
+
+- May this change update two agent-facing texts that no longer cover what the commands do? Wording only;
+  what agents may run without approval stays the same. It blocks only these two edits.
+  - The `guarded-delivery` description in `manifests/inventory/agent-permissions.json` does not say that
+    `delivery worktree` and `delivery wrap-up` also remove the repo's other landed worktrees.
+  - `globals/system/rules/shared/06-branch-safety.md` says `delivery worktree` works "without touching any
+    checkout". Proposed: "without moving any checkout".
+  - Asked rather than decided because one describes agent permissions and the other is rendered into
+    every session's global rules. Recommended: update both. Leaving them saves one approval prompt at the
+    next `roborepo update`, but someone reviewing the permission would not learn of the removals.
+
 ## Documentation impact
 
 | Doc | Update |
@@ -493,6 +505,8 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - [x] A printed discard command can target another worktree whose branch has the same name — fixed (cdf69871)
 - [x] A registered worktree whose folder holds only a re-created marker is never cleaned up — fixed (66bae88b)
 - [x] An archived plan's detached worktree is given a `--keep-branch` command that is always refused — fixed (66bae88b)
+- [x] The help for `delivery worktree`, `delivery wrap-up`, and `git worktrees cleanup` omits what they now clean up — fixed (2e760683)
+- [ ] The `guarded-delivery` permission description and the branch safety rule omit it too — escalated, see Open Questions
 
 ### Verification
 
