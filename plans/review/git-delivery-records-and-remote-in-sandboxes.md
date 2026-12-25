@@ -214,11 +214,15 @@ Touching harness config and permissions puts this in the install and harness tie
 
 ## Post-merge checks
 
-- [ ] After `roborepo update` from the merged base, `~/.claude/settings.json` lists
+- [x] After `roborepo update` from the merged base, `~/.claude/settings.json` lists
       `~/.roborepo/delivery/ci` and `~/.roborepo/delivery/follow-up` under the sandbox's `allowWrite`,
       and in a fresh Claude session `touch ~/.roborepo/delivery/ci/probe; rm ~/.roborepo/delivery/ci/probe`
       succeeds without leaving the sandbox. Needs the merge: the installed settings come from the
       merged base. The chained claim itself already passed before the merge, under the same rendered policy.
+      — Verified by agent 2026-12-25 at a97550819f40: read `~/.claude/settings.json` after
+      `roborepo update`, then ran the touch and rm in a fresh `claude -p` session (Claude Code 2.1.309)
+      → both folders are listed, touch and rm exited 0, and a write to `~/.roborepo/close-probe` in
+      the same call was refused, so the sandbox was on.
 
 ## Documentation impact
 
@@ -323,3 +327,7 @@ Touching harness config and permissions puts this in the install and harness tie
   grant lets a chained wait keep its record, so a session that resumes from its own wait meets this
   refusal more often, and it must still learn that a plan in review allows no push. Alternative: have
   the skill reread the plan's folder, which every session would have to remember.
+
+## Verification
+
+- Absorbing commit: a97550819f40cf106cc3b2a2d8e0182a37841a7f
