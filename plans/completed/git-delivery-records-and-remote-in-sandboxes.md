@@ -1,6 +1,6 @@
 ---
 id: 4s526aq4
-next_action: "The review found nothing left to fix; approve the reviewed work in the /plan-review session, then merge its pull request."
+next_action:
 blocked_by: []
 depends_on: []
 related: ["f0jwe76j", "jwm5udx3"]
