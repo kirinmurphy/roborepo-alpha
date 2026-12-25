@@ -1,7 +1,7 @@
 ---
 id: 4s526aq4
-next_action: "Changes 1 and 2 are built on the draft pull request. Once the Codex repo-aware sandbox plan (jwm5udx3) merges, run /plan-execute: it merges the base in and re-runs the Codex push trial under change 3's gate, then drops or builds the tracking-ref fallback."
-blocked_by: ["jwm5udx3"]
+next_action: "Changes 1 and 2 are built and change 3 was dropped after the Codex trial passed. Validate the work merged with main, then hand off the draft pull request and submit the plan for review."
+blocked_by: []
 depends_on: []
 related: ["f0jwe76j", "jwm5udx3"]
 reviewed_commit: 8a549220ff602d8b559b3a348f733803ffd59c7f
@@ -26,14 +26,12 @@ when the command ran inside the agent's sandbox:
 Both agents recovered on their own, but only by stepping outside what RoboRepo told them to do. An
 agent that follows the `pr-followup` skill exactly stops at the first failure and never follows up.
 
-This plan makes two changes now and holds a third for later (the delivery records are defined
-under Terms below):
+This plan makes two changes (the delivery records are defined under Terms below):
 
 1. Claude's sandbox may write the two delivery record folders, as Codex's already does.
 2. A claim that cannot write its record says so and exits 2, apart from a real refusal.
-3. When the branch's remote is not recorded, the delivery commands take it from the one remote that
-   holds the branch. This change waits for [[jwm5udx3]], which changes how Codex runs `git push`,
-   and is built only if Codex's push still leaves the remote unrecorded once that plan has merged.
+A third change, taking an unrecorded branch remote from its tracking ref, was dropped on 2026-12-24:
+with [[jwm5udx3]] merged, Codex's push records the remote itself.
 
 ## Context
 
@@ -87,17 +85,11 @@ Every delivery command that finds the current pull request goes through it: `del
 hook, claim, and account refresh in `modules/delivery/follow-up.mjs`.
 In the trial, Codex wrote the setting itself with `git config --worktree` after two refused waits.
 
-This describes `main` at `8a549220`. The open Codex plan [[jwm5udx3]] (in review, not merged) deletes
-`delivery-grants.mjs`: Codex's profile then grants no repo's `.git`, and `git push` stops having an
+This describes `main` at `8a549220`. The Codex plan [[jwm5udx3]], merged on 2026-12-22, deleted
+`delivery-grants.mjs`: Codex's profile now grants no repo's `.git`, and `git push` stops having an
 `allow` rule, so the agent requests escalation and the permission hook approves a push the push
-guard verified. Two consequences, neither checked yet:
-
-- An escalated `git push -u` runs with fewer limits and can probably write the branch's remote
-  itself, so the failure would not happen.
-- A push that stays sandboxed can no longer write `refs/remotes/**` either, so there would be no
-  tracking ref for change 3 to read.
-
-Either way change 3 may have nothing to fix once [[jwm5udx3]] lands, which is why it waits for it.
+guard verified. A re-run of the trial on that base showed the escalated `git push -u` recording the
+branch's remote, so the failure no longer happens (see the Decision Log).
 
 ### What stays as it is
 
@@ -110,7 +102,7 @@ Either way change 3 may have nothing to fix once [[jwm5udx3]] lands, which is wh
 - A Claude session's claim and CI wait keep their records, however the agent writes the call.
 - A claim that fails to write its record is never reported as "another session has it".
 - A branch pushed from inside Codex's sandbox works with every delivery command, with no settings
-  change by hand. After [[jwm5udx3]] merges this may already be true; change 3 covers it only if not.
+  change by hand. [[jwm5udx3]] made this true, so this plan builds nothing for it.
 
 ## Non-goals
 
@@ -160,33 +152,14 @@ second row, so a host or Git error keeps exit 1. Today that error is thrown by `
 report it if the retry fails too. The note's text in `noteText` names exit 1 as a refusal and needs
 no change.
 
-### 3. The remote comes from the tracking ref when it is not recorded
+### 3. Dropped: the remote from the tracking ref
 
-**Gate:** build this only after [[jwm5udx3]] has merged, and only if a re-run of the Codex trial on
-the merged base still fails. In that re-run a `codex exec` session pushes a new branch the way the
-merged rules tell it to, then runs `roborepo delivery ci --wait`. If the wait runs, drop this change,
-its tests, and its post-merge check, and record that in the Decision Log. If it refuses with
-`No branch.<branch>.remote is configured` and the tracking ref exists, build the design below.
-If it fails some other way, stop and ask the user, because this design no longer fits.
-
-When `branch.<branch>.remote` and `branch.<branch>.merge` are both unset, `localDeliveryTarget`
-lists the remotes that hold a `refs/remotes/<remote>/<branch>` tracking ref:
-
-| Remotes with that tracking ref | Result |
-| --- | --- |
-| Exactly one | Use it as the remote, with `refs/heads/<branch>` as the upstream |
-| None | Refuse, as today, and name the fix: `git push -u <remote> <branch>` outside the sandbox |
-| More than one | Refuse, naming the remotes, because the branch could belong to either |
-
-Every check after that stays: the remote must exist in the settings, and its fetch and push URLs must
-name one repository on a supported Git host. A setting that exists but disagrees with the branch
-still refuses, because someone set it on purpose. `requireUnchangedTarget` compares the resolved
-fields, so a remote recorded while a command runs counts as a change only when it differs from the
-one the tracking ref gave. Recording the same remote changes nothing the command acts on.
+This was to be built only if a Codex push still left the branch's remote unrecorded once [[jwm5udx3]]
+had merged. It does not, so nothing was built. The Decision Log has the trial.
 
 ## Implementation plan
 
-Changes 1 and 2 depend on no other plan and go first. Change 3 waits behind its gate.
+Changes 1 and 2 depend on no other plan. Change 3 was dropped at its gate.
 
 **Claude grant (change 1)**
 
@@ -215,18 +188,14 @@ Changes 1 and 2 depend on no other plan and go first. Change 3 waits behind its 
 
 **Codex remote fallback (change 3, gated)**
 
-- [ ] Blocked by [[jwm5udx3]] (see Open Questions). Once [[jwm5udx3]] has merged, merge the base in and re-run the Codex trial the gate describes.
-      Record the result in the Decision Log, then drop change 3 or continue.
-- [ ] If continuing: add failing cases to `scripts/test/delivery-operations-check.mjs` for a branch
-      with only a tracking ref, with none, with two remotes, and with a disagreeing setting.
-- [ ] Add the fallback and its two refusals to `localDeliveryTarget`
-      (`modules/delivery/operations.mjs`).
+- [x] Once [[jwm5udx3]] has merged, merge the base in and re-run the Codex push trial. Record the
+      result in the Decision Log, then drop change 3 or continue: dropped 2026-12-24.
 
 **Finish**
 
 - [x] Update the three `docs/internal/` files marked for change under Documentation impact (the
       skill was updated with change 2).
-- [ ] Run the checks under Validation; skip the change 3 row if change 3 was dropped.
+- [x] Run the checks under Validation.
 
 ## Validation
 
@@ -237,7 +206,6 @@ Changes 1 and 2 depend on no other plan and go first. Change 3 waits behind its 
 | A sandboxed Claude command can write the record folders and nothing else under `~/.roborepo` | `node scripts/test/claude-sandbox-enforcement-check.mjs`: an explicit macOS probe through a signed-in `claude -p`, not in CI. Run it by hand from an ordinary terminal and record the result |
 | A claim with an unwritable record folder exits 2 with the new message; a taken pull request still exits 1 | `node scripts/test/delivery-follow-up-check.mjs` |
 | The skill's table names exit 2 | `node scripts/test/pr-followup-skill-check.mjs` |
-| Only if change 3 is built: a branch with only a tracking ref resolves to that remote; none or two refuse with their messages; a disagreeing setting still refuses | `node scripts/test/delivery-operations-check.mjs` |
 
 Touching harness config and permissions puts this in the install and harness tier: the tests above,
 `roborepo doctor`, and CI's full gate on the pull request.
@@ -248,10 +216,6 @@ Touching harness config and permissions puts this in the install and harness tie
       chained with another command, such as `roborepo delivery follow-up --claim <code>; echo done`.
       Expected: the claim succeeds inside the sandbox. Needs the merge: `roborepo update` installs
       the new `allowWrite` entries into `~/.claude/settings.json` from the merged base.
-- [ ] Only if change 3 was built: a `codex exec` session pushes a new branch inside its sandbox, then
-      runs `roborepo delivery ci --wait`. Expected: the wait runs on the first try, with no
-      `git config` by hand. Needs the merge: the installed `roborepo` command runs the merged
-      delivery code.
 
 ## Documentation impact
 
@@ -268,7 +232,7 @@ Touching harness config and permissions puts this in the install and harness tie
 | Plan | State | What it means here |
 | --- | --- | --- |
 | GitHub Integration Part 02: Agents Watch and Fix Their Own Pull Requests on Any Harness ([[f0jwe76j]]) | Landed dependency: merged in #172, still in review for a separate note fix | Its trials found both failures, and its Codex record grant is the one this plan shares with Claude. Its open follow-up check is for the note's wording, not for this plan |
-| Codex runs RoboRepo's plan and delivery commands in whichever trusted repo it has open ([[jwm5udx3]]) | Unlanded, in review | Keeps the fixed `~/.roborepo` grants, these folders included. It also deletes `scripts/harnesses/codex/delivery-grants.mjs` and `scripts/test/codex-plans-store-grants-check.mjs`, has `git push` run escalated, and edits `scripts/harnesses/codex/index.mjs`. Whichever merges second merges the other's changes in. Change 3 waits for it (see its gate) |
+| Codex runs RoboRepo's plan and delivery commands in whichever trusted repo it has open ([[jwm5udx3]]) | Landed dependency: merged in #177 | Keeps the fixed `~/.roborepo` grants, these folders included. It also deleted `scripts/harnesses/codex/delivery-grants.mjs` and `scripts/test/codex-plans-store-grants-check.mjs`, has `git push` run escalated, and edited `scripts/harnesses/codex/index.mjs`; its changes are merged in here. It made change 3 unnecessary |
 
 ## Alternatives considered
 
@@ -277,13 +241,6 @@ Touching harness config and permissions puts this in the install and harness tie
 | No grant in Claude; the skill says to run the claim on its own | Works only when the agent follows it, and a chained CI wait still loses its record silently. The user chose the grant on 2026-12-20 |
 | Let Codex write Git's `config` file | A write there could make Git run code outside the sandbox, which [[f0jwe76j]]'s grants rule out |
 | Have Codex push from outside its sandbox | Depends on an escalation the agent must remember, and [[jwm5udx3]] is changing how Codex approves those |
-
-## Open Questions
-
-- Change 3 waits on [[jwm5udx3]], which was still in review and unmerged on 2026-12-21. This is the
-  gate the Decision Log records, not a new decision: nothing to choose until that plan merges. Blocks
-  the three change 3 tasks, the change 3 Validation row, and the final "Run the checks under
-  Validation" task. Unblocked by: [[jwm5udx3]] merging, then the Codex push trial re-run.
 
 ## Review
 
@@ -294,7 +251,9 @@ Touching harness config and permissions puts this in the install and harness tie
 - Validation pass 1 at ea792db0 (fresh-context subagent): 1 actionable fix finding, 0 blocking
 - Validation: clean on pass 2 at a6594fec (fresh-context subagent)
 - `node scripts/test/claude-sandbox-enforcement-check.mjs`, run by the agent outside the sandbox on 2026-12-21 with Claude Code 2.1.309 on macOS: passed. Sandboxed writes to `~/.roborepo/delivery/ci` and `~/.roborepo/delivery/follow-up` succeeded, a write elsewhere under `~/.roborepo` was refused, and the unsandboxed mutation run wrote it
-- CI at ea792db0: `check (ubuntu-latest)` failed in runner setup (packages.microsoft.com answered 403 to `apt-get update`), passes on the base commit; restarted once as an infrastructure failure
+- CI at ea792db0: `check (ubuntu-latest)` failed in runner setup (packages.microsoft.com answered 403 to `apt-get update`), passes on the base commit; not restarted, because the next push replaced the run
+- CI at 0e715837, the merge of main at c6a9bece: passed
+- Checks at 0e715837: the Validation table's in-repo checks, `delivery-operations-check`, `agent-git-hook-trust-check`, `codex-guarded-approval-check`, `hook-policy-snapshot-check`, `repo-write-scope-check`, prose checks, and `roborepo doctor` pass
 
 ## Decision Log
 
@@ -316,3 +275,13 @@ Touching harness config and permissions puts this in the install and harness tie
 - 2026-12-21: The pr-followup skill lists the claim's three exits in a small table rather than a
   sentence in the existing row, so exit 2's instruction (rerun on its own, report if it fails again)
   has its own row as the plan asked. The note's text in `noteText` is unchanged.
+- 2026-12-24: Change 3 is dropped, by its gate. With [[jwm5udx3]] merged and installed, a `codex exec`
+  session (0.175.0) was asked to publish a new branch of this repo by its own rules. It ran
+  `git push -u origin <branch>` with escalation, with no prompt, and Git printed `set up to track`:
+  `branch.<branch>.remote` and `.merge` were both recorded with no settings change by hand. Its one
+  `roborepo delivery ci --wait` got past the remote check and stopped at `Expected exactly one open
+  pull request …, found 0`, because the trial branch deliberately had no commits and no pull request,
+  so the wait itself was not exercised. The trial branch was removed. Alternative: build the fallback
+  anyway as a safety net, which would add code for a failure that no longer happens. A plain
+  `git push -u` in the Claude desktop app records the remote too; it fails to only when the call is
+  piped or chained, which keeps it in the sandbox.
