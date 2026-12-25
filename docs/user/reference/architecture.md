@@ -242,6 +242,9 @@ When every byte of an over-cap scratch store is in folders the cap keeps (folder
 last hour, and the newest folder, which is never removed for size), it prints a hint instead, and
 the portal marks the store "nothing removable".
 
+A reset refuses a store whose folder is a link. When a linked store is over its cap, the check names
+the link and says to free space in the folder it points to, or to remove only the link with `--all`.
+
 ## Sync Flow
 
 ```mermaid
