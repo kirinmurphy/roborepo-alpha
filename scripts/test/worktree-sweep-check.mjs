@@ -8,8 +8,9 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { isolateGitConfig } from "./lib/git-config.mjs";
-import { addPlansStore, writePlansFiles } from "./lib/plan-store-fixture.mjs";
-import { cleanupWorktrees } from "../cli/worktree-cleanup.mjs";
+import { ageWorktrees } from "./lib/worktree-age.mjs";
+import { addPlansStore } from "./lib/plan-store-fixture.mjs";
+import { cleanupWorktrees, worktreeCleanupCommand } from "../cli/worktree-cleanup.mjs";
 import { sweepOtherWorktrees } from "../../modules/delivery/other-worktrees.mjs";
 import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
 import { withCleanupLock } from "../../modules/repositories/worktree-cleanup-lock.mjs";
@@ -54,6 +55,7 @@ function repository(name, { store = true, plans = {} } = {}) {
     storeRoot: store ? addPlansStore(main, { "plans-config.json": JSON.stringify({ worktreeRoot: trees }), ...plans }) : null,
     add(branch, target = path.join(folder, branch)) {
       git(main, "worktree", "add", "-q", "-b", branch, target);
+      ageWorktrees(main, LANDED_AT);
       return target;
     },
     work(branch, target) {
@@ -162,6 +164,17 @@ async function freshBranchWithoutNetChange() {
   }
 }
 
+async function newWorktreeOfLandedBranch() {
+  const repo = repository("again");
+  git(repo.main, "worktree", "remove", repo.landed("again"));
+  const worktree = path.join(repo.folder, "again");
+  git(repo.main, "worktree", "add", "-q", worktree, "again");
+  const row = byBranch(await repo.sweep(), "again");
+  assert.deepEqual([row.action, row.reason], ["kept", "created less than a day ago"]);
+  ageWorktrees(repo.main, LANDED_AT);
+  assert.equal(byBranch(await repo.sweep(), "again").action, "removed");
+}
+
 async function serversOnlyBeforeRemoval() {
   const repo = repository("servers");
   repo.work("unlanded");
@@ -206,7 +219,7 @@ async function timeLimit() {
   assert.equal(repo.looks, looks, "nor does the look for dev servers");
   assert.equal(fs.existsSync(landed), true);
   rows = await repo.sweep({ budgetMs: 10_000, clock: steppingClock(1) });
-  assert.equal(rows.find((row) => !row.kind).branch, "newer", "a landed worktree the limit skipped keeps its place");
+  assert.equal(rows.find((row) => !row.kind).branch, "older", "a proof that used up the limit does not hold up the others again");
   assert.equal(byBranch(rows, "newer").action, "removed");
 
   repo.work("third");
@@ -240,6 +253,33 @@ async function lostRegistrations() {
   assert.ok(fs.readFileSync(removalLogPath(repo.stateRoot), "utf8").trim().split("\n").map((line) => JSON.parse(line)).every((entry) => entry.branchKept));
 }
 
+// A folder this user cannot read is not a missing one.
+async function unreadableFolder() {
+  if (process.platform === "win32" || process.getuid() === 0) return;
+  const repo = repository("unreadable");
+  const worktree = repo.work("fix/hidden");
+  write(path.join(worktree, "staged.txt"), "staged\n");
+  git(worktree, "add", "staged.txt");
+  const parent = path.join(repo.folder, "fix");
+  fs.chmodSync(parent, 0o000);
+  let rows;
+  try { rows = await repo.sweep(); } finally { fs.chmodSync(parent, 0o755); }
+  assert.deepEqual([byBranch(rows, "fix/hidden").action, byBranch(rows, "fix/hidden").reason], ["kept", "its folder could not be read"]);
+  assert.match(git(worktree, "status", "--porcelain"), /^A {2}staged\.txt$/m, "the worktree and its index still work");
+}
+
+async function cleanupCommandOutput() {
+  const repo = repository("printed");
+  fs.rmSync(repo.work("lost"), { recursive: true });
+  const printed = [];
+  const log = console.log;
+  const cwd = process.cwd();
+  process.chdir(repo.main);
+  console.log = (line) => printed.push(line);
+  try { await worktreeCleanupCommand([]); } finally { console.log = log; process.chdir(cwd); }
+  assert.ok(printed.includes("lost: eligible (folder missing) — only its registration; branch lost holds 1 commit not in main"), printed.join("\n"));
+}
+
 async function unregisteredFolders() {
   const repo = repository("folders");
   repo.work("fix/registered");
@@ -248,6 +288,8 @@ async function unregisteredFolders() {
   const appMarker = path.join(repo.main, ".claude", "worktrees", "app-old", ".claude", ".cc-writes");
   for (const folder of [marker, nestedMarker, appMarker]) fs.mkdirSync(folder, { recursive: true });
   write(path.join(repo.folder, "notes", "draft.md"), "draft\n");
+  const other = repository("folders-other");
+  other.add("theirs", path.join(repo.folder, "theirs"));
   const store = path.join(repo.folder, "store");
   git(repo.main, "worktree", "move", repo.storeRoot, store);
 
@@ -260,8 +302,10 @@ async function unregisteredFolders() {
   assert.equal(fs.existsSync(path.join(repo.folder, "fix", "registered")), true);
   assert.equal(fs.existsSync(store), true);
   assert.equal(fs.readFileSync(path.join(repo.folder, "notes", "draft.md"), "utf8"), "draft\n");
+  assert.equal(byFolder(rows, "theirs").reason, "holds a worktree of another repo or clone");
+  assert.equal(other.registered().includes("theirs"), true);
   assert.deepEqual(byFolder(rows, "notes").remainingPaths, [path.join(repo.folder, "notes", "draft.md")]);
-  assert.deepEqual(rows.filter((row) => row.kind === "folder").map((row) => row.name).sort(), ["app-old", path.join("fix", "old"), "notes", "old"],
+  assert.deepEqual(rows.filter((row) => row.kind === "folder").map((row) => row.name).sort(), ["app-old", path.join("fix", "old"), "notes", "old", "theirs"],
     "neither the plan store nor a parent of a registered worktree is reported");
 }
 
@@ -270,9 +314,11 @@ async function namedNextSteps() {
   const repo = repository("steps", { plans: {
     "review/stuck.md": plan("stuck123", "stuck", "A post-merge check failed."),
     "active/building.md": plan("build123", "building", "Build it."),
+    "active/early.md": plan("early123", "early", "Review it."),
     "archived/dropped.md": plan("dropd123", "dropped", "None."),
   } });
   repo.landed("stuck");
+  repo.landed("early");
   repo.work("building");
   repo.work("dropped");
   repo.work("unlanded");
@@ -284,6 +330,7 @@ async function namedNextSteps() {
   const command = (branch) => byBranch(rows, branch).nextStep?.command;
   const preview = "roborepo git worktrees discard-preview";
   assert.equal(command("stuck"), "/plan-close stuck123");
+  assert.equal(command("early"), "/plan-review early123", "an active plan cannot be closed yet");
   assert.equal(command("dropped"), `${preview} dropped --scope all --keep-branch`);
   assert.equal(command("unused"), `${preview} unused --scope all`);
   assert.equal(command("dirty"), `${preview} dirty --scope leftovers`);
@@ -295,9 +342,9 @@ async function namedNextSteps() {
     `unused: never used, or already merged; to free it, run ${preview} unused --scope all`,
     `drafting: no commits main lacks, but uncommitted files; to free it, run ${preview} drafting --scope all`,
   ]) assert.ok(summary.split("\n").some((shown) => shown.trim() === line), `${line}\nnot in\n${summary}`);
-  assert.match(summary, /^kept 7 —/);
+  assert.match(summary, /^kept 8 —/);
   assert.match(summary, /2 with work that has not landed: .*(building, unlanded|unlanded, building)/);
-  assert.equal(repo.registered().length, 7, "nothing was removed");
+  assert.equal(repo.registered().length, 8, "nothing was removed");
   assert.equal(repo.looks, 0);
 }
 
@@ -307,12 +354,15 @@ async function honestReasons() {
   repo.work("expired");
   git(repo.main, "reflog", "expire", "--expire=all", "refs/heads/expired");
   git(repo.main, "worktree", "add", "-q", "--detach", path.join(repo.folder, "detached"));
+  repo.add("outside", path.join(root, "reasons-outside"));
+  fs.mkdirSync(path.join(repo.add("marked"), ".claude", ".cc-writes"), { recursive: true });
   let { rows, summary } = await sweepOtherWorktrees({ ...repo.options });
   assert.equal(byBranch(rows, "expired").unmergedCommits, 1);
   assert.equal(byBranch(rows, "expired").nextStep, null, "no discard is suggested for commits the base lacks");
   assert.match(summary, /1 with work that has not landed: expired/);
   assert.match(summary, /^ {4}detached: .*detached/m, "a worktree that could not be judged is listed with its reason");
-  assert.doesNotMatch(summary, /never used/);
+  assert.match(summary, /^ {4}reasons-outside: never used, or already merged$/m, "a worktree nothing here can free is still not called unfinished");
+  assert.match(summary, /^ {4}marked: never used, or already merged; to free it/m, "an empty marker folder is not an uncommitted file");
 
   if (process.platform !== "win32") {
     const odd = repo.landed("odd");
@@ -370,8 +420,8 @@ async function skippedSweeps() {
 }
 
 const CASES = [
-  leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
-  unregisteredFolders, namedNextSteps, honestReasons, withoutWorktreeFolder, branchesWithoutWorktree, skippedSweeps,
+  leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, newWorktreeOfLandedBranch, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
+  unreadableFolder, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, honestReasons, withoutWorktreeFolder, branchesWithoutWorktree, skippedSweeps,
 ];
 
 try {

@@ -9,6 +9,7 @@ import { addPlansStore } from "./lib/plan-store-fixture.mjs";
 import { inventoryWorktree } from "../../modules/repositories/worktree-snapshot.mjs";
 import { checkWorktreeRemoval } from "../../modules/repositories/worktree-guards.mjs";
 import { cleanupWorktrees } from "../cli/worktree-cleanup.mjs";
+import { ageWorktrees } from "./lib/worktree-age.mjs";
 import { toInstance } from "../../modules/developer-runtime/instance-shape.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-artifacts-")));
@@ -19,6 +20,7 @@ const COMMITTED_AT = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(
 function git(...args) {
   const result = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_COMMITTER_DATE: COMMITTED_AT } });
   assert.equal(result.status, 0, result.stderr);
+  if (args[0] === "worktree" && args[1] === "add") ageWorktrees(cwd);
   return result.stdout;
 }
 function write(name, content = "fixture\n") {

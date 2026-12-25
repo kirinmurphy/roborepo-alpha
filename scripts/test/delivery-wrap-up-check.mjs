@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertSteps, createMergedScenes, step, write } from "./lib/merged-scene.mjs";
 import { createPlanFixture, planDoc } from "./lib/plan-git-fixture.mjs";
+import { ageWorktrees } from "./lib/worktree-age.mjs";
 
 const fixture = createPlanFixture("roborepo-wrap-up-");
 const { tmp, git, tryGit } = fixture;
@@ -831,6 +832,7 @@ function otherWorktree(scene, branch, { daysAgo = 2 } = {}) {
     git(seed, "commit", "--quiet", "-m", `${branch} (#2)`);
     git(seed, "push", "--quiet", "origin", "main");
   } finally { delete fixture.env.GIT_COMMITTER_DATE; }
+  ageWorktrees(scene.root);
   return worktree;
 }
 

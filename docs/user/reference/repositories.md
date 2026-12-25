@@ -412,9 +412,9 @@ The two delivery commands print the result as one **Other worktrees** row:
 ```
 
 - **A day's wait.** The sweep keeps a worktree whose work landed less than 24 hours ago, because the
-  session that did the work may still be open. It also keeps one whose last commit is less than 24
-  hours old, since a new branch with no net change yet reads as landed. A removal you name (`--remove`, `--plan`, a wrap-up's
-  own target, or a discard) does not wait.
+  session that did the work may still be open. It also keeps one created, or last committed to, less
+  than 24 hours ago, since a new branch with no net change yet reads as landed. A removal you name
+  (`--remove`, `--plan`, a wrap-up's own target, or a discard) does not wait.
 - **The time limit.** Worktrees checked longest ago go first, so later runs reach the rest. The row
   says how many it did not check; `roborepo git worktrees cleanup` checks them all.
 - **Dev servers.** The sweep looks for running dev servers only when a worktree is about to be removed.
@@ -425,7 +425,7 @@ The two delivery commands print the result as one **Other worktrees** row:
 
 | A kept worktree | What frees it |
 | --- | --- |
-| Landed, but its plan is not closed | `/plan-close <id>` |
+| Landed, but its plan is not closed | `/plan-close <id>`, or `/plan-review <id>` while the plan is still active |
 | Named by an archived plan | `discard-preview <name> --scope all --keep-branch` |
 | Holds no commits the base lacks | `discard-preview <name> --scope all` |
 | Landed, with local files the base lacks | `discard-preview <name> --scope leftovers` |
@@ -437,8 +437,9 @@ The two delivery commands print the result as one **Other worktrees** row:
 The sweep also tidies what Git has lost track of, in the worktree folder and `.claude/worktrees/`:
 
 - **A registration whose folder is gone** is cleared, and its branch kept. The row says when that
-  branch holds commits the base lacks. A locked or detached one stays, and so does one outside those
-  two folders, which may be on an unplugged disk.
+  branch holds commits the base lacks. From then on it is a branch with no worktree, which
+  `cleanup --apply` deletes if it landed. A locked or detached registration stays, and so does one
+  whose folder cannot be read, or one outside those two folders, which may be on an unplugged disk.
 - **An unregistered folder that holds only empty folders** is deleted. An unregistered folder with any
   file is reported and never deleted.
 

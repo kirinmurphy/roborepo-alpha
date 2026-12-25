@@ -26,6 +26,10 @@ function skipped(reason) {
   return { status: "skipped", summary: `not checked: ${reason}`, rows: [] };
 }
 
+function holdsWork(row) {
+  return row.unmergedCommits > 0 || row.hasLocalFiles || ["active", "review"].includes(row.plan?.lifecycle);
+}
+
 function describeSweep(rows, { apply }) {
   // A dry run keeps every row; `eligible` marks the ones it would have removed.
   const gone = (row) => apply ? row.action === "removed" : row.action === "kept" && row.eligible;
@@ -39,7 +43,7 @@ function describeSweep(rows, { apply }) {
   const needFolder = worktrees.filter((row) => row.action === "kept" && row.needsFolder);
   const kept = rows.filter((row) => row.action === "kept" && !gone(row) && !row.needsFolder);
   const appMade = kept.filter((row) => !row.kind && !row.nextStep && isAppManagedWorktreePath(row.path));
-  const inProgress = kept.filter((row) => !row.kind && !row.nextStep && row.state === "not landed" && !appMade.includes(row));
+  const inProgress = kept.filter((row) => !row.kind && !row.nextStep && row.state === "not landed" && holdsWork(row) && !appMade.includes(row));
   const listed = kept.filter((row) => !appMade.includes(row) && !inProgress.includes(row));
 
   const names = (list) => list.map((row) => row.name).join(", ");

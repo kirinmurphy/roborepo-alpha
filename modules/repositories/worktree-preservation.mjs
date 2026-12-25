@@ -70,9 +70,10 @@ async function inspectPreservation(cwd, temporary, { branch, base = null, record
     }
     remainingPaths = [...new Set(remainingPaths)].sort();
     if (!landing.landed) {
+      // Empty folders alone, such as a marker an agent harness leaves, are nothing to lose.
+      const hasLocalContent = remainingPaths.length > 0;
       const emptyDirectories = inventory.entries.filter((entry) => entry.mode === "directory").map((entry) => entry.path);
       remainingPaths = [...new Set([...remainingPaths, ...emptyDirectories])].sort();
-      const hasLocalContent = remainingPaths.length > 0;
       // Committed differences are remaining work too; local paths alone omit an unlanded branch.
       const committed = await git(["diff", "--name-only", "-z", baseCommit, inventory.tip], { maxBuffer: GIT_MAX_BINARY_BUFFER });
       if (committed.ok) remainingPaths = [...new Set([...remainingPaths, ...committed.stdout.split("\0").filter(Boolean)])].sort();

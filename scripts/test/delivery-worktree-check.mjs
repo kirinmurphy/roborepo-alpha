@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { createPlanFixture } from "./lib/plan-git-fixture.mjs";
+import { ageWorktrees } from "./lib/worktree-age.mjs";
 
 const fixture = createPlanFixture("roborepo-delivery-worktree-");
 const create = (cwd, ...args) => fixture.roborepo(["delivery", "worktree", ...args, "--json"], { cwd });
@@ -81,6 +82,7 @@ try {
       fixture.git(pusher, "commit", "--quiet", "-m", `land ${branch}`);
       fixture.git(pusher, "push", "--quiet", "origin", "main");
     } finally { delete fixture.env.GIT_COMMITTER_DATE; }
+    ageWorktrees(repo);
     return worktree;
   };
   const landed = landRemotely("landed-one");

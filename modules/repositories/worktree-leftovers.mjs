@@ -24,7 +24,8 @@ export async function clearLostRegistrations(mainPath, { folders, apply, stateRo
     const blocker = !folder ? "its folder is missing, and was not in the worktree folder"
       : worktree.locked ? "its folder is missing, and it is locked"
         : !worktree.branch ? "its folder is missing, and no branch holds its commit"
-          : null;
+          : present(worktree.path) ? "its folder could not be read"
+            : null;
     const row = { kind: "registration", path: worktree.path, name: worktree.name, branch: worktree.branch, state: "folder missing", eligible: !blocker, action: "kept", reason: blocker, unmergedCommits: null, base: shortBranchName(base) };
     rows.push(row);
     if (blocker) continue;
@@ -61,11 +62,12 @@ export function sweepUnregisteredFolders(mainPath, { folders, apply }) {
     const claimed = apply && holdsAny(folder, registeredPaths());
     if (claimed) return;
     const { removed, remaining } = removeEmptyTree(folder, { apply });
+    const foreign = [path.join(folder, ".git"), ...remaining].some(linksToGitDir);
     rows.push({
       kind: "folder", path: folder, name: path.relative(root, folder), branch: null, state: "unregistered",
       eligible: removed, action: removed && apply ? "removed" : "kept",
-      reason: removed ? null : "Git lists no worktree there, and it is not empty",
-      remainingPaths: remaining,
+      reason: removed ? null : foreign ? "holds a worktree of another repo or clone" : "Git lists no worktree there, and it is not empty",
+      remainingPaths: foreign ? [] : remaining,
     });
   };
   const visitChildren = (parent, root) => {
@@ -97,6 +99,16 @@ function resolveMissing(target) {
   }
 }
 
+// Only a path the system says does not exist is gone: one behind a folder this user cannot read is not.
 function present(target) {
-  try { fs.lstatSync(target); return true; } catch { return false; }
+  try { fs.lstatSync(target); return true; } catch (error) { return !["ENOENT", "ENOTDIR"].includes(error.code); }
+}
+
+// Whether `file` is a worktree's `.git` file whose Git directory exists.
+function linksToGitDir(file) {
+  if (path.basename(file) !== ".git") return false;
+  try {
+    const target = /^gitdir: (.+)$/m.exec(fs.readFileSync(file, "utf8"))?.[1];
+    return Boolean(target) && fs.existsSync(path.resolve(path.dirname(file), target.trim()));
+  } catch { return false; }
 }

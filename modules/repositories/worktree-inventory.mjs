@@ -72,6 +72,12 @@ export function linkedWorktrees(commonDir, { fsApi = fs, includeReserved = false
   return worktrees;
 }
 
+// When Git registered the worktree, in epoch ms, or null when unknown. `commondir` is written once, at
+// creation; the files beside it change with use.
+export function worktreeCreatedAt(commonDir, name, { fsApi = fs } = {}) {
+  try { return fsApi.statSync(path.join(commonDir, "worktrees", name, "commondir")).mtimeMs; } catch { return null; }
+}
+
 // HEAD as its file would read in the files format: `ref: <branch>`, or the commit id when detached.
 function reftableHead(adminDir, fsApi) {
   const tables = readOrNull(path.join(adminDir, "reftable", "tables.list"), fsApi);

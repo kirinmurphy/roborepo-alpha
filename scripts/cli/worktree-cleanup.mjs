@@ -6,7 +6,7 @@ import { discoverInstances } from "../../modules/developer-runtime/discovery.mjs
 import { stopCheckoutServers } from "../../modules/developer-runtime/stop.mjs";
 import { callerProcessIds } from "../../modules/developer-runtime/process-ancestry.mjs";
 import { findProjectRoot, mainCheckoutPath, resolveGitDir } from "../../modules/repositories/identity.mjs";
-import { RESERVED_PLANS_BRANCH, linkedWorktrees } from "../../modules/repositories/worktree-inventory.mjs";
+import { RESERVED_PLANS_BRANCH, linkedWorktrees, worktreeCreatedAt } from "../../modules/repositories/worktree-inventory.mjs";
 import { commitTime, inspectBranchLanding, shortBranchName } from "../../modules/repositories/worktree-landed.mjs";
 import { clearLostRegistrations, commitsMissingFrom, sweepUnregisteredFolders } from "../../modules/repositories/worktree-leftovers.mjs";
 import { isAppManagedWorktreePath } from "../../modules/repositories/worktree-spare.mjs";
@@ -91,8 +91,8 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
         if (!sweep) throw error;
         row = { path: worktree.path, name: worktree.name, branch: worktree.branch, state: "unknown", eligible: false, action: "failed", reason: error.message };
       }
-      // A worktree proven but not removed for lack of time keeps its old place in the queue.
-      if (row.action !== "not-checked") proofTimes[worktree.name] = clock();
+      // Also when no time was left to remove it: a slow proof must not hold up the others on every run.
+      proofTimes[worktree.name] = clock();
       rows.push(row);
     }
     if (sweep && apply) {
@@ -145,12 +145,13 @@ async function cleanupWorktree(context, worktree) {
   const preserved = preservation.state === "preserved";
   const landedAt = sweep && landing.landed ? await commitTime(mainPath, preservation.evidenceCommit || landing.absorbingCommit) : undefined;
   const lastCommitAt = sweep && landing.landed ? await commitTime(mainPath, surveyTip) : undefined;
+  const createdAt = sweep ? worktreeCreatedAt(context.gitDir, worktree.name) : undefined;
   const checkRemoval = ({ item = worktree, plans = activePlans, ...options } = {}) => checkWorktreeRemoval({
     worktree: item, kind, landed: landing.landed, worktreeRoot: context.worktreeRoot, mainPath, currentPath: context.currentPath,
     // A worktree named with --remove and --confirm may be the one this command runs from: that is
     // how an agent session cleans up its own merged worktree. The automatic sweep never takes it.
     allowCurrent: kind === "confirmed",
-    activePlan: plans.has(item.name), preservationEvidence: preserved, landedAt, lastCommitAt, now: context.clock(), ...options,
+    activePlan: plans.has(item.name), preservationEvidence: preserved, landedAt, lastCommitAt, createdAt, now: context.clock(), ...options,
   });
   let guard = await checkRemoval();
   if (!preserved) {
@@ -228,7 +229,8 @@ async function describeKept(context, { worktree, row, preservation, landing, che
 }
 
 function freeingStep({ worktree, plan, row, landing, inFolder }) {
-  if (plan?.unfinished) return landing.landed ? { command: `/plan-close ${plan.id}`, note: plan.nextAction } : null;
+  // Only a plan in review can be closed; an active one is reviewed first.
+  if (plan?.unfinished) return landing.landed ? { command: `/plan-${plan.lifecycle === "active" ? "review" : "close"} ${plan.id}`, note: plan.nextAction } : null;
   if (!inFolder || row.preservation === "preserved") return null;
   const preview = (scope) => ({ command: `roborepo git worktrees discard-preview ${shellQuote(worktree.name)} --scope ${scope}`, note: null });
   if (landing.reason === "no own work" && row.unmergedCommits === 0) return preview("all");
@@ -238,10 +240,10 @@ function freeingStep({ worktree, plan, row, landing, inFolder }) {
 
 // Why the sweep kept a worktree, and the step that frees it, as one phrase for a person to read.
 export function keptPhrase(row) {
-  if (row.nextStep?.command.startsWith("/plan-close")) return `landed, waiting on ${row.nextStep.command}${row.nextStep.note ? ` (${row.nextStep.note.replace(/\.$/, "")})` : ""}`;
+  if (row.nextStep?.command.startsWith("/plan-")) return `landed, waiting on ${row.nextStep.command}${row.nextStep.note ? ` (${row.nextStep.note.replace(/\.$/, "")})` : ""}`;
   const commits = row.unmergedCommits ? `${row.unmergedCommits} commit${row.unmergedCommits === 1 ? "" : "s"} not in ${row.base ?? "the base branch"}` : null;
   if (row.plan && ["active", "review"].includes(row.plan.lifecycle) && row.state === "not landed") return `open plan ${row.plan.id}, ${commits ?? "nothing committed yet"}`;
-  const why = row.kind === "folder" ? `${row.reason}: ${row.remainingPaths.slice(0, 3).join(", ")}${row.remainingPaths.length > 3 ? ", …" : ""}`
+  const why = row.kind === "folder" ? `${row.reason}${row.remainingPaths.length ? `: ${row.remainingPaths.slice(0, 3).join(", ")}` : ""}${row.remainingPaths.length > 3 ? ", …" : ""}`
     : row.kind === "registration" ? [row.reason, commits].filter(Boolean).join("; ")
       : row.reason === "no own work" && row.unmergedCommits === 0 ? (row.hasLocalFiles ? `no commits ${row.base} lacks, but uncommitted files` : "never used, or already merged")
         : row.state === "landed" && row.preservation === "remaining" ? `landed, but local files are not all in ${row.base} (${row.reason})`
@@ -331,7 +333,9 @@ export async function worktreeCleanupCommand(args) {
   else for (const row of rows) {
     if (!row.action) continue;
     const action = row.action === "kept" && row.eligible ? "eligible" : row.action;
-    const detail = [row.action === "kept" && row.reason && !options.remove && !options.plan ? keptPhrase(row) : row.reason,
+    const cleared = row.kind === "registration" && (row.action === "removed" || row.eligible);
+    const detail = [cleared ? `only its registration${row.unmergedCommits ? `; branch ${row.branch} holds ${keptPhrase(row)}` : ""}` : null,
+      row.action === "kept" && row.reason && !options.remove && !options.plan ? keptPhrase(row) : row.reason,
       row.leftoverPaths?.length ? `left in the folder: ${row.leftoverPaths.join(", ")}` : null].filter(Boolean).join("; ");
     console.log(`${row.branch || row.name || "worktree"}: ${action} (${row.state || "unknown"})${detail ? ` — ${detail}` : ""}`);
   }
