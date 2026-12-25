@@ -265,6 +265,8 @@ Touching harness config and permissions puts this in the install and harness tie
 - Validation pass 3 at 5d2eceee (fresh-context subagent): 3 actionable fix findings and 4 notes, 0 blocking; all fixed
 - `node scripts/test/claude-sandbox-enforcement-check.mjs`, rerun by the agent on 2026-12-24 with Claude Code 2.1.309 on macOS: passed, with a chained `roborepo delivery follow-up --claim` exiting 0 and renewing its record inside the sandbox
 - Validation: clean on pass 4 at 0e3b183d (fresh-context subagent), with 2 notes, both recorded in the Decision Log
+- CI at 0e3b183d: passed on ubuntu, macos and the windows installer. The first macos job never ran, because GitHub had no runner for it, and was retried once
+- Checks at f516e97c, committed after pass 4: `delivery-follow-up-check`, `delivery-ci-check`, `delivery-operations-check`, `pr-followup-skill-check`, and `claude-sandbox-enforcement-check` pass
 
 ## Decision Log
 
@@ -304,3 +306,7 @@ Touching harness config and permissions puts this in the install and harness tie
   with `reset <id>`. The link check runs just before the write, so a folder swapped between the two is
   still followed; that window is accepted. Alternative: sign the records, which needs a key
   the sandbox cannot read, for records that only coordinate sessions.
+- 2026-12-25: A claim refused because a CI wait is recorded also prints what an open plan allows. The
+  grant lets a chained wait keep its record, so a session that resumes from its own wait meets this
+  refusal more often, and it must still learn that a plan in review allows no push. Alternative: have
+  the skill reread the plan's folder, which every session would have to remember.
