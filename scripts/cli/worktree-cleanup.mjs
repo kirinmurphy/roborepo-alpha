@@ -6,7 +6,7 @@ import { discoverInstances } from "../../modules/developer-runtime/discovery.mjs
 import { stopCheckoutServers } from "../../modules/developer-runtime/stop.mjs";
 import { callerProcessIds } from "../../modules/developer-runtime/process-ancestry.mjs";
 import { findProjectRoot, mainCheckoutPath, resolveGitDir } from "../../modules/repositories/identity.mjs";
-import { RESERVED_PLANS_BRANCH, linkedWorktrees, worktreeCreatedAt } from "../../modules/repositories/worktree-inventory.mjs";
+import { RESERVED_PLANS_BRANCH, linkedWorktrees, worktreeCheckedOutAt } from "../../modules/repositories/worktree-inventory.mjs";
 import { commitTime, defaultLandingBase, inspectBranchLanding, shortBranchName } from "../../modules/repositories/worktree-landed.mjs";
 import { clearLostRegistrations, commitsMissingFrom, sweepUnregisteredFolders } from "../../modules/repositories/worktree-leftovers.mjs";
 import { isAppManagedWorktreePath } from "../../modules/repositories/worktree-spare.mjs";
@@ -145,13 +145,13 @@ async function cleanupWorktree(context, worktree) {
   const preserved = preservation.state === "preserved";
   const landedAt = sweep && landing.landed ? await commitTime(mainPath, preservation.evidenceCommit || landing.absorbingCommit) : undefined;
   const lastCommitAt = sweep && landing.landed ? await commitTime(mainPath, surveyTip) : undefined;
-  const createdAt = sweep ? worktreeCreatedAt(context.gitDir, worktree.name) : undefined;
+  const checkedOutAt = sweep ? worktreeCheckedOutAt(context.gitDir, worktree.name) : undefined;
   const checkRemoval = ({ item = worktree, plans = activePlans, ...options } = {}) => checkWorktreeRemoval({
     worktree: item, kind, landed: landing.landed, worktreeRoot: context.worktreeRoot, mainPath, currentPath: context.currentPath,
     // A worktree named with --remove and --confirm may be the one this command runs from: that is
     // how an agent session cleans up its own merged worktree. The automatic sweep never takes it.
     allowCurrent: kind === "confirmed",
-    activePlan: plans.has(item.name), preservationEvidence: preserved, landedAt, lastCommitAt, createdAt, now: context.clock(), ...options,
+    activePlan: plans.has(item.name), preservationEvidence: preserved, landedAt, lastCommitAt, checkedOutAt, now: context.clock(), ...options,
   });
   let guard = await checkRemoval();
   if (!preserved) {
@@ -475,7 +475,9 @@ function resolveDiscardTarget(options) {
   if (!main) throw new Error("a non-bare Git checkout is required");
   const selector = options.plan ? findPlanWorktree(main, options.plan, { completed: true }) : options.selector;
   if (!selector) throw new Error("a worktree selector or --plan is required");
-  const worktree = linkedWorktrees(path.join(main, ".git")).find((item) => item.branch === selector || item.name === selector);
+  // The commands RoboRepo prints use the administrative name, which can also be another worktree's branch.
+  const worktrees = linkedWorktrees(path.join(main, ".git"));
+  const worktree = worktrees.find((item) => item.name === selector) ?? worktrees.find((item) => item.branch === selector);
   if (!worktree) throw new Error(`worktree not found: ${selector}`);
   return { main, worktree };
 }

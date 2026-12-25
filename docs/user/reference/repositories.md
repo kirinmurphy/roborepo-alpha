@@ -412,8 +412,8 @@ The two delivery commands print the result as one **Other worktrees** row:
 ```
 
 - **A day's wait.** The sweep keeps a worktree whose work landed less than 24 hours ago, because the
-  session that did the work may still be open. It also keeps one created, or last committed to, less
-  than 24 hours ago, since a new branch with no net change yet reads as landed. A removal you name
+  session that did the work may still be open. It also keeps one created,
+  switched to another branch, or committed to less than 24 hours ago. A removal you name
   (`--remove`, `--plan`, a wrap-up's own target, or a discard) does not wait.
 - **The time limit.** Worktrees checked longest ago go first, so later runs reach the rest. The row
   says how many it did not check; `roborepo git worktrees cleanup` checks them all.
@@ -442,7 +442,7 @@ The sweep also tidies what Git has lost track of, in the worktree folder and `.c
   whose folder cannot be read, or one outside those two folders, which may be on an unplugged disk.
   When the folder was only moved within them, the row gives the `git worktree repair` command.
 - **An unregistered folder that holds only empty folders** is deleted. An unregistered folder with any
-  file is reported and never deleted.
+  file is reported and kept whole, including empty folders inside it.
 
 Removing a worktree deletes the empty folders left behind, including an empty `fix/` parent inside the
 worktree folder. A file another program wrote there meanwhile is kept and named.

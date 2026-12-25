@@ -13,9 +13,9 @@ const GRACE_MS = 24 * 60 * 60 * 1000;
 // `landedAt` (epoch ms, or null when unknown) makes an automatic removal wait a day after landing: the
 // session that did the work is often still open then, and no guard here can see a session.
 // `lastCommitAt` makes it wait a day after the branch's own last commit too: a new branch with no net
-// change yet counts as landed at a base commit that may be old. `createdAt` does the same for a new
-// worktree of a branch that landed long ago. Leave all three out for a removal the caller named.
-export async function checkWorktreeRemoval({ worktree, kind, landed = false, worktreeRoot = null, mainPath, currentPath, allowCurrent = false, activePlan = false, running = false, consent = false, preservationEvidence = false, landedAt = undefined, lastCommitAt = undefined, createdAt = undefined, now = Date.now(), runGit = runGitProcess, fsApi = fs }) {
+// change yet counts as landed at a base commit that may be old. `checkedOutAt` does the same
+// for a worktree just created on, or switched to, a branch that landed long ago. Leave all three out for a removal the caller named.
+export async function checkWorktreeRemoval({ worktree, kind, landed = false, worktreeRoot = null, mainPath, currentPath, allowCurrent = false, activePlan = false, running = false, consent = false, preservationEvidence = false, landedAt = undefined, lastCommitAt = undefined, checkedOutAt = undefined, now = Date.now(), runGit = runGitProcess, fsApi = fs }) {
   if (worktree.reserved || worktree.branch === RESERVED_PLANS_BRANCH) return blocked("reserved plans worktree");
   if (worktree.prunable) return blocked("prunable worktree");
   if (kind === "automatic" && !landed) return blocked("not landed");
@@ -27,11 +27,11 @@ export async function checkWorktreeRemoval({ worktree, kind, landed = false, wor
   if (!allowCurrent && isCurrentCheckout(worktree.path, currentPath)) return blocked("current or main checkout");
   if (kind === "automatic" && activePlan) return blocked("plan not closed");
   if (kind === "automatic") {
-    if ([landedAt, lastCommitAt, createdAt].includes(null)) return blocked("landing time unavailable");
+    if ([landedAt, lastCommitAt, checkedOutAt].includes(null)) return blocked("landing time unavailable");
     const recent = (time) => time !== undefined && now - time < GRACE_MS;
     if (recent(landedAt)) return blocked("landed less than a day ago; its close command has not run");
     if (recent(lastCommitAt)) return blocked("its last commit is less than a day old");
-    if (recent(createdAt)) return blocked("created less than a day ago");
+    if (recent(checkedOutAt)) return blocked("created or switched less than a day ago");
   }
   if (running) return blocked("dev server running");
   const success = { ok: true, reason: null, warning: kind === "confirmed" && activePlan ? "plan still active" : null };

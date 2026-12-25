@@ -46,7 +46,7 @@ const SILENT_WORKTREE_REASONS = new Set([
   "plan not closed",
   "landed less than a day ago; its close command has not run",
   "its last commit is less than a day old",
-  "created less than a day ago",
+  "created or switched less than a day ago",
 ]);
 
 function worktreeStateNote(root) {

@@ -171,9 +171,14 @@ async function newWorktreeOfLandedBranch() {
   const worktree = path.join(repo.folder, "again");
   git(repo.main, "worktree", "add", "-q", worktree, "again");
   const row = byBranch(await repo.sweep(), "again");
-  assert.deepEqual([row.action, row.reason], ["kept", "created less than a day ago"]);
+  assert.deepEqual([row.action, row.reason], ["kept", "created or switched less than a day ago"]);
   ageWorktrees(repo.main, LANDED_AT);
   assert.equal(byBranch(await repo.sweep(), "again").action, "removed");
+
+  const holder = repo.add("holder");
+  git(repo.main, "worktree", "remove", repo.landed("old-one"));
+  gitAt(Date.now(), holder, "switch", "-q", "old-one");
+  assert.equal(byBranch(await repo.sweep(), "old-one").reason, "created or switched less than a day ago", "switching an old worktree counts too");
 }
 
 async function serversOnlyBeforeRemoval() {
@@ -308,10 +313,25 @@ async function callersBase() {
   assert.doesNotMatch(summary, /not in main/);
   const { command } = byBranch(rows, "dirty").nextStep;
   assert.equal(command, `roborepo git worktrees discard-preview dirty --scope leftovers --base ${baseRef}`);
-  const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "../cli/main.mjs");
-  const run = (args) => spawnSync(process.execPath, [cli, ...args], { cwd: repo.main, encoding: "utf8", env: { ...process.env, ROBOREPO_STATE_ROOT: repo.stateRoot } });
-  const preview = run(command.split(" ").slice(1));
+  const preview = runPrinted(repo, command);
   assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+}
+
+function runPrinted(repo, command) {
+  const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "../cli/main.mjs");
+  return spawnSync(process.execPath, [cli, ...command.split(" ").slice(1)], { cwd: repo.main, encoding: "utf8", env: { ...process.env, ROBOREPO_STATE_ROOT: repo.stateRoot } });
+}
+
+async function nameThatIsAnotherBranch() {
+  const repo = repository("swapped");
+  const first = repo.add("first");
+  const second = repo.add("second");
+  git(second, "switch", "-q", "-c", "elsewhere");
+  git(first, "switch", "-q", "second");
+  const { rows } = await sweepOtherWorktrees({ ...repo.options });
+  const preview = runPrinted(repo, rows.find((row) => row.name === "second").nextStep.command);
+  assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+  assert.equal(JSON.parse(preview.stdout).target.path, second, "the printed command targets the worktree its row names");
 }
 
 async function cleanupCommandOutput() {
@@ -475,7 +495,7 @@ async function skippedSweeps() {
 
 const CASES = [
   leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, newWorktreeOfLandedBranch, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
-  unreadableFolder, movedFolder, callersBase, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, honestReasons, withoutWorktreeFolder, branchesWithoutWorktree, skippedSweeps,
+  unreadableFolder, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, honestReasons, withoutWorktreeFolder, branchesWithoutWorktree, skippedSweeps,
 ];
 
 try {

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { rootId as computeRootId } from "../../modules/repositories/identity.mjs";
 import { checkoutRootsFor, forgetWorktreeRoot, markLocalRootRunning, registerLocalRoot, registerLocalRootPath, updateRegistry } from "../../modules/repositories/registry.mjs";
-import { repositoryWorktrees, worktreeCreatedAt } from "../../modules/repositories/worktree-inventory.mjs";
+import { repositoryWorktrees, worktreeCheckedOutAt } from "../../modules/repositories/worktree-inventory.mjs";
 import { commitTime, inspectBranchLanding, shortBranchName } from "../../modules/repositories/worktree-landed.mjs";
 import { deriveWorktreeState, resolveWorktreeStaleDays } from "../../modules/repositories/worktree-state.mjs";
 import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
@@ -78,7 +78,7 @@ export async function collectKnownWorktrees(registry, { stateRoot, settings, now
         mainPath: worktree.mainPath, currentPath: null,
         activePlan: policy.get(worktree.mainPath)?.activePlans.has(worktree.name), running: runningRootIds.has(rootId),
         landedAt: await commitTime(worktree.path, landing.absorbingCommit), lastCommitAt: await commitTime(worktree.path, landing.tip),
-        createdAt: worktreeCreatedAt(path.join(worktree.mainPath, ".git"), worktree.name), now: now.getTime(),
+        checkedOutAt: worktreeCheckedOutAt(path.join(worktree.mainPath, ".git"), worktree.name), now: now.getTime(),
       }) : null;
       const count = worktree.branch && landing.base
         ? await runGitProcess(worktree.path, ["rev-list", "--count", `${landing.base}..${worktree.branch}`])
