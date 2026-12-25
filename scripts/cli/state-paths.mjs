@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { STATE_ROOT, appRoot } from "./roots.mjs";
@@ -22,13 +23,15 @@ export function writeJsonState(filePath, data) {
 }
 
 // Write through a temp file in the same directory and rename it into place, so a crash mid-write
-// leaves the previous file whole instead of a truncated one.
+// leaves the previous file whole instead of a truncated one. Some state folders are writable from an
+// agent's sandbox, so the temp name cannot be predicted and is created exclusively: a link planted
+// there fails the write instead of being followed.
 export function writeJsonStateAtomic(filePath, data) {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });
-  const temp = path.join(dir, `.${path.basename(filePath)}.${process.pid}.${Date.now()}.tmp`);
+  const temp = path.join(dir, `.${path.basename(filePath)}.${randomUUID()}.tmp`);
   try {
-    fs.writeFileSync(temp, JSON.stringify(data, null, 2) + "\n");
+    fs.writeFileSync(temp, JSON.stringify(data, null, 2) + "\n", { flag: "wx" });
     fs.renameSync(temp, filePath);
   } finally {
     fs.rmSync(temp, { force: true });

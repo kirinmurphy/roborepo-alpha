@@ -54,12 +54,14 @@ roborepo_real_dir() {
 }
 
 # Succeeds when $1 is inside one of the folders any agent session's sandbox may write:
-# manifests/inventory/agent-permissions.json `temporaryLocations`, each also by its real path, since
-# one may be a link (~/.roborepo/scratch to another disk). $2 is the real home folder. A check keeps
-# this list covering that manifest.
+# manifests/inventory/agent-permissions.json `temporaryLocations` and the delivery record folders
+# (scripts/harnesses/delivery-records.mjs), each also by its real path, since one may be a link
+# (~/.roborepo/scratch to another disk). $2 is the real home folder. A check keeps this list
+# covering both.
 roborepo_in_temporary_folder() {
   for root in /tmp /private/tmp /var/folders /private/var/folders \
-    "$2/.roborepo/scratch" "$2/Library/Application Support/Claude/side-session-notes"; do
+    "$2/.roborepo/scratch" "$2/Library/Application Support/Claude/side-session-notes" \
+    "$2/.roborepo/delivery/ci" "$2/.roborepo/delivery/follow-up"; do
     case $1/ in "$root"/*) return 0 ;; esac
     real_root=$(roborepo_real_dir "$root") || continue
     case $1/ in "$real_root"/*) return 0 ;; esac

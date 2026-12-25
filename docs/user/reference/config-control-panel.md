@@ -620,7 +620,7 @@ on it; `merge-pull-requests` does not, since `gh` runs outside it either way:
 
 | Inside the sandbox | Bound |
 | --- | --- |
-| Writes | The session's checkout, the temporary locations ([Changing path scopes](#changing-path-scopes)), and the npm cache (`~/.npm`). In a linked worktree, Claude also allows the shared `.git` directory so `git commit` works |
+| Writes | The session's checkout, the temporary locations ([Changing path scopes](#changing-path-scopes)), the npm cache (`~/.npm`), and, while writes outside the repo are allowed, the pull request record folders `~/.roborepo/delivery/ci` and `~/.roborepo/delivery/follow-up`. In a linked worktree, Claude also allows the shared `.git` directory so `git commit` works |
 | Reads | Everything except `read-secrets`, minus the certificate bundles above |
 | Network | Hosts in `reach-allowed-hosts` connect; the address in `reach-claude-log-upload` is refused; any other host prompts |
 
@@ -683,8 +683,8 @@ whole repository family. Writing across checkouts is rare and is how one session
 in-flight work, so writes stay inside the checkout in use and prompt anywhere else.
 
 Codex enforces only the write half of this table. Every Codex profile that can write also gets
-the temporary locations for Codex under the home folder (today `~/.roborepo/scratch`); its
-workspace profile already covers system temp. The profile names no repo and is the same in every
+the temporary locations for Codex under the home folder (today `~/.roborepo/scratch`) and the same
+two pull request record folders; its workspace profile already covers system temp. The profile names no repo and is the same in every
 folder, so it never needs an update run from inside a repo. RoboRepo's plan and delivery commands
 that write Git data or a worktree folder run escalated instead, outside the profile; RoboRepo's
 approval hook approves them without a prompt when they run in the trusted repo the session has open

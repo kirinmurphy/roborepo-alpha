@@ -574,10 +574,13 @@ write Git data. No provider grants per-repository Git paths for them. Instead:
 
 The only paths Codex's profile grants are the same for every checkout: `codexSandboxWritablePaths` in
 `scripts/harnesses/codex/index.mjs` (the manifest's `temporaryLocations` for Codex under the home
-folder, today `~/.roborepo/scratch/**`, plus the delivery records `~/.roborepo/delivery/ci/**` and
-`~/.roborepo/delivery/follow-up/**`) is merged into every Codex render, so the tracked
-`generated/codex/config.toml` carries it, the way Claude's sandbox lists `~/.npm` and its own
-home-folder temporary locations.
+folder, today `~/.roborepo/scratch/**`, plus the delivery record folders `~/.roborepo/delivery/ci/**`
+and `~/.roborepo/delivery/follow-up/**` from the list Claude shares,
+`scripts/harnesses/delivery-records.mjs`) is merged into every Codex render, so the tracked
+`generated/codex/config.toml` carries it, the way Claude's sandbox lists `~/.npm` and, while
+`write-scope` is `allow`, its own home-folder temporary locations and the same two delivery record
+folders. Claude needs them because it matches `excludedCommands` against the whole call: a chained
+`roborepo delivery follow-up --claim <code>; echo` stays sandboxed.
 
 Claude renders a sandbox too, but needs no `sandbox` group: the `roborepo` subcommands in `ROBOREPO_UNSANDBOXED_SUBCOMMANDS` run outside it. Its `permissions.render` sets the
 `sandbox` key of `settings.json` from `scripts/harnesses/claude/sandbox-settings.mjs`, and

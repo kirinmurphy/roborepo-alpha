@@ -13,7 +13,13 @@ settled, trusted review comments fixed or answered. The user merges it.
 | Started by | Before step 1 |
 | --- | --- |
 | The user's request, or the delivery rule after CI passed | Nothing. Do every step |
-| A RoboRepo note in the conversation | Answer the user's own message first, in a message of its own. Run the claim only after that message is written: `roborepo delivery follow-up --claim <code>` with the note's code. Exit 1 is a refusal: see below |
+| A RoboRepo note in the conversation | Answer the user's own message first, in a message of its own. Run the claim only after that message is written: `roborepo delivery follow-up --claim <code>` with the note's code, as a command by itself, and act on its exit |
+
+| The claim exits | It means | Then |
+| --- | --- | --- |
+| 0 | This session follows up | Do every step, within what its answer says the plan allows |
+| 1 | A refusal | See below |
+| 2 | It could not write its record, as when the call stayed inside the sandbox | Run the claim once more on its own, with nothing chained to it. If that fails too, report it and stop |
 
 A refused claim prints its reason. Report that reason in one line and stop, with two exceptions:
 

@@ -11,9 +11,11 @@ import { CI_RECORD_STORE_ID, findRetentionStore, measureFileSet } from "../reten
 export const pullRequestFileName = (repo, number) => `${createHash("sha256").update(`${repo}#${number}`).digest("hex").slice(0, 24)}.json`;
 
 // Writes one file of a bounded per-pull-request store. A file that is new to the store is the moment
-// to drop the ones nothing has touched within the store's limit.
+// to drop the ones nothing has touched within the store's limit. An agent's sandbox may write these
+// folders, and so can swap one for a link: writing or pruning through it would change files elsewhere.
 export function writePullRequestFile(stateRoot, storeId, fileName, data) {
   const store = findRetentionStore(stateRoot, storeId);
+  if (fs.lstatSync(store.target, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${store.target} is a link, so no record is written there. Remove the link`);
   const file = path.join(store.target, fileName);
   const isNew = !fs.existsSync(file);
   writeJsonStateAtomic(file, data);
@@ -22,10 +24,14 @@ export function writePullRequestFile(stateRoot, storeId, fileName, data) {
 
 const recordFile = (stateRoot, repo, number) => path.join(findRetentionStore(stateRoot, CI_RECORD_STORE_ID).target, pullRequestFileName(repo, number));
 
-// `{ head, readAt, state, checks: { <check key>: { failedHeads, head } } }`, or null.
+// `{ head, readAt, state, checks: { <check key>: { failedHeads, head } } }`, or null. An agent's sandbox
+// may write the file, and counts decide whether to act and are printed for agents to read, so a count
+// that is not a whole number counts as absent.
 export function readCiRecord(stateRoot, repo, number) {
   const record = readJsonState(recordFile(stateRoot, repo, number), null);
-  return record && typeof record.head === "string" ? record : null;
+  if (typeof record?.head !== "string") return null;
+  const checks = Object.entries(record.checks ?? {}).filter(([, check]) => Number.isSafeInteger(check?.failedHeads));
+  return { ...record, checks: Object.fromEntries(checks) };
 }
 
 // A record only informs later runs, so failing to write one never fails the wait.

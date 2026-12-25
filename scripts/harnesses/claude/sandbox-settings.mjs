@@ -7,6 +7,8 @@
 // (read-secrets, edit-plans-store) into its denied paths, so the permissions key already carries
 // them.
 
+import { DELIVERY_RECORD_FOLDERS } from "../delivery-records.mjs";
+
 // Commands that run outside the sandbox: they cannot work inside it, would prompt on every call
 // there, or must keep their ask rule in the desktop app. Claude matches this list against the text
 // of the whole call: `roborepo plans show x | grep y` stays sandboxed. Claude's documentation says
@@ -100,17 +102,22 @@ export const CLAUDE_SANDBOX_EXCLUDED_COMMANDS = Object.freeze([
 // Writable for every checkout, so they belong in user-level settings. Paths that depend on the
 // current checkout must not be rendered here: ~/.claude/settings.json applies to every session.
 //   - ~/.npm: npm's cache; `npm install` and `npx` fail without it.
-// The temporary locations under the home folder (manifest temporaryLocations) are added by
-// claudeSandboxSettings. Claude merges `Edit` allow rules into the writable paths, but its docs do
-// not say that covers `~/` rules, so they are listed here as well.
+// The temporary locations under the home folder (manifest temporaryLocations) and the delivery
+// record folders (delivery-records.mjs) are added by claudeSandboxSettings, only while the write
+// scope is allow. Claude merges `Edit` allow rules into the writable paths, but its docs do not say
+// that covers `~/` rules, so they are listed here as well. The records matter because Claude
+// matches excludedCommands against the whole call: `roborepo delivery follow-up --claim x; echo`
+// stays sandboxed and would otherwise fail to write its claim.
 export const CLAUDE_SANDBOX_WRITABLE_PATHS = Object.freeze(["~/.npm"]);
 
-// The `~/` temporary locations the write scope covers, as folders. Absolute ones (/tmp) reach the
-// sandbox through the scope's Edit rules, which Claude documents merging.
-function homeTemporaryLocations(behaviors) {
+// The `~/` folders the write scope covers: its temporary locations and the delivery records.
+// Absolute temporary locations (/tmp) reach the sandbox through the scope's Edit rules, which Claude
+// documents merging. A scope at ask or deny grants none of them.
+function homeWritableFolders(behaviors) {
   const scope = behaviors.find((b) => b.id === "write-scope");
   if (scope?.bucket !== "allow") return [];
-  return (scope.paths ?? []).filter((glob) => glob.startsWith("~/")).map((glob) => glob.replace(/\/\*\*$/, ""));
+  const temporary = (scope.paths ?? []).filter((glob) => glob.startsWith("~/")).map((glob) => glob.replace(/\/\*\*$/, ""));
+  return [...temporary, ...DELIVERY_RECORD_FOLDERS];
 }
 
 // Returns the `sandbox` object, or null when the manifest states no shell-sandbox intent (the
@@ -124,7 +131,7 @@ export function claudeSandboxSettings(behaviors) {
     enabled: true,
     autoAllowBashIfSandboxed: shell.bucket === "allow",
     excludedCommands: [...CLAUDE_SANDBOX_EXCLUDED_COMMANDS],
-    filesystem: { allowWrite: [...CLAUDE_SANDBOX_WRITABLE_PATHS, ...homeTemporaryLocations(behaviors)] },
+    filesystem: { allowWrite: [...CLAUDE_SANDBOX_WRITABLE_PATHS, ...homeWritableFolders(behaviors)] },
     // Local binding stays off: whether it is narrower than the wildcard listeners the Codex
     // profile rejects is unverified. strictAllowlist stays unset so unlisted hosts prompt.
     network: { allowLocalBinding: false },

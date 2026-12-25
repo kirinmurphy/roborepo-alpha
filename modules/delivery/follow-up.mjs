@@ -43,7 +43,17 @@ const digest = (text) => createHash("sha256").update(text).digest("hex").slice(0
 const branchFile = ({ repo, branch }) => `${digest(`${repo}@${branch}`)}.json`;
 const accountsFile = (providerId) => `accounts-${digest(providerId)}.json`;
 const storeFile = (stateRoot, name) => path.join(findRetentionStore(stateRoot, FOLLOW_UP_STORE_ID).target, name);
-const readRecord = (stateRoot, name) => readJsonState(storeFile(stateRoot, name), null) ?? {};
+const CLAIM_CODE = /^[0-9a-f]{1,32}$/;
+
+// An agent's sandbox may write the record folder, and a note repeats a record's numbers and claim code
+// as an instruction. An answer or claim holding anything else there counts as absent.
+function readRecord(stateRoot, name) {
+  const { answer, claim, ...rest } = readJsonState(storeFile(stateRoot, name), null) ?? {};
+  const whole = Number.isSafeInteger;
+  const goodAnswer = answer && (answer.number === null || whole(answer.number)) && (answer.threads == null || whole(answer.threads.count));
+  const goodClaim = claim && whole(claim.number) && typeof claim.code === "string" && CLAIM_CODE.test(claim.code);
+  return { ...rest, ...(goodAnswer && { answer }), ...(goodClaim && { claim }) };
+}
 
 // Reads, changes, and writes one record with no other process in between. `change` gets the record
 // and returns the new one, or null to leave it. Returns what `change` returned, or null when another
@@ -207,22 +217,40 @@ function planLimit(plan) {
 
 // ---- the claim ----
 
+// The code of an error thrown when the follow-up record or its lock cannot be written, as inside a
+// sandbox that does not grant the record folder. It is not a refusal: nobody else has the pull request.
+export const RECORD_UNWRITABLE = "RECORD_UNWRITABLE";
+const UNWRITABLE_CODES = new Set(["EPERM", "EACCES", "EROFS"]);
+
+// Runs one record update, rethrowing a filesystem refusal as RECORD_UNWRITABLE with the original
+// code in `cause`.
+function recordWrite(update) {
+  try {
+    return update();
+  } catch (error) {
+    if (!UNWRITABLE_CODES.has(error?.code)) throw error;
+    throw Object.assign(new Error(`Could not write the follow-up record (${error.code})`), { code: RECORD_UNWRITABLE, cause: error });
+  }
+}
+
 // Renews the claim `code` names for another 30 minutes, when the follow-up it was given for begins.
-// Throws a refusal when another session has the pull request by now, or a CI wait is live on it. The
-// plan can have moved since the note, so `limit` says what the follow-up may do as of now.
+// Throws a refusal when another session has the pull request by now, or a CI wait is live on it, and
+// a RECORD_UNWRITABLE error when the record cannot be written. The plan can have moved since the
+// note, so `limit` says what the follow-up may do as of now. The refusal over a CI wait says it too:
+// the session that ran the wait goes on from its result.
 export async function renewClaim({ cwd, code, stateRoot, providers, now = Date.now }) {
   const target = await localDeliveryTarget(cwd, { providers });
   // Read first, so a plan store that cannot be read refuses without renewing the claim.
   const limit = planLimit(openPlanOfCheckout(cwd));
   let refusal = "another process is updating this branch's follow-up record; try again";
-  const renewed = updateRecord(stateRoot, branchFile(target), (record) => {
+  const renewed = recordWrite(() => updateRecord(stateRoot, branchFile(target), (record) => {
     const at = now();
     if (!record.claim) refusal = "no follow-up was given for this branch";
     else if (record.claim.code !== code) refusal = `another session follows up on pull request ${record.claim.number}`;
-    else if (isWaitLive(stateRoot, target.repo, record.claim.number, at)) refusal = `a CI wait is already watching pull request ${record.claim.number}`;
+    else if (isWaitLive(stateRoot, target.repo, record.claim.number, at)) refusal = `a CI wait is already watching pull request ${record.claim.number}${limit && `.${limit}`}`;
     else return { ...record, claim: { ...record.claim, at: new Date(at).toISOString() } };
     return null;
-  });
+  }));
   if (!renewed) throw new Error(refusal);
   return { number: renewed.claim.number, limit };
 }

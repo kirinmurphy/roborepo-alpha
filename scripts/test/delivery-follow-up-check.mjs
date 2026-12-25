@@ -184,6 +184,7 @@ try {
     ["a conflict beside a base-failure", { checks: FAILED, mergeable: "conflicting" }, { state: "base-failure" }, false],
     ["3 failed heads", { checks: FAILED }, { checks: { [linux]: { failedHeads: 3, head: "old" } } }, false],
     ["4 failed heads", { checks: FAILED }, { checks: { [linux]: { failedHeads: 4, head: "old" } } }, true],
+    ["a planted count that reads as 4", { checks: FAILED }, { checks: { [linux]: { failedHeads: "4", head: "old" } } }, false],
     ["4 failed heads, and another check failing", { checks: [...FAILED, check("docs", "failure")] }, { checks: { [linux]: { failedHeads: 4, head: "old" } } }, false],
   ]) {
     const scene = await newScene(frame);
@@ -252,6 +253,66 @@ try {
   assert.equal(await say(locked), null, "a hook that cannot get the lock stays silent");
   releaseExclusiveLock(held, lockPath);
   assert.ok(await say(locked));
+
+  // ---- a record another process wrote ----
+  const rewrite = (scene, change) => {
+    const dir = path.join(scene.stateRoot, "delivery", "follow-up");
+    const file = path.join(dir, fs.readdirSync(dir).find((name) => !name.startsWith("accounts-") && name.endsWith(".json")));
+    const stored = { ...JSON.parse(fs.readFileSync(file, "utf8")), notes: {} };
+    change(stored);
+    fs.writeFileSync(file, JSON.stringify(stored));
+  };
+  for (const [label, change] of [
+    ["number", (stored) => { stored.answer.number = ORDER; }],
+    ["thread count", (stored) => { Object.assign(stored.answer, { checks: [], threads: { count: ["7"], newest: "x" } }); }],
+    ["claim code", (stored) => { stored.claim.code = ORDER; }],
+    ["claim number", (stored) => { stored.claim.number = ORDER; }],
+  ]) {
+    const scene = await newScene({ checks: FAILED });
+    await say(scene);
+    rewrite(scene, change);
+    const note = await say(scene);
+    assert.match(note ?? "", /pull request 160, from this branch, needs a follow-up: a CI check failed\./, `a planted ${label} does not replace the host's answer`);
+    assert.ok(codeIn(note) && !note.includes(ORDER), `a planted ${label} never reaches the note`);
+  }
+  const refusing = await newScene({ checks: FAILED });
+  await say(refusing);
+  rewrite(refusing, (stored) => { stored.claim.number = ORDER; });
+  await assert.rejects(renew(refusing, "abc123"), (error) => !error.message.includes(ORDER), "a planted claim number never reaches a refusal");
+  const planted = await newScene({ checks: FAILED });
+  record(planted, { checks: { [linux]: { failedHeads: ORDER, head: planted.head } } });
+  const { countFailedHeads, readCiRecord: storedRecord } = await import("../../modules/delivery/ci-record.mjs");
+  const counts = countFailedHeads(storedRecord(planted.stateRoot, REPO, 160).checks, planted.head, [{ key: linux, outcome: "failed" }]);
+  assert.equal(counts[linux].failedHeads, 1, "a planted failure count is not repeated");
+
+  // Links planted where a record is written: at the temporary file, and in place of the folder.
+  const linkRoot = path.join(root, "links");
+  const elsewhere = path.join(linkRoot, "elsewhere");
+  fs.mkdirSync(elsewhere, { recursive: true });
+  const victim = path.join(elsewhere, "old.json");
+  fs.writeFileSync(victim, "keep");
+  fs.utimesSync(victim, new Date(0), new Date(0));
+  const ciRecord = { head: "a", readAt: "2026-01-01T00:00:00Z", state: "pending", checks: {} };
+  const realWrite = fs.writeFileSync;
+  let links = 0;
+  fs.writeFileSync = (file, ...rest) => {
+    if (String(file).endsWith(".tmp")) { fs.symlinkSync(victim, file); links += 1; }
+    return realWrite(file, ...rest);
+  };
+  try {
+    writeCiRecord(path.join(linkRoot, "file"), REPO, 1, ciRecord);
+  } finally {
+    fs.writeFileSync = realWrite;
+  }
+  assert.equal(links, 1);
+  assert.equal(fs.readFileSync(victim, "utf8"), "keep", "a link at the temporary file is not followed");
+  const linkedState = path.join(linkRoot, "folder");
+  fs.mkdirSync(path.join(linkedState, "delivery"), { recursive: true });
+  fs.symlinkSync(elsewhere, path.join(linkedState, "delivery", "ci"));
+  fs.utimesSync(victim, new Date(0), new Date(0));
+  writeCiRecord(linkedState, REPO, 1, ciRecord);
+  assert.deepEqual(fs.readdirSync(elsewhere), ["old.json"], "a linked record folder is neither written nor pruned");
+  console.log("✓ A planted record or link changes neither what a note says nor a file elsewhere.");
 
   // A wait that ends because the pull request moved on leaves the newer wait's record alone.
   const moving = await newScene({ checks: [running("linux")] });
@@ -418,7 +479,30 @@ if [ "$1" = pr ]; then cat pulls.json; else echo page >> calls; sleep 1; cat pag
   assert.equal(granted.status, 0, granted.stderr);
   assert.match(granted.stdout, /follows up on pull request 160\. .*open plan in review\/: push nothing/, "the command prints what the plan allows");
   assert.notEqual(claimTime(), givenAt);
-  console.log("✓ The hook command never fails a message, a claim prints the plan's limit, and a refused one exits 1.");
+  // The session's own wait has just ended: the refusal still says what the plan allows now.
+  writeCiRecord(claimState, "github.com/example/project", 160, { head: "a", readAt: new Date().toISOString(), state: "failed", checks: {} });
+  const waited = claim();
+  assert.equal(waited.status, 1);
+  assert.match(waited.stderr, /^Refused: a CI wait is already watching pull request 160\. .*open plan in review\/: push nothing/);
+  fs.rmSync(path.join(claimState, "delivery", "ci"), { recursive: true });
+  // A record folder the claim cannot write, as inside a sandbox that does not grant it, is not a
+  // refusal: it exits 2 and says to run the claim on its own.
+  const renewedAt = claimTime();
+  fs.chmodSync(path.dirname(claimFile), 0o555);
+  try {
+    const unwritable = claim();
+    assert.equal(unwritable.status, 2, unwritable.stderr);
+    assert.match(unwritable.stderr, /^Could not write the follow-up record \((EACCES|EPERM|EROFS)\)\. Run this command again on its own, outside the sandbox\.\n$/);
+  } finally {
+    fs.chmodSync(path.dirname(claimFile), 0o755);
+  }
+  assert.equal(claimTime(), renewedAt, "a claim that could not write left the record as it was");
+  // A pull request another session holds is still a refusal.
+  fs.writeFileSync(claimFile, JSON.stringify({ claim: { code: "def456", number: 160, at: new Date().toISOString() } }));
+  const taken = claim();
+  assert.equal(taken.status, 1);
+  assert.match(taken.stderr, /^Refused: another session follows up on pull request 160/);
+  console.log("✓ The hook command never fails a message, a claim prints the plan's limit, a refused one exits 1, and one that cannot write its record exits 2.");
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }
