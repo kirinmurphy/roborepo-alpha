@@ -1,6 +1,6 @@
 ---
 id: plans-portal-live-refresh-and-static-preflight
-next_action: Decide general file-change refresh independently from static command help, using current refresh APIs and the native invocation research.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["plan-docs-and-plans-portal-plan"]
@@ -111,3 +111,7 @@ Not built:
 ## Documentation impact
 
 `docs/user/reference/plans-portal.md` and `docs/internal/plans-portal-internals.md`: selected refresh/help behavior and its limitations.
+
+## Archived
+
+2026-12-27: Abandoned as low priority: manual Refresh works, and the design watches docs/plans, which no longer holds plans. If a stale page becomes a nuisance, reloading when the page regains focus is a small change that needs no plan.
