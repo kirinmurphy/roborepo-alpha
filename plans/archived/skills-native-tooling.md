@@ -1,6 +1,6 @@
 ---
 id: native-skill-tooling-followups
-next_action: Extend existing doctor/native inventory output with metadata detail and add an adoption feature receipt; coordinate pin identity with package-source provenance.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["native-skill-tools-boundary", "jdsobwn"]
@@ -63,3 +63,7 @@ receipts and any approved managed pin contract.
 - Should adoption retain original native scope metadata for later export back to its source harness?
 - Should RoboRepo expose native marketplace commands as pass-through helpers, or link to native
       flows? Keep marketplace lifecycle provider-owned whichever discovery surface is chosen.
+
+## Archived
+
+2026-12-27: Abandoned as low priority: roborepo skill inspect already shows native skill metadata, and packages from Git sources are pinned to a commit. What remains is extra detail in the doctor and skill adopt output.
