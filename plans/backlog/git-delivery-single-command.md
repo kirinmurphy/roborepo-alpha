@@ -101,35 +101,41 @@ diamond is a lookup with five sub-cases the model must work out from the report'
 
 All six stay. Plan skills call them directly, and the new command is built from their functions.
 
-### What pushes cost in permission prompts
+### What pushes cost in permission prompts and retries
 
 Measured in the primary checkout with
-`node scripts/dev/count-permission-prompts.mjs --since 2026-12-20 --until 2026-12-26`, over 696
-session transcripts:
+`node scripts/dev/count-permission-prompts.mjs --since 2026-12-20 --until 2026-12-26`:
 
 | Count | Figure |
 | --- | --- |
 | Permission prompts | 83, in 30 sessions; 74 allowed, 8 rejected, 1 aborted |
 | From Bash | 74: ask rule 29, push guard 28, delete guard 17 |
 
-The 28 push-guard prompts by the reason the guard gave:
+The counter's "push guard" label means the push guard hook asked, not that a push was involved: it
+gives that label to every ask from the hook that is not about a delete (`causeOf` in the script).
+Read against the reasons in `globals/system/safeguards/push-guard.mjs`, the 28 split this way:
 
-| Reason | Prompts | Caused by |
+| Reason the hook gave | Prompts | About a push? |
 | --- | --- | --- |
-| The push shares its shell call with another command | 9 | The form of the call |
-| A heredoc in the call unbalances the quotes the guard reads | 7 | The form of the call |
-| The push shares its call with a substitution, heredoc, or second line | 4 | The form of the call |
-| The push would apply agent permission changes not yet approved | 5 | What the push carries |
-| The call holds options the guard cannot read | 2 | What the push carries |
-| The push deletes a remote branch | 1 | What the push carries |
+| A command shares its shell call with another command, a substitution, a heredoc, or a second line | 13 | No. The hook asks this only for `roborepo update`, `roborepo delivery post-merge`, and `roborepo web` |
+| The command would apply agent permission changes not yet approved | 5 | No. The same three commands |
+| The call holds options the hook cannot read | 2 | No. The same three commands |
+| A heredoc in the call unbalances the quotes the hook reads, so it cannot tell which commands follow | 7 | Unknown. The hook asks because it cannot read the call; whether those calls held a push was not checked |
+| The push deletes a remote branch | 1 | Yes, and not a delivery push |
 
-So 20 of the 28 came from how the call was written, not from the push. A plain push alone in its
-call raises none of those 20. The other 8 ask about a real decision and belong to the owner under
-any design. The same week the guard also refused, with no prompt, 142 calls it could not read as a
-push (a wrapper, subshell, substitution, script string, or heredoc): each cost a retry.
+So at most 7 of the 28 prompts, and none for certain, came from how a push was written. Twenty came
+from three commands this plan does not touch.
 
-The counter does not say which task a prompt belonged to, so 20 is an upper bound on what a change
-to delivery removes.
+The cost of badly formed pushes shows up as refusals, which raise no prompt and cost a retry each:
+
+| Hook refusal that week | Count |
+| --- | --- |
+| A push behind a wrapper, subshell, substitution, script string, or alias | 117 |
+| A word the shell can turn into a push | 14 |
+| A script fed to an interpreter through a heredoc whose body mentions a push | 5 |
+
+That is 136 refused calls. The counter does not say which task a call belonged to, so 7 prompts and
+136 retries are upper bounds on what a change to delivery removes.
 
 ### Constraints the design must respect
 
@@ -221,7 +227,7 @@ Plan From Backlog to Your Approval" (`dpgx0454`) runs stages unattended and read
   "stage": "pushed",
   "ciState": "failed",
   "action": "fix",
-  "reason": null,
+  "cause": null,
   "next": "Fix this failure, commit, push, then run `roborepo delivery next` again. …",
   "commands": ["roborepo delivery next"],
   "head": "4f1c2aa…",
@@ -236,8 +242,8 @@ Plan From Backlog to Your Approval" (`dpgx0454`) runs stages unattended and read
 | `stage` | `primary`, `not-pushed`, `pushed` |
 | `ciState` | `null` before a pull request exists; otherwise the CI state names `delivery ci` reports |
 | `action` | `start-worktree`, `edit-here`, `commit`, `push`, `wait-again`, `fix`, `check-on-base`, `resolve-conflict`, `sync-head`, `continue`, `stop` |
-| `reason` | `null`, or one fixed word saying why: for `continue`, `base-failure` or `no-checks`; for `stop`, `closed`, `cancelled`, `fixes-spent`, `retry-spent`, `ci-timeout`, `other-wait`, `host-refused`; for `start-worktree`, `name-in-use` |
-| `ok` | `false` only for a refusal, which carries `status: "error"` and `reason` as the other delivery commands do |
+| `cause` | `null`, or one fixed word saying why: for `continue`, `base-failure` or `no-checks`; for `stop`, `closed`, `cancelled` (a cancelled check that did not time out, or that the host cannot say timed out), `fixes-spent`, `retry-spent`, `ci-timeout`, `other-wait`, `host-refused`; for `start-worktree`, `name-in-use` |
+| `ok` | `false` only for a refusal, which carries `status: "error"` and a free-text `reason`, as the other delivery commands do, and no `action` |
 
 A value is added to these lists when a new case needs one, and never renamed or reused. A test pins
 the lists, so a rename fails before it ships.
@@ -408,7 +414,7 @@ means a case in the new `scripts/test/delivery-next-check.mjs`; "Pinned" means a
 | Stage only the requested paths; check what the commit will include | Sentence kept; `commit` lists staged paths apart from unstaged ones | Pinned, Test |
 | Commit on the feature branch | `commit`, which is never offered on the primary checkout or a protected branch | Test |
 | Confirm target repo, base, and outgoing commits before pushing | `push` prints all three | Test |
-| Plain `git push -u`; report a refused push | Sentence kept. **Added:** the push runs alone in its shell call, which the prompt counts above support | Pinned |
+| Plain `git push -u`; report a refused push | Sentence kept. **Added:** the push runs alone in its shell call, which the refusal counts under Context support | Pinned |
 | Report the CI result and leave the merge to the user | Sentences kept: "Report the reviewer and CI lines it prints" and "Merging into the base stays the user's" | Pinned |
 | Open a draft pull request with `--body-file`, or update an open one's body | Inside the run. The `push` action names `--body-file`, so the model is told to write a body | Test, with and without `--body-file` |
 | Request a review after opening; report its lines | Inside the run that opens the pull request; sentence kept for the report | Test, Pinned |
@@ -529,13 +535,15 @@ option; a different answer changes the named part before `/plan-promote`.
 
 2. **Who pushes?**
 
-   The prompt counts under Context apply here: of 28 push-guard prompts in a week, 20 came from
-   the form of the shell call and 8 from what the push carried.
+   The counts under Context apply here: in one week, at most 7 permission prompts and 136 refused
+   calls came from how a push was written. Twenty other prompts carried the push guard's label but
+   came from `roborepo update`, `roborepo delivery post-merge`, and `roborepo web`, which neither
+   option changes.
 
-   | Option | Prompts it removes | Gains | Costs |
+   | Option | Prompts and retries it removes | Gains | Costs |
    | --- | --- | --- | --- |
-   | A. The agent runs a plain `git push`, alone in its shell call (recommended) | Up to 20, as far as agents follow the kept sentence and run the one command the `push` action prints. The 8 stay | The push guard stays the only reader of pushes; no change to a safety boundary | Delivery is two commands per round, not one. The saving depends on the agent, so the counter should be run again after a week |
-   | B. `delivery next` pushes, calling the push guard's decision itself | Up to 20, by construction: no agent-written call holds the push. The 8 stay only if the command asks the same questions; otherwise they are lost | One command per round | A second path to a hosted remote, in a script the guard cannot read; needs its own review of `globals/system/safeguards/push-guard.mjs`, and a way for a command to raise a prompt |
+   | A. The agent runs a plain `git push`, alone in its shell call (recommended) | Up to 7 prompts and 136 retries, as far as agents follow the kept sentence and run the one command the `push` action prints | The push guard stays the only reader of pushes; no change to a safety boundary | Delivery is two commands per round, not one. The saving depends on the agent, so the counter should be run again a week after the change |
+   | B. `delivery next` pushes, calling the push guard's decision itself | The same upper bounds, by construction: no agent-written call holds a delivery push | One command per round | A second path to a hosted remote, in a script the guard cannot read; needs its own review of `globals/system/safeguards/push-guard.mjs`, and a way for a command to raise a prompt when the guard would ask |
 
 3. **How are the 3 fix commits counted?**
 
