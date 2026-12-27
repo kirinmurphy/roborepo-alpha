@@ -6,6 +6,7 @@ import { RESERVED_PLANS_BRANCH, linkedWorktrees } from "./worktree-inventory.mjs
 import { saveTransaction, readTransaction, deleteTransaction } from "./worktree-transactions.mjs";
 import { withCleanupStoreLock } from "./worktree-cleanup-lock.mjs";
 import { measureLog, findRetentionStore } from "../retention/index.mjs";
+import { sameRef } from "./worktree-landed.mjs";
 import { isInside, removeEmptyParents, removeEmptyTree } from "./empty-folders.mjs";
 import { runGitProcess } from "./git-exec.mjs";
 
@@ -93,7 +94,7 @@ async function branchIsUnoccupied(mainPath, branch, runGit) {
   if (branch === RESERVED_PLANS_BRANCH) return false;
   const ref = `refs/heads/${branch}`;
   const listed = await runGit(mainPath, ["worktree", "list", "--porcelain"]);
-  if (!listed.ok || listed.stdout.split("\n").includes(`branch ${ref}`)) return false;
+  if (!listed.ok || listed.stdout.split("\n").some((line) => sameRef(line, `branch ${ref}`))) return false;
   const symbolic = (name) => runGit(mainPath, ["symbolic-ref", "--quiet", "--no-recurse", name]);
   const target = await symbolic(ref);
   if (target.code === 1) return true;
@@ -106,7 +107,7 @@ async function branchIsUnoccupied(mainPath, branch, runGit) {
   if (primary.ok) occupied.add(primary.stdout.trim());
   else if (primary.code !== 1) return false;
   for (const name of occupied) {
-    if (name === ref) return false;
+    if (sameRef(name, ref)) return false;
     const next = await symbolic(name);
     if (next.ok) occupied.add(next.stdout.trim());
     else if (next.code !== 1) return false;

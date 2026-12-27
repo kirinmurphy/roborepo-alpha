@@ -110,7 +110,13 @@ export async function commitTime(cwd, commit, runGit = runGitProcess) {
 // Whether `branch` is one others land on, which no automatic cleanup may delete. With merge commits in
 // its history the landing proof counts such a branch as landed work of its own.
 export function isBaseBranch(branch, base) {
-  return Boolean(branch) && ["main", "master", shortBranchName(base)].includes(branch);
+  return Boolean(branch) && ["main", "master", shortBranchName(base)].some((name) => name && sameRef(name, branch));
+}
+
+// Whether two names can be one ref: on a disk that ignores letter case, `Main` reads and deletes `main`.
+// Elsewhere it takes two branches for one, which only ever keeps more.
+export function sameRef(left, right) {
+  return left.toLowerCase() === right.toLowerCase();
 }
 
 // `refs/remotes/origin/main` and `refs/heads/main` both read as "main".

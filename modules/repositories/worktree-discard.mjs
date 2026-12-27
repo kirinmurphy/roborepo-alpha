@@ -141,10 +141,11 @@ export async function applyWorktreeDiscard(options) {
 }
 
 // Why a discard preview of `worktree` would refuse it, whatever the scope (submodules, a nested repo), or
-// null. It reads every file and writes nothing.
-export async function discardBlocker({ worktree, mainPath, currentPath, timeoutMs = 30000 }) {
+// null when nothing says it would. It reads every file and writes nothing. The preview has far longer,
+// so running out of time here is no refusal.
+export async function discardBlocker({ worktree, mainPath, currentPath, timeoutMs = 3000 }) {
   try { await readDiscardable({ worktree, mainPath, currentPath, timeoutMs }); return null; }
-  catch (error) { return error.message; }
+  catch (error) { return /^(worktree |submodule: |nested repo: |unsupported )/.test(error.message) ? error.message : null; }
 }
 
 async function readDiscardable({ worktree, mainPath, currentPath, activePlan = false, ...options }) {

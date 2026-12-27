@@ -17,7 +17,7 @@ import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
 import { withCleanupLock } from "../../modules/repositories/worktree-cleanup-lock.mjs";
 import { linkedWorktrees, worktreeCheckedOutAt } from "../../modules/repositories/worktree-inventory.mjs";
 import { readProofTimes, writeProofTimes } from "../../modules/repositories/landing-proof-times.mjs";
-import { previewWorktreeDiscard } from "../../modules/repositories/worktree-discard.mjs";
+import { discardBlocker, previewWorktreeDiscard } from "../../modules/repositories/worktree-discard.mjs";
 import { assessWorktreePreservation } from "../../modules/repositories/worktree-preservation.mjs";
 import { removalLogPath, removeWorktree } from "../../modules/repositories/worktree-removal.mjs";
 
@@ -186,6 +186,24 @@ async function baseBranchWorktree() {
     assert.equal(fs.existsSync(worktree), true);
     assert.equal(repo.hasBranch("main"), true);
   }
+}
+
+// On a disk that ignores letter case, `Main` and `Feature` open the refs of `main` and `feature`.
+async function branchNameCase() {
+  const repo = repository("branch-case");
+  repo.work("feature");
+  git(repo.main, "merge", "-q", "--no-ff", "--no-edit", "feature");
+  if (!fs.existsSync(path.join(repo.main, ".git", "refs", "heads", "MAIN"))) return;
+  const tips = () => git(repo.main, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads");
+  const before = tips();
+  for (const name of ["Main", "Feature"]) git(repo.main, "worktree", "add", "-q", path.join(repo.folder, `typed-${name}`), name);
+  // Its own worktree stays, so the branch is in use after the other one goes.
+  git(repo.main, "worktree", "lock", path.join(repo.folder, "feature"));
+  ageWorktrees(repo.main, LANDED_AT);
+  const rows = await repo.sweep();
+  assert.equal(byBranch(rows, "Main").reason, "the base branch is checked out there");
+  assert.equal(byBranch(rows, "Feature").outcomes[0]?.step, "checkout-removed", "the sweep got as far as the branch");
+  assert.equal(tips(), before, "no ref is deleted under another spelling");
 }
 
 async function newWorktreeOfLandedBranch() {
@@ -588,6 +606,8 @@ async function discardWouldRefuse() {
     assert.ok(summary.split("\n").some((line) => line.startsWith(`    ${branch}: `) && line.endsWith(`; RoboRepo cannot discard it (${why})`)), summary);
   }
   assert.match(byBranch(rows, "plain").nextStep.command, /discard-preview plain --scope all$/);
+  const unused = linkedWorktrees(path.join(repo.main, ".git")).find((entry) => entry.branch === "unused");
+  assert.equal(await discardBlocker({ worktree: unused, mainPath: repo.main, timeoutMs: 0 }), null, "running out of time is not a refusal");
 }
 
 // A row never calls commits unused, unfinished, or missing from the base unless that was established.
@@ -675,7 +695,7 @@ async function skippedSweeps() {
 }
 
 const CASES = [
-  leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, baseBranchWorktree, newWorktreeOfLandedBranch, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
+  leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, baseBranchWorktree, branchNameCase, newWorktreeOfLandedBranch, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
   claimedRegistration, switchedDuringSweep, reftableSwitch, proofTimesRetention, unreadableFolder, hollowWorktree, letterCase, letterCaseGuards, missingPlansStore, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, discardWouldRefuse, honestReasons, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, skippedSweeps,
 ];
 
