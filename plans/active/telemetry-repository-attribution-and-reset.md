@@ -1,6 +1,6 @@
 ---
 id: nt33p9jn
-next_action: The report names each repo once; finish validation and hand off the pull request with /plan-execute.
+next_action: The report names each repo once and the pull request is open; run /plan-review to check it and approve.
 blocked_by: []
 depends_on: []
 related: []
@@ -185,6 +185,12 @@ needs a registry record for every repo, and the report also names repos that hav
 - 2026-12-27: A name that is still shared after the owner or key is added gets the full repo ID, and a
   repo whose own name is `no repo` always gets a suffix. The portal's rule does not cover either case,
   and two repos in one row would break this plan's last goal.
+- 2026-12-27: The report reads the registry with a new `readOnly` option of `loadRegistry()`. Without it,
+  the first report after an upgrade could replace an older registry with an empty one. Alternatives:
+  leave that to whichever reader comes first (a report would then change data), or parse the file
+  separately (a second copy of the registry's rules).
+- 2026-12-27: A loop names the repo of its first repeated call, not of the session's first event,
+  because a session can move between repos.
 
 ## Review
 
@@ -199,3 +205,5 @@ needs a registry record for every repo, and the report also names repos that hav
   `roborepo-alpha` row of 13,201 events; the installed version split that repo across worktree folders.
   `research_bots` and `research-bots` stay separate rows.
 - Validation: clean on pass 1 at 95eb4c21 (fresh-context subagent).
+- 2026-12-27: The new check covers the loop's repo, a name clash with a fallback name, and an unchanged
+  older registry; each case failed on the code before its fix (51c3d30b).
