@@ -594,7 +594,7 @@ remove_runtime_state() {
     remove_path_keeping_workspace "${state_dir}/${name}" "${workspace}"
   done
   # Agents' temporary files and the records of CI waits and pull request follow-ups, which RoboRepo
-  # deletes by age anyway. The permission render makes these folders under the home folder even when
+  # deletes by age anyway. Install and update make these folders under the home folder even when
   # the state folder is elsewhere.
   for name in scratch delivery; do
     remove_path_keeping_workspace "${state_dir}/${name}" "${workspace}"

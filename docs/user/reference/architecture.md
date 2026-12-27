@@ -217,6 +217,7 @@ of it part of the portable profile.
 | PR follow-up records | `delivery/follow-up/` | one file per branch: which session follows up, and the host's last answer | 14 days, 5MB |
 | Worktree removal log | `worktree-cleanup/removals.jsonl` | append/compact JSONL | 30 days, 2 MiB |
 | Worktree transactions | `worktree-cleanup/transactions/` | one file per removal | 7 days, 5 MiB |
+| Worktree landing-check times | `worktree-cleanup/landing-proofs/` | one file per repo | 30 days, 1 MiB |
 | Usage snapshots | `usage/latest/<harness>.json` | overwritten per harness | self-bounding |
 
 Each store trims itself on write; nothing runs on a schedule. Browser evidence is trimmed when a
@@ -241,6 +242,10 @@ roborepo maintenance stores reset <id> [--all] --dry-run  # list what would go; 
 When every byte of an over-cap scratch store is in folders the cap keeps (folders changed in the
 last hour, and the newest folder, which is never removed for size), it prints a hint instead, and
 the portal marks the store "nothing removable".
+
+A reset refuses a store whose folder is a link. When a linked store is over its cap, the check names
+the link and says to free space in the folder it points to, or to remove only the link with `rm`,
+which refuses a real folder.
 
 ## Sync Flow
 

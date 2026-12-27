@@ -32,6 +32,7 @@ flowchart LR
 
 | Part of the report | What it tells you |
 | --- | --- |
+| **Data gaps** | Shown only when some token counts could not be read: which harness's figures are missing or may be too low |
 | **Since the last audit** | Sessions and tokens since then, packages and skills added or removed, and a verdict for each change you marked |
 | **Top problems** | Up to three, largest first: what is wrong, why it costs tokens, how big it is, the evidence, and the fix |
 | **Trying** | Changes still collecting sessions |
@@ -55,15 +56,18 @@ A change is only judged if it is recorded. The audit does this in three ways:
 - **A change you made yourself:** RoboRepo sees packages and skills come and go, but not an edit to an
   instruction file, a harness setting or a habit. The audit asks, and records what you tell it.
 
-You can also record one directly:
+You can also record one between audits. In an agent session, type `/telemetry-marker` and say what changed:
+the agent fills in the options. Or run the command yourself:
 
 ```sh
 roborepo telemetry mark --type change --action-kind long_sessions --scope all \
   --title "Compact before each step gets expensive"
 ```
 
-Record it when the change takes effect. The verdict compares the sessions before that moment with the ones
-after it. See [Markers](../reference/telemetry.md#markers) for every option.
+Record it when the change takes effect. For a change to RoboRepo's own rules, skills or hooks, that is
+after the merge and `roborepo update`, not when you edit the file. The verdict compares the sessions
+before that moment with the ones after it. See [Markers](../reference/telemetry.md#markers) for every
+option.
 
 ## Read a verdict
 

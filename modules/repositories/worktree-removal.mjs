@@ -2,10 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { inventoryWorktree } from "./worktree-snapshot.mjs";
-import { RESERVED_PLANS_BRANCH, linkedWorktrees } from "./worktree-inventory.mjs";
+import { branchesInUse } from "./worktree-inventory.mjs";
 import { saveTransaction, readTransaction, deleteTransaction } from "./worktree-transactions.mjs";
 import { withCleanupStoreLock } from "./worktree-cleanup-lock.mjs";
 import { measureLog, findRetentionStore } from "../retention/index.mjs";
+import { sameRef } from "./worktree-landed.mjs";
+import { isInside, removeEmptyParents, removeEmptyTree } from "./empty-folders.mjs";
 import { runGitProcess } from "./git-exec.mjs";
 
 export function removalLogPath(stateRoot) {
@@ -14,7 +16,10 @@ export function removalLogPath(stateRoot) {
 
 // Callers hold the repo cleanup lock and recheck guards immediately before this operation.
 // An intent must be durable before Git mutates either checkout or branch.
-export async function removeWorktree(mainPath, worktree, { kind, stateRoot, tip, transaction = null, authority = null, baseEvidence = null, runGit = runGitProcess, fsApi = fs } = {}) {
+// `worktreeRoot` is the repo's worktree folder: empty parents (`fix/` after `fix/x`) are removed only
+// inside it. A receipt with `keepBranch` removes the checkout and leaves the branch. `leftoverPaths`
+// names what is still in the folder Git no longer lists; it never fails the removal.
+export async function removeWorktree(mainPath, worktree, { kind, stateRoot, tip, transaction = null, authority = null, baseEvidence = null, worktreeRoot = null, runGit = runGitProcess, fsApi = fs } = {}) {
   if (!authority || !["proof", "all", "leftovers"].includes(authority.scope)) return { ok: false, kept: true, reason: "preservation proof or validated receipt required" };
   if (authority.scope === "proof") {
     if (!authority.fingerprint || !baseEvidence) return { ok: false, kept: true, reason: "preservation evidence required" };
@@ -35,17 +40,28 @@ export async function removeWorktree(mainPath, worktree, { kind, stateRoot, tip,
   const removed = await runGit(mainPath, ["worktree", "remove", "--force", worktree.path], { timeoutMs: 120000 });
   if (!removed.ok) return { ok: false, reason: removed.error || "worktree remove failed", outcomes: [{ step: "checkout-removed", ok: false }] };
   const outcomes = [{ step: "checkout-removed", ok: true }];
+  const leftoverPaths = removeEmptyTree(worktree.path, { fsApi }).remaining;
+  if (worktreeRoot && isInside(worktree.path, worktreeRoot)) removeEmptyParents(worktree.path, worktreeRoot, { fsApi });
+  if (record.keepBranch) {
+    const entry = { at: new Date().toISOString(), kind, path: worktree.path, branch: worktree.branch, commit: tip, branchDeleted: false, branchKept: true, scope: authority.scope };
+    try {
+      // A record left behind would let a later `cleanup --remove` retry delete the kept branch.
+      await deleteTransaction(stateRoot, record.id, fsApi);
+      await appendRemoval(stateRoot, entry, fsApi);
+    } catch (error) { return { ok: false, reason: `checkout removed and branch kept; recording failed: ${error.message}`, entry, outcomes, leftoverPaths }; }
+    return { ok: true, reason: null, entry, outcomes, leftoverPaths };
+  }
   record.state = "checkout-removed";
   try { await saveTransaction(stateRoot, record, fsApi); }
-  catch (error) { return { ok: false, reason: `checkout removed; transaction recording failed: ${error.message}`, entry: { branchDeleted: false }, outcomes }; }
+  catch (error) { return { ok: false, reason: `checkout removed; transaction recording failed: ${error.message}`, entry: { branchDeleted: false }, outcomes, leftoverPaths }; }
   const branch = worktree.branch ? await retireBranch(mainPath, worktree.branch, tip, runGit) : { ok: true };
   outcomes.push({ step: "branch-retired", ok: branch.ok });
   const entry = { at: new Date().toISOString(), kind, path: worktree.path, branch: worktree.branch, commit: tip, branchDeleted: branch.ok, scope: authority.scope };
   try {
     await appendRemoval(stateRoot, entry, fsApi);
     if (branch.ok) await deleteTransaction(stateRoot, record.id, fsApi);
-  } catch (error) { return { ok: false, reason: `removal outcome recording failed: ${error.message}`, entry, outcomes }; }
-  return { ok: branch.ok, reason: branch.ok ? null : "worktree removed but branch deletion failed", entry, outcomes };
+  } catch (error) { return { ok: false, reason: `removal outcome recording failed: ${error.message}`, entry, outcomes, leftoverPaths }; }
+  return { ok: branch.ok, reason: branch.ok ? null : "worktree removed but branch deletion failed", entry, outcomes, leftoverPaths };
 }
 
 export async function removeLandedBranch(mainPath, branch, { stateRoot, tip, runGit = runGitProcess, fsApi = fs } = {}) {
@@ -74,24 +90,23 @@ export async function appendRemoval(stateRoot, entry, fsApi = fs) {
 }
 
 async function branchIsUnoccupied(mainPath, branch, runGit) {
-  // Inventory hides the reserved worktree, and the branch outlives a lost checkout of it.
-  if (branch === RESERVED_PLANS_BRANCH) return false;
+  const inUse = branchesInUse(path.join(mainPath, ".git"));
+  if (inUse.some((name) => sameRef(name, branch))) return false;
   const ref = `refs/heads/${branch}`;
   const listed = await runGit(mainPath, ["worktree", "list", "--porcelain"]);
-  if (!listed.ok || listed.stdout.split("\n").includes(`branch ${ref}`)) return false;
+  if (!listed.ok || listed.stdout.split("\n").some((line) => sameRef(line, `branch ${ref}`))) return false;
   const symbolic = (name) => runGit(mainPath, ["symbolic-ref", "--quiet", "--no-recurse", name]);
   const target = await symbolic(ref);
   if (target.code === 1) return true;
   if (!target.ok) return false;
 
   // Porcelain shows only the final branch. An occupied checkout also needs every alias along its chain.
-  const occupied = new Set(linkedWorktrees(path.join(mainPath, ".git"))
-    .filter((worktree) => worktree.branch).map((worktree) => `refs/heads/${worktree.branch}`));
+  const occupied = new Set(inUse.map((name) => `refs/heads/${name}`));
   const primary = await symbolic("HEAD");
   if (primary.ok) occupied.add(primary.stdout.trim());
   else if (primary.code !== 1) return false;
   for (const name of occupied) {
-    if (name === ref) return false;
+    if (sameRef(name, ref)) return false;
     const next = await symbolic(name);
     if (next.ok) occupied.add(next.stdout.trim());
     else if (next.code !== 1) return false;

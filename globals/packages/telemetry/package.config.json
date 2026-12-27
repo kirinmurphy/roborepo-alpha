@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "telemetry",
   "label": "Token Telemetry",
-  "description": "Capture token usage across harnesses. Read it with /telemetry-audit or roborepo telemetry report.",
+  "description": "Capture token usage across harnesses. Read it with /telemetry-audit or roborepo telemetry report, and mark a change with /telemetry-marker to compare sessions before and after it.",
   "lifecycle": "optional",
   "presentation": {
     "category": "monitoring",
@@ -38,7 +38,7 @@
         {
           "type": "slash-command",
           "name": "telemetry-marker",
-          "description": "Record a telemetry marker or manage an experiment.",
+          "description": "Mark a change so /telemetry-audit can compare sessions before and after it, or run an experiment.",
           "harnesses": ["claude", "codex", "opencode"]
         }
       ]

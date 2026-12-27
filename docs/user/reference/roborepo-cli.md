@@ -61,7 +61,7 @@ run `roborepo harness refresh`.
 | `roborepo maintenance repair [--dry-run] [--on-conflict ...]` | Repairs a moved or renamed checkout by relinking stale symlinks against the current path; it leaves copied config content alone. |
 | `roborepo maintenance repair local-config [--dry-run or --apply]` | Recovers safe local Claude/Codex settings from recent backups when `update` or `doctor --installed` reports local config repair candidates. |
 | `roborepo maintenance stores [list]` | Lists the local stores RoboRepo keeps on disk — telemetry spools, runtime history, capture logs, browser evidence, agent scratch folders — with each one's size against its bound. |
-| `roborepo maintenance stores reset <id> [--all] [--dry-run]` | Reclaims space in one store. Applies that store's own retention policy, or with `--all` clears it outright. `--dry-run` lists what the reset would remove, with sizes and ages, and removes nothing. Store ids come from `stores list`. |
+| `roborepo maintenance stores reset <id> [--all] [--dry-run]` | Reclaims space in one store. Applies that store's own retention policy, or with `--all` clears it outright. `--dry-run` lists what the reset would remove, with sizes and ages, and removes nothing. A store whose folder is a link is left alone, except that `--all` removes the link and keeps the folder it points to. Store ids come from `stores list`. |
 | `roborepo maintenance portal-pids [--reap]` | Lists `~/.roborepo/portal/server-<port>.pid` files and whether each one's process is still alive. `--reap` deletes only entries whose process is gone, never a running portal or one owned by another user. |
 
 From a development checkout, two more commands render generated files after you edit their sources:
@@ -235,7 +235,7 @@ Telemetry is local and opt-in. See [Telemetry](telemetry.md) for what is capture
 | `roborepo telemetry status` | Shows capture state. |
 | `roborepo telemetry report [--format text\|json] [--deep] [--conditions]` | Prints ranked actions, spikes, sessions, and cost breakdowns. `--format json` prints one JSON document. `--deep` adds an LLM summary of the computed findings. |
 | `roborepo telemetry oracle [--json]` | Checks the report's calculations against an independent implementation over local telemetry. Exits 0 when they agree, 1 on a disagreement, and 2 when the check is inconclusive. |
-| `roborepo telemetry mark --type <type> --title <title> [...]` | Records a marker, such as a change you want to measure. `--action-kind` ties it to an action from the report; `--scope all` says it reached every repo. |
+| `roborepo telemetry mark --type <type> --title <title> [...]` | Records a marker, such as a change you want to measure. `--action-kind` ties it to an action from the report; `--scope all` says it reached every repo. `/telemetry-marker` composes it for you in an agent session. |
 | `roborepo telemetry experiment start\|end\|status [<id>]` | Starts, ends, or inspects an experiment. |
 | `roborepo telemetry export` | Prints the raw capture data as JSON. |
 | `roborepo telemetry backup` | Snapshots telemetry data to `~/.roborepo/telemetry-backups/`. |
@@ -443,10 +443,11 @@ See [worktree states and cleanup](repositories.md#worktree-states-and-cleanup) f
 
 | Command | Behavior |
 | --- | --- |
+| `roborepo git worktrees cleanup [--apply] [--json]` | Check every linked worktree and say what would free each one it keeps; with `--apply`, remove those whose work landed more than a day ago with their local branches, delete landed branches that have no worktree (never the base branch), clear registrations whose folder is gone, and delete empty leftover folders |
 | `roborepo git worktrees cleanup --remove <branch-or-name> --confirm --apply [--json]` | Remove only proven-preserved work, or retry recorded branch retirement |
-| `roborepo git worktrees discard-preview <branch-or-name> --scope leftovers\|all [--base <branch>] [--json]` | Preview complete loss, issue a one-use receipt, and print the exact `discard` command that applies it. Deletes nothing and runs without a prompt |
-| `roborepo git worktrees discard-preview --plan <id> [--base <branch>] [--json]` | Preview leftovers for a completed plan whose committed work is landed |
-| `roborepo git worktrees discard <branch-or-name> --receipt <receipt> --apply [--json]` | Apply the reviewed receipt; also accepts `--plan <id>` instead of the selector. Refuses without a receipt, naming `discard-preview`, and keeps its prompt |
+| `roborepo git worktrees discard-preview <branch-or-name> --scope leftovers\|all [--base <branch>] [--keep-branch] [--json]` | Preview complete loss, issue a one-use receipt, and print the exact `discard` command that applies it. Deletes nothing and runs without a prompt. With `--keep-branch`, the receipt removes only the checkout: the branch and its commits stay |
+| `roborepo git worktrees discard-preview --plan <id> [--base <branch>] [--keep-branch] [--json]` | Preview leftovers for a completed plan whose committed work is landed |
+| `roborepo git worktrees discard <branch-or-name> --receipt <receipt> --apply [--json]` | Apply the reviewed receipt; also accepts `--plan <id>` instead of the selector. Refuses without a receipt, naming `discard-preview`, and keeps its prompt. The receipt decides the scope, base, and whether the branch is kept |
 | `roborepo git worktrees legacy-recovery [--discard <ref>]... [--json]` | Inventory legacy refs and propose resolutions |
 | `roborepo git worktrees legacy-recovery [--discard <ref>]... --approve <digest> --apply [--json]` | Apply the exact reviewed migration inventory |
 | `roborepo git worktrees archives [--json]` | List existing snapshots and committed-tip backups |
@@ -610,9 +611,9 @@ main after it merges.
 | `roborepo delivery review-threads reply <thread-id> --body-file <file> [--json]` | Reply in one thread, by the id `list` prints, as the agent account. The body file follows the `pr-body` rule. Refuses without an agent account and for a thread that is not on this PR |
 | `roborepo delivery review-threads resolve <thread-id> [--json]` | Resolve one thread as the agent account. Refuses without an agent account and for a thread that is not on this PR |
 | `roborepo delivery update-main [<remote>] [--base <branch>] [--json]` | Fast-forward the local default branch, or the branch `--base` names, to `<remote>/<branch>` (remote `origin` by default), from any worktree of the repo |
-| `roborepo delivery worktree <branch> [<remote>] [--json]` | Create `<branch>` in a new worktree at `<worktree folder>/<branch>`, started from `<remote>/<default>` with no upstream (remote `origin` by default), and print its path, its Git worktree name, and how to open it as a new session. Refuses a branch that exists locally or on the remote, and a folder that exists |
+| `roborepo delivery worktree <branch> [<remote>] [--json]` | Create `<branch>` in a new worktree at `<worktree folder>/<branch>`, started from `<remote>/<default>` with no upstream (remote `origin` by default), and print its path, its Git worktree name, and how to open it as a new session. Refuses a branch that exists locally or on the remote, and a folder that exists. Just before it creates the worktree, it [sweeps the other worktrees](repositories.md#when-the-sweep-runs), starting no landing proof or removal after 3 seconds, and prints an `Other worktrees` row (`otherWorktrees` in JSON); a sweep that fails or cannot write never stops it |
 | `roborepo delivery post-merge (--plan <id> \| --branch <name>) [--remote <name>] [--base <branch>] [--json]` | After a pull request merges and `update-main` ran: prove the merge landed, check CI, and run the repo's post-merge commands |
-| `roborepo delivery wrap-up [--branch <name> \| --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]` | After a pull request merges: update main, prove the merge landed, check CI, stop the worktree's dev servers, and remove the remote branch, worktree, and local branch |
+| `roborepo delivery wrap-up [--branch <name> \| --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]` | After a pull request merges: update main, prove the merge landed, check CI, stop the worktree's dev servers, remove the remote branch, worktree, and local branch, and sweep the repo's other worktrees |
 
 Under a harness sandbox that keeps `.git` read-only (Codex), the commands that write Git data
 (`commit`, `fetch`, `move-edits`, `worktree`, `update-main`, `wrap-up`, and the `roborepo plans` commands that
@@ -718,10 +719,11 @@ worktree's), and `--plan` a closed plan. Its steps, in order:
 | Update main | Runs `update-main` | Never: a refusal is reported and the rest is checked against `<remote>/<base>` |
 | Merge evidence | Branch mode: the merged pull request for the branch, into the base, at the branch's own commit or a later one (a local branch behind the head holds nothing the merge lacks) | No merged pull request, another base, local commits after its head, or the host could not be asked |
 | Landing | Proves the branch's work is in the base, after a squash or rebase too; plan mode verifies the plan's recorded absorbing commit | Not landed |
-| CI | Reads the base branch's runs for the merge or absorbing commit | A run failed, or CI could not be read from the Git host |
+| CI | Reads the base branch's runs for the merge or absorbing commit | A run failed, or CI could not be read from the Git host. A job the host never started (it had no machine free) does not count when the same job passed on the pull request and the merge changed no files |
 | Dev servers | Sends `SIGTERM` to servers listening from the worktree | One keeps running |
 | Remote branch | Deletes the branch on the Git host when it still exists, and only while it is at the commit wrap-up checked (one atomic step on the host) | Never: one holding commits that did not land is kept, and so is one pushed to after the check (`refused`) |
 | Worktree and branch | The guarded cleanup; untracked leftovers move to a new `<repo>-<time>` subfolder of `roborepo scratch wrapup-<worktree>` (deleted 14 days after its last change; never overwritten), then cleanup runs once more | Tracked edits never reached the base. By plan, also when the remote branch was not deleted: a plan records only its worktree, so the worktree and local branch stay for a rerun to find the branch |
+| Other worktrees | [Sweeps the repo's other worktrees](repositories.md#when-the-sweep-runs), and names what would free each one it keeps | Never. It runs only once the step above is `ok` or `skipped`, and a sweep that fails reports `skipped` |
 
 A step whose work is already done reports `skipped`, so a rerun is safe. `--dry-run` runs every
 check and reports what each changing step would do; it refreshes the remote's tracking refs so its

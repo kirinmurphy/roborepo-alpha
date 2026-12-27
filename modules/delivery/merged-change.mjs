@@ -11,6 +11,7 @@ import { buildRepositoryPlanSnapshot, selectRepositoryPlan } from "../plan-suite
 import { planLanding, recordedAbsorbingCommit } from "../plan-suite/landing-gate.mjs";
 import { linkedWorktreeNamed } from "../plan-suite/plan-git.mjs";
 import { activeWorktreeNames } from "../../scripts/cli/worktree-policy.mjs";
+import { ciChecks } from "./ci-status.mjs";
 import { remoteDefaultBranch } from "./operations.mjs";
 
 // Conclusions that mean a run found a problem. A cancelled or skipped run is reported, not refused:
@@ -82,7 +83,7 @@ export async function resolveTarget({ cwd, primary, branch, plan, remote, reques
       ? `the plan's worktree has ${target.public.branch} checked out, which is ${which}, not a merged feature branch`
       : `${target.public.branch} is ${which}; name the merged branch with --branch`;
   }
-  return { target, base, protectedBranches };
+  return { target, base, defaultBranch, protectedBranches };
 }
 
 // Adds the merge-evidence, landing, and ci rows, stopping at the first refusal. `proven` is false
@@ -107,7 +108,7 @@ export async function proveMerge({ report, primary, forge, target, base, baseRef
 
   // CI on the base branch, for the merge commit or the absorbing commit.
   const ciCommit = mergedPullRequest?.mergeCommit?.oid || landing.evidence.absorbingCommit || target.recordedAbsorbingCommit || null;
-  const ci = await readCi({ forge, commit: ciCommit, cwd: primary });
+  const ci = await readCi({ forge, commit: ciCommit, heads: [mergedPullRequest?.headRefOid, tip], cwd: primary });
   report.add("ci", ci.status, ci.summary, ci.evidence);
   return { proven: ci.status !== "refused", mergedPullRequest, landing };
 }
@@ -256,7 +257,41 @@ export async function proveLanding({ primary, target, baseRef, tip, mergedPullRe
   return { status: "ok", summary: `${target.branch} landed in ${baseRef.replace(/^refs\/(heads|remotes)\//, "")} at ${short(landing.absorbingCommit)}${landing.reused ? " (recorded commit verified)" : ""}`, evidence };
 }
 
-async function readCi({ forge, commit, cwd }) {
+// The first of `heads`, the commits the pull request was tested at, that holds exactly the files
+// `commit` does; null when the merge changed them.
+async function sameFilesHead(cwd, commit, heads) {
+  const tree = async (sha) => {
+    const result = await git(cwd, ["rev-parse", "--verify", "--quiet", `${sha}^{tree}`]);
+    return result.ok ? result.stdout.trim() : null;
+  };
+  const merged = await tree(commit);
+  for (const head of heads.filter(Boolean)) if (merged && await tree(head) === merged) return head;
+  return null;
+}
+
+// The failed run's failed checks, when none of them ever started (the host had no machine for them)
+// and each passed at `head`, which holds the same files. Null when any of that is unproven, a host that
+// cannot say included, so the run still counts as failed.
+async function neverStartedChecks({ forge, run, head, cwd }) {
+  let jobs, headChecks;
+  try {
+    [jobs, headChecks] = await Promise.all([
+      forge.pullRequests.runJobs(cwd, forge.repo, run.id),
+      forge.pullRequests.commitChecks(cwd, forge.repo, head),
+    ]);
+  } catch {
+    return null;
+  }
+  const failed = jobs.filter((job) => job.outcome === "failed");
+  const passedAtHead = (job) => {
+    const same = ciChecks(headChecks).filter((check) => check.workflow === run.name && check.name === job.name);
+    return same.length > 0 && same.every((check) => check.outcome === "succeeded");
+  };
+  return failed.length > 0 && failed.every((job) => !job.started && passedAtHead(job)) ? failed.map((job) => job.name) : null;
+}
+
+// `heads` are the commits the pull request was tested at.
+async function readCi({ forge, commit, heads, cwd }) {
   if (!commit) return { status: "skipped", summary: "no merge or absorbing commit to read CI for", evidence: {} };
   if (!forge) return { status: "skipped", summary: "the remote is not on a Git host RoboRepo can read CI from", evidence: { commit } };
   let runs;
@@ -265,18 +300,32 @@ async function readCi({ forge, commit, cwd }) {
   } catch (error) {
     return { status: "refused", summary: `CI for ${short(commit)} could not be read from the Git host: ${error.message}`, evidence: { commit } };
   }
-  const failed = runs.filter((run) => run.status === "completed" && FAILED_CONCLUSIONS.has(run.conclusion));
+  const failed = [];
+  const neverStarted = [];
+  const failedRuns = runs.filter((run) => run.status === "completed" && FAILED_CONCLUSIONS.has(run.conclusion));
+  const head = failedRuns.length ? await sameFilesHead(cwd, commit, heads) : null;
+  for (const run of failedRuns) {
+    const checks = head && await neverStartedChecks({ forge, run, head, cwd });
+    if (checks) neverStarted.push(...checks);
+    else failed.push(run);
+  }
   const running = runs.filter((run) => run.status !== "completed");
-  const evidence = { commit, runs: runs.map(({ id, name, status, conclusion, url }) => ({ id, name, status, conclusion, url })) };
+  const evidence = {
+    commit, runs: runs.map(({ id, name, status, conclusion, url }) => ({ id, name, status, conclusion, url })),
+    ...(neverStarted.length && { neverStarted: { checks: neverStarted, passedAt: head } }),
+  };
   if (failed.length) return { status: "refused", summary: `CI failed for ${short(commit)}: ${failed.map((run) => `${run.name ?? run.id} (${run.conclusion}) ${run.url}`).join(", ")}`, evidence };
   if (!runs.length) return { status: "ok", summary: `no CI runs for ${short(commit)}`, evidence };
-  return { status: "ok", summary: running.length ? `${running.length} CI run${running.length === 1 ? "" : "s"} still in progress for ${short(commit)}, none failed` : `CI passed for ${short(commit)}`, evidence };
+  const passed = running.length ? `${running.length} CI run${running.length === 1 ? "" : "s"} still in progress for ${short(commit)}, none failed` : `CI passed for ${short(commit)}`;
+  const stoodIn = neverStarted.length ? `; ${neverStarted.join(", ")} never started there, and passed on the same files at ${short(head)}` : "";
+  return { status: "ok", summary: `${passed}${stoodIn}`, evidence };
 }
 
 const MARKS = { ok: "✓", skipped: "–", refused: "✗", failed: "✗", "not-run": "·" };
 const LABELS = {
   target: "Target", "update-main": "Update main", base: "Local base", "merge-evidence": "Merge evidence", landing: "Landing", ci: "CI",
   "post-merge": "Post-merge commands", servers: "Dev servers", "remote-branch": "Remote branch", cleanup: "Worktree and branch",
+  "other-worktrees": "Other worktrees",
 };
 
 // One line per step, then the primary checkout, which a rerun is started from.

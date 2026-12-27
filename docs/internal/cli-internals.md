@@ -212,9 +212,10 @@ list; adding a Git host gives it the two forge methods.
 request, its state, and its CI result (see Repository Overview Aggregation in
 `docs/internal/portal-architecture.md`).
 
-Three more `pull-requests` methods serve `roborepo delivery post-merge` and `wrap-up` after a merge:
+Four more `pull-requests` methods serve `roborepo delivery post-merge` and `wrap-up` after a merge:
 `findMergedPullRequests` (the merged pull requests whose head is a branch, with their merge
-commit), `commitCheckRuns` (the CI runs for one commit), and `deleteBranch` (returns `deleted`, or
+commit), `commitCheckRuns` (the CI runs for one commit), `runJobs` (one run's jobs, and whether each
+ever got a machine), and `deleteBranch` (returns `deleted`, or
 `already-gone` when the host has no such branch). A close runs three commands, each in its own
 module under `modules/delivery/`:
 
@@ -222,10 +223,13 @@ module under `modules/delivery/`:
 | --- | --- | --- |
 | `update-main` | `update-main.mjs` | The base fast-forward |
 | `post-merge` | `post-merge-commands.mjs` | The shared proof, then the repo's `.roborepo/post-merge.json` |
-| `wrap-up` | `wrap-up.mjs` | `update-main`, the shared proof, then `stopCheckoutServers` or `stopPlanServers`, the remote branch, and `cleanupWorktrees` with the scratch store for leftovers |
+| `wrap-up` | `wrap-up.mjs` | `update-main`, the shared proof, then `stopCheckoutServers` or `stopPlanServers`, the remote branch, `cleanupWorktrees` with the scratch store for leftovers, then `sweepOtherWorktrees` |
 
 `merged-change.mjs` holds the shared proof (target, merged pull request, landing through
-`inspectBranchLanding` and `planLanding`, and CI) and the report. `post-merge` never moves the base:
+`inspectBranchLanding` and `planLanding`, and CI) and the report. A failed run does not refuse when each
+of its failed jobs never started and passed on the pull request at a commit with the same Git tree: the
+host had no machine for it, so nothing ran, and a merge changes no result when it changes no file.
+`post-merge` never moves the base:
 the push guard compares the permission files before the command starts, so a command that brought the
 merged files in itself would install them unchecked. For the same reason `wrap-up`, which does update
 the base, never runs the repo's commands. Their `deps` option replaces the forge, server, and state
@@ -259,11 +263,20 @@ CLI and portal adapters in `worktree-cleanup.mjs` call shared repository policy.
 | `worktree-artifacts.mjs` | Shared ignored-artifact discovery and shape rules |
 | `worktree-preservation.mjs` | Coherent index/filesystem absorption proofs using temporary objects |
 | `worktree-discard.mjs` | Raw loss inventory, receipt issuance, and rechecks |
-| `worktree-removal.mjs` | Intent-before-mutation, checkout removal, branch retirement, bounded log |
+| `worktree-removal.mjs` | Intent-before-mutation, checkout removal, empty-folder tidying, branch retirement, bounded log |
+| `worktree-leftovers.mjs` | Registrations whose folder is gone, and unregistered folders |
+| `empty-folders.mjs` | Deleting empty folder trees and parents with `rmdir`, so a file written meanwhile survives |
+| `landing-proof-times.mjs` | When each worktree's landing was last checked, which orders a time-limited sweep |
 | `worktree-transactions.mjs` | Transaction persistence, receipt consumption, and pruning |
 | `worktree-cleanup-lock.mjs` | Per-repo cleanup lock and shared store lock |
 | `worktree-legacy-recovery.mjs` | Exact-object migration inventory, approved deletion, backup restoration |
 | `worktree-snapshot.mjs` | Preservation inventory and legacy snapshot listing, reading, verification, restore |
+
+`modules/delivery/other-worktrees.mjs` runs the automatic sweep for `wrap-up` and `delivery worktree`
+and words its row. It never throws, so it cannot fail the command it runs beside. Both callers pass
+the remote default branch they fetched, because a clone without `origin/HEAD` would otherwise be
+checked against the local base. A receipt with `keepBranch` skips branch retirement and deletes its
+transaction at once: a record left behind would let a later `cleanup --remove` delete the branch.
 
 A receipt is a transaction in `previewed` state, with a 24-hour expiry. Applying checks repo,
 checkout identity, scope, tip, base and content under the repo cleanup lock, stops selected servers,
