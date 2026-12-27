@@ -1,6 +1,6 @@
 ---
 id: u8211thb
-next_action: Design a hermetic portal-to-capture scenario using a simulated supported harness and the production telemetry capture path
+next_action:
 blocked_by: []
 depends_on: []
 related: ["nkhk6bb"]
@@ -74,3 +74,7 @@ coverage without requiring a developer to install or launch a real harness in au
 excludes capture wiring and browser rendering. Existing browser empty-state tests stub report
 responses. Reuse those fixtures, but this plan still must join harness discovery, enablement,
 installed hook command, production capture, and report visibility in one hermetic scenario.
+
+## Archived
+
+2026-12-27: Abandoned as low priority: its last step checks the Tokens page, which was removed in pull request 171, and separate tests already cover enabling telemetry and capturing events. No single test joins harness detection, the installed hook, capture, and the report. The telemetry audit skill will show the report's data quality warnings instead, so gaps in real data are visible.
