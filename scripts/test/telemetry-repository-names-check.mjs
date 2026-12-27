@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
 import { repositoryNames } from "../cli/telemetry-repository.mjs";
-import { defaultRegistry, registryPathFor, setAlias, upsertRepository, writeRegistry } from "../../modules/repositories/registry.mjs";
+import { REGISTRY_VERSION, defaultRegistry, registryPathFor, setAlias, upsertRepository, writeRegistry } from "../../modules/repositories/registry.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const BASE = Date.parse("2026-11-20T00:00:00.000Z");
@@ -21,10 +21,12 @@ testWorktreesCountAsOneRepository();
 testRepositoriesWithOneDisplayNameStayApart();
 testDisambiguatedNamesNeverCollide();
 testAliasedIdCountsUnderItsTarget();
+testLoopNamesTheRepositoryItRanIn();
 testRepositoriesOutsideTheRegistry();
 testFilteredReportKeepsTheNames();
 testTextReportNamesRepositories();
 testTextReportSurvivesACorruptRegistry();
+testReportLeavesAnOutdatedRegistryAlone();
 testJsonReportNamesRepositories();
 console.log("telemetry repository names checks passed");
 
@@ -62,9 +64,13 @@ function testRepositoriesWithOneDisplayNameStayApart() {
 function testDisambiguatedNamesNeverCollide() {
   const globex = "git:github.com/globex/tool";
   const literal = "git:github.com/initech/literal";
-  const registry = registryOf([TOOL_ID, "tool", "https://github.com/acme/tool"], [globex, "tool", "https://github.com/globex/tool"], [literal, "tool (acme)"]);
-  const names = topRepos([TOOL_ID, globex, literal].map((id, index) => capture(`s${index}`, { id })), registry);
-  assert.equal(new Set(names).size, 3, `three repositories have three names: ${names}`);
+  const literalId = "git:github.com/initech/literal-id";
+  const registry = registryOf(
+    [TOOL_ID, "tool", "https://github.com/acme/tool"], [globex, "tool", "https://github.com/globex/tool"],
+    [literal, "tool (acme)"], [literalId, `tool (${TOOL_ID})`],
+  );
+  const names = topRepos([TOOL_ID, globex, literal, literalId].map((id, index) => capture(`s${index}`, { id })), registry);
+  assert.equal(new Set(names).size, 4, `four repositories have four names: ${names}`);
 
   const named = topRepos([capture("a", { id: literal }), capture("b", { folder: "scratch" })], registryOf([literal, "no repo"]));
   assert.equal(new Set(named).size, 2, "a repository called 'no repo' is not merged with events outside any repository");
@@ -76,6 +82,16 @@ function testAliasedIdCountsUnderItsTarget() {
   const registry = toolRegistry();
   setAlias(registry, oldId, TOOL_ID);
   assert.deepEqual(topRepos([capture("a", { id: TOOL_ID }), capture("b", { id: oldId, folder: "old-tool" })], registry), ["Tool"]);
+}
+
+// A session can move to another repository before the loop starts.
+function testLoopNamesTheRepositoryItRanIn() {
+  const repeat = { tool: { name: "Bash", is_mcp: false, command_hash: "same" } };
+  const events = [
+    capture("moved", { id: "git:github.com/acme/start" }),
+    ...Array.from({ length: 10 }, (_, index) => capture("moved", { id: TOOL_ID, total: 2_000 + index, ...repeat })),
+  ];
+  assert.deepEqual(analyzeTelemetry(events).loops.map((row) => row.repo), ["tool"]);
 }
 
 function testRepositoriesOutsideTheRegistry() {
@@ -106,8 +122,16 @@ function testTextReportNamesRepositories() {
 
 function testTextReportSurvivesACorruptRegistry() {
   const events = checkoutEvents();
-  const { stdout } = runReport(events, { corruptRegistry: true });
+  const { stdout } = runReport(events, { registryText: "{ not json" });
   assert.deepEqual(sectionRows(stdout, "repos"), [["tool", String(events.length)]], "the ID still names the repository");
+}
+
+// Other readers replace a registry from an older version with an empty one. A report only reads.
+function testReportLeavesAnOutdatedRegistryAlone() {
+  const registryText = JSON.stringify({ ...toolRegistry(), version: REGISTRY_VERSION - 1 });
+  for (const args of [[], ["--format", "json"]]) {
+    assert.equal(runReport(checkoutEvents(), { registryText, args }).registryAfter, registryText);
+  }
 }
 
 function testJsonReportNamesRepositories() {
@@ -161,7 +185,7 @@ function registryOf(...records) {
 }
 
 // `roborepo telemetry report` as a user runs it, over a state folder of its own.
-function runReport(events, { registry, corruptRegistry = false, args = [] }) {
+function runReport(events, { registry, registryText, args = [] }) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-telemetry-repository-names-"));
   try {
     const stateRoot = path.join(tmp, ".roborepo");
@@ -169,15 +193,15 @@ function runReport(events, { registry, corruptRegistry = false, args = [] }) {
     fs.mkdirSync(spool, { recursive: true });
     fs.writeFileSync(path.join(spool, "claude.jsonl"), events.map((event) => `${JSON.stringify(event)}\n`).join(""));
     if (registry) writeRegistry({ stateRoot, registry });
-    if (corruptRegistry) {
+    if (registryText) {
       fs.mkdirSync(path.dirname(registryPathFor(stateRoot)), { recursive: true });
-      fs.writeFileSync(registryPathFor(stateRoot), "{ not json");
+      fs.writeFileSync(registryPathFor(stateRoot), registryText);
     }
     const result = spawnSync(process.execPath, [path.join(repoRoot, "scripts/cli/main.mjs"), "telemetry", "report", ...args], {
       encoding: "utf8", env: { ...process.env, HOME: tmp, ROBOREPO_STATE_ROOT: stateRoot },
     });
     assert.equal(result.status, 0, result.stderr);
-    return result;
+    return { ...result, registryAfter: registryText && fs.readFileSync(registryPathFor(stateRoot), "utf8") };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

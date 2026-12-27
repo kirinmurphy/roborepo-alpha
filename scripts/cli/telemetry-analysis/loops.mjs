@@ -23,7 +23,7 @@ export function detectLoops(captures, ledger, repositoryNameOf) {
     const repeated = best.calls[0].tool.command_hash ? "command" : "file";
     loops.push({
       session_id: events[0].session_id || "unknown",
-      repo: repositoryNameOf(events[0]),
+      repo: repositoryNameOf(best.calls[0]),
       harness: events[0].harness ?? null,
       tool,
       max_repeat: best.calls.length,

@@ -44,18 +44,23 @@ function describeRepository(id, event, record) {
 
 // The portal's repo filter tells repositories with one name apart the same way
 // (disambiguatedLabels in portal/shared/repository-scope-choices.js). A suffixed name can still
-// equal another repository's own name, and then the ID settles it.
+// equal another repository's own name, so every repository in a clash moves to its next, more
+// specific label until none is shared.
 function uniqueNames(repositories) {
-  const nameCounts = countsOf(repositories.map(({ name }) => name));
   const ownerCounts = countsOf(repositories.map(ownedName));
-  const labels = repositories.map((repository) => {
-    const { name, owner, key } = repository;
-    if (nameCounts.get(name) === 1 && name !== NO_REPOSITORY) return name;
-    return `${name} (${owner && ownerCounts.get(ownedName(repository)) === 1 ? owner : key})`;
+  const choices = repositories.map((repository) => {
+    const { id, name, owner, key } = repository;
+    const suffix = owner && ownerCounts.get(ownedName(repository)) === 1 ? owner : key;
+    const suffixed = [`${name} (${suffix})`, `${name} (${id})`];
+    return name === NO_REPOSITORY ? suffixed : [name, ...suffixed];
   });
-  const labelCounts = countsOf(labels);
-  return new Map(repositories.map(({ id, name }, index) =>
-    [id, labelCounts.get(labels[index]) === 1 ? labels[index] : `${name} (${id})`]));
+  for (;;) {
+    const counts = countsOf(choices.map(([label]) => label));
+    const clashing = choices.filter((labels) => labels.length > 1 && counts.get(labels[0]) > 1);
+    if (!clashing.length) break;
+    for (const labels of clashing) labels.shift();
+  }
+  return new Map(repositories.map(({ id }, index) => [id, choices[index][0]]));
 }
 
 const ownedName = ({ name, owner }) => JSON.stringify([name, owner]);

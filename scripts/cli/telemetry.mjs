@@ -516,10 +516,11 @@ function telemetryReport(args) {
   printComparison(report.comparison);
 }
 
-// The registry only improves the names, so one that cannot be read must not stop the report.
+// The registry only improves the names, so one that cannot be read must not stop the report, and
+// running the report must not change it.
 function readRegistryForNames() {
   try {
-    return loadRegistry({ stateRoot });
+    return loadRegistry({ stateRoot, readOnly: true });
   } catch {
     return null;
   }
