@@ -73,15 +73,15 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
   };
   const action = async () => {
     const rows = [];
+    context.activePlans = activeWorktreeNames(mainPath);
     if (sweep) {
-      rows.push(...await clearLostRegistrations(mainPath, { folders, apply, stateRoot, baseRef: landingBase }));
+      rows.push(...await clearLostRegistrations(mainPath, { folders, apply, stateRoot, claims: context.activePlans, baseRef: landingBase }));
       rows.push(...sweepUnregisteredFolders(mainPath, { folders, apply }));
     }
-    context.activePlans = activeWorktreeNames(mainPath);
     context.plans = plansByWorktree(mainPath);
     const worktrees = linkedWorktrees(gitDir);
     const reported = new Set(rows.filter((row) => row.kind === "registration").map((row) => row.name));
-    const proofTimes = sweep ? readProofTimes(stateRoot, mainPath) : {};
+    const proofTimes = context.proofTimes = sweep ? readProofTimes(stateRoot, mainPath) : {};
     const queue = worktrees.filter((item) => sweep ? !item.prunable && !reported.has(item.name) : (!scopedName || item.name === scopedName) && (!remove || selects(item, remove)));
     if (budgetMs !== null) queue.sort((a, b) => (proofTimes[a.name] ?? 0) - (proofTimes[b.name] ?? 0));
     for (const worktree of queue) {
@@ -93,8 +93,6 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
         if (!sweep) throw error;
         row = { path: worktree.path, name: worktree.name, branch: worktree.branch, state: "unknown", eligible: false, action: "failed", reason: error.message };
       }
-      // Also when no time was left to remove it: a slow proof must not hold up the others on every run.
-      proofTimes[worktree.name] = clock();
       rows.push(row);
     }
     if (sweep && apply) {
@@ -145,7 +143,11 @@ async function cleanupWorktree(context, worktree) {
     return { path: worktree.path, name: worktree.name, branch: worktree.branch, state: "base branch", eligible: false, action: "kept", reason: "the base branch is checked out there" };
   }
   const surveyTip = await worktreeTip(mainPath, worktree);
+  if (context.outOfTime()) return notChecked(worktree);
+  // Recorded whatever the proof finds, and before it: a slow one must not hold up the others on every run.
+  context.proofTimes[worktree.name] = context.clock();
   const preservation = await assessWorktreePreservation(worktree.path, { branch: worktree.branch, base: landingBase, recorded, landedTip });
+  if (!preservation.landing && worktree.branch && context.outOfTime()) return notChecked(worktree);
   const landing = preservation.landing || (worktree.branch ? await inspectBranchLanding(mainPath, worktree.branch, { base: landingBase, recorded }) : { landed: false, reason: "detached" });
   const preserved = preservation.state === "preserved";
   const landedAt = sweep && landing.landed ? await commitTime(mainPath, preservation.evidenceCommit || landing.absorbingCommit) : undefined;
@@ -195,7 +197,7 @@ async function removeAssessed(context, { worktree, row, preservation, surveyTip,
   const fresh = linkedWorktrees(gitDir).find((item) => item.name === worktree.name);
   const freshTip = fresh ? await worktreeTip(mainPath, fresh) : null;
   if (!fresh || fresh.path !== worktree.path || fresh.branch !== worktree.branch || !freshTip || freshTip !== surveyTip) return keep("Git state changed after survey");
-  const rechecked = await checkRemoval({ item: fresh, plans: activeWorktreeNames(mainPath), running: running.has(fresh.path) });
+  const rechecked = await checkRemoval({ item: fresh, plans: activeWorktreeNames(mainPath), running: running.has(fresh.path), ...(context.sweep ? { checkedOutAt: worktreeCheckedOutAt(gitDir, fresh.name) } : {}) });
   if (!rechecked.ok) return keep(rechecked.reason);
   const baseEvidence = preservation.baseCommit ? { ref: preservation.baseRef, commit: preservation.baseCommit } : null;
   // Step out of the worktree before removing it: Windows refuses to delete a folder a

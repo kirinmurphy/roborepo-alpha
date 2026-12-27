@@ -78,6 +78,12 @@ export function worktreeCheckedOutAt(commonDir, name, { fsApi = fs } = {}) {
   const adminDir = path.join(commonDir, "worktrees", name);
   let created;
   try { created = fsApi.statSync(path.join(adminDir, "commondir")).mtimeMs; } catch { return null; }
+  if (fsApi.existsSync(path.join(adminDir, "reftable"))) {
+    // Reftable keeps the reflog in its tables. The entry reads `HEAD@{<seconds>}`.
+    const entry = runGitProcessSync(adminDir, ["reflog", "show", "-1", "--date=unix", "--format=%gd", "HEAD"]);
+    if (!entry.ok) return null;
+    return Math.max(created, Number(/@\{(\d+)\}/.exec(entry.stdout)?.[1] ?? 0) * 1000);
+  }
   // A reflog line reads "<old> <new> <who> <seconds> <zone>\t<action>".
   const last = readOrNull(path.join(adminDir, "logs", "HEAD"), fsApi)?.trimEnd().split("\n").at(-1);
   const moved = Number(/ (\d+) [+-]\d{4}(?:\t|$)/.exec(last ?? "")?.[1] ?? 0) * 1000;

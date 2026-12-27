@@ -15,7 +15,8 @@ import { cleanupWorktrees, worktreeCleanupCommand } from "../cli/worktree-cleanu
 import { sweepOtherWorktrees } from "../../modules/delivery/other-worktrees.mjs";
 import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
 import { withCleanupLock } from "../../modules/repositories/worktree-cleanup-lock.mjs";
-import { linkedWorktrees } from "../../modules/repositories/worktree-inventory.mjs";
+import { linkedWorktrees, worktreeCheckedOutAt } from "../../modules/repositories/worktree-inventory.mjs";
+import { readProofTimes, writeProofTimes } from "../../modules/repositories/landing-proof-times.mjs";
 import { assessWorktreePreservation } from "../../modules/repositories/worktree-preservation.mjs";
 import { removalLogPath, removeWorktree } from "../../modules/repositories/worktree-removal.mjs";
 
@@ -239,7 +240,7 @@ async function timeLimit() {
 
   // One landing proof fits; the worktree never proven goes first, although Git lists `older` too.
   const looks = repo.looks;
-  rows = await repo.sweep({ budgetMs: 1500, clock: steppingClock(1000) });
+  rows = await repo.sweep({ budgetMs: 2500, clock: steppingClock(1000) });
   assert.deepEqual(rows.filter((row) => !row.kind).map((row) => row.branch), ["newer", "older"], "the worktree proven longest ago goes first");
   assert.equal(byBranch(rows, "newer").state, "landed", "its landing was proven");
   assert.equal(byBranch(rows, "newer").action, "not-checked", "no removal starts once the time is spent");
@@ -248,6 +249,12 @@ async function timeLimit() {
   rows = await repo.sweep({ budgetMs: 10_000, clock: steppingClock(1) });
   assert.equal(rows.find((row) => !row.kind).branch, "older", "a proof that used up the limit does not hold up the others again");
   assert.equal(byBranch(rows, "newer").action, "removed");
+
+  // Time runs out between taking the worktree from the queue and proving it, so it stays first in line.
+  const before = readProofTimes(repo.stateRoot, repo.main);
+  rows = await repo.sweep({ budgetMs: 1500, clock: steppingClock(1000) });
+  assert.equal(byBranch(rows, "older").action, "not-checked");
+  assert.deepEqual(readProofTimes(repo.stateRoot, repo.main), before);
 
   repo.work("third");
   const shown = await sweepOtherWorktrees({ ...repo.options, budgetMs: 0 });
@@ -280,6 +287,55 @@ async function lostRegistrations() {
   assert.ok(fs.readFileSync(removalLogPath(repo.stateRoot), "utf8").trim().split("\n").map((line) => JSON.parse(line)).every((entry) => entry.branchKept));
 }
 
+// An unfinished plan's worktree may still be restored under its registered name.
+async function claimedRegistration() {
+  const repo = repository("claimed", { plans: { "active/open.md": "---\nid: open0001\nworktree: claimed-tree\n---\n" } });
+  for (const branch of ["claimed-tree", "unclaimed"]) fs.rmSync(repo.work(branch), { recursive: true });
+  const rows = await repo.sweep();
+  assert.equal(byBranch(rows, "claimed-tree").reason, "its folder is missing, and its plan is not closed");
+  assert.deepEqual(repo.registered(), ["claimed-tree"]);
+}
+
+// Another session switches the worktree away and back while the sweep looks for servers.
+async function switchedDuringSweep() {
+  const repo = repository("switched");
+  const worktree = repo.landed("quick");
+  let looks = 0;
+  const discover = async () => {
+    looks += 1;
+    if (looks === 2) for (const args of [["switch", "-q", "-c", "aside"], ["switch", "-q", "quick"]]) gitAt(Date.now(), worktree, ...args);
+    return { instances: [] };
+  };
+  const row = byBranch(await repo.sweep({ discover }), "quick");
+  assert.equal(looks, 2);
+  assert.deepEqual([row.action, row.reason], ["kept", "created or switched less than a day ago"]);
+  assert.equal(fs.existsSync(worktree), true);
+}
+
+async function reftableSwitch() {
+  const main = path.join(root, "reftable");
+  if (spawnSync("git", ["init", "-q", "-b", "main", "--ref-format=reftable", main]).status !== 0) return; // Git before 2.45.
+  git(main, "commit", "-q", "--allow-empty", "-m", "seed");
+  const worktree = path.join(root, "reftable-tree");
+  git(main, "worktree", "add", "-q", "-b", "side", worktree);
+  ageWorktrees(main, LANDED_AT);
+  const at = () => worktreeCheckedOutAt(path.join(main, ".git"), "reftable-tree");
+  assert.equal(at(), LANDED_AT);
+  gitAt(LANDED_AT + HOUR, worktree, "switch", "-q", "-c", "other");
+  assert.equal(at(), LANDED_AT + HOUR, "a switch is read from the reftable reflog");
+}
+
+async function proofTimesRetention() {
+  const stateRoot = path.join(root, "proof-times-state");
+  writeProofTimes(stateRoot, "/repo/quiet", { a: 1 });
+  writeProofTimes(stateRoot, "/repo/busy", { b: 1 });
+  const folder = path.join(stateRoot, "worktree-cleanup", "landing-proofs");
+  const old = new Date(Date.now() - 40 * 24 * HOUR);
+  for (const file of fs.readdirSync(folder)) fs.utimesSync(path.join(folder, file), old, old);
+  writeProofTimes(stateRoot, "/repo/busy", { b: 2 });
+  assert.deepEqual([readProofTimes(stateRoot, "/repo/quiet"), readProofTimes(stateRoot, "/repo/busy")], [{}, { b: 2 }], "rewriting one repo's file trims another's expired one");
+}
+
 // A folder this user cannot read is not a missing one.
 async function unreadableFolder() {
   if (process.platform === "win32" || process.getuid() === 0) return;
@@ -293,6 +349,14 @@ async function unreadableFolder() {
   try { rows = await repo.sweep(); } finally { fs.chmodSync(parent, 0o755); }
   assert.deepEqual([byBranch(rows, "fix/hidden").action, byBranch(rows, "fix/hidden").reason], ["kept", "its folder could not be read"]);
   assert.match(git(worktree, "status", "--porcelain"), /^A {2}staged\.txt$/m, "the worktree and its index still work");
+
+  // Moved into a folder the search cannot read, the worktree looks deleted.
+  const closed = path.join(repo.folder, "closed");
+  fs.mkdirSync(closed);
+  fs.renameSync(worktree, path.join(closed, "hidden"));
+  fs.chmodSync(closed, 0o000);
+  try { rows = await repo.sweep(); } finally { fs.chmodSync(closed, 0o755); }
+  assert.equal(byBranch(rows, "fix/hidden").reason, `its folder is missing, but it may have been moved: ${closed} could not be read`);
 }
 
 // A session wrote its marker again after the folder was deleted by hand.
@@ -335,8 +399,8 @@ async function movedFolderCase(name, relativePaths) {
   const worktree = repo.work("before");
   write(path.join(worktree, "staged.txt"), "staged\n");
   git(worktree, "add", "staged.txt");
-  const target = path.join(repo.folder, "fix", "after");
-  fs.mkdirSync(path.dirname(target));
+  const target = path.join(repo.folder, "a", "b", "c", "d", "e", "after");
+  fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.renameSync(worktree, target);
   const { rows, summary } = await sweepOtherWorktrees({ ...repo.options });
   assert.deepEqual(rows.map((row) => [row.kind, row.action]), [["registration", "kept"]]);
@@ -560,7 +624,7 @@ async function skippedSweeps() {
 
 const CASES = [
   leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, baseBranchWorktree, newWorktreeOfLandedBranch, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
-  unreadableFolder, hollowWorktree, letterCase, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, honestReasons, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, skippedSweeps,
+  claimedRegistration, switchedDuringSweep, reftableSwitch, proofTimesRetention, unreadableFolder, hollowWorktree, letterCase, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, honestReasons, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, skippedSweeps,
 ];
 
 try {

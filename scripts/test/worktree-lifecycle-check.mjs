@@ -1081,7 +1081,10 @@ try {
     assert.equal(dated.status, 0, dated.stderr);
     const observe = async (runningRootIds = new Set()) => (await collectKnownWorktrees(loadRegistry({ stateRoot }), { stateRoot, settings: {}, runningRootIds }))
       .worktrees.get(repositoryId).find((item) => item.branch === "feature");
-    assert.equal((await observe()).state, "stale", "registering a worktree is not activity");
+    fs.mkdirSync(path.join(worktree, "feature"));
+    const quiet = await observe();
+    assert.equal(quiet.state, "stale", "registering a worktree is not activity");
+    assert.equal(Date.parse(quiet.lastActivityAt), Math.floor(Date.parse(tenDaysAgo) / 1000) * 1000, "a folder with the branch's name does not hide its commit time");
     const worktreeRootId = rootId(fs.realpathSync(worktree));
     assert.equal((await observe(new Set([worktreeRootId]))).running, true);
     assert.ok(loadRegistry({ stateRoot }).repositories[repositoryId].localRoots.find((item) => item.rootId === worktreeRootId).lastRunningAt,
@@ -1093,8 +1096,6 @@ try {
     const landed = await observe();
     assert.equal(landed.landing.landed, true, "runtime landing inspection does not depend on local inventory support");
     assert.equal(landed.preservation, "unknown", "full preservation is assessed on demand");
-    fs.mkdirSync(path.join(worktree, "feature"));
-    assert.notEqual((await observe()).reason, "landing time unavailable", "a folder with the branch's name does not hide its commit time");
   }
   {
     // A removed worktree leaves the registry on the next survey, so a repository with nothing

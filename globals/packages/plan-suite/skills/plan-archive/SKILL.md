@@ -73,7 +73,8 @@ On a yes:
 
 1. Leave that worktree if the session is in it, and run the rest from the primary checkout.
 2. Run `roborepo git worktrees discard-preview <worktree> --scope all --keep-branch --json`. It deletes
-   nothing. Show the user every uncommitted or untracked file it lists: those are lost, while the
+   nothing. Stop if its path is not the worktree you asked about: another worktree's branch can have
+   that name. Show the user every uncommitted or untracked file it lists: those are lost, while the
    branch and its commits stay. When it lists any, ask again before going on.
 3. Run the `discard` command the preview prints.
 

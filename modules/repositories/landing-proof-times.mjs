@@ -20,12 +20,11 @@ export function writeProofTimes(stateRoot, mainPath, times) {
   const file = proofTimesFile(stateRoot, mainPath);
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
-    const isNew = !fs.existsSync(file);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(temporary, JSON.stringify(times));
     fs.renameSync(temporary, file);
     const store = findRetentionStore(stateRoot, LANDING_PROOF_TIMES_STORE_ID);
-    if (isNew) for (const old of measureFileSet({ dirPath: store.target, policy: store.policy }).files) fs.rmSync(old, { force: true });
+    for (const old of measureFileSet({ dirPath: store.target, policy: store.policy }).files) fs.rmSync(old, { force: true });
   } catch {
     try { fs.rmSync(temporary, { force: true }); } catch { /* Nothing was written. */ }
   }

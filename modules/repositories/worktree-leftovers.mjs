@@ -12,13 +12,14 @@ import { appendRemoval } from "./worktree-removal.mjs";
 
 // Clears each registration whose folder is gone, or holds only empty folders, and keeps its branch. One at a time rather than
 // `git worktree prune`, which would also clear a registration on a disk that is only unplugged.
-// `baseRef` is the base whose missing commits a row counts, or null for the default one.
-export async function clearLostRegistrations(mainPath, { folders, apply, stateRoot, baseRef = null, runGit = runGitProcess }) {
+// `baseRef` is the base whose missing commits a row counts, or null for the default one. `claims` holds
+// the names of worktrees unfinished plans use, whose registration a person may still want to reconnect.
+export async function clearLostRegistrations(mainPath, { folders, apply, stateRoot, claims, baseRef = null, runGit = runGitProcess }) {
   const gitDir = path.join(mainPath, ".git");
   const lost = lostWorktrees(gitDir);
   if (!lost.length) return [];
   const base = baseRef || await defaultLandingBase((args) => runGit(mainPath, args));
-  const moved = movedWorktrees(gitDir, folders, new Set(lost.map((worktree) => worktree.name)));
+  const { moved, unread } = movedWorktrees(gitDir, folders, new Set(lost.map((worktree) => worktree.name)));
   const rows = [];
   for (const worktree of lost) {
     const target = resolveMissing(worktree.path);
@@ -29,7 +30,10 @@ export async function clearLostRegistrations(mainPath, { folders, apply, stateRo
         : !worktree.branch ? `${gone}, and no branch holds its commit`
           : !worktree.hollow && present(worktree.path) ? "its folder could not be read"
             : moved.has(worktree.name) ? "its folder was moved"
-              : null;
+              : unread ? `${gone}, but it may have been moved: ${unread} could not be read`
+                : claims.unreadable ? `${gone}, and the plans store could not be read`
+                  : claims.has(worktree.name) ? `${gone}, and its plan is not closed`
+                    : null;
     const row = { kind: "registration", path: worktree.path, name: worktree.name, branch: worktree.branch, state: "folder missing", eligible: !blocker, action: "kept", reason: blocker, unmergedCommits: null, base: shortBranchName(base), movedTo: moved.get(worktree.name) ?? null };
     rows.push(row);
     if (blocker) continue;
@@ -147,21 +151,21 @@ function registrationName(link, gitDir, lost) {
   return path.dirname(link.gitDir) === path.join(fs.realpathSync(gitDir), "worktrees") ? path.basename(link.gitDir) : null;
 }
 
-// How far below a swept folder a worktree is looked for: `fix/<name>` is two levels down.
-const MOVED_SEARCH_DEPTH = 4;
-
-// Registration name to the folder whose `.git` file names it, for every worktree inside `folders`.
+// `moved` maps a registration name to the folder whose `.git` file names it, for every worktree inside
+// `folders` at any depth. It does not look inside another worktree. `unread` is a folder it could not
+// read, or null: a worktree missing from `moved` may be in there.
 function movedWorktrees(gitDir, folders, lost) {
-  const found = new Map();
-  const visit = (folder, depth) => {
+  const moved = new Map();
+  let unread = null;
+  const visit = (folder) => {
     const link = worktreeLink(path.join(folder, ".git"));
     const name = link && registrationName(link, gitDir, lost);
-    if (name) found.set(name, folder);
-    if (link || depth === MOVED_SEARCH_DEPTH) return;
+    if (name) moved.set(name, folder);
+    if (link) return;
     let entries;
-    try { entries = fs.readdirSync(folder, { withFileTypes: true }); } catch { return; }
-    for (const entry of entries) if (entry.isDirectory()) visit(path.join(folder, entry.name), depth + 1);
+    try { entries = fs.readdirSync(folder, { withFileTypes: true }); } catch { unread ??= folder; return; }
+    for (const entry of entries) if (entry.isDirectory() && entry.name !== ".git") visit(path.join(folder, entry.name));
   };
-  for (const folder of folders) visit(folder, 0);
-  return found;
+  for (const folder of folders) visit(folder);
+  return { moved, unread };
 }
