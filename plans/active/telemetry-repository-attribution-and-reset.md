@@ -1,6 +1,6 @@
 ---
 id: nt33p9jn
-next_action: Run /plan-execute to make the telemetry report name each repo by its stored repo ID instead of its folder.
+next_action: The report names each repo once; finish validation and hand off the pull request with /plan-execute.
 blocked_by: []
 depends_on: []
 related: []
@@ -119,38 +119,38 @@ needs a registry record for every repo, and the report also names repos that hav
 
 ## Implementation plan
 
-- [ ] Add a new `scripts/test/telemetry-repository-names-check.mjs` with one failing case for each
+- [x] Add a new `scripts/test/telemetry-repository-names-check.mjs` with one failing case for each
       item under its heading in Validation.
-- [ ] List the new check in the `ci` group of `scripts/test/check-groups.json`, so CI runs it.
-- [ ] Add the naming function to `scripts/cli/telemetry-repository.mjs`.
-- [ ] Use it in `telemetryReport()` and, through `analyzeTelemetry()` and `analyzeRows()`, in the five
+- [x] List the new check in the `ci` group of `scripts/test/check-groups.json`, so CI runs it.
+- [x] Add the naming function to `scripts/cli/telemetry-repository.mjs`.
+- [x] Use it in `telemetryReport()` and, through `analyzeTelemetry()` and `analyzeRows()`, in the five
       analysis modules. Afterwards only the naming function reads `repo.label` to name a repo in the
       report.
-- [ ] Update `scripts/test/telemetry-correctness-check.mjs`, whose fixture has a folder name but no
+- [x] Update `scripts/test/telemetry-correctness-check.mjs`, whose fixture has a folder name but no
       repo ID and expects a row named `repo`.
-- [ ] Update the documents under Documentation impact.
+- [x] Update the documents under Documentation impact.
 
 ## Validation
 
 ### Cases in the new check
 
-- [ ] A main checkout and two worktrees with one repo ID give one `top_repos` row holding their summed
+- [x] A main checkout and two worktrees with one repo ID give one `top_repos` row holding their summed
       captures and tokens, and their session, spike, loop, and read-warning rows carry the same name.
-- [ ] Two repo IDs with the same display name give two rows, named `tool (owner)` when the owners differ
+- [x] Two repo IDs with the same display name give two rows, named `tool (owner)` when the owners differ
       and by key when they do not.
-- [ ] An aliased ID is counted under the repo it points to.
-- [ ] Repos missing from the registry, and events with no repo ID, are named as in the design table.
-- [ ] Running the real `report` command over a temporary state folder prints one `repos:` row for the
+- [x] An aliased ID is counted under the repo it points to.
+- [x] Repos missing from the registry, and events with no repo ID, are named as in the design table.
+- [x] Running the real `report` command over a temporary state folder prints one `repos:` row for the
       three checkouts, and still exits 0 with a corrupt registry file.
-- [ ] `report --format json` over the same data names the repo, not a worktree folder, in
+- [x] `report --format json` over the same data names the repo, not a worktree folder, in
       `read_warnings[].repo` and in the repeated-commands `evidence`.
 
 ### Regression checks
 
-- [ ] `node scripts/test/run-checks.mjs --filter telemetry` passes. It covers session totals, change
+- [x] `node scripts/test/run-checks.mjs --filter telemetry` passes. It covers session totals, change
       verdicts, setup comparisons, and the independent recalculation of the report.
-- [ ] `node scripts/test/orphan-test-check.mjs` passes, which proves the new check is in the CI group.
-- [ ] `bash scripts/doctor.sh --quiet` passes. CI runs the full gate.
+- [x] `node scripts/test/orphan-test-check.mjs` passes, which proves the new check is in the CI group.
+- [x] `bash scripts/doctor.sh --quiet` passes. CI runs the full gate.
 
 ## Documentation impact
 
@@ -179,3 +179,22 @@ needs a registry record for every repo, and the report also names repos that hav
   retitled to match. It would need safe rewriting of capture files while hooks append to them, and no
   need for it was shown. `roborepo telemetry purge --all` clears everything, and
   `roborepo maintenance stores reset telemetry-spool-claude --all` clears one harness's captures.
+- 2026-12-27: `rollupSessions()` takes the naming function as optional. The metrics code also calls it,
+  for token figures only, and has no use for a name. Alternatives: pass a naming function through every
+  metric (unused work), or split the repo field out of the session rows (a second pass over them).
+- 2026-12-27: A name that is still shared after the owner or key is added gets the full repo ID, and a
+  repo whose own name is `no repo` always gets a suffix. The portal's rule does not cover either case,
+  and two repos in one row would break this plan's last goal.
+
+## Review
+
+### Findings
+
+### Verification
+
+- 2026-12-27: `node scripts/test/run-checks.mjs --filter telemetry` → 36/36 passed, including the new
+  check, which failed before the report used the naming function.
+- 2026-12-27: `node scripts/test/orphan-test-check.mjs` and `bash scripts/doctor.sh --quiet` → passed.
+- 2026-12-27: `node scripts/cli/main.mjs telemetry report` on the reviewed machine's own captures → one
+  `roborepo-alpha` row of 13,201 events; the installed version split that repo across worktree folders.
+  `research_bots` and `research-bots` stay separate rows.
