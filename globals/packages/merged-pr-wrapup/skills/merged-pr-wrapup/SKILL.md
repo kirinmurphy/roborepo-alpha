@@ -109,7 +109,7 @@ its `evidence`.
 | `update-main` (`wrap-up`) | Git refused the fast-forward; the run checked the remote branch instead and went on | The `command` in its evidence, for the user to run in the primary checkout |
 | `merge-evidence` | No merged pull request for this branch, the wrong base, or local commits made after its head | The commits named never reached the base branch: push them in a new pull request, then rerun |
 | `landing` | The branch's work is not in the base branch, or a plan's branch is gone and no recorded commit proves it landed | Nothing ran or was removed; name the branch, base, and reason |
-| `ci` | A CI run failed on the base branch for the merged commit, or CI could not be read from the Git host | The failing runs and their links, or the host's message; nothing ran or was removed |
+| `ci` | A CI run failed on the base branch for the merged commit, or CI could not be read from the Git host. A job that never started is accepted when it passed on the pull request with the same files | The failing runs and their links, or the host's message; nothing ran or was removed |
 | `post-merge` failed | A repo post-merge command failed, or the repo's `.roborepo/post-merge.json` is invalid | Each failed command with its exit code or the reason it stopped (such as its timeout), and its last output lines |
 | `post-merge` refused | No command ran: the local base has commits the remote lacks, or the primary checkout has another branch out, so its files are not the merged base | Ask the user to push or drop the extra commits, or switch the primary checkout to the base, then rerun |
 | `servers` | A dev server in the worktree did not stop | Its pid and ports; ask the user to stop it, then rerun |
