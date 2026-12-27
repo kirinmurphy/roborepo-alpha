@@ -184,7 +184,9 @@ work, or the approval or merge the next step needs. A decision that blocks nothi
 check do not end the drive before review. Once `/plan-review` has run at the current commit, an open
 decision or manual check ends it: `plans next` returns `owner` for a review plan that has not
 landed, whose `### Result` is pending, and that has either kind of item open. That is the approval
-stop. A post-merge check never blocks starting `/plan-close`, which is the command that settles it.
+stop. A post-merge check never blocks starting `/plan-close`, which is the command that settles it. When
+close ends with the plan landed and such a check still open, because it waits on time or needs a
+person, the drive ends as `waiting`, never as a failure, and does not start close again by itself.
 
 Three properties keep it small:
 
@@ -265,7 +267,7 @@ record, on the machine that ran the drive.
 | Decision | An open entry under `## Open Questions` | `roborepo plans answer` |
 | Manual check | An open `## Not tested` entry with `Needs a person:` | An interactive `/plan-review` session, which walks it as today |
 | Approval | A review plan whose `### Result` is complete and whose approval is missing or stale | The owner's approving review on the pull request (decision 3) |
-| Post-merge check | An open `## Post-merge checks` entry on a plan that has landed, whether it waits on time, failed, or needs a person | `/plan-close`, once the check can run; the item says what it waits on |
+| Post-merge check | An open `## Post-merge checks` entry on a plan that has landed, whether it waits on time, failed, or needs a person | `roborepo plans drive <plan>` once the check can run, which starts `/plan-close` again; the item says what it waits on |
 | Merge | A review plan with a fresh approval that has not landed | The owner's merge |
 | Failure | The driver's run record, on this machine | Repair, then `roborepo plans drive <plan> --retry` |
 
@@ -417,7 +419,7 @@ A driven `/plan-close` that meets one of close's real decisions writes it as an 
 
 | Failure | Detected by | The driver |
 | --- | --- | --- |
-| A session exits with an error, or ends without moving the plan or writing an item | Exit code; the store looks the same as before the session | Retries the stage once, then records a failure item with the last 40 lines of the session's output |
+| A session exits with an error, or ends without moving the plan or writing an item. A close that leaves a post-merge check open is waiting, not this | Exit code; the store looks the same as before the session | Retries the stage once, then records a failure item with the last 40 lines of the session's output |
 | A stage repeats | Attempts per stage per plan in the run record; default limit 2 with no new commit and no lifecycle move between them | Records a failure item |
 | A stage runs too long | Wall-clock limit per stage, longer than the 3-hour CI wait a stage can contain | Stops the session it started, by process id, and records a failure item |
 | A stage overspends | The harness's own cap where it has one; otherwise the stage's token total in telemetry, read when the session ends | Does not start the next stage; records a failure item naming the spend |
@@ -538,6 +540,7 @@ and a fake harness executable, so no test spends tokens or reaches GitHub.
 | A driven session can tell it is driven | The fake harness records its environment; assert `ROBOREPO_DRIVEN=1` |
 | A harness with no `unattended` block is refused | Drive with a fixture provider that lacks it; assert exit 1 and `state: refused` |
 | A development install whose CLI copy cannot be made is refused without the override | Drive from a fixture install whose command links into the checkout, with the copy's folder unwritable; assert the refusal, then success with `--allow-development-install` |
+| A close that must wait is not a failure | Fixture landed plan whose close stage leaves a post-merge check open; the drive exits `waiting` with the item, records no failure item, and a later drive starts close again |
 | A failure item stays until `--retry` | After the retried-once failure, a plain drive starts nothing and exits `failed`; a drive with `--retry` starts the stage again |
 | Cleanup keeps a worktree a live drive has claimed | `checkWorktreeRemoval` on a fixture worktree with a current claim, then with an expired one |
 | A plan with no pull request is still approved by `plans approve` | Fixture plan with no remote; approve, then `plans approval --json` reads `fresh` |
