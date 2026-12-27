@@ -131,7 +131,8 @@ roborepo telemetry mark --type change --scope all --sessions-using code-style \
 | None has the skill, and every transcript's latest capture has a list | Not seen | No |
 | None has the skill, and any transcript's latest capture has no list | Unknown | No, and counted as unknown |
 
-A capture's `counter` field already says which transcript it read.
+A capture's `counter` field already says which transcript it read. Captures without one read no
+transcript, as at many session starts, and are ignored; a session where none has one is unknown.
 
 Use is worked out once per session from every capture, before a report filter or a token check drops
 any. That one result then selects sessions for the problem comparison, the metric comparison, and the
@@ -244,7 +245,8 @@ Step 3 changes the update flow, so it also runs `bash scripts/doctor.sh --quiet`
 
 ## Post-merge checks
 
-- [ ] A new Claude session that loads a skill, and one that types `/name`, each store that name. Expected:
+- [ ] A new Claude session that loads a skill, one that types `/name`, and a new Codex session that reads
+      a skill each store that name. Expected:
       `roborepo telemetry export` shows it in
       `session.skills_loaded`. Needs the merge: installed hooks run the merged code.
 - [ ] A second `roborepo update` with nothing to install records no marker. Expected: the report's recent
@@ -264,7 +266,7 @@ Step 3 changes the update flow, so it also runs `bash scripts/doctor.sh --quiet`
 | Risk | Mitigation |
 | --- | --- |
 | The capture hook gets slower on every tool call | It reads no new file: the patterns run on transcript lines it already parses |
-| A harness changes how it records a load, so new loads go unseen | No check catches this, because checks use saved transcripts. The sign is a skill in regular use that stays "collecting"; the post-merge check confirms today's formats |
+| A harness changes how it records a load, so new loads go unseen | No check catches this, because checks use saved transcripts. The sign is a skill in regular use that stays "collecting"; the post-merge check confirms today's Claude and Codex formats |
 | [[nt33p9jn]] also edits `telemetry-capture.mjs` and is in review | Start step 1 from a base that contains it, or merge it in |
 
 ## Decision Log
