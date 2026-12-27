@@ -19,7 +19,7 @@ import { linkedWorktrees, worktreeCheckedOutAt } from "../../modules/repositorie
 import { readProofTimes, writeProofTimes } from "../../modules/repositories/landing-proof-times.mjs";
 import { discardBlocker, previewWorktreeDiscard } from "../../modules/repositories/worktree-discard.mjs";
 import { assessWorktreePreservation } from "../../modules/repositories/worktree-preservation.mjs";
-import { removalLogPath, removeWorktree } from "../../modules/repositories/worktree-removal.mjs";
+import { removalLogPath, removeLandedBranch, removeWorktree } from "../../modules/repositories/worktree-removal.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-worktree-sweep-")));
 const trees = path.join(root, "trees");
@@ -589,6 +589,15 @@ async function namedNextSteps() {
 
 // A discard preview refuses these, so their rows say why instead of naming it.
 async function discardWouldRefuse() {
+  const gone = repository("refused-gone");
+  const vanishing = path.join(gone.add("gone"), "late.log");
+  write(vanishing, "late\n");
+  const item = linkedWorktrees(path.join(gone.main, ".git")).find((entry) => entry.branch === "gone");
+  const { lstatSync } = fs;
+  fs.lstatSync = (file, ...rest) => { if (file === vanishing && fs.existsSync(file)) fs.unlinkSync(file); return lstatSync(file, ...rest); };
+  try { assert.equal(await discardBlocker({ worktree: item, mainPath: gone.main, currentPath: gone.main }), null, "a file that went meanwhile is no refusal"); }
+  finally { fs.lstatSync = lstatSync; }
+  assert.equal(fs.existsSync(vanishing), false, "the file went during the read");
   if (process.platform !== "win32" && process.getuid() !== 0) {
     const closed = repository("refused-unreadable");
     const folder = path.join(closed.add("closed"), "data");
@@ -699,6 +708,68 @@ async function defaultBranchWithoutWorktree() {
   assert.equal(byBranch(rows, "done").action, "removed", "a landed branch with no worktree still goes");
 }
 
+// A Git whose `origin/HEAD` lookup fails the way a timeout does, without exit code 1: the numbered one, or every one.
+async function withFailedBaseLookup(failing, run) {
+  const realGit = process.env.PATH.split(path.delimiter).map((folder) => path.join(folder, "git")).find((file) => fs.existsSync(file));
+  const bin = fs.mkdtempSync(path.join(root, "bin-"));
+  write(path.join(bin, "git"), `#!/bin/sh
+case " $* " in *" symbolic-ref --quiet refs/remotes/origin/HEAD "*) echo x >> "${bin}/lookups"
+  if [ ${failing} = every ] || [ $(wc -l < "${bin}/lookups") -eq ${failing} ]; then touch "${bin}/failed"; exit 124; fi;; esac
+exec "${realGit}" "$@"
+`);
+  fs.chmodSync(path.join(bin, "git"), 0o755);
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${saved}`;
+  try { await run(); } finally { process.env.PATH = saved; }
+  assert.ok(fs.existsSync(path.join(bin, "failed")), "the lookup failed");
+}
+
+// `main` holds everything `trunk` has, so guessing `main` as the base would prove `trunk` landed.
+async function failedBaseLookup() {
+  if (process.platform === "win32") return; // Needs a POSIX executable fixture.
+  for (const [checkedOut, failing] of [[false, 1], [false, "every"], [true, 1], [true, 2], [true, "every"]]) {
+    const repo = repository(`lookup-${checkedOut}-${failing}`);
+    const feature = repo.work("feature");
+    git(repo.main, "merge", "-q", "--no-ff", "--no-edit", "feature");
+    git(repo.main, "worktree", "remove", feature);
+    git(repo.main, "branch", "trunk", "HEAD~1");
+    git(repo.main, "branch", "-f", "trunk", "main");
+    git(repo.main, "update-ref", "refs/remotes/origin/trunk", "trunk");
+    git(repo.main, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+    if (checkedOut) {
+      git(repo.main, "worktree", "add", "-q", path.join(repo.folder, "trunk"), "trunk");
+      ageWorktrees(repo.main, LANDED_AT);
+    }
+    await withFailedBaseLookup(failing, () => repo.sweep());
+    assert.equal(repo.hasBranch("trunk"), true, `an unknown default branch is never deleted (${checkedOut ? "its worktree" : "no worktree"})`);
+    assert.equal(repo.registered().includes("trunk"), checkedOut, "nor is its worktree");
+  }
+}
+
+// HEAD is detached during both, so only the paused operation says the branch is in use.
+async function pausedBranchInUse() {
+  for (const operation of ["rebase", "bisect"]) for (const primary of [false, true]) {
+    const label = `${operation} in the ${primary ? "primary checkout" : "worktree"}`;
+    const repo = repository(`${operation}-${primary}`);
+    git(repo.main, "worktree", "remove", repo.landed("paused"));
+    const worktree = primary ? repo.main : path.join(repo.folder, "paused");
+    if (primary) git(repo.main, "switch", "-q", "paused");
+    else {
+      git(repo.main, "worktree", "add", "-q", worktree, "paused");
+      git(repo.main, "worktree", "lock", worktree);
+    }
+    if (operation === "bisect") {
+      git(worktree, "bisect", "start");
+      git(worktree, "checkout", "-q", "--detach");
+    } else git(worktree, "-c", "sequence.editor=echo break >", "rebase", "-q", "-i", "HEAD~1");
+    assert.notEqual(spawnSync("git", ["symbolic-ref", "-q", "HEAD"], { cwd: worktree }).status, 0, `${label}: HEAD is detached`);
+    const tip = git(repo.main, "rev-parse", "refs/heads/paused");
+    assert.equal(byBranch(await repo.sweep(), "paused"), undefined, `${label}: not offered`);
+    assert.equal((await removeLandedBranch(repo.main, "paused", { stateRoot: repo.stateRoot, tip })).ok, false, `${label}: refused at deletion too`);
+    assert.equal(repo.hasBranch("paused"), true, `${label}: kept`);
+  }
+}
+
 async function typedBranchInUse() {
   const repo = repository("typed-branch");
   git(repo.main, "worktree", "remove", repo.landed("feature"));
@@ -733,7 +804,7 @@ async function skippedSweeps() {
 
 const CASES = [
   leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, baseBranchWorktree, branchNameCase, newWorktreeOfLandedBranch, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
-  claimedRegistration, switchedDuringSweep, reftableSwitch, proofTimesRetention, unreadableFolder, hollowWorktree, letterCase, letterCaseGuards, missingPlansStore, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, discardWouldRefuse, honestReasons, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, defaultBranchWithoutWorktree, typedBranchInUse, skippedSweeps,
+  claimedRegistration, switchedDuringSweep, reftableSwitch, proofTimesRetention, unreadableFolder, hollowWorktree, letterCase, letterCaseGuards, missingPlansStore, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, discardWouldRefuse, honestReasons, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, defaultBranchWithoutWorktree, failedBaseLookup, pausedBranchInUse, typedBranchInUse, skippedSweeps,
 ];
 
 try {

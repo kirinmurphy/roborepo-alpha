@@ -401,7 +401,7 @@ Without `--plan` or `--remove`, cleanup is the automatic sweep of every linked w
 | --- | --- | --- |
 | `roborepo delivery wrap-up`, after its own cleanup succeeds or finds nothing to do | None | Left alone |
 | `roborepo delivery worktree`, just before it creates the new worktree | Starts no landing proof or removal after 3 seconds | Left alone |
-| `roborepo git worktrees cleanup --apply`, and the `post-merge` hook | None | Deleted, except the base branch |
+| `roborepo git worktrees cleanup --apply`, and the `post-merge` hook | None | Deleted, except the base branch and one being rebased or bisected |
 
 The two delivery commands print the result as one **Other worktrees** row:
 
@@ -417,7 +417,8 @@ The two delivery commands print the result as one **Other worktrees** row:
   (`--remove`, `--plan`, a wrap-up's own target, or a discard) does not wait.
 - **The base branch.** A worktree that has `main`, `master`, or the repo's default branch checked out is
   always kept, and so is that branch when no worktree has it. The default branch is the one `origin/HEAD` names; without
-  `origin/HEAD`, only `main` and `master` are kept. Another long-lived branch, such as `develop`, is not: lock its worktree
+  `origin/HEAD`, only `main` and `master` are kept. When Git cannot say which it is, cleanup removes no
+  worktree or branch. Another long-lived branch, such as `develop`, is not: lock its worktree
   (`git worktree lock`) to keep it.
 - **Fast-forwarded branches.** An unused branch fast-forwarded past a merge commit counts as landed, so
   its worktree is removed after the day's wait. The base holds every commit it had.

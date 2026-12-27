@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { inventoryWorktree } from "./worktree-snapshot.mjs";
-import { RESERVED_PLANS_BRANCH, linkedWorktrees } from "./worktree-inventory.mjs";
+import { branchesInUse } from "./worktree-inventory.mjs";
 import { saveTransaction, readTransaction, deleteTransaction } from "./worktree-transactions.mjs";
 import { withCleanupStoreLock } from "./worktree-cleanup-lock.mjs";
 import { measureLog, findRetentionStore } from "../retention/index.mjs";
@@ -90,8 +90,8 @@ export async function appendRemoval(stateRoot, entry, fsApi = fs) {
 }
 
 async function branchIsUnoccupied(mainPath, branch, runGit) {
-  // Inventory hides the reserved worktree, and the branch outlives a lost checkout of it.
-  if (branch === RESERVED_PLANS_BRANCH) return false;
+  const inUse = branchesInUse(path.join(mainPath, ".git"));
+  if (inUse.some((name) => sameRef(name, branch))) return false;
   const ref = `refs/heads/${branch}`;
   const listed = await runGit(mainPath, ["worktree", "list", "--porcelain"]);
   if (!listed.ok || listed.stdout.split("\n").some((line) => sameRef(line, `branch ${ref}`))) return false;
@@ -101,8 +101,7 @@ async function branchIsUnoccupied(mainPath, branch, runGit) {
   if (!target.ok) return false;
 
   // Porcelain shows only the final branch. An occupied checkout also needs every alias along its chain.
-  const occupied = new Set(linkedWorktrees(path.join(mainPath, ".git"))
-    .filter((worktree) => worktree.branch).map((worktree) => `refs/heads/${worktree.branch}`));
+  const occupied = new Set(inUse.map((name) => `refs/heads/${name}`));
   const primary = await symbolic("HEAD");
   if (primary.ok) occupied.add(primary.stdout.trim());
   else if (primary.code !== 1) return false;

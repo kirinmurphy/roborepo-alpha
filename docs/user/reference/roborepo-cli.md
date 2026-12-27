@@ -443,7 +443,7 @@ See [worktree states and cleanup](repositories.md#worktree-states-and-cleanup) f
 
 | Command | Behavior |
 | --- | --- |
-| `roborepo git worktrees cleanup [--apply] [--json]` | Check every linked worktree and say what would free each one it keeps; with `--apply`, remove those whose work landed more than a day ago, clear registrations whose folder is gone, and delete empty leftover folders |
+| `roborepo git worktrees cleanup [--apply] [--json]` | Check every linked worktree and say what would free each one it keeps; with `--apply`, remove those whose work landed more than a day ago with their local branches, delete landed branches that have no worktree (never the base branch), clear registrations whose folder is gone, and delete empty leftover folders |
 | `roborepo git worktrees cleanup --remove <branch-or-name> --confirm --apply [--json]` | Remove only proven-preserved work, or retry recorded branch retirement |
 | `roborepo git worktrees discard-preview <branch-or-name> --scope leftovers\|all [--base <branch>] [--keep-branch] [--json]` | Preview complete loss, issue a one-use receipt, and print the exact `discard` command that applies it. Deletes nothing and runs without a prompt. With `--keep-branch`, the receipt removes only the checkout: the branch and its commits stay |
 | `roborepo git worktrees discard-preview --plan <id> [--base <branch>] [--keep-branch] [--json]` | Preview leftovers for a completed plan whose committed work is landed |

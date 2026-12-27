@@ -89,11 +89,16 @@ async function inspectLanding(cwd, branch, temporary, { base = null, recorded = 
   return verdict("not absorbed", { base: baseRef, tip, fork, start, ownWork });
 }
 
+// Exit 1 says the ref is missing. Any other failure, such as a timeout, leaves the base unknown: guessing
+// `main` then would leave the real default branch unprotected.
 export async function defaultLandingBase(git) {
   const remote = await git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
   if (remote.ok && remote.stdout.trim()) return remote.stdout.trim();
+  if (!remote.ok && remote.code !== 1) return null;
   for (const name of ["main", "master"]) {
-    if ((await git(["rev-parse", "--verify", `refs/heads/${name}`])).ok) return `refs/heads/${name}`;
+    const local = await git(["rev-parse", "--verify", "--quiet", `refs/heads/${name}`]);
+    if (local.ok) return `refs/heads/${name}`;
+    if (local.code !== 1) return null;
   }
   return null;
 }

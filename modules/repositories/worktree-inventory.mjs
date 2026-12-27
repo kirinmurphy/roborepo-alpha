@@ -54,14 +54,16 @@ export function linkedWorktrees(commonDir, { fsApi = fs, includeReserved = false
     const head = headFile === REFTABLE_HEAD_PLACEHOLDER ? reftableHead(adminDir, fsApi) : headFile;
     const branch = head?.startsWith("ref: refs/heads/") ? head.slice("ref: refs/heads/".length) : null;
     const lockReason = readOrNull(path.join(adminDir, "locked"), fsApi);
+    const pausedBranch = branchToReturnTo(adminDir, fsApi);
     const reserved = branch === RESERVED_PLANS_BRANCH
-      || rebasingBranch(adminDir, fsApi) === RESERVED_PLANS_BRANCH
+      || pausedBranch === RESERVED_PLANS_BRANCH
       || lockReason?.trim() === RESERVED_PLANS_LOCK_REASON;
     if (reserved && !includeReserved) continue;
     worktrees.push({
       path: root || checkoutPath,
       name,
       branch,
+      pausedBranch,
       detachedCommit: head && !branch ? head : null,
       detached: Boolean(head && !branch),
       locked: lockReason !== null,
@@ -102,13 +104,20 @@ function reftableHead(adminDir, fsApi) {
   return head;
 }
 
-// The branch a rebase in progress will return to; HEAD is detached until it finishes.
-function rebasingBranch(adminDir, fsApi) {
+// Every branch a checkout of this repo holds, except the one the primary checkout's HEAD names. The plans
+// branch is always one: the inventory hides its worktree, and it outlives a lost checkout.
+export function branchesInUse(commonDir) {
+  const linked = linkedWorktrees(commonDir).flatMap((worktree) => [worktree.branch, worktree.pausedBranch]);
+  return [RESERVED_PLANS_BRANCH, branchToReturnTo(commonDir), ...linked].filter(Boolean);
+}
+
+// The branch a rebase or bisect in progress will return to; HEAD is detached until it finishes.
+function branchToReturnTo(adminDir, fsApi = fs) {
   for (const folder of ["rebase-merge", "rebase-apply"]) {
     const ref = readOrNull(path.join(adminDir, folder, "head-name"), fsApi)?.trim();
     if (ref?.startsWith("refs/heads/")) return ref.slice("refs/heads/".length);
   }
-  return null;
+  return readOrNull(path.join(adminDir, "BISECT_START"), fsApi)?.trim() || null;
 }
 
 function readOrNull(file, fsApi) {
