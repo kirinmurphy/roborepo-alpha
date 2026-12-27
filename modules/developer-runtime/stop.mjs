@@ -37,7 +37,8 @@ export async function findCheckoutServers(checkoutPath, {
   resolveTopLevel = gitTopLevel,
   callerPids = null,
 } = {}) {
-  const checkout = fs.realpathSync(checkoutPath);
+  // `native` spells the path as the disk does, as a server's folder is reported.
+  const checkout = fs.realpathSync.native(checkoutPath);
   const capabilities = capabilityForPlatform(platform);
   if (capabilities.discovery !== "supported") {
     return { checkout, supported: false, warnings: [capabilities.message], servers: [] };
@@ -156,7 +157,7 @@ function gitTopLevel(cwd) {
   const result = spawnSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8", timeout: GIT_TIMEOUT_MS });
   if (result.status !== 0) return null;
   try {
-    return fs.realpathSync(result.stdout.trim());
+    return fs.realpathSync.native(result.stdout.trim());
   } catch {
     return null;
   }

@@ -89,13 +89,44 @@ async function inspectLanding(cwd, branch, temporary, { base = null, recorded = 
   return verdict("not absorbed", { base: baseRef, tip, fork, start, ownWork });
 }
 
+// Exit 1 says the ref is missing. Any other failure, such as a timeout, leaves the base unknown: guessing
+// `main` then would leave the real default branch unprotected.
 export async function defaultLandingBase(git) {
   const remote = await git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
   if (remote.ok && remote.stdout.trim()) return remote.stdout.trim();
+  if (!remote.ok && remote.code !== 1) return null;
   for (const name of ["main", "master"]) {
-    if ((await git(["rev-parse", "--verify", `refs/heads/${name}`])).ok) return `refs/heads/${name}`;
+    const local = await git(["rev-parse", "--verify", "--quiet", `refs/heads/${name}`]);
+    if (local.ok) return `refs/heads/${name}`;
+    if (local.code !== 1) return null;
   }
   return null;
+}
+
+// When `commit` reached the base, in epoch ms, or null when Git cannot say. The committer date: a
+// squash, merge, or rebase on the host writes it when the pull request merges.
+export async function commitTime(cwd, commit, runGit = runGitProcess) {
+  if (!commit) return null;
+  const shown = await runGit(cwd, ["show", "-s", "--format=%ct", commit], { timeoutMs: GIT_TIMEOUT_MS });
+  const seconds = shown.ok ? Number.parseInt(shown.stdout.trim(), 10) : NaN;
+  return Number.isFinite(seconds) ? seconds * 1000 : null;
+}
+
+// Whether `branch` is one others land on, which no automatic cleanup may delete. With merge commits in
+// its history the landing proof counts such a branch as landed work of its own.
+export function isBaseBranch(branch, base) {
+  return Boolean(branch) && ["main", "master", shortBranchName(base)].some((name) => name && sameRef(name, branch));
+}
+
+// Whether two names can be one ref: on a disk that ignores letter case, `Main` reads and deletes `main`.
+// Elsewhere it takes two branches for one, which only ever keeps more.
+export function sameRef(left, right) {
+  return left.toLowerCase() === right.toLowerCase();
+}
+
+// `refs/remotes/origin/main` and `refs/heads/main` both read as "main".
+export function shortBranchName(ref) {
+  return ref ? ref.replace(/^refs\/(remotes\/[^/]+|heads)\//, "") : null;
 }
 
 function verdict(reason, details = {}) {

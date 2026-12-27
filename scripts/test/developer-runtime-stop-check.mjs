@@ -165,6 +165,17 @@ const base = { platform: "darwin", resolveTopLevel, callerPids: [SELF, AGENT], s
   assert.equal(racedResult.ok, true);
 }
 
+// ── A checkout named in another letter case is the same folder ──────────────────────────────────
+{
+  const typed = path.join(tmp, "Worktrees", "feature");
+  if (fs.existsSync(typed)) { // Only on a disk that ignores letter case.
+    const { runCommand } = fakeLsof();
+    const { signal, sent } = fakeSignals({ alive: new Set([101, 102]) });
+    await stopCheckoutServers(typed, { ...base, runCommand, signal });
+    assert.deepEqual(sent.map(([pid]) => pid), [101, 102]);
+  }
+}
+
 // ── Unsupported platforms run nothing ───────────────────────────────────────────────────────────
 {
   const { runCommand, calls } = fakeLsof();

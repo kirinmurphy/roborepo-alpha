@@ -442,7 +442,9 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   const archive = readSkill("plan-archive");
   includesAll("plan-archive", archive, [
     "`roborepo plans archive <plan> --reason <text> --json`",
-    "Archiving never removes a worktree or a branch",
+    "Archiving itself removes no worktree and no branch",
+    "`roborepo git worktrees discard-preview <worktree> --scope all --keep-branch --json`",
+    "Without a yes, leave both in place",
   ]);
 }
 
