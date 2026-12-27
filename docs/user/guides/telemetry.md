@@ -32,6 +32,7 @@ flowchart LR
 
 | Part of the report | What it tells you |
 | --- | --- |
+| **Data gaps** | Shown only when some token counts could not be read: which harness's figures are missing or may be too low |
 | **Since the last audit** | Sessions and tokens since then, packages and skills added or removed, and a verdict for each change you marked |
 | **Top problems** | Up to three, largest first: what is wrong, why it costs tokens, how big it is, the evidence, and the fix |
 | **Trying** | Changes still collecting sessions |
