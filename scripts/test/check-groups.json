@@ -118,6 +118,7 @@
     "telemetry-shell-groups-check.mjs",
     "telemetry-observations-check.mjs",
     "telemetry-repository-reconcile-check.mjs",
+    "telemetry-repository-names-check.mjs",
     "telemetry-detector-rules-check.mjs",
     "telemetry-token-report-check.mjs",
     "telemetry-setups-check.mjs",

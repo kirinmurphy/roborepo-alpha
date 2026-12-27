@@ -1,7 +1,7 @@
 import { sessionKeyOf } from "./captures.mjs";
 import { approxTokens } from "./results.mjs";
 import { LARGE_DOCUMENT_READ_CHARS, REPEATED_DOCUMENT_READ_COUNT, DOC_EXTS } from "./policy.mjs";
-export function readWarnings(events, ledger) {
+export function readWarnings(events, ledger, repositoryNameOf) {
   const warnings = [];
   const byDoc = new Map();
   for (const event of events) {
@@ -11,7 +11,7 @@ export function readWarnings(events, ledger) {
     const ext = event.tool?.file_ext;
     if (event.event === "PostToolUse" && result?.chars >= LARGE_DOCUMENT_READ_CHARS && DOC_EXTS.has(ext)) {
       ledger.add(event, "reads", approxTokens(result.chars));
-      warnings.push(readWarningRow("large_document_read", event, {
+      warnings.push(readWarningRow("large_document_read", event, repositoryNameOf, {
         file_ext: ext,
         file_path_hash: fileHash,
         read_count: 1,
@@ -33,7 +33,7 @@ export function readWarnings(events, ledger) {
   for (const cur of byDoc.values()) {
     if (cur.count >= REPEATED_DOCUMENT_READ_COUNT && cur.chars >= LARGE_DOCUMENT_READ_CHARS) {
       for (const event of cur.rereads) ledger.add(event, "reads", approxTokens(event.last_result?.chars || 0));
-      warnings.push(readWarningRow("repeated_document_read", cur.event, {
+      warnings.push(readWarningRow("repeated_document_read", cur.event, repositoryNameOf, {
         file_ext: cur.event.tool?.file_ext,
         file_path_hash: cur.event.tool?.file_path_hash,
         read_count: cur.count,
@@ -46,14 +46,14 @@ export function readWarnings(events, ledger) {
   return warnings.filter(Boolean).sort((a, b) => (b.result_chars || 0) - (a.result_chars || 0));
 }
 
-function readWarningRow(type, event, extra) {
+function readWarningRow(type, event, repositoryNameOf, extra) {
   const sessionId = event.session_id || "unknown";
   return {
     type,
     session_id: sessionId,
     session_short_id: sessionId.slice(0, 8),
     harness: event.harness || null,
-    repo: event.repo?.label || "unknown",
+    repo: repositoryNameOf(event),
     ts: event.ts,
     ...extra,
   };

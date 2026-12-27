@@ -29,7 +29,7 @@ export function spikeCause(event) {
 const BIG_PROMPT_CHARS = 8_000;
 const BIG_PROMPT_CAUSE = { cause: "big-prompt", hint: "trim pasted context from the prompt" };
 
-export function rollupCauses(spikeCaptures) {
+export function rollupCauses(spikeCaptures, repositoryNameOf) {
   const byCause = new Map();
   for (const event of spikeCaptures) {
     const { cause, hint } = spikeCause(event);
@@ -39,7 +39,7 @@ export function rollupCauses(spikeCaptures) {
     current.total_delta += delta;
     if (delta > current.worst_delta) {
       current.worst_delta = delta;
-      current.worst_repo = event.repo?.label ?? "unknown";
+      current.worst_repo = repositoryNameOf(event);
     }
     byCause.set(cause, current);
   }
@@ -65,12 +65,12 @@ export function compareSpikeVsNormal(captures, threshold) {
   };
 }
 
-export function spikeRow(event) {
+export function spikeRow(event, repositoryNameOf) {
   const { cause, hint } = spikeCause(event);
   return {
     ts: event.ts,
     session_id: event.session_id,
-    repo: event.repo?.label ?? "unknown",
+    repo: repositoryNameOf(event),
     event: event.event,
     tool: event.tool?.name ?? null,
     delta_tokens: event.delta_tokens || 0,
