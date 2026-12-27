@@ -1,6 +1,6 @@
 ---
 id: aai90j9l
-next_action: Answer the open question about two agent-facing texts, then rerun /plan-execute to apply the answer and move the plan to review.
+next_action: Review the finished work with /plan-review.
 blocked_by: []
 depends_on: [w4n8tq2d]
 related: [b2sgiejd, 46qth5z8, f0jwe76j]
@@ -466,18 +466,9 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - 2026-12-25: Automatic cleanup protects `main`, `master`, and the default branch, not other long-lived
   branches such as `develop`. A configured list would add a setting nobody has asked for; the docs say to
   lock such a worktree. Every commit is in the base when one is removed.
-
-## Open Questions
-
-- May this change update two agent-facing texts that no longer cover what the commands do? Wording only;
-  what agents may run without approval stays the same. It blocks only these two edits.
-  - The `guarded-delivery` description in `manifests/inventory/agent-permissions.json` does not say that
-    `delivery worktree` and `delivery wrap-up` also remove the repo's other landed worktrees.
-  - `globals/system/rules/shared/06-branch-safety.md` says `delivery worktree` works "without touching any
-    checkout". Proposed: "without moving any checkout".
-  - Asked rather than decided because one describes agent permissions and the other is rendered into
-    every session's global rules. Recommended: update both. Leaving them saves one approval prompt at the
-    next `roborepo update`, but someone reviewing the permission would not learn of the removals.
+- 2026-12-27 (user decision): Update the `guarded-delivery` permission description and the branch safety
+  rule to cover the new cleanup. The alternative was to leave both, which saves one approval prompt at the
+  next `roborepo update` but hides the removals from anyone reviewing the permission.
 
 ## Documentation impact
 
@@ -512,7 +503,7 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - [x] A registered worktree whose folder holds only a re-created marker is never cleaned up — fixed (66bae88b)
 - [x] An archived plan's detached worktree is given a `--keep-branch` command that is always refused — fixed (66bae88b)
 - [x] The help for `delivery worktree`, `delivery wrap-up`, and `git worktrees cleanup` omits what they now clean up — fixed (2e760683)
-- [ ] The `guarded-delivery` permission description and the branch safety rule omit it too — escalated, see Open Questions
+- [x] The `guarded-delivery` permission description and the branch safety rule omit it too — updated on the user's decision (547ba5b3)
 - [x] The sweep removes a worktree that has the base branch checked out, and deletes that branch — fixed (22d40309)
 - [x] The row promises a removal, and points to Home, where naming a folder would not help — fixed (6d6324cf)
 
