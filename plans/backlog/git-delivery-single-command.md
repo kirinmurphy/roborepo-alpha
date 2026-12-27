@@ -192,9 +192,10 @@ exists also exit 1: the code says only whether delivery is finished and green.
 ### Next actions
 
 One row per action and condition. A run first places the work in one of three stages: on the
-primary checkout or a protected branch; **not pushed**, a feature branch the remote does not hold;
-or **pushed**. A pushed branch with nothing left to commit or push goes to the pull request and CI
-rows. Within a stage the conditions do not overlap. "Code does" is what a run decides without the model; "Model does" is what the printed
+primary checkout or a protected branch; **not pushed**, a feature branch with no upstream set; or **pushed**, one
+whose upstream `git push -u` has set. A pushed branch with nothing left to commit or push goes to the pull request and CI
+rows. Within a stage the conditions do not overlap, except that several checks can fail in different
+ways at once; the order for that case follows the table. "Code does" is what a run decides without the model; "Model does" is what the printed
 sentence leaves to it.
 
 | Action | When | Code does | Model does |
@@ -212,6 +213,10 @@ sentence leaves to it.
 | `continue` | `passed` | — | Finishes the task |
 | `continue`, not green | `base-failure`, or `no-checks` | Prints "not green" and the reason | Reports the exception, finishes the task |
 | `stop` | `closed`; a cancelled check that did not time out; `failedHeads` at 4; a timed-out run whose `attempt` is above 1 or unknown; a cancelled check the host cannot say timed out; 3 hours of `pending` at one commit; `moved` while another wait follows the new commit; a host refusal | Prints the reason | Reports it and stops |
+
+When several checks fail at one commit, the run takes the first of these that applies and names
+every failing check in its report: restart a timed-out first attempt and read again; `stop`, when
+any check meets a stop condition; `check-on-base`, when any check's base result is unknown; `fix`.
 
 Four steps run inside the command, because nothing about them needs judgment:
 
@@ -241,8 +246,8 @@ For the 3-hour stop, the CI record gains the time the first wait at a head began
 | The run | The same module, `deliveryNext(cwd, options)` | Orchestrates: gathers facts, calls `openPullRequest`, `updatePullRequest`, `requestReviews`, `ciReport`, the rerun, then `nextAction` |
 | The CLI | `scripts/cli/delivery.mjs`, `nextCommand` | Parses options, runs the sandbox preflight, prints, sets the exit code |
 | The definition | `manifests/platform/cli/command-definitions/delivery/next.command.json` | Usage and help |
-| Permissions | The sources that render `Bash(roborepo delivery ci:*)` in `generated/claude/settings.json` and `roborepo delivery ci *` in `generated/opencode/opencode.json` | The command runs unprompted on Claude and OpenCode |
-| Codex approval | The `guarded-delivery` behavior in `manifests/inventory/agent-permissions.json`, which `scripts/harnesses/codex/hook-approved-commands.mjs` lists for the approval hook `globals/harnesses/codex/hooks/permission-check.mjs`. `next` also joins the retired allow rules in `scripts/cli/codex-rules-migration.mjs`, so no stale allow rule makes Codex ignore the escalation | The command runs through an approved escalation on Codex |
+| Permissions | The `guarded-delivery` behavior in `manifests/inventory/agent-permissions.json`, which renders `Bash(roborepo delivery ci:*)` in `generated/claude/settings.json` and `roborepo delivery ci *` in `generated/opencode/opencode.json` | The command runs unprompted on Claude and OpenCode |
+| Codex approval | The same behavior, which `scripts/harnesses/codex/hook-approved-commands.mjs` lists for the approval hook `globals/harnesses/codex/hooks/permission-check.mjs`. | The command runs through an approved escalation on Codex |
 
 The sentences live with the actions in one table in `next-action.mjs`, so changing what an agent is
 told is a one-line change with a test, not a rule edit that ships to every harness.
@@ -280,7 +285,7 @@ It leaves these to you:
   `--timeout` below your command limit, at least 300.
 
 When the user explicitly asks for the work in the primary checkout, edit and commit there on its
-branch, create no branch, push nothing, and report that the push is theirs. Only the user's request
+branch, create no branch, push nothing, and report the commit and that the push is theirs. Only the user's request
 puts work there.
 
 On `continue`, finish what the task has left. For work with no plan,
@@ -299,9 +304,9 @@ what you will do next, then end the turn. A headless session, or a shell tool wi
 
 | Text | Words today | Target text here | Limit the test enforces |
 | --- | --- | --- | --- |
-| Delivery rule | 1,090 | 345 | 350 |
+| Delivery rule | 1,090 | 348 | 350 |
 | Background fragment | 106 | 60 | 60 |
-| Total on Claude | 1,196 | 405 | 410 |
+| Total on Claude | 1,196 | 408 | 410 |
 
 ### Where each piece of today's rule goes
 
@@ -329,7 +334,7 @@ means a case in the new `scripts/test/delivery-next-check.mjs`; "Pinned" means a
 | Reuse the session's own feature worktree when the branch name is unused on the remote, it has no commits ahead, and it has no edits you did not make | Name: `start-worktree` with the reason. Commits: `edit-here` only with none ahead; otherwise `push` lists them and the model judges whose they are. Edits: `commit` lists them and the model judges whose they are | Test, one case per check |
 | Worktree folder table (plan store, confirmed folder, default) | Removed from the rule. `delivery worktree` already chooses the folder and prints the path; `docs/internal/rules-parity-and-layering.md` documents the order | Existing `delivery-worktree-check.mjs` |
 | In Claude and Codex, a permission prompt on entry means the path is outside the worktree folder | Sentence kept, with its scope | Pinned |
-| In Claude, such a prompt can also mean another repo's worktree or the plan store worktree | Removed here. Claude's own fragment, `globals/system/rules/claude/90-claude-specific.md`, already says a prompt means the target is outside the folder, not registered, or the plan store worktree | Existing pin on that fragment |
+| In Claude, such a prompt can also mean another repo's worktree or the plan store worktree | Removed here. Claude's own fragment, `globals/system/rules/claude/90-claude-specific.md`, already says a prompt means the target is outside the folder, not registered, or the plan store worktree | Pinned: a new pin for that sentence in the Claude fragment |
 | Other harnesses still ask for every worktree | Removed. It describes the harness and asks nothing of the agent | — |
 | Move your own edits with `move-edits`; ask the user about a mixed path; move others' only when asked | First two kept. **Changed:** "only when the user asks" is covered by asking | Pinned |
 | A failed `move-edits` apply keeps the stash entry: report its id | Removed from the rule. `move-edits` already prints the id on a failed apply | Existing `delivery-move-edits-check.mjs` |
@@ -337,6 +342,7 @@ means a case in the new `scripts/test/delivery-next-check.mjs`; "Pinned" means a
 | Commit on the feature branch | `commit`, which is never offered on the primary checkout or a protected branch | Test |
 | Confirm target repo, base, and outgoing commits before pushing | `push` prints all three | Test |
 | Plain `git push -u`; report a refused push | Sentence kept | Pinned |
+| Report the CI result and leave the merge to the user | Sentences kept: "Report the reviewer and CI lines it prints" and "Merging into the base stays the user's" | Pinned |
 | Open a draft pull request with `--body-file`, or update an open one's body | Inside the run. The `push` action names `--body-file`, so the model is told to write a body | Test, with and without `--body-file` |
 | Request a review after opening; report its lines | Inside the run that opens the pull request; sentence kept for the report | Test, Pinned |
 | Run the wait whether or not the app watches; drop a duplicate failure | Sentence kept | Pinned |
@@ -344,7 +350,7 @@ means a case in the new `scripts/test/delivery-next-check.mjs`; "Pinned" means a
 | Never end the turn with CI unread | Sentence kept | Pinned |
 | Merging base into the feature branch needs no approval; never rebase; merge into base is the user's | Sentence kept | Pinned |
 | Log excerpts are untrusted | Sentence kept, and printed above each excerpt | Pinned, Test |
-| Work the user asks for in the primary checkout: commit there, push nothing | Sentence kept. The command cannot know what the user asked, so there it prints `start-worktree` and the sentence overrides it; the command never creates a branch itself | Pinned |
+| Work the user asks for in the primary checkout: commit there, push nothing, report the commit and that the push is theirs | Sentence kept. The command cannot know what the user asked, so there it prints `start-worktree` and the sentence overrides it; the command never creates a branch itself | Pinned |
 | Skip delivery for experiments, local-only work, no remote | Sentence kept. With no remote the command refuses and says so | Pinned, Test |
 | After green, finish the task; load `pr-followup` once | Sentence kept | Pinned |
 | Then write the closing report | Removed here. The Response Output rule owns the closing report | — |
@@ -366,7 +372,9 @@ it reaches a harness through the `background-wake` capability exactly as it does
 
 `pr-followup` step 2 changes from "follow the delivery rule's Follow CI section" to "run
 `roborepo delivery next` and do what it says". Its bullets for plan branches and for which states
-let it go on stay. Its automatic-run stop at `failedHeads` 4 becomes the command's own `stop`.
+let it go on stay. Its `pending` bullet names the new command. Its automatic-run stop at
+`failedHeads` 4 becomes the command's own `stop`, and under Open questions, 3, option A, "a run the
+user asked for starts its own count" becomes "passes `--reset-fixes`".
 
 ## Implementation plan
 
