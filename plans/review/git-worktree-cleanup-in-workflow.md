@@ -475,6 +475,9 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - 2026-12-27 (user decision): Fix here, not in a later pull request, that `git worktrees cleanup --apply` could
   delete a default branch such as `trunk` when no worktree has it. The defect predates this plan, but the
   fix uses the base-branch check this plan adds.
+- 2026-12-27 (user decision): Fix here, not in a later pull request, that `git worktrees cleanup --apply` could
+  delete a landed branch while a checkout is rebasing it. The defect predates this plan. A bisect detaches
+  HEAD the same way, so the fix covers both.
 
 ## Documentation impact
 
@@ -518,6 +521,8 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - [x] Stopping a worktree's servers misses one when its path was typed in another letter case — fixed in review (fe669750)
 - [x] A worktree added as `Main` on such a disk lets the sweep delete `main` — fixed in review (af042f1f)
 - [x] `cleanup --apply` can delete a default branch not named `main` that has no worktree — fixed in review on the user's decision (31fac03a)
+- [x] `cleanup --apply` can delete a landed branch in the middle of a rebase or bisect — fixed in review on the user's decision (25de0dcd)
+- [x] A failed lookup of the default branch is read as `main`, so the real one can be deleted — fixed in review (398b378d, 25de0dcd)
 
 ### Verification
 
