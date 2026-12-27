@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "telemetry-audit",
   "label": "/telemetry-audit",
-  "description": "Find out where your agents' tokens go and what to change, with /telemetry-audit. It turns on and off with token tracking, and can be turned off on its own.",
+  "description": "Find out where your agents' tokens go and what to change, with /telemetry-audit. Mark a change with /telemetry-marker to compare sessions before and after it. The audit turns on and off with token tracking, and can be turned off on its own.",
   "lifecycle": "optional",
   "requires": ["telemetry"],
   "presentation": {
