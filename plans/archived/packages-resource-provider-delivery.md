@@ -1,6 +1,6 @@
 ---
 id: 7k3m9qd
-next_action: Characterize Claude/Codex output and agree the target-set/delivery-plan boundary before migrating consumers.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["harness-capability-derived-resource-targeting"]
@@ -382,3 +382,7 @@ Characterize Claude/Codex installed output first. Target eligibility is owned by
 owns delivery planning/materialization. Agree both contracts before migrating package consumers.
 A later provider should use the characterized delivery binding after its own native-capability
 research. Do not make any new provider a prerequisite for the provider-neutral baseline.
+
+## Archived
+
+2026-12-27: Abandoned as a speculative refactor: OpenCode support shipped without this delivery layer. The Claude-only MCP calls left in scripts/cli/packages.mjs fit plan 46qth5z8, which covers provider leaks.
