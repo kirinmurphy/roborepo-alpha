@@ -1,6 +1,6 @@
 ---
 id: v6lvuu2
-next_action: Build a shared staged onboarding draft on the existing init lifecycle and define setup-route handoff with Home guidance before changing live defaults.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["c7b7swuh", "onboarding-wizard", "onboarding-reinstatement", "3jp3yhtq", "46up8y7a"]
@@ -583,3 +583,7 @@ For each applicable stage, run `roborepo init` from a clean/in-progress initiali
 - Registered-provider metadata, detected machine state, and telemetry-observed harnesses are different cohorts; onboarding must consume the machine cohort only.
 - A failed apply after desired-state commit needs a retry path that distinguishes “selection saved” from “projection verified.”
 - A real-browser test is warranted for this cross-step workflow, but it should reuse existing browser-test infrastructure rather than create a parallel testing stack.
+
+## Archived
+
+2026-12-27: Abandoned as low priority: first-run setup already opens in the browser, falls back to the terminal, and resumes if interrupted. The staged review of every choice before anything is applied was not built.
