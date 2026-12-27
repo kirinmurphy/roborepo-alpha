@@ -1,6 +1,6 @@
 ---
 id: b2sgiejd
-next_action: Run /plan-promote to refine the checklist once Bundle Skills That Only Work Together (bysyzl1e) lands.
+next_action:
 blocked_by: []
 depends_on: ["bysyzl1e"]
 related: ["a7bslb00"]
@@ -242,3 +242,7 @@ global switch drives a per-repo hook.
   `plan-suite` enabled, `/plan-close` is the only automatic removal.
 - No user doc describes the Settings page today, so the Settings section is documented in
   `repositories.md` alone.
+
+## Archived
+
+2026-12-27: Abandoned as low priority: the setting would be hidden whenever the plan suite is on, so it would mainly serve users without it. Plan aai90j9l runs worktree cleanup inside the normal workflow, which covers most of the need.
