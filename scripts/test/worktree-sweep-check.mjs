@@ -589,6 +589,16 @@ async function namedNextSteps() {
 
 // A discard preview refuses these, so their rows say why instead of naming it.
 async function discardWouldRefuse() {
+  if (process.platform !== "win32" && process.getuid() !== 0) {
+    const closed = repository("refused-unreadable");
+    const folder = path.join(closed.add("closed"), "data");
+    fs.mkdirSync(folder);
+    fs.chmodSync(folder, 0o000);
+    let row;
+    try { row = byBranch(await closed.sweep(), "closed"); } finally { fs.chmodSync(folder, 0o755); }
+    assert.equal(row.nextStep, null, "a preview that cannot read the worktree is not suggested");
+    assert.match(row.discardBlocker ?? row.reason, /EACCES/);
+  }
   const repo = repository("refused", { plans: { "archived/dropped.md": "---\nid: dropd123\nworktree: dropped\n---\n" } });
   git(repo.add("nested"), "init", "-q", "inner");
   repo.add("plain");
@@ -673,6 +683,33 @@ async function branchesWithoutWorktree() {
   assert.equal(repo.hasBranch("alone"), false, "the cleanup command still deletes it");
 }
 
+// The default branch has no worktree here, and with a merge commit in its history it reads as landed.
+async function defaultBranchWithoutWorktree() {
+  const repo = repository("trunk", { store: false });
+  repo.work("feature");
+  git(repo.main, "merge", "-q", "--no-ff", "--no-edit", "feature");
+  git(repo.main, "worktree", "remove", repo.landed("done"));
+  git(repo.main, "branch", "-m", "main", "trunk");
+  git(repo.main, "update-ref", "refs/remotes/origin/trunk", "trunk");
+  git(repo.main, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+  git(repo.main, "switch", "-q", "-c", "wip");
+  const rows = await repo.sweep();
+  assert.equal(byBranch(rows, "trunk"), undefined);
+  assert.equal(repo.hasBranch("trunk"), true);
+  assert.equal(byBranch(rows, "done").action, "removed", "a landed branch with no worktree still goes");
+}
+
+async function typedBranchInUse() {
+  const repo = repository("typed-branch");
+  git(repo.main, "worktree", "remove", repo.landed("feature"));
+  if (!fs.existsSync(path.join(repo.main, ".git", "refs", "heads", "FEATURE"))) return; // A case-sensitive disk.
+  const worktree = path.join(repo.folder, "typed");
+  git(repo.main, "worktree", "add", "-q", worktree, "Feature");
+  git(repo.main, "worktree", "lock", worktree);
+  assert.equal(byBranch(await repo.sweep(), "feature"), undefined, "a branch in use is not offered for deletion");
+  assert.equal(repo.hasBranch("feature"), true);
+}
+
 async function skippedSweeps() {
   const repo = repository("skipped");
   const worktree = repo.landed("ready");
@@ -696,7 +733,7 @@ async function skippedSweeps() {
 
 const CASES = [
   leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, baseBranchWorktree, branchNameCase, newWorktreeOfLandedBranch, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
-  claimedRegistration, switchedDuringSweep, reftableSwitch, proofTimesRetention, unreadableFolder, hollowWorktree, letterCase, letterCaseGuards, missingPlansStore, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, discardWouldRefuse, honestReasons, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, skippedSweeps,
+  claimedRegistration, switchedDuringSweep, reftableSwitch, proofTimesRetention, unreadableFolder, hollowWorktree, letterCase, letterCaseGuards, missingPlansStore, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, discardWouldRefuse, honestReasons, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, defaultBranchWithoutWorktree, typedBranchInUse, skippedSweeps,
 ];
 
 try {

@@ -7,7 +7,7 @@ import { stopCheckoutServers } from "../../modules/developer-runtime/stop.mjs";
 import { callerProcessIds } from "../../modules/developer-runtime/process-ancestry.mjs";
 import { findProjectRoot, mainCheckoutPath, resolveGitDir } from "../../modules/repositories/identity.mjs";
 import { RESERVED_PLANS_BRANCH, linkedWorktrees, worktreeCheckedOutAt } from "../../modules/repositories/worktree-inventory.mjs";
-import { commitTime, defaultLandingBase, inspectBranchLanding, isBaseBranch, shortBranchName } from "../../modules/repositories/worktree-landed.mjs";
+import { commitTime, defaultLandingBase, inspectBranchLanding, isBaseBranch, sameRef, shortBranchName } from "../../modules/repositories/worktree-landed.mjs";
 import { clearLostRegistrations, commitsMissingFrom, sweepUnregisteredFolders } from "../../modules/repositories/worktree-leftovers.mjs";
 import { isAppManagedWorktreePath } from "../../modules/repositories/worktree-spare.mjs";
 import { readProofTimes, writeProofTimes } from "../../modules/repositories/landing-proof-times.mjs";
@@ -317,18 +317,19 @@ async function worktreeTip(mainPath, worktree) {
 async function cleanupDetachedBranches(mainPath, worktrees, { apply, stateRoot }) {
   const refs = await runGitProcess(mainPath, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]);
   if (!refs.ok) return [];
-  const occupied = new Set([RESERVED_PLANS_BRANCH, ...worktrees.map((item) => item.branch).filter(Boolean)]);
+  const occupied = [RESERVED_PLANS_BRANCH, ...worktrees.map((item) => item.branch).filter(Boolean)];
   const current = await runGitProcess(mainPath, ["symbolic-ref", "--short", "HEAD"]);
-  if (current.ok) occupied.add(current.stdout.trim());
-  for (const base of ["main", "master"]) occupied.add(base);
+  if (current.ok) occupied.push(current.stdout.trim());
+  const base = await defaultLandingBase((args) => runGitProcess(mainPath, args));
+  const kept = (name) => isBaseBranch(name, base) || occupied.some((item) => sameRef(item, name));
   const rows = [];
-  for (const branch of refs.stdout.trim().split("\n").filter((name) => name && !occupied.has(name))) {
+  for (const branch of refs.stdout.trim().split("\n").filter((name) => name && !kept(name))) {
     const landing = await inspectBranchLanding(mainPath, branch);
     if (!landing.landed) continue;
     const row = { cleanupWarnings: landing.cleanupWarnings || [], path: null, name: null, branch, state: "landed", eligible: true, reason: null, action: "kept" };
     if (apply) {
       const fresh = await runGitProcess(mainPath, ["rev-parse", `refs/heads/${branch}`]);
-      if (!fresh.ok || fresh.stdout.trim() !== landing.tip || linkedWorktrees(path.join(mainPath, ".git")).some((item) => item.branch === branch)) {
+      if (!fresh.ok || fresh.stdout.trim() !== landing.tip || linkedWorktrees(path.join(mainPath, ".git")).some((item) => item.branch && sameRef(item.branch, branch))) {
         row.action = "kept"; row.reason = "Git state changed after survey";
       } else {
         const result = await removeLandedBranch(mainPath, branch, { stateRoot, tip: landing.tip });

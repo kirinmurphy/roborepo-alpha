@@ -142,10 +142,11 @@ export async function applyWorktreeDiscard(options) {
 
 // Why a discard preview of `worktree` would refuse it, whatever the scope (submodules, a nested repo), or
 // null when nothing says it would. It reads every file and writes nothing. The preview has far longer,
-// so running out of time here is no refusal.
+// so running out of time here is no refusal, and neither is a file that changed meanwhile.
 export async function discardBlocker({ worktree, mainPath, currentPath, timeoutMs = 3000 }) {
+  const deadline = Date.now() + timeoutMs;
   try { await readDiscardable({ worktree, mainPath, currentPath, timeoutMs }); return null; }
-  catch (error) { return /^(worktree |submodule: |nested repo: |unsupported )/.test(error.message) ? error.message : null; }
+  catch (error) { return Date.now() >= deadline || error.message.startsWith("entry changed during inventory") ? null : error.message; }
 }
 
 async function readDiscardable({ worktree, mainPath, currentPath, activePlan = false, ...options }) {
