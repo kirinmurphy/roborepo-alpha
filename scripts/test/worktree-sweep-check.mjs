@@ -15,7 +15,7 @@ import { cleanupWorktrees, worktreeCleanupCommand } from "../cli/worktree-cleanu
 import { sweepOtherWorktrees } from "../../modules/delivery/other-worktrees.mjs";
 import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
 import { withCleanupLock } from "../../modules/repositories/worktree-cleanup-lock.mjs";
-import { linkedWorktrees, worktreeCheckedOutAt } from "../../modules/repositories/worktree-inventory.mjs";
+import { RESERVED_PLANS_LOCK_REASON, linkedWorktrees, worktreeCheckedOutAt } from "../../modules/repositories/worktree-inventory.mjs";
 import { readProofTimes, writeProofTimes } from "../../modules/repositories/landing-proof-times.mjs";
 import { discardBlocker, previewWorktreeDiscard } from "../../modules/repositories/worktree-discard.mjs";
 import { assessWorktreePreservation } from "../../modules/repositories/worktree-preservation.mjs";
@@ -770,6 +770,40 @@ async function pausedBranchInUse() {
   }
 }
 
+// `git rebase --update-refs` moves the lower branches of a stack only when it finishes.
+async function stackedBranchesInUse() {
+  for (const place of ["primary checkout", "worktree", "plans worktree"]) {
+    const repo = repository(`stack-${place.replace(" ", "-")}`);
+    git(repo.main, "worktree", "remove", repo.landed("part1"));
+    git(repo.main, "branch", "part2", "part1");
+    const worktree = place === "primary checkout" ? repo.main : path.join(repo.folder, "part2");
+    if (worktree === repo.main) git(repo.main, "switch", "-q", "part2");
+    else {
+      git(repo.main, "worktree", "add", "-q", worktree, "part2");
+      git(repo.main, "worktree", "lock", ...(place === "plans worktree" ? ["--reason", RESERVED_PLANS_LOCK_REASON] : []), worktree);
+    }
+    write(path.join(worktree, "part2.txt"), "part2\n");
+    git(worktree, "add", "part2.txt");
+    git(worktree, "commit", "-qm", "part2");
+    git(worktree, "-c", "sequence.editor=echo break >>", "rebase", "-q", "-i", "--update-refs", "HEAD~2");
+    assert.equal(byBranch(await repo.sweep(), "part1"), undefined, `${place}: a branch the rebase will move is not offered`);
+    git(worktree, "rebase", "--continue");
+    assert.equal(repo.hasBranch("part1"), true, `${place}: the rebase finishes with its branches`);
+  }
+}
+
+// A bisect left open does not hide the rebase started after it, nor the other way round.
+async function rebaseDuringBisect() {
+  const repo = repository("rebase-in-bisect");
+  for (const branch of ["bisected", "rebased"]) git(repo.main, "worktree", "remove", repo.landed(branch));
+  git(repo.main, "switch", "-q", "bisected");
+  git(repo.main, "bisect", "start");
+  git(repo.main, "switch", "-q", "rebased");
+  git(repo.main, "-c", "sequence.editor=echo break >", "rebase", "-q", "-i", "HEAD~1");
+  await repo.sweep();
+  assert.deepEqual([repo.hasBranch("bisected"), repo.hasBranch("rebased")], [true, true]);
+}
+
 async function typedBranchInUse() {
   const repo = repository("typed-branch");
   git(repo.main, "worktree", "remove", repo.landed("feature"));
@@ -804,7 +838,7 @@ async function skippedSweeps() {
 
 const CASES = [
   leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, baseBranchWorktree, branchNameCase, newWorktreeOfLandedBranch, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
-  claimedRegistration, switchedDuringSweep, reftableSwitch, proofTimesRetention, unreadableFolder, hollowWorktree, letterCase, letterCaseGuards, missingPlansStore, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, discardWouldRefuse, honestReasons, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, defaultBranchWithoutWorktree, failedBaseLookup, pausedBranchInUse, typedBranchInUse, skippedSweeps,
+  claimedRegistration, switchedDuringSweep, reftableSwitch, proofTimesRetention, unreadableFolder, hollowWorktree, letterCase, letterCaseGuards, missingPlansStore, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, discardWouldRefuse, honestReasons, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, defaultBranchWithoutWorktree, failedBaseLookup, pausedBranchInUse, stackedBranchesInUse, rebaseDuringBisect, typedBranchInUse, skippedSweeps,
 ];
 
 try {
