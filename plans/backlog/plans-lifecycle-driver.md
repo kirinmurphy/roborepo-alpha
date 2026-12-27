@@ -1,9 +1,9 @@
 ---
 id: dpgx0454
-next_action: Answer the nine open decisions in this plan (each has a recommendation), then run /plan-promote on it.
+next_action: Answer the ten open decisions in this plan (each has a recommendation), then run /plan-promote on it.
 blocked_by: []
 depends_on: []
-related: ["0ji5jg0", "h7c3pz5k", "f0jwe76j", "kqgr1d65", "txhlglk", "57sy12d1", "aai90j9l"]
+related: ["0ji5jg0", "h7c3pz5k", "f0jwe76j", "kqgr1d65", "txhlglk", "57sy12d1", "aai90j9l", "vttxofoy"]
 reviewed_commit: a97550819f40cf106cc3b2a2d8e0182a37841a7f
 worktree:
 ---
@@ -25,7 +25,7 @@ The plan serves goal 4 (agents reach the user only for a decision) and goal 6 (p
 code) in `docs/internal/project-goals.md`. The Friction Reduction Ledger names this as its end
 state: an orchestrator that triggers every automated step.
 
-Nine choices between real alternatives are recorded under [Open decisions](#open-decisions), each
+Ten choices between real alternatives are recorded under [Open decisions](#open-decisions), each
 with a recommendation. The design below is written to the recommended answers so it can be read as
 one whole; a different answer changes the section its row names.
 
@@ -69,11 +69,13 @@ Facts the design rests on, read at `main` commit `a9755081`:
 | Next stage | `stepsByFolder` in `modules/plan-suite/report-lines.mjs` already computes the next command from the folder, approval state, and landing. `plans report --json` is accepted and ignored, so nothing outside a session can read it |
 | Starting sessions | No command starts one. Claude and Codex providers declare a headless template (`headlessPromptArgs` in `globals/harnesses/<harness>/provider.json`: `claude -p -- {prompt}`, `codex exec --skip-git-repo-check -- {prompt}`). OpenCode declares none. The only production caller is a 60-second telemetry read in `scripts/cli/telemetry.mjs` |
 | Blocked questions | `/plan-execute` writes them to the plan's `## Open Questions` and asks them together at the end. No code parses that section. `/plan-promote` asks its questions in chat only, so an unattended run would lose them |
-| Approval | `/plan-review` asks the owner in the session, then records the answer with `roborepo plans approve <plan> --commit <sha> --confirmed-by <who>`. The command accepts any non-empty name and is on the agent allow list (`manifests/inventory/agent-permissions.json`); only skill text stops an agent from approving |
+| Approval | `/plan-review` asks the owner in the session, then records the answer with `roborepo plans approve <plan> --commit <sha> --confirmed-by <who>`. `approvePlan` in `modules/plan-suite/plan-writes.mjs` accepts any non-empty `--confirmed-by` text, and the command is in the allowed `plan-store-commands` group in `manifests/inventory/agent-permissions.json`. So today a session can record a human approval; only skill text says not to |
 | Merge | The owner merges. `gh pr merge` is denied to agents, and GitHub refuses a merge from the bot account |
 | Knowing a merge happened | `roborepo plans landed <plan> --json` reads it on demand. Nothing watches for it: there is no daemon or scheduler, and the portal refreshes pull request state only when a page asks, at most once a minute |
 | Owner queue | None. Home lists Active and Review plans with a button that copies the next prompt (`portal/home/`). Session titles carry the ✅ 🟡 ⛔ mark, on Claude only |
-| Limits | The validation loop's pass limit and the three-fix CI limit are skill text. There is no token budget, session timeout, or runaway stop |
+| Limits | The validation loop's pass limit and the three-fix CI limit are skill text. RoboRepo has no token budget, session timeout, or runaway stop. Claude Code 2.1.309 lists `--max-budget-usd <amount>` in `claude --help`; `--max-turns` is passed by `scripts/test/claude-sandbox-enforcement-check.mjs` but is not in that help text. `codex exec --help` lists no spend or turn cap. OpenCode was not checked: its CLI could not start inside the sandbox this plan was written in |
+| Development install | On the owner's machine the installed `roborepo` is a link into the development checkout. `docs/internal/root-domains.md` states that there an agent's edit to CLI code runs unsandboxed at the next hook or allowed command, and accepts it because "the person at the keyboard is developing RoboRepo". A package install is not affected |
+| Permission prompts | `node scripts/dev/count-permission-prompts.mjs --since 2026-12-20 --until 2026-12-26` reports 83 prompts in 30 sessions, 74 of them allowed by the owner. Of the 74 Bash prompts: ask rule 29, push guard 28, delete guard 17. An unattended session cannot be asked, so each of these would be a refusal |
 | Telemetry | Hooks record each prompt with a 200-character preview, session id, repo, branch, and tokens (`scripts/cli/telemetry-capture.mjs`). No record carries a plan id, a stage, or who started the session |
 
 ### Where a stage stops for a person today
@@ -131,7 +133,8 @@ repair. The merge is a second owner action today (see decision 4).
   look between execute and review. Both are conditions the owner recorded in "Agents Watch and Fix
   Their Own Pull Requests on Any Harness" (`f0jwe76j`).
 - Everything waiting on the owner is in one queue, and an item can be decided from the queue alone.
-- An unattended session can never record an approval or answer its own question.
+- An approval is something a session cannot produce by running a command, and an unattended
+  session cannot answer its own question.
 - A stage that errors, loops, or overspends stops and says why.
 - The result is measured: owner commands typed per plan, and time spent waiting on the owner.
 - A harness joins by declaring it in its provider, with no change to the driver (goal 1).
@@ -203,7 +206,8 @@ lost session.
 | --- | --- | --- |
 | Decision | An open entry under `## Open Questions` | `roborepo plans answer` |
 | Manual check | An open `## Not tested` or `## Post-merge checks` entry with `Needs a person:` | An interactive `/plan-review` or `/plan-close` session, which walks it as today |
-| Approval | A review plan whose `### Result` is complete and whose approval is missing or stale | `roborepo plans approve`, run by the owner |
+| Approval | A review plan whose `### Result` is complete and whose approval is missing or stale | The owner's approving review on the pull request (decision 3) |
+| Post-merge check | An open `## Post-merge checks` entry on a plan that has landed | `/plan-close`, once the check can run; the item says what it waits on |
 | Merge | A review plan with a fresh approval that has not landed | The owner's merge |
 | Failure | The driver's run record | Repair, then `roborepo plans drive` again |
 
@@ -264,17 +268,34 @@ sequenceDiagram
 - `plans answer` moves the entry to `## Decision Log`, marked as the owner's decision with the date
   and the chosen option. The next stage session reads the log, which is where `/plan-execute`
   already records owner decisions.
-- The approval follows the same path with a different command. A driven `/plan-review` does
-  everything up to a complete `### Result` and ends. The owner approves the named commit from the
-  queue. When a manual check is open, the item's action is to open an interactive `/plan-review`,
-  which walks the checks and asks for approval as it does today.
+- The approval follows the same path with a different action. A driven `/plan-review` does
+  everything up to a complete `### Result` and ends. The queue item links the pull request and
+  names the commit; the owner approves there. When a manual check is open, the item's action is to
+  open an interactive `/plan-review`, which walks the checks as it does today.
 
-### An unattended session cannot approve or answer
+### Keeping the approval with the owner
 
-The driver sets `ROBOREPO_DRIVEN=1` in every session it starts. `plans approve` and `plans answer`
-refuse when it is set, and the unattended permission set denies both. This guards against a model
-taking a shortcut, not against a hostile process: the environment variable can be unset. Approval
-stays unauthenticated beyond that, as it is today.
+Today nothing but skill text separates the owner's approval from a session's: the approve command
+takes any name and agents are allowed to run it. A watched session makes that tolerable. An
+unattended one does not, so this plan moves the approval to something a session cannot produce by
+running a command.
+
+Under the recommended answer to decision 3, a plan with a pull request is approved by an approving
+review on that pull request, made by an account on a configured list of approvers, at the commit
+`### Result` names. Agents act on the Git host as a separate bot account, which is never on that
+list. `roborepo plans approval` reads the review through the Git host provider in `modules/forge/`,
+which already reads a pull request's reviews with their author and commit, and applies today's
+freshness rule to it. `roborepo plans approve` stays for a plan with no pull request.
+
+Two weaker guards apply as well, and the plan states their limit plainly:
+
+- The driver sets `ROBOREPO_DRIVEN=1` in every session it starts. `plans approve` and
+  `plans answer` refuse when it is set, and the unattended permission set denies both.
+- **This stops a shortcut, not a determined process.** A session can unset the variable, and a
+  command that runs outside the sandbox can do whatever the owner's account can.
+
+The review on the pull request raises the bar from "run an allowed command" to "obtain the owner's
+Git host credential". Decision 3 says how far that credential is from a session.
 
 ### Running a stage on each harness
 
@@ -284,14 +305,31 @@ closed. Adding a harness is a provider change.
 
 | Harness | Headless template today | Fails closed | State for this plan |
 | --- | --- | --- | --- |
-| Claude | `claude -p -- {prompt}` | Yes: headless mode refuses what it would prompt for (recorded in `f0jwe76j`) | First slice. `--max-turns` is already used by `scripts/test/claude-sandbox-enforcement-check.mjs`. A spend cap flag is not verified |
-| Codex | `codex exec --skip-git-repo-check -- {prompt}` | No: checked 2026-10-30, it refuses what its sandbox blocks but runs `ask` commands the sandbox allows | Decision 8 |
+| Claude | `claude -p -- {prompt}` | Yes: headless mode refuses what it would prompt for (recorded in `f0jwe76j`) | The first unattended slice. `--max-budget-usd` gives a hard spend cap (decision 9) |
+| Codex | `codex exec --skip-git-repo-check -- {prompt}` | No: checked 2026-10-30, it refuses what its sandbox blocks but runs `ask` commands the sandbox allows | Decision 8. No cap flag, so the wall-clock limit is its only stop |
 | OpenCode | None declared; no `opencode run` call exists in the repo | Not verified | A later slice, after a live check of its non-interactive mode |
 
 The session's prompt is the one `plans report` prints today, so the command, its session title line,
 and its plan reference do not change. `/plan-promote` and a first `/plan-execute` start in the
 primary checkout; later stages start in the worktree the plan records, which is where
 `0ji5jg0` places them too.
+
+### A driven stage writes for the driver, not for a reader
+
+Every stage skill ends with the closing report from `/plan-write`'s
+`references/completion-report.md`: it runs `roborepo plans report`, writes the report, starts a
+fresh-context checker agent to test the report's terms, rewrites up to twice, and marks the session
+title. In a driven run nobody reads that report. The driver reads the plan store, and the owner
+reads queue items.
+
+So a driven stage ends after its last store write. It skips the closing report, the checker agent,
+and the title mark. Whatever the owner must read goes into the plan as a queue item, and the item
+fields above are where reader quality is spent. The saving is the tokens of one report, one extra
+agent, and up to two rewrites per stage; it is not measured yet, and `plans drive --stats` reports
+tokens per stage so it can be.
+
+This needs one conditional sentence in each stage skill and in `completion-report.md`, keyed on
+the driven marker. A stage the owner typed reports as it does today.
 
 ### What triggers close after the merge
 
@@ -320,67 +358,78 @@ local history and limits, never the plan's state. Limits are settings with defau
 
 ### Measuring the result
 
-Two measures, per completed plan:
+Two headline measures and one counterweight, per completed plan:
 
-| Measure | Before the driver | With the driver |
+| Measure | What it counts | Source |
 | --- | --- | --- |
-| Owner commands typed | Count telemetry prompt records whose preview starts with a plan command and names the plan. `leadingPlanCommand` and `namedPlans` in `modules/plan-suite/session-title.mjs` already parse this | The same count. Driven prompts are excluded by a new `launchedBy` field on the telemetry record, set from `ROBOREPO_DRIVEN` |
-| Time waiting on the owner | The gap from a session's Stop record to the next prompt in that session. An estimate: it cannot tell "needed" from "away" | Exact: from the time an item entered the queue to the time it was answered, from the run record and the plan's commits |
+| **Owner actions** | Every act the plan needed from the owner: plan commands typed, items answered, approvals, merges | Typed commands: telemetry prompt records whose preview starts with a plan command and names the plan, which `leadingPlanCommand` and `namedPlans` in `modules/plan-suite/session-title.mjs` already parse. Driven prompts are excluded by a new `launchedBy` field on the record, set from `ROBOREPO_DRIVEN`. Answers and approvals: the plan store's history |
+| **Time waiting on the owner** | How long the plan sat needing the owner | Before the driver, an estimate: the gap from a session's Stop record to the next prompt in it, which cannot tell "needed" from "away". With the queue, exact: from the commit that added an item to the commit or review that settled it |
+| Rework after approval (counterweight) | Whether less owner attention let worse work through: approvals given more than once, plans reopened from review, and authored commits after the first approval | The plan store's history and the approval freshness check in `modules/plan-suite/review-freshness.mjs` |
 
-`roborepo plans drive --stats` prints both for the last plans closed, driven and not. Shipping the
-first slice records a `change` marker with `roborepo telemetry mark`, so the Telemetry report can
-compare before and after. The baseline is computed from existing records before the first slice
-merges, and written into this plan's `## Review` evidence.
+Fewer owner actions with more rework is not a win, so the three are always shown together.
+
+`roborepo plans drive --stats` prints them for the last plans closed, driven and not. Shipping the
+first unattended slice records a `change` marker with `roborepo telemetry mark`, so the Telemetry
+report can compare before and after. The baseline is computed from existing records in slice 1 and
+written into this plan's `## Review` evidence.
 
 ## Implementation plan
 
-The work is five slices, each one pull request. `/plan-promote` decides whether slices 2 to 5 stay
-in this plan or become a series.
+Six slices, each one pull request, in the recommended order. `/plan-promote` decides whether
+slices 2 to 6 stay in this plan or become a series.
 
-### Slice 1: drive promote, execute, and review on Claude
+The read-only parts come first. They change nothing a session can do, they are useful the day they
+merge (two plans in review today are merged and waiting on post-merge checks, and nothing lists
+that), and they put the approval boundary in place before any session runs unattended.
 
-Small enough for one pull request, and useful alone: it removes three of the five typed commands.
+### Slice 1: see what needs you, and move the approval
 
 - [ ] Add `roborepo plans next <plan> [--json]` on top of `stepsByFolder`, returning the next stage
-      and the items derivable today (approval, merge, open `Needs a person:` entries). Make
-      `plans report` call it.
-- [ ] Add the `unattended` block to the provider schema and the Claude provider; refuse a harness
-      without it.
-- [ ] Add `roborepo plans drive <plan> [--until <stage>] [--dry-run]`: the loop, the claim file, the
-      run record, the attempt limit, and the wall-clock limit. It stops at the first stage that does
-      not move the plan, and at the approval.
-- [ ] Set `ROBOREPO_DRIVEN=1` in driven sessions; make `plans approve` refuse under it and add the
-      deny rule to the unattended permission set.
-- [ ] Record `launchedBy` on telemetry prompt records.
-- [ ] Add `plans drive --stats` and compute the baseline.
-- [ ] Add one sentence to each stage skill: in a driven run, write what you would ask into the plan
-      and end.
+      and the plan's open items. Make `plans report` call it.
+- [ ] Add `roborepo plans queue [--json]` across the repo's plans: approval, merge, manual check,
+      and post-merge check items, plus `## Open Questions` entries shown whole.
+- [ ] Put the approval boundary in place, per decision 3: read the approving review through the Git
+      host provider, add the list of approver accounts, and keep `plans approve` for plans with no
+      pull request. Update `/plan-review` to ask for the review.
+- [ ] Add the three measures to `plans drive --stats` (named for the command slice 2 adds) and
+      record the baseline.
 - [ ] Add the command definitions under `manifests/platform/cli/command-definitions/internal/`.
 
-In this slice the queue is the driver's own output: the stop reason, the items, and the command for
-each. Decisions use `## Open Questions` as written today, shown whole.
+### Slice 2: drive promote, execute, and review on Claude
 
-### Slice 2: structured decisions and the answer command
+- [ ] Add the `unattended` block to the provider schema and the Claude provider, with its spend
+      cap; refuse a harness without it.
+- [ ] Add `roborepo plans drive <plan> [--until <stage>] [--dry-run]`: the loop, the claim file, the
+      run record, the attempt limit, the wall-clock limit, and the spend cap. It stops at the first
+      stage that does not move the plan, and at the approval.
+- [ ] Set `ROBOREPO_DRIVEN=1` in driven sessions; make `plans approve` refuse under it and add the
+      deny rule to the unattended permission set.
+- [ ] Apply the answer to decision 10 for a development install.
+- [ ] Record `launchedBy` on telemetry prompt records.
+- [ ] In each stage skill: in a driven run, write what you would ask into the plan, skip the closing
+      report, and end.
+- [ ] Teach the worktree removal guard to keep a worktree a live drive has claimed.
+
+### Slice 3: structured decisions and the answer command
 
 - [ ] Parse `## Open Questions` entries in the fixed shape; keep unshaped entries as whole items.
 - [ ] Add `roborepo plans answer`, refusing under `ROBOREPO_DRIVEN`.
 - [ ] `/plan-promote` and a driven `/plan-review` write their questions in the shape.
 
-### Slice 3: one queue
+### Slice 4: the queue on Home
 
-- [ ] Add `roborepo plans queue [--json]` across the repo's plans, with failure items from run records.
 - [ ] Add a "Needs you" list to the portal Home page above the plan rows, fed by `GET /api/home`,
-      each item with its fields and a copy button for its command.
+      each item with its fields and a copy button for its command, with failure items from run
+      records.
 
-### Slice 4: close after the merge
+### Slice 5: close after the merge
 
 - [ ] The portal server checks landing for driven, approved review plans and starts `plans drive`.
 - [ ] Driven `/plan-close` writes its decisions as items.
 
-### Slice 5: spend limits and more harnesses
+### Slice 6: more harnesses
 
-- [ ] Token limit per stage, from the harness cap or telemetry.
-- [ ] Codex and OpenCode, per decision 8 and a live check of each mode.
+- [ ] Codex and OpenCode, per decision 8 and a live check of each mode and its caps.
 
 ## Validation
 
@@ -391,14 +440,18 @@ and a fake harness executable, so no test spends tokens or reaches GitHub.
 | --- | --- |
 | `plans next` names the right stage for each folder and approval state | Table-driven test over fixture plans, comparing JSON output |
 | A drive runs promote, execute, review in order, each as a new process | The fake harness logs each invocation and applies the stage's store move; the test asserts the order and three distinct process ids |
+| `plans queue` lists what waits on the owner | Fixture store with a review plan awaiting approval, a merged plan with an open post-merge check, and a plan with an open question; compare JSON output |
+| Only an approver's review at the reviewed commit approves a plan | The Git host provider's test override returns, in turn: no review, a review by the bot account, an approver's review at an older commit, an approver's review at the reviewed commit. `plans approval --json` reads `fresh` only for the last |
 | The drive stops at the approval and never approves | After the drive, `plans approval --json` reads `missing`, and a fake harness that calls `plans approve` gets a refusal |
+| A driven stage writes no closing report | The fake harness records its prompt; the stage skill check in `scripts/test/plan-suite-skills-check.mjs` asserts each stage skill carries the driven-run sentence |
+| The spend cap reaches the harness | The fake harness logs its arguments; assert the cap flag and value |
 | A stage that moves nothing is retried once, then becomes a failure item | Fake harness that exits 0 without changing the store |
 | The attempt limit and the wall-clock limit stop a run | Fake harness that loops; fake harness that sleeps |
 | A second drive on the same plan exits | Two drives started together |
 | `--until execute` ends before review | Assert the last invocation |
 | A killed drive resumes | Kill after the first stage, run again, assert it starts at the second |
 | `plans answer` moves an entry to the Decision Log and refuses in a driven session | Store content after the command; refusal with the variable set |
-| Driven prompts are not counted as owner commands | Telemetry record carries `launchedBy`, and `--stats` excludes it |
+| Driven prompts are not counted as owner actions, and rework is counted | Telemetry record carries `launchedBy` and `--stats` excludes it; a fixture plan approved twice reports one re-approval |
 | Home lists queue items | Portal browser test asserting the list by role and name |
 
 Tier: this adds commands, a provider schema field, a permission rule, and a telemetry field, so
@@ -409,15 +462,17 @@ whether a queue item was decidable without opening the session is a `## Not test
 `/plan-execute` to write, since only a person can judge it.
 
 **Done** for the whole plan: a plan with no blocking question goes from backlog to completed with
-one typed command, one approval, and one merge, and `plans drive --stats` shows fewer owner commands
-per plan than the baseline.
+one typed command, one approval, and one merge, and `plans drive --stats` shows fewer owner actions
+per plan than the baseline with no rise in rework after approval.
 
 ## Risks
 
 | Risk | Mitigation |
 | --- | --- |
 | An unattended session does damage nobody sees | It runs under the same hooks, push guard, and sandbox as any session, at a permission set that denies what it cannot ask about; only fail-closed harnesses are driven |
-| A model answers or approves for the owner | The refusal under `ROBOREPO_DRIVEN` and the deny rule. Not proof against a hostile process; stated above |
+| A model answers or approves for the owner | Approval moves to a review on the pull request by an approver account (decision 3). The refusal under `ROBOREPO_DRIVEN` and the deny rule stop a shortcut, not a determined process |
+| A driven session edits the CLI it then runs outside the sandbox | True of roborepo's own plans on a development install, where the installed command is a link into the checkout. The stated reason for accepting it, a person at the keyboard, does not hold unattended. Decision 10 |
+| Unattended runs stop where a watched run would have been asked | 74 of the 83 prompts in the measured week were allowed by the owner; unattended, each is a refusal. `--stats` reports refusals per driven stage, and the causes (ask rule, push guard, delete guard) are fixed in the permission plans, not by loosening the unattended set |
 | Batched decisions make a worse approval | Blocking decisions are never batched, and manual checks keep their one-at-a-time walk |
 | A question written badly cannot be decided from the queue | The fixed shape, and the owner's check in each slice's live run |
 | Unattended runs spend more than watched ones | Attempt, time, and token limits; `--stats` reports tokens per driven plan beside the baseline |
@@ -430,6 +485,7 @@ per plan than the baseline.
 | --- | --- |
 | Start and Track Agent Sessions Through T3 Code, Cloudroom or RoboRepo's Own Tools (`0ji5jg0`) | It names this feature auto-queueing and leaves it to a later plan. It plans a session result reported with `plans report --needs-you`; this design derives the same facts from the plan store instead, so neither blocks the other. See decision 2 |
 | Plan-Store Commands for Lighter Plan Skills (`h7c3pz5k`) | Moves fixed skill steps into `plans` commands. `plans next` belongs with them; agree on one name before either builds |
+| One Command Carries Finished Work From Commit to a Followed Pull Request (`vttxofoy`) | Adds `roborepo delivery next --json`, which reports one `action` code for a branch. After an execute stage the driver reads it to tell "CI still running" from "stopped", instead of inferring it |
 | Agents Watch and Fix Their Own Pull Requests on Any Harness (`f0jwe76j`) | Records the owner's two conditions, and the conditions for a watcher. The driver's execute stage relies on its CI wait |
 | A current server is running whenever a plan is ready to review (`kqgr1d65`) | Supplies the server address an approval item shows |
 | Keep long plan executions moving with guided context compaction (`txhlglk`) | Must not ask the owner mid-run in a driven session |
@@ -458,9 +514,23 @@ Each is the owner's. The design above assumes the recommended option.
 
 | Option | Gains | Costs |
 | --- | --- | --- |
-| **A. A command the owner runs from the queue item; an interactive `/plan-review` only when a manual check is open (recommended)** | One paste for the common case; the walkthrough rule is unchanged | Approval moves out of the conversation, so the item must carry the evidence |
-| B. Always open an interactive `/plan-review` to approve | Exactly today's approval | The owner opens a session for every plan |
-| C. A button on Home | No terminal | The portal gains its first action that records an approval; needs its own safety review |
+| A. A command the owner runs from the queue item; an interactive `/plan-review` only when a manual check is open | One paste; no Git host needed | A session can run the same command: it takes any name and is on the agent allow list. `ROBOREPO_DRIVEN=1` stops a shortcut, not a determined process |
+| B. Always open an interactive `/plan-review` to approve | Exactly today's approval | The owner opens a session for every plan, and the record is still one a session can write |
+| C. A button on Home | No terminal | The portal gains its first action that records an approval, on a local server a session can also call |
+| **D. The owner's approving review on the pull request, at the reviewed commit, from the owner's own Git host account (recommended)** | A session cannot produce it by running a command: agents act as a separate bot account. The owner approves where the diff, CI, and review comments already are, and can merge on the same page | Needs the Git host reachable to read approval state. Works only where a provider can read reviews: GitHub today. A plan with no pull request falls back to A. Interactive `/plan-review` changes too: it asks for the review instead of an answer in chat. The provider must read a review's state, which it does not read today |
+
+**Could a session reach the owner's Git host credential?** Not from inside the sandbox: it hides
+the keychain and stored sign-ins from commands, the bot's token is kept in a separate file for that
+reason (`modules/forge/providers/github/agent-identity.mjs`), and a permission rule denies
+`gh auth token`. A command that runs outside the sandbox could, and on a development install an
+edited CLI runs outside it (decision 10). Where the owner's own token is stored on this machine was
+not checked. So D is not absolute; it replaces "run an allowed command" with "take the owner's
+credential", which the existing guards are built to prevent.
+
+The first draft of this plan recommended A. The recommendation moved to D after two facts were
+confirmed in the code: any session can record an approval today, and the only guard A adds is an
+environment variable. With nobody watching a driven session, that is too thin for the one stop
+this plan exists to keep.
 
 ### 4. Whether approving also merges
 
@@ -502,9 +572,32 @@ Each is the owner's. The design above assumes the recommended option.
 
 ### 9. Default limits
 
-Recommended defaults, all settings: two attempts per stage, 3 hours per stage (the CI wait already
-uses that figure), and no token limit until slice 5 measures what a stage normally spends. The
-alternative is to choose a token limit now, without data.
+Attempts and time have clear defaults: two attempts per stage, and 3 hours per stage, the figure
+the CI wait already uses. Spend is the choice:
+
+| Option | Gains | Costs |
+| --- | --- | --- |
+| **A. A generous hard spend cap per stage from the first unattended slice (recommended)** | A runaway stage stops by itself. Claude Code's headless mode has `--max-budget-usd` | The figure is set before driven runs are measured, so it is a safety stop, not a tuned budget. Codex has no such flag |
+| B. No spend limit until a later slice measures what a stage spends | No guessed number | The first unattended runs have only the wall-clock limit between them and a runaway |
+| C. A turn cap instead | Harness-neutral in principle | `--max-turns` is not in the installed Claude's help text, and a turn says little about cost |
+
+The first draft recommended B because no cap flag had been verified; one now has. A starting
+figure the owner can derive rather than guess: three times the most expensive `/plan-execute`
+session in the last 30 days of telemetry.
+
+### 10. Driving roborepo's own plans from a development install
+
+On a development install a driven session can edit CLI code that the next allowed command runs
+outside the sandbox. Other repos are not affected: their sessions cannot write to the install.
+
+| Option | Gains | Costs |
+| --- | --- | --- |
+| A. Drive only from an installed copy | The CLI a driven session calls is not writable by it | Needs a package install beside the development checkout. A change to the driver cannot be driven until it is released |
+| **B. Snapshot the CLI for driven runs (recommended)** | Driven sessions call a copy taken when the drive starts, outside agent-writable folders. `scripts/cli/hook-snapshot.mjs` already does this for hooks | A snapshot mechanism to build and keep current; the driver must refuse when the snapshot is missing |
+| C. Accept it for this repo | Nothing to build | Extends a risk that was accepted because a person was at the keyboard to runs where nobody is |
+
+Until B is built, `plans drive` refuses on a development install unless the owner passes an
+explicit override, so the risk is taken by a typed choice and never by default.
 
 ## Documentation impact
 
@@ -512,7 +605,8 @@ alternative is to choose a token limit now, without data.
 | --- | --- |
 | `docs/user/guides/plan/lifecycle/plan-suite.md` | Add driving a plan, the queue, and answering an item |
 | `docs/user/reference/plans-portal.md` | The Home "Needs you" list |
-| `docs/user/reference/roborepo-cli.md` | `plans next`, `drive`, `queue`, `answer` |
+| `docs/user/reference/roborepo-cli.md` | `plans next`, `drive`, `queue`, `answer`, and how a plan is approved |
+| `docs/internal/root-domains.md` | Driven runs on a development install, per decision 10 |
 | `docs/user/reference/telemetry.md` and `docs/internal/telemetry-internals.md` | The `launchedBy` field |
 | `docs/internal/harness-provider-interface.md` | The `unattended` provider block |
-| `docs/internal/friction-reduction-ledger.md` | Add this plan to the ranked list; its "one computed waiting-on-the-owner view" topic becomes slice 3 |
+| `docs/internal/friction-reduction-ledger.md` | Add this plan to the ranked list; its "one computed waiting-on-the-owner view" topic becomes slices 1 and 4 |
