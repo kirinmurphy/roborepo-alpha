@@ -34,6 +34,8 @@ one whole; a different answer changes the design sections that cite that decisio
 
 | Term | Meaning |
 | --- | --- |
+| Plan store | The one copy of every plan, on the `repo-plans` branch, read and changed only through `roborepo plans` commands |
+| Approval freshness | Whether an approval still covers the code. `roborepo plans approval` reads `missing` with no approval, `fresh` while only clean merges of the base branch follow the approved commit, and `stale` after any authored commit |
 | Stage | One plan command run to its end: `/plan-promote`, `/plan-execute`, `/plan-review`, `/plan-close` |
 | Driver | The code that decides which stage a plan needs next, starts it, waits for it, and decides whether to go on |
 | Stop | A point where a stage ends and waits for a person |
@@ -165,7 +167,7 @@ flowchart TD
   S[plans drive] -->|checks the claim| L{Lock free?}
   L -->|no| X[Exit: already driven]
   L -->|yes| N[Compute next step from the plan store and Git]
-  N -->|reads open items| Q{Open queue items?}
+  N -->|reads open items| Q{An item blocks the next step?}
   Q -->|yes| W[Print the items and exit]
   Q -->|no| T{Next step}
   T -->|a stage| G{Within attempt and budget limits?}
@@ -176,6 +178,10 @@ flowchart TD
   T -->|waiting for the merge| W
   T -->|completed| D[Exit: done]
 ```
+
+An item blocks the next step when it is a failure, a decision whose `Blocks:` line names open
+work, or the approval or merge the next step needs. A decision that blocks nothing and a manual
+check do not end the drive; they wait for the approval stop.
 
 Three properties keep it small:
 
@@ -219,8 +225,8 @@ repair. The merge is a second owner action (decision 4).
 | `roborepo plans next <plan> [--json]` | Reports the plan's next step and its open queue items | Nothing |
 | `roborepo plans drive <plan> [--until <stage>] [--harness <id>] [--dry-run] [--json] [--allow-development-install]` | Runs the loop above. `--until execute` ends before review. `--harness` picks a harness other than the default. `--dry-run` prints what it would start. The last flag is the override in decision 10 | A run record, and failure items |
 | `roborepo plans queue [--json]` | Lists open queue items across the repo's plans | Nothing |
-| `roborepo plans answer <plan> <item> --option <key> [--note <text>]` | Records the owner's answer to a decision item | The plan, through the store |
-| `roborepo plans stats [--json]` | Prints the measures under "Measuring the result" for the last plans closed | Nothing |
+| `roborepo plans answer <plan> <item> --option <key> [--note <text>] [--json]` | Records the owner's answer to a decision item | The plan, through the store |
+| `roborepo plans stats [--json]` | Prints the measures and run figures under "Measuring the result" for the last plans closed | Nothing |
 
 `plans next` is the one home for "what does this plan need": `stepsByFolder` moves behind it, and
 `plans report`, the queue, and the driver all call it.
@@ -232,6 +238,8 @@ Each command's exit code and `--json` carry its result, so the portal and script
 | `plans next` | The plan resolves | It does not | `lifecycle`, `next` (`stage` with its command, `owner`, `merge`, or `none`), and `items` |
 | `plans drive` | It ended where a drive may end: done, waiting on the owner, or waiting for the merge | A failure item was recorded, another drive holds the plan, or the drive was refused | `state`: `done`, `waiting`, `merge`, `failed`, `busy`, or `refused`, with the items |
 | `plans queue` | Always, with or without items | The store cannot be read | The items |
+| `plans answer` | The answer was recorded | The item or option does not exist, or the session is driven | The item and the Decision Log entry written |
+| `plans stats` | Always | The store or telemetry cannot be read | The measures per plan |
 
 ### Queue items come from the plan
 
@@ -265,7 +273,8 @@ Decision entries gain a fixed shape so code can read them:
 - Evidence: `npm test -- upload` output, quoted below the entry
 ```
 
-An entry in any other shape is still an item. It is shown whole, and its action is to open the plan.
+`Blocks:` reads `nothing` for a decision that can wait for the approval stop. An entry in any other
+shape is still an item: it is shown whole, treated as blocking, and its action is to open the plan.
 
 **What an item must contain** to be decided without opening the session:
 
@@ -370,6 +379,17 @@ per stage so it can be. Decision 12 covers whether this starts with the first un
 This needs one conditional sentence in each stage skill and in `completion-report.md`, keyed on
 `ROBOREPO_DRIVEN`. A stage the owner typed reports as it does today.
 
+### Driving from a development install
+
+In a development install a driven session could edit CLI code that the next allowed command runs
+outside the sandbox. Under the recommended answer to decision 10, `plans drive` copies the CLI to a
+folder agents cannot write when the drive starts, the way `scripts/cli/hook-snapshot.mjs` already
+copies the hooks' policy, and puts that copy first on the driven session's path. The drive refuses
+when it cannot make the copy. A package install needs none of this.
+
+Until the copy exists, `plans drive` refuses on a development install unless the owner passes
+`--allow-development-install`.
+
 ### What triggers close after the merge
 
 `plans drive` ends at "waiting for the merge" with a merge item in the queue. Something must run it
@@ -407,7 +427,9 @@ Two headline measures and one counterweight, per completed plan:
 
 Fewer owner actions with more rework is not a win, so the three are always shown together.
 
-`roborepo plans stats` prints them for the last plans closed, driven and not. Shipping the
+`roborepo plans stats` prints them for the last plans closed, driven and not. For a driven plan it
+adds three run figures, so a change in the measures can be explained: tokens per stage and failure
+items per stage, both from the run record, and decisions raised, from the plan store's history. Shipping the
 first unattended slice records a `change` marker with `roborepo telemetry mark`, so the Telemetry
 report can compare before and after. The baseline is computed from existing records in slice 1 and
 written into this plan's `## Review` evidence.
@@ -443,7 +465,10 @@ that), and they put the approval boundary in place before any session runs unatt
       after one retry, does not move the plan, and at the approval.
 - [ ] Set `ROBOREPO_DRIVEN=1` in driven sessions; make `plans approve` refuse under it and add the
       deny rule to the unattended permission set.
-- [ ] Apply the answer to decision 10 for a development install, with the override flag.
+- [ ] Refuse a development install unless `--allow-development-install` is passed, then build the
+      CLI copy for driven runs, per decision 10. If the copy makes this slice too large for one pull
+      request, `/plan-promote` moves it to its own slice, and the override stays until it lands.
+- [ ] Extend `plans stats` with the run figures.
 - [ ] Add failure items from run records to `plans queue`.
 - [ ] Record `launchedBy` on telemetry prompt records.
 - [ ] In each stage skill: in a driven run, write what you would ask into the plan and end; skip
@@ -483,7 +508,12 @@ and a fake harness executable, so no test spends tokens or reaches GitHub.
 | --- | --- |
 | `plans next` names the right stage for each folder and approval state | Table-driven test over fixture plans, comparing JSON output |
 | A drive runs promote, execute, review in order, each in a fresh session | The fake harness logs each invocation and applies the stage's store move; the test asserts three invocations in order, none carrying a resume argument |
-| `plans queue` lists what waits on the owner | Fixture store with a review plan awaiting approval, a merged plan with an open post-merge check, and a plan with an open question; compare JSON output |
+| `plans queue` lists what waits on the owner | Fixture store with a review plan awaiting approval, an approved plan that has not landed, a plan with an open `Needs a person:` check, a merged plan with an open post-merge check, and a plan with an open question; compare JSON output |
+| A decision that blocks nothing does not end the drive | Fixture plan whose execute stage writes a question with `Blocks: nothing`; the drive goes on to review |
+| `plans stats` reports time waiting on the owner | Fixture store where an item is added in one commit and answered in a later one; the reported wait equals the gap between the two commit times |
+| `plans stats` reports the run figures | Fixture run record with two stages and one failure item; compare JSON output |
+| `--harness` picks the harness | Drive with `--harness` naming a second fixture provider; that provider's fake harness logs the invocation |
+| A driven session on a development install calls the CLI copy | The fake harness records which `roborepo` its path resolves to; assert the copy, and a refusal when the copy cannot be made |
 | Only an approver's review at the reviewed commit approves a plan | The Git host provider's test override returns, in turn: no review, a review by the bot account, an approver's review at an older commit, an approver's review at the reviewed commit. `plans approval --json` reads `fresh` only for the last |
 | The drive stops at the approval and never approves | After the drive, `plans approval --json` reads `missing`, and a fake harness that calls `plans approve` gets a refusal |
 | A driven session can tell it is driven | The fake harness records its environment; assert `ROBOREPO_DRIVEN=1` |
@@ -529,10 +559,10 @@ per plan than the baseline with no rise in rework after approval.
 | An unattended session does damage nobody sees | It runs under the same hooks, push guard, and sandbox as any session, at a permission set that denies what it cannot ask about; only fail-closed harnesses are driven |
 | A model answers or approves for the owner | Approval moves to a review on the pull request by an approver account (decision 3). The refusal under `ROBOREPO_DRIVEN` and the deny rule stop a shortcut, not a determined process |
 | A driven session edits the CLI it then runs outside the sandbox | True of roborepo's own plans on a development install, where the installed command is a link into the checkout. The stated reason for accepting it, a person at the keyboard, does not hold unattended. Decision 10 |
-| Unattended runs stop where a watched run would have been asked | 74 of the 83 prompts in the measured week were allowed by the owner; unattended, each is a refusal. `plans stats` reports refusals per driven stage. The causes (ask rule, push guard, delete guard) are work for "Keep local agent work within useful boundaries: Claude" (`46qth5z8`) and "Audit Global Agent Permissions Management" (`permva27`), not a reason to loosen the unattended permission set |
+| Unattended runs stop where a watched run would have been asked | 74 of the 83 prompts in the measured week were allowed by the owner; unattended, each is a refusal, and a stage that cannot finish becomes a failure item. `plans stats` reports failure items per driven stage. The causes (ask rule, push guard, delete guard) are work for "Keep local agent work within useful boundaries: Claude" (`46qth5z8`) and "Audit Global Agent Permissions Management" (`permva27`), not a reason to loosen the unattended permission set |
 | Batched decisions make a worse approval | Blocking decisions are never batched, and manual checks keep their one-at-a-time walk |
 | A question written badly cannot be decided from the queue | The fixed shape, and the owner's check in each slice's live run |
-| Unattended runs spend more than watched ones | Attempt, time, and spend limits; `plans stats` reports tokens per driven plan beside the baseline |
+| Unattended runs spend more than watched ones | Attempt, time, and spend limits; `plans stats` reports tokens per stage of a driven plan |
 | The stage skills change under this plan | "Plan-Store Commands for Lighter Plan Skills" (`h7c3pz5k`) edits the same skill files, and so does any open change to `globals/packages/plan-suite/skills/`; build after them or rebase onto them |
 | Worktree cleanup removes a worktree a driven session is using | Today `checkWorktreeRemoval` in `modules/repositories/worktree-guards.mjs` keeps a worktree for an unclosed plan or a running server and knows nothing of drives. Slice 2 makes it read the drive's claim |
 
