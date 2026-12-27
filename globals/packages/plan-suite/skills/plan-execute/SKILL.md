@@ -154,6 +154,7 @@ way, the run then proceeds without questions.
    resumed run, start from the first unchecked task and the plan's `next_action`.
 3. Build a working task sequence from the existing plan.
 4. Implement one coherent slice at a time.
+   Code never cites the plan: no plan file, id, phase, milestone, or decision in a comment, test name, or error message ("Code outlives plans" in `/plan-write`'s `references/plan-schema.md`).
    Update each doc of record listed under `## Documentation impact` with the behavior it describes.
    Check the repository's doc-of-record map, when one exists, for docs newly affected by the
    implementation and update those too. For an older plan without that section, derive the affected

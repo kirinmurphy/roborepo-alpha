@@ -390,7 +390,9 @@ Repositories without Git remain browsable.
 ## Package Integration
 
 The plan suite is one optional package. `plan-suite` holds the seven plan skills, including
-`/plan-suite-init`, and the Code Outlives Plans and Plan Records Stay Plan-Specific rules.
+`/plan-suite-init`, and the always-loaded Plan or No Plan and Session Titles Name the Stage rules.
+Rules only plan sessions need (code never cites a plan, plan records stay plan-specific, plans
+change through the CLI) load with the plan skills, from `/plan-write`'s plan schema reference.
 The Copy menu gates its workflow actions on `plan-suite`, and the onboarding banner enables it
 through `/api/config/packages/bulk`.
 

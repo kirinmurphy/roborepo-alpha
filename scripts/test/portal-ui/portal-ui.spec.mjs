@@ -94,7 +94,7 @@ test.describe("Agents page", () => {
     await expect(modal.locator("#modal-back")).toBeHidden();
 
     await modal.locator(".package-contents-entry", { hasText: "Rules" }).click();
-    await expect(modal.locator("#modal-content")).toContainText("Code Outlives Plans");
+    await expect(modal.locator("#modal-content")).toContainText("Session Titles Name the Stage");
     await modal.locator("#modal-close").click();
     await expect(modal).not.toBeVisible();
   });

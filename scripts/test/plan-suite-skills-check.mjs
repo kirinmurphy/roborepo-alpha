@@ -1003,9 +1003,28 @@ for (const [id, { risk }] of Object.entries(SKILLS)) {
   assert.equal(skillResource.invocation, "manual", `${id}: skill resource should be manually invoked`);
   assert.equal(skillResource.risk, risk, `${id} should be risk: ${risk}`);
 }
-assert.ok(byId.get(PLAN_SUITE_PACKAGE).resources.some((r) => r.type === "rules" && r.source === "rules.md"), `${PLAN_SUITE_PACKAGE} carries the Code Outlives Plans rule`);
-assert.match(fs.readFileSync(path.join(repoRoot, "globals/packages", PLAN_SUITE_PACKAGE, "rules.md"), "utf8"), /^## Code Outlives Plans$/m);
-assert.match(fs.readFileSync(path.join(repoRoot, "globals/packages", PLAN_SUITE_PACKAGE, "rules.md"), "utf8"), /^## Plan Records Stay Plan-Specific$/m);
+assert.ok(byId.get(PLAN_SUITE_PACKAGE).resources.some((r) => r.type === "rules" && r.source === "rules.md"), `${PLAN_SUITE_PACKAGE} carries its always-loaded rules`);
+// Rules only plan sessions need load with the plan skills, not in every session.
+{
+  const alwaysLoaded = fs.readFileSync(path.join(repoRoot, "globals/packages", PLAN_SUITE_PACKAGE, "rules.md"), "utf8");
+  for (const heading of ["Code Outlives Plans", "Plan Records Stay Plan-Specific", "Plans Change Through the CLI"]) {
+    assert.ok(!alwaysLoaded.includes(`## ${heading}`), `${heading} is not an always-loaded rule`);
+  }
+  const planSchema = readPackageFile("plan-suite/skills/plan-write/references/plan-schema.md");
+  includesAll("plan schema holds the plan-only rules", planSchema, [
+    "## Code outlives plans",
+    "never cite a plan file, plan id, phase, milestone, or plan decision",
+    "never add plan files to a code branch",
+    "Two cases stay in the plan",
+  ]);
+  for (const [name, text] of [
+    ["plan-execute", readSkill("plan-execute")],
+    ["plan-review", readSkill("plan-review")],
+    ["the Validator instructions", readPackageFile("plan-suite/skills/plan-execute/references/validation-loop.md")],
+  ]) {
+    assert.ok(text.includes("\"Code outlives plans\" in `/plan-write`'s"), `${name} points at Code outlives plans`);
+  }
+}
 
 // --- generated slash commands exist for every harness and point at the right SKILL.md ---
 const slashNames = new Set(loadSlashCommandPlan().commands.map((c) => c.name));
