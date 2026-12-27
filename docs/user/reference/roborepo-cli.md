@@ -61,7 +61,7 @@ run `roborepo harness refresh`.
 | `roborepo maintenance repair [--dry-run] [--on-conflict ...]` | Repairs a moved or renamed checkout by relinking stale symlinks against the current path; it leaves copied config content alone. |
 | `roborepo maintenance repair local-config [--dry-run or --apply]` | Recovers safe local Claude/Codex settings from recent backups when `update` or `doctor --installed` reports local config repair candidates. |
 | `roborepo maintenance stores [list]` | Lists the local stores RoboRepo keeps on disk — telemetry spools, runtime history, capture logs, browser evidence, agent scratch folders — with each one's size against its bound. |
-| `roborepo maintenance stores reset <id> [--all] [--dry-run]` | Reclaims space in one store. Applies that store's own retention policy, or with `--all` clears it outright. `--dry-run` lists what the reset would remove, with sizes and ages, and removes nothing. Store ids come from `stores list`. |
+| `roborepo maintenance stores reset <id> [--all] [--dry-run]` | Reclaims space in one store. Applies that store's own retention policy, or with `--all` clears it outright. `--dry-run` lists what the reset would remove, with sizes and ages, and removes nothing. A store whose folder is a link is left alone, except that `--all` removes the link and keeps the folder it points to. Store ids come from `stores list`. |
 | `roborepo maintenance portal-pids [--reap]` | Lists `~/.roborepo/portal/server-<port>.pid` files and whether each one's process is still alive. `--reap` deletes only entries whose process is gone, never a running portal or one owned by another user. |
 
 From a development checkout, two more commands render generated files after you edit their sources:
