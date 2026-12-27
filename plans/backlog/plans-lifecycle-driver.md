@@ -181,7 +181,9 @@ flowchart TD
 
 An item blocks the next step when it is a failure, a decision whose `Blocks:` line names open
 work, or the approval or merge the next step needs. A decision that blocks nothing and a manual
-check do not end the drive; they wait for the approval stop.
+check do not end the drive before review. Once `/plan-review` has run at the current commit, every
+open item on the plan ends it: `plans next` returns `owner` for a review plan whose `### Result` is
+pending and that has open items. That is the approval stop.
 
 Three properties keep it small:
 
@@ -214,6 +216,12 @@ Three properties keep it small:
 block review, escalated findings, and review comments that need the owner arrive together with the
 approval, as one stop. A decision that blocks further work cannot wait; it is its own, earlier
 item. The two `plan-review` rules about manual checks stay as they are.
+
+The stop has two forms. When nothing but the approval is open, `### Result` is complete and the
+stop is the approval item alone. When the review left a manual check or an escalated finding open,
+`### Result` stays pending, as the plan schema requires, and the stop's action is an interactive
+`/plan-review`: it settles those items, completes the Result, and asks for the review on the pull
+request. Either way the owner is stopped once.
 
 So "stops only at the approval" holds for a plan that raises no blocking decision and needs no
 repair. The merge is a second owner action (decision 4).
@@ -316,8 +324,9 @@ sequenceDiagram
 - `plans answer` moves the entry to `## Decision Log`, marked as the owner's decision with the date
   and the chosen option. The next stage session reads the log, which is where `/plan-execute`
   already records owner decisions.
-- The approval follows the same path with a different action. A driven `/plan-review` does
-  everything up to a complete `### Result` and ends. The queue item links the pull request and
+- The approval follows the same path with a different action. A driven `/plan-review` goes as far
+  as it can and ends: a complete `### Result` when nothing needs a person, otherwise a pending one
+  with the open items written into the plan. The queue item links the pull request and
   names the commit; the owner approves there. When a manual check is open, the item's action is to
   open an interactive `/plan-review`, which walks the checks as it does today.
 
@@ -509,6 +518,7 @@ and a fake harness executable, so no test spends tokens or reaches GitHub.
 | `plans next` names the right stage for each folder and approval state | Table-driven test over fixture plans, comparing JSON output |
 | A drive runs promote, execute, review in order, each in a fresh session | The fake harness logs each invocation and applies the stage's store move; the test asserts three invocations in order, none carrying a resume argument |
 | `plans queue` lists what waits on the owner | Fixture store with a review plan awaiting approval, an approved plan that has not landed, a plan with an open `Needs a person:` check, a merged plan with an open post-merge check, and a plan with an open question; compare JSON output |
+| A review that needs a person ends the drive once | Fixture review plan with a pending `### Result` and an open `Needs a person:` check; the drive exits `waiting`, and a second run starts no stage |
 | A decision that blocks nothing does not end the drive | Fixture plan whose execute stage writes a question with `Blocks: nothing`; the drive goes on to review |
 | `plans stats` reports time waiting on the owner | Fixture store where an item is added in one commit and answered in a later one; the reported wait equals the gap between the two commit times |
 | `plans stats` reports the run figures | Fixture run record with two stages and one failure item; compare JSON output |
