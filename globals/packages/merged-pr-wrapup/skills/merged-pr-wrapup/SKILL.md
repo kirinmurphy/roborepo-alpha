@@ -15,7 +15,7 @@ wait for it, and clean up. Both close commands follow this order:
 | 3. Tests, review, approval, landing | `/plan-close` only | Decides whether the plan can close |
 | 4. Settle the post-merge checks | This skill | Runs or confirms each check that needed the merge |
 | 5. `roborepo plans close` | `/plan-close` only | Moves the plan to `completed/` |
-| 6. `roborepo delivery wrap-up` | This skill | Stops dev servers and removes the worktree and branches |
+| 6. `roborepo delivery wrap-up` | This skill | Stops dev servers, removes the worktree and branches, then cleans up the repo's other landed worktrees |
 
 The commands own every Git, host, and cleanup operation. This skill never does one by hand.
 
@@ -61,7 +61,10 @@ the caller names others.
    come. When the merge changed agent permissions or hooks, Claude asks the user before it starts.
    Codex refuses instead: give the user the exact command to run in their own terminal, and continue
    from the output they report.
-3. **`wrap-up`** may remove the session's folder; run nothing from it afterwards.
+3. **`wrap-up`** removes the worktree. A session still inside it can write into the folder again after
+   the removal, so leave first: in Claude, `ExitWorktree` when the session entered it that way; otherwise
+   run the command from the primary checkout. Name the target explicitly, and run nothing from the
+   removed folder afterwards.
 
 **When a sandbox refuses.** `post-merge` can write under the home folder, and `wrap-up` writes to the
 repo's `.git/worktrees`. When the `post-merge` or `cleanup` row failed with a permission error
@@ -127,6 +130,14 @@ A `cleanup` row that names pending legacy recovery copies points at
 `roborepo git worktrees legacy-recovery`: relay it once, as a separate review the user can run
 later. Never migrate or delete those copies here.
 
+A `cleanup` row that says files are "still in its folder" is `ok`: the work landed, but something wrote
+those files as the folder was removed. Name them; the user decides what to do with them.
+
+The `other-worktrees` row reports the repo's other worktrees. It is `ok` or `skipped`, never counts
+against archiving, and shows `not-run` when cleanup did not finish. It removes only work that landed
+more than a day ago, and names the step that frees each worktree it keeps, such as `/plan-close <id>`.
+Relay the row whole. Run none of those steps yourself: each belongs to other work.
+
 A `cleanup` row that moved leftovers names the scratch folder; tell the user the files stay there
 for 14 days after its last change.
 
@@ -145,6 +156,8 @@ a row both reports have once, and each post-merge check its own line:
 – Dev servers: no dev servers were running from the worktree
 ✓ Remote branch: deleted feature/x on the remote
 ✓ Worktree and branch: removed worktree … and branch feature/x
+✓ Other worktrees: removed feature-y; kept 1 —
+    feature-z: landed, waiting on /plan-close f0jwe76j (A post-merge check failed)
 → Safe to archive this session
 ```
 

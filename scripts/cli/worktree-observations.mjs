@@ -1,8 +1,9 @@
 import fs from "node:fs";
+import path from "node:path";
 import { rootId as computeRootId } from "../../modules/repositories/identity.mjs";
 import { checkoutRootsFor, forgetWorktreeRoot, markLocalRootRunning, registerLocalRoot, registerLocalRootPath, updateRegistry } from "../../modules/repositories/registry.mjs";
-import { repositoryWorktrees } from "../../modules/repositories/worktree-inventory.mjs";
-import { inspectBranchLanding } from "../../modules/repositories/worktree-landed.mjs";
+import { repositoryWorktrees, worktreeCheckedOutAt } from "../../modules/repositories/worktree-inventory.mjs";
+import { commitTime, inspectBranchLanding, shortBranchName } from "../../modules/repositories/worktree-landed.mjs";
 import { deriveWorktreeState, resolveWorktreeStaleDays } from "../../modules/repositories/worktree-state.mjs";
 import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
 import { checkWorktreeRemoval } from "../../modules/repositories/worktree-guards.mjs";
@@ -68,14 +69,16 @@ export async function collectKnownWorktrees(registry, { stateRoot, settings, now
       const [git, landing, lastCommit] = await Promise.all([
         readGit(worktree.path, repositoryId),
         worktree.branch ? inspectBranchLanding(worktree.path, worktree.branch) : Promise.resolve({ landed: false }),
-        worktree.branch ? runGitProcess(worktree.path, ["log", "-1", "--format=%cI", worktree.branch]) : Promise.resolve({ ok: false }),
+        worktree.branch ? runGitProcess(worktree.path, ["log", "-1", "--format=%cI", `refs/heads/${worktree.branch}`]) : Promise.resolve({ ok: false }),
       ]);
       const activityAt = [root?.lastRunningAt, lastCommit.ok ? lastCommit.stdout.trim() : null, sessionActivity.get(`${repositoryId}\0${worktree.branch}`)].filter(Boolean);
       const state = deriveWorktreeState({ running: runningRootIds.has(rootId), landed: landing.landed, activityAt, staleDays: threshold.days, now });
       const guard = landing.landed ? await checkWorktreeRemoval({
-        worktree, kind: "automatic", landed: true, worktreeRoot: policy.get(worktree.mainPath)?.root,
+        worktree, kind: "automatic", landed: true, base: landing.base, worktreeRoot: policy.get(worktree.mainPath)?.root,
         mainPath: worktree.mainPath, currentPath: null,
         activePlan: policy.get(worktree.mainPath)?.activePlans.has(worktree.name), running: runningRootIds.has(rootId),
+        landedAt: await commitTime(worktree.path, landing.absorbingCommit), lastCommitAt: await commitTime(worktree.path, landing.tip),
+        checkedOutAt: worktreeCheckedOutAt(path.join(worktree.mainPath, ".git"), worktree.name), now: now.getTime(),
       }) : null;
       const count = worktree.branch && landing.base
         ? await runGitProcess(worktree.path, ["rev-list", "--count", `${landing.base}..${worktree.branch}`])
@@ -94,11 +97,6 @@ export async function collectKnownWorktrees(registry, { stateRoot, settings, now
     if (mainPath) cleanup.set(repositoryId, await cleanupStatus(mainPath, worktrees, registry.repositories?.[repositoryId]));
   }
   return { registry, worktrees: byRepository, cleanup, findings: threshold.finding ? [threshold.finding] : [] };
-}
-
-// `refs/remotes/origin/main` and `refs/heads/main` both read as "main".
-function shortBranchName(ref) {
-  return ref ? ref.replace(/^refs\/(remotes\/[^/]+|heads)\//, "") : null;
 }
 
 // What Home needs to offer opt-in cleanup for one repository: whether the hook is in place, the

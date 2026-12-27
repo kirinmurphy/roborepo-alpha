@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { withTemporaryStorage } from "./temporary-storage.mjs";
-import { inspectBranchLanding, inspectCommitLanding, FIRST_PARENT_SCAN_LIMIT } from "./worktree-landed.mjs";
+import { defaultLandingBase, inspectBranchLanding, inspectCommitLanding, FIRST_PARENT_SCAN_LIMIT } from "./worktree-landed.mjs";
 import { GIT_MAX_BINARY_BUFFER, runGitProcess } from "./git-exec.mjs";
 import { inventoryWorktree, inspectRawAttributes, required, writeTree } from "./worktree-snapshot.mjs";
 
@@ -29,10 +29,8 @@ async function inspectPreservation(cwd, temporary, { branch, base = null, record
     const git = (args, options) => runGit(cwd, args, options);
     inventory = await inventoryWorktree(cwd, { git, deadline });
     if (!branch || inventory.branch !== `refs/heads/${branch}`) throw new Error("worktree branch changed or detached");
-    if (!base) {
-      const remote = await git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
-      base = remote.ok ? remote.stdout.trim() : (await git(["rev-parse", "--verify", "refs/heads/main"])).ok ? "refs/heads/main" : "refs/heads/master";
-    }
+    base ||= await defaultLandingBase(git);
+    if (!base) throw new Error("base unavailable");
     const baseCommit = required(await git(["rev-parse", base])).trim();
     landing = await inspectBranchLanding(cwd, branch, { base, recorded, runGit });
     // A fast-forward merge puts the branch's commits on the base's own line, which the branch check
@@ -70,9 +68,10 @@ async function inspectPreservation(cwd, temporary, { branch, base = null, record
     }
     remainingPaths = [...new Set(remainingPaths)].sort();
     if (!landing.landed) {
+      // Empty folders alone, such as a marker an agent harness leaves, are nothing to lose.
+      const hasLocalContent = remainingPaths.length > 0;
       const emptyDirectories = inventory.entries.filter((entry) => entry.mode === "directory").map((entry) => entry.path);
       remainingPaths = [...new Set([...remainingPaths, ...emptyDirectories])].sort();
-      const hasLocalContent = remainingPaths.length > 0;
       // Committed differences are remaining work too; local paths alone omit an unlanded branch.
       const committed = await git(["diff", "--name-only", "-z", baseCommit, inventory.tip], { maxBuffer: GIT_MAX_BINARY_BUFFER });
       if (committed.ok) remainingPaths = [...new Set([...remainingPaths, ...committed.stdout.split("\0").filter(Boolean)])].sort();

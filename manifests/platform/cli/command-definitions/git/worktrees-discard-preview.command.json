@@ -7,7 +7,7 @@
   "kind": "command",
   "title": "Preview a worktree discard",
   "description": "Show what discarding a worktree would lose, issue a one-use receipt, and print the discard command; deletes nothing",
-  "usage": "roborepo git worktrees discard-preview <branch-or-name> --scope leftovers|all [--base <branch>] [--json] | --plan <id> [--base <branch>] [--json]",
+  "usage": "roborepo git worktrees discard-preview <branch-or-name> --scope leftovers|all [--base <branch>] [--keep-branch] [--json] | --plan <id> [--base <branch>] [--keep-branch] [--json]",
   "execution": {
     "adapter": "module",
     "module": "scripts/cli/worktree-cleanup.mjs",

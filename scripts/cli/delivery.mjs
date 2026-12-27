@@ -1,4 +1,5 @@
 import { createDeliveryWorktree, fetchTrackingRefs, updatePullRequest } from "../../modules/delivery/operations.mjs";
+import { NEW_WORKTREE_SWEEP_MS, sweepOtherWorktrees } from "../../modules/delivery/other-worktrees.mjs";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { getHarnessProvider, hasHarnessProvider } from "../harnesses/registry.mjs";
@@ -314,7 +315,12 @@ async function worktreeCommand(args) {
   try {
     if (rest.length < 1 || rest.length > 2 || rest.some((arg) => arg.startsWith("-"))) throw new Error(WORKTREE_USAGE);
     if (stoppedBySandbox("worktree", args, { remote: rest[1] ?? "origin", git: { worktrees: true }, folder: true })) return;
-    const report = await createDeliveryWorktree(process.cwd(), rest[0], { remote: rest[1] ?? "origin", stateRoot: STATE_ROOT });
+    const report = await createDeliveryWorktree(process.cwd(), rest[0], {
+      remote: rest[1] ?? "origin", stateRoot: STATE_ROOT,
+      sweep: ({ baseRef }) => sweepOtherWorktrees({ cwd: process.cwd(), stateRoot: STATE_ROOT, baseRef, budgetMs: NEW_WORKTREE_SWEEP_MS }),
+    });
+    const others = report.otherWorktrees;
+    if (!json && others) console.log(`${others.status === "ok" ? "✓" : "–"} Other worktrees: ${others.summary}`);
     if (json) console.log(JSON.stringify(report, null, 2));
     else if (report.ok) console.log(`Created worktree ${report.path}\nWorktree name: ${report.name}\nBranch: ${report.branch} from ${report.startPoint}, no upstream\nNext: open a new session in ${report.path} and edit there; a session rooted in another folder may not be allowed to write it.`);
     else console.error(`Refused: ${report.reason}`);

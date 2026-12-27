@@ -2,6 +2,7 @@
 import { addPlansStore } from "./lib/plan-store-fixture.mjs";
 import assert from "node:assert/strict";
 import { createWorktreeSnapshot } from "./helpers/worktree-snapshot-fixture.mjs";
+import { ageWorktrees } from "./lib/worktree-age.mjs";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -19,9 +20,12 @@ import { assessWorktreePreservation } from "../../modules/repositories/worktree-
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-snapshot-test-")));
 const restoreGitConfig = isolateGitConfig(root);
+// Two days old, so work these fixtures merge landed longer ago than the automatic sweep waits.
+const COMMITTED_AT = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
 function git(cwd, ...args) {
-  const result = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd, encoding: "utf8" });
+  const result = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_COMMITTER_DATE: COMMITTED_AT } });
   assert.equal(result.status, 0, result.stderr);
+  if (args[0] === "worktree" && args[1] === "add") ageWorktrees(cwd);
   return result.stdout.trim();
 }
 function write(cwd, name, bytes) { fs.mkdirSync(path.dirname(path.join(cwd, name)), { recursive: true }); fs.writeFileSync(path.join(cwd, name), bytes); }
