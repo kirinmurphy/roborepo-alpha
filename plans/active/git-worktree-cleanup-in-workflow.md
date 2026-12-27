@@ -515,5 +515,5 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - Base failure: `cli-surface-integration-check.mjs` fails intermittently in its remote-sync menu case at
   the fork point 43925fde too (one of two runs there).
 - Validation: ended at the soft limit after pass 9 (fresh-context subagents), which had no blocking
-  finding. Pass 9's fix (6d6324cf) was not revalidated.
-- CI passed at 1f24d56f, with main merged in: Ubuntu, macOS, and the Windows installer.
+  finding. Later commits (6d6324cf, 547ba5b3, 3be6f4e2) were not revalidated.
+- CI passed at 3be6f4e2, with main merged in: Ubuntu, macOS, and the Windows installer.
