@@ -472,6 +472,9 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - 2026-12-27: A missing registration that an unfinished plan names is kept, and so is any while the plans
   store cannot be read. The design cleared it like every other one; keeping it lets a person restore or
   reconnect the worktree under the name the plan records.
+- 2026-12-27 (user decision): Fix here, not in a later pull request, that `git worktrees cleanup --apply` could
+  delete a default branch such as `trunk` when no worktree has it. The defect predates this plan, but the
+  fix uses the base-branch check this plan adds.
 
 ## Documentation impact
 
@@ -514,6 +517,7 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - [x] A row suggests a discard preview that a submodule or nested repo always refuses — fixed in review (fe669750)
 - [x] Stopping a worktree's servers misses one when its path was typed in another letter case — fixed in review (fe669750)
 - [x] A worktree added as `Main` on such a disk lets the sweep delete `main` — fixed in review (af042f1f)
+- [x] `cleanup --apply` can delete a default branch not named `main` that has no worktree — fixed in review on the user's decision (31fac03a)
 
 ### Verification
 
