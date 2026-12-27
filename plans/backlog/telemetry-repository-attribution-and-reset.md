@@ -1,15 +1,15 @@
 ---
 id: nt33p9jn
-next_action: Decide whether to drop per-repo telemetry reset from this plan (recommended); then run /plan-promote on it to move the repo-name fix to ready.
+next_action: Run /plan-execute to make the telemetry report name each repo by its stored repo ID instead of its folder.
 blocked_by: []
 depends_on: []
-related: ["n8kw3rp2"]
+related: []
 reviewed_commit: a97550819f40cf106cc3b2a2d8e0182a37841a7f
 worktree:
 case_study: skip
 ---
 
-# Unify Repository Attribution and Add Telemetry Reset Controls
+# Show Each Repo Once in the Telemetry Report
 
 ## Summary
 
@@ -31,6 +31,7 @@ document read.
 ## Non-goals
 
 - Rewriting captured events, or changing what capture records.
+- Clearing one repo's telemetry; see Decision Log.
 - Changing the parts that compare groups of sessions: before and after a recorded change, between
   setups, or under a filter. They already match on the repo ID.
 - Changing the folder name stored on a marker (a change the user recorded). `telemetry mark` and
@@ -165,16 +166,6 @@ needs a registry record for every repo, and the report also names repos that hav
 | A reader can no longer see which worktree a session ran in | Session lines still print the branch |
 | `read_warnings[].repo` changes value in the JSON report | It becomes the repo's name, which is what the field says it is. The documents record it |
 
-## Open questions
-
-- **Should this plan still add a way to clear one repo's telemetry?** Recommended: no. It would need
-  safe rewriting of capture files while hooks append to them, rules for markers and setup snapshots
-  shared between repos, and a new command. No need for it has been shown.
-  `roborepo telemetry purge --all` already clears everything, and
-  `roborepo maintenance stores reset telemetry-spool-claude --all` clears one harness's captures. The
-  earlier design put a button on the Tokens page, which pull request 171 removed. The answer decides
-  this plan's scope and its title, so it blocks the move to ready.
-
 ## Decision Log
 
 - 2026-12-27: Rescoped to the report's repo names after checking the code at the reviewed commit. The
@@ -184,8 +175,7 @@ needs a registry record for every repo, and the report also names repos that hav
   repos, and the registry holds no aliases.
 - 2026-12-27: A documentation task about how the Claude desktop app groups chats in its sidebar was
   removed: RoboRepo does not control it.
-
-## Related plans
-
-- [[n8kw3rp2]] Generated State Stores: names this plan as the owner of per-repo reset. If reset is
-  dropped, that line needs a separate correction; neither plan's code depends on the other.
+- 2026-12-27: Clearing one repo's telemetry was dropped, on the user's decision, and the plan was
+  retitled to match. It would need safe rewriting of capture files while hooks append to them, and no
+  need for it was shown. `roborepo telemetry purge --all` clears everything, and
+  `roborepo maintenance stores reset telemetry-spool-claude --all` clears one harness's captures.
