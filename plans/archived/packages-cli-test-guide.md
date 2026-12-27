@@ -1,6 +1,6 @@
 ---
 id: package-cli-test-guide
-next_action: Inventory existing hermetic package/portal tests and add the missing shipped CLI-to-portal persistence scenario; reuse the installed Playwright runner.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["user-managed-packages-and-add-workflows"]
@@ -54,3 +54,7 @@ browser/external dependencies explicitly; a video alone is not test evidence.
 
 Maintain `docs/internal/package-user-content-testing.md` and link it from
 `docs/internal/testing.md`. Update user docs only with supported, verified journeys.
+
+## Archived
+
+2026-12-27: Superseded: other plans shipped its main goal. scripts/test/portal-ui/package-sources.spec.mjs alternates package commands with the portal on shared state and checks that each shows the other's changes, and docs/internal/package-user-content-testing.md holds the runbook. Only optional demo recordings were left.
