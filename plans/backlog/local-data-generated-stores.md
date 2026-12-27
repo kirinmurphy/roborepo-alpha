@@ -3,7 +3,7 @@ id: n8kw3rp2
 next_action: Inventory collector/cache ownership and measure retained telemetry coverage using the existing retention registry before selecting history or cleanup policies.
 blocked_by: []
 depends_on: []
-related: ["h4tqm2wz", "pljvmyh", "nl40n9vr", "wu7h7gdp", "nt33p9jn"]
+related: ["h4tqm2wz", "pljvmyh", "nl40n9vr", "wu7h7gdp"]
 reviewed_commit: 57f8f2199b6db87d829af8d41e387800518024c9
 ---
 
@@ -43,7 +43,7 @@ target history window and disk-warning thresholds remain product decisions.
 ## Non-goals
 
 Expire no durable repository enrollment, preferences, or authored source. Profile backup belongs to
-[[74h2tlim]]; repository-scoped telemetry reset belongs to [[nt33p9jn]]. This plan does not change
+[[74h2tlim]]. Clearing one repo's telemetry is not planned. This plan does not change
 capture schemas or add a database.
 
 ## Proposed design
@@ -64,7 +64,7 @@ from portal render/hook hot paths; unavailable disk readings remain unknown.
 - [ ] Evaluate cached free-space-relative warning levels, absolute low-space floors, unavailable
       `statfs` readings, and directory-measurement cost before selecting UI thresholds.
 - [ ] Consolidate identical atomic JSON writes only after comparing each store's reader contract.
-- [ ] Verify reset/inspection ownership with the existing store CLI and [[nt33p9jn]].
+- [ ] Verify reset/inspection ownership with the existing store CLI.
 
 ## Validation
 
