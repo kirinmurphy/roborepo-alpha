@@ -1,6 +1,6 @@
 ---
 id: qjsbhel5
-next_action: Agree an immutable release archive/checksum contract with the existing npm release tooling, then verify external tap state before designing the formula.
+next_action:
 blocked_by: []
 depends_on: ["1rajbd5o"]
 related: ["c7b7swuh", "46up8y7a"]
@@ -191,3 +191,7 @@ The shared lifecycle implementation [[46up8y7a]] is complete. Agree a reviewed i
 archive, checksum, and version/source evidence with [[1rajbd5o]] before formula implementation.
 No formula is tracked in this checkout; external tap availability was not checked during the
 backlog sync. Verify ownership/current state before creating or publishing any external tap.
+
+## Archived
+
+2026-12-27: Abandoned for now: Homebrew would be a second install channel while the npm package is still in beta. Write a new plan if it is wanted once a stable npm release exists.
