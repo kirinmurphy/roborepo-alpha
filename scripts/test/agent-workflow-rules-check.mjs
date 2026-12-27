@@ -8,7 +8,7 @@
 // - Every harness is told to wait for CI, what to do with each result, and that Auto-fix does not
 //   replace the wait; only a harness that declares `background-wake` is told to wait in the background.
 // - The plan suite's Plan or No Plan section renders only where that package is enabled.
-// - The always-on branch-safety fragment states the workflow worktree exception.
+// - The always-on branch-safety fragment stays short and states the workflow worktree exception.
 // - The Claude rule enters a linked worktree with `EnterWorktree`, not `change_directory`, and knows
 //   a hook trusts entry into the repo's worktree folder.
 // - The Codex rule says guarded `roborepo delivery` commands, worktree creation included, are allowed.
@@ -78,7 +78,7 @@ const CI_CLAUSES = [
 for (const harness of harnessIdsWithCapability("rules")) {
   const rendered = normalize(renderRulesPreview(harness, []));
   for (const clause of CI_CLAUSES) assert.ok(rendered.includes(clause), `${harness} rules state: "${clause}"`);
-  assert.ok(rendered.includes("Merging the base branch into a pull request's own feature branch needs no approval either"), `${harness}: branch safety names the base-merge exception`);
+  assert.ok(rendered.includes("Merging the base branch into a pull request's own feature branch needs no approval (Follow CI)"), `${harness}: branch safety names the base-merge exception`);
 }
 
 // The background wait reaches a harness exactly when its provider declares that it wakes, whether the
@@ -114,14 +114,17 @@ for (const harness of harnessIdsWithCapability("rules")) {
   assert.ok(!renderRulesPreview(harness, []).includes("## Plan or No Plan"), `${harness} omits Plan or No Plan without the plan suite`);
 }
 
-// ---- Worktree exception in the branch-safety fragment ----
-const exception = (text, source) => {
-  const match = normalize(text).match(/Invoking a workflow that explicitly creates its own worktree[^]*?checkout changes\./);
-  assert.ok(match, `${source} states the workflow worktree exception`);
-  return match[0];
-};
-const fragmentException = exception(read("globals/system/rules/shared/06-branch-safety.md"), "the shared branch-safety fragment");
-assert.ok(fragmentException.includes("such as `/plan-execute`"), "the exception names the plan-execute workflow");
+// ---- The branch-safety fragment: short, with what no hook enforces ----
+const branchSafety = normalize(read("globals/system/rules/shared/06-branch-safety.md"));
+for (const clause of [
+  "Ask before moving a checkout",
+  "Ask before creating a branch or worktree too, unless Deliver Finished Work or a workflow the user invoked that creates its own worktree, such as `/plan-execute`, calls for it.",
+  "move the session into it before the first edit",
+  "never revert or stash them",
+]) {
+  assert.ok(branchSafety.includes(clause), `the shared branch-safety fragment states: "${clause}"`);
+}
+assert.ok(branchSafety.split(" ").length <= 120, "the branch-safety fragment stays a few lines");
 
 // ---- Claude worktree entry ----
 const claude = normalize(renderRulesPreview("claude", []));

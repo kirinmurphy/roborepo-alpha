@@ -102,7 +102,7 @@ The work happens in a new worktree, never on a new branch in the primary checkou
 checked out there for every other session. Before the first edit the agent runs
 `roborepo delivery worktree <branch>`, which refuses a branch already used locally or on the remote
 or a folder that exists, refreshes the remote, and creates the worktree from the remote default
-branch with no upstream; delivery authorizes that one worktree without asking
+branch with no upstream; delivery creates that one worktree without asking
 (`06-branch-safety.md`), and the command runs without approval. Starting from the remote default
 branch keeps unpublished local commits out of the pull request. The folder is the plan store's
 `<worktreeRoot>/<worktreeRepoName>`, else a worktree folder the user confirmed for cleanup, else
