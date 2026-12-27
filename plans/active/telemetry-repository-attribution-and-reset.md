@@ -198,3 +198,4 @@ needs a registry record for every repo, and the report also names repos that hav
 - 2026-12-27: `node scripts/cli/main.mjs telemetry report` on the reviewed machine's own captures → one
   `roborepo-alpha` row of 13,201 events; the installed version split that repo across worktree folders.
   `research_bots` and `research-bots` stay separate rows.
+- Validation: clean on pass 1 at 95eb4c21 (fresh-context subagent).
