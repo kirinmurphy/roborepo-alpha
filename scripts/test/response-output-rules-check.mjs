@@ -26,7 +26,7 @@ const MAX_RULE_LINES = 100;
 const REPORT_SECTIONS = ["Status line", "Plan summary", "Terms (skip if familiar)", "What changed", "Needs you", "Confirm or update", "Next step", "Record"];
 const NEEDS_YOU_COUNT = "Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>`, or ` · needs you: nothing`, to its end.";
 const CONFIRM_OR_UPDATE = "Confirm or update lists its items as `Label: value`; they never block the next step and are not counted.";
-const MARKERS = ["impact-awareness", "skill-visibility"];
+const MARKERS = ["impact-awareness"];
 
 // ---- Same text in every harness when enabled, none when disabled ----
 const harnesses = harnessIdsWithCapability("rules");

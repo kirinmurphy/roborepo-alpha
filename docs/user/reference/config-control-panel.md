@@ -349,9 +349,10 @@ The panel renders these sections:
 - **Chat-Time Output** — response output (how the agent words every response: a one-line result
   first, short and scannable by default, visuals over prose, no unexplained internal names, and
   plain evidence lines, with detail on request; it also defines the shape of the report that closes
-  delivered work or a plan command) plus the inline chat-note behaviors (impact awareness, skill
-  visibility), each a `rules` package merged into every managed harness. The note behaviors are
-  independent: each states its own placement and does not turn on response output. Each is off
+  delivered work or a plan command) plus the inline chat-note behavior (impact awareness), each a
+  `rules` package merged into every managed harness. Skill visibility also lives here: it is a
+  hook that tells the agent which skill references it read, with no rule. The note behavior is
+  independent: it states its own placement and does not turn on response output. Each is off
   until you enable it; toggling adds or removes the behavior's rules block. The Development Planning
   Lifecycle requires response output, so turning it on turns response output on too, even if you
   had turned response output off.

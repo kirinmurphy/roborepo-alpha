@@ -2,17 +2,13 @@
   "schemaVersion": 1,
   "id": "skill-visibility",
   "label": "Skill visibility",
-  "description": "Agents report which skills shaped a response so behavior changes are traceable. A PostToolUse hook observes skill reference reads and injects them into the turn, so the reported line is written from observation rather than recall.",
+  "description": "A PostToolUse hook observes skill reference reads and injects a line naming each one into the turn, so the agent can say which skill references it read from observation rather than recall. It adds no rule and no line to replies.",
   "lifecycle": "optional",
   "presentation": {
     "category": "chat-time-output",
     "order": 30
   },
   "resources": [
-    {
-      "type": "rules",
-      "source": "rules.md"
-    },
     {
       "type": "hooks",
       "source": "hooks-claude.json",
