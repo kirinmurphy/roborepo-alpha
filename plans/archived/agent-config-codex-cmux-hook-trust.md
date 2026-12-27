@@ -1,6 +1,6 @@
 ---
 id: codex-cmux-hook-trust-review
-next_action: Audit Codex hook trust bypass behavior in cmux-launched sessions and decide whether roborepo should document, warn, or guard against it
+next_action:
 blocked_by: []
 depends_on: []
 related: ["top-down-security-parity-review"]
@@ -100,3 +100,7 @@ The backlog review did not reproduce current cmux arguments or enumerate active 
 Treat invocation-wide bypass and source-loading claims as hypotheses to confirm against recorded
 versions and one fresh authenticated session. Completed security plans do not substitute for that
 evidence. Choose documentation, warning, or enforcement only after observing the actual behavior.
+
+## Archived
+
+2026-12-27: Abandoned as low priority: the behavior comes from cmux, not RoboRepo. When checked on 2026-12-27, cmux 0.64.22 still started Codex with --dangerously-bypass-hook-trust, which skips Codex's hook review. Setting CMUX_CODEX_HOOKS_DISABLED=1 is the wrapper's off switch.
