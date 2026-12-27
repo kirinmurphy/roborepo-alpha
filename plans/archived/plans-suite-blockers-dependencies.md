@@ -1,6 +1,6 @@
 ---
 id: plan-lifecycle-suite-blockers-dependencies
-next_action: Extend the implemented atomic suite with a canonical blocker schema/list-mutation contract before adding portal management.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["plan-lifecycle-controls-and-filter-aware-toast", "plan-lifecycle-readiness-validation-and-repair-prompts", "plan-unclassified-plan-recovery", "gqzjlzgx"]
@@ -413,3 +413,7 @@ not guess when they are resolved.
 ## Documentation impact
 
 The canonical plan-write schema/lifecycle references, `docs/user/reference/plans-portal.md`, and the plan-suite walkthrough: proposed blocker fields and deterministic management operations.
+
+## Archived
+
+2026-12-27: Abandoned as low priority: blocked_by already accepts reasons that are not plans, and validation reports missing blockers and cycles. No open plan uses a blocker today. Not built: commands and portal editing for blockers, and refusing to start a blocked plan.
