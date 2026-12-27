@@ -321,10 +321,11 @@ async function cleanupDetachedBranches(mainPath, worktrees, { apply, stateRoot }
   const current = await runGitProcess(mainPath, ["symbolic-ref", "--short", "HEAD"]);
   if (current.ok) occupied.push(current.stdout.trim());
   const base = await defaultLandingBase((args) => runGitProcess(mainPath, args));
+  if (!base) return []; // Without a known base nothing marks the default branch, so nothing is deleted.
   const kept = (name) => isBaseBranch(name, base) || occupied.some((item) => sameRef(item, name));
   const rows = [];
   for (const branch of refs.stdout.trim().split("\n").filter((name) => name && !kept(name))) {
-    const landing = await inspectBranchLanding(mainPath, branch);
+    const landing = await inspectBranchLanding(mainPath, branch, { base });
     if (!landing.landed) continue;
     const row = { cleanupWarnings: landing.cleanupWarnings || [], path: null, name: null, branch, state: "landed", eligible: true, reason: null, action: "kept" };
     if (apply) {
