@@ -40,10 +40,22 @@ The output can be long: save it in a temporary folder and read the fields from t
 
 If `capture_count` is 0, stop. When `capture_enabled` is false, say that capture is off and turns on
 with `roborepo telemetry enable` or in the portal's Settings. When it is true, say that capture is on
-and has recorded nothing yet, so new sessions will fill it. Do not record an audit marker.
+and has recorded nothing yet, so new sessions will fill it. If there is a data gap (below), report that
+instead: sessions were captured, but their tokens could not be read. Do not record an audit marker.
 
 If `capture_enabled` is false but there are captures, say the report covers old sessions only and
 continue.
+
+**Data gaps:** open the chat report with one line per `data_quality_warnings` entry that hides tokens,
+naming its `harness` and `events`, so the user knows which figures are incomplete before reading them:
+
+| `type` | Say |
+| --- | --- |
+| `missing_token_data` | No token counts could be read for this harness, so its usage is missing from the figures |
+| `unsupported_usage_schema` | Some token records were in a format RoboRepo cannot read, so this harness's figures may be too low |
+
+For any other type, give its `hint`, except `rate_limit_unavailable`: it changes no figure in this
+report, so leave it out. With no such entry, say nothing about data gaps.
 
 ## 2. Say what happened since the last audit
 
