@@ -234,7 +234,7 @@ repair. The merge is a second owner action (decision 4).
 | Command | Does | Writes |
 | --- | --- | --- |
 | `roborepo plans next <plan> [--json]` | Reports the plan's next step and its open queue items | Nothing |
-| `roborepo plans drive <plan> [--until <stage>] [--harness <id>] [--dry-run] [--json] [--allow-development-install]` | Runs the loop above. `--until execute` ends before review. `--harness` picks a harness other than the default. `--dry-run` prints what it would start. The last flag is the override in decision 10 | A run record, and failure items |
+| `roborepo plans drive <plan> [--until <stage>] [--harness <id>] [--retry] [--dry-run] [--json] [--allow-development-install]` | Runs the loop above. `--until execute` ends before review. `--harness` picks a harness other than the default. `--retry` closes the plan's failure items and resets its attempt counts after a repair. `--dry-run` prints what it would start. The last flag is the override in decision 10 | A run record, and failure items |
 | `roborepo plans queue [--json]` | Lists open queue items across the repo's plans | Nothing |
 | `roborepo plans answer <plan> <item> --option <key> [--note <text>] [--json]` | Records the owner's answer to a decision item | The plan, through the store |
 | `roborepo plans stats [--json]` | Prints the measures and run figures under "Measuring the result" for the last plans closed | Nothing |
@@ -267,7 +267,7 @@ record, on the machine that ran the drive.
 | Approval | A review plan whose `### Result` is complete and whose approval is missing or stale | The owner's approving review on the pull request (decision 3) |
 | Post-merge check | An open `## Post-merge checks` entry on a plan that has landed, whether it waits on time, failed, or needs a person | `/plan-close`, once the check can run; the item says what it waits on |
 | Merge | A review plan with a fresh approval that has not landed | The owner's merge |
-| Failure | The driver's run record, on this machine | Repair, then `roborepo plans drive` again |
+| Failure | The driver's run record, on this machine | Repair, then `roborepo plans drive <plan> --retry` |
 
 Decision entries gain a fixed shape so code can read them:
 
@@ -399,8 +399,9 @@ folder agents cannot write when the drive starts, the way `scripts/cli/hook-snap
 copies the hooks' policy, and puts that copy first on the driven session's path. The drive refuses
 when it cannot make the copy. A package install needs none of this.
 
-Until the copy exists, `plans drive` refuses on a development install unless the owner passes
-`--allow-development-install`.
+With the copy in place, a development install is driven through it with no extra flag.
+`--allow-development-install` drives without the copy: it is the only way to drive this repo's
+plans before the copy is built, and afterwards the way past a refusal when the copy cannot be made.
 
 ### What triggers close after the merge
 
@@ -422,6 +423,11 @@ A driven `/plan-close` that meets one of close's real decisions writes it as an 
 | A stage overspends | The harness's own cap where it has one; otherwise the stage's token total in telemetry, read when the session ends | Does not start the next stage; records a failure item naming the spend |
 | Two drives on one plan | A claim file with an expiry, the pattern `modules/delivery/follow-up.mjs` uses | The second exits and names the first |
 | The driver itself is killed | Nothing to detect | Running `plans drive` again resumes from the store |
+
+A failure item stays open until the owner runs the drive with `--retry`, which closes the plan's
+failure items and resets its attempt counts. Without `--retry`, a drive on a plan with an open
+failure item starts nothing and shows the item, so a drive started by the portal never retries a
+failure.
 
 The run record lives under the state root at `plans/drive/<plan-id>.json`: one entry per stage
 attempt with its harness, session id, start, end, exit, and tokens, plus each failure item. It is
@@ -471,7 +477,7 @@ that), and they put the approval boundary in place before any session runs unatt
 
 - [ ] Add the `unattended` block to the provider schema and the Claude provider, with its spend
       cap; refuse a harness without it.
-- [ ] Add `roborepo plans drive <plan> [--until <stage>] [--harness <id>] [--dry-run] [--json] [--allow-development-install]`:
+- [ ] Add `roborepo plans drive <plan> [--until <stage>] [--harness <id>] [--retry] [--dry-run] [--json] [--allow-development-install]`:
       the loop, the claim file, the
       run record, the attempt limit, the wall-clock limit, and the spend cap. It stops when a stage,
       after one retry, does not move the plan, and at the approval.
@@ -531,7 +537,8 @@ and a fake harness executable, so no test spends tokens or reaches GitHub.
 | The drive stops at the approval and never approves | After the drive, `plans approval --json` reads `missing`, and a fake harness that calls `plans approve` gets a refusal |
 | A driven session can tell it is driven | The fake harness records its environment; assert `ROBOREPO_DRIVEN=1` |
 | A harness with no `unattended` block is refused | Drive with a fixture provider that lacks it; assert exit 1 and `state: refused` |
-| A development install is refused without the override | Drive from a fixture install whose command links into the checkout; assert the refusal, then success with the override |
+| A development install whose CLI copy cannot be made is refused without the override | Drive from a fixture install whose command links into the checkout, with the copy's folder unwritable; assert the refusal, then success with `--allow-development-install` |
+| A failure item stays until `--retry` | After the retried-once failure, a plain drive starts nothing and exits `failed`; a drive with `--retry` starts the stage again |
 | Cleanup keeps a worktree a live drive has claimed | `checkWorktreeRemoval` on a fixture worktree with a current claim, then with an expired one |
 | A plan with no pull request is still approved by `plans approve` | Fixture plan with no remote; approve, then `plans approval --json` reads `fresh` |
 | A merged, approved, driven plan gets its close started | Portal server test with the landing check stubbed to `landed`; assert one `plans drive` start, and none on the next tick |
@@ -694,9 +701,9 @@ outside the sandbox. Other repos are not affected: their sessions cannot write t
 | **B. Snapshot the CLI for driven runs (recommended)** | Driven sessions call a copy taken when the drive starts, outside agent-writable folders. `scripts/cli/hook-snapshot.mjs` already does this for hooks | A snapshot mechanism to build and keep current; the driver must refuse when the snapshot is missing |
 | C. Accept it for this repo | Nothing to build | Extends a risk that was accepted because a person was at the keyboard to runs where nobody is |
 
-Until B is built, `plans drive` refuses on a development install unless the owner passes an
-explicit override, `--allow-development-install`, so the risk is taken by a typed choice and never
-by default.
+Under B, a drive that cannot use the copy refuses unless the owner passes
+`--allow-development-install`, so running without it is a typed choice and never the default. The
+same flag is how this repo's plans are driven before the copy is built.
 
 ### 11. A new `plans next` command, or a real `plans report --json`
 
