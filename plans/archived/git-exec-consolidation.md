@@ -1,6 +1,6 @@
 ---
 id: git-exec-consolidation
-next_action: Inventory the three private wrappers and capture diff subprocess, then migrate exact read-only operations to the shared bounded Git seam.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["developer-runtime-git-health-history"]
@@ -63,3 +63,7 @@ capture) into that plan's diff. `defaultRunGitSync` was shipped ready so this be
 - `node --check` touched files.
 - `npm run check`.
 - Confirm a repository with a hostile `core.hooksPath` executes nothing during a Plans scan.
+
+## Archived
+
+2026-12-27: Superseded: other changes moved three of the four named Git calls to the shared runner. The last one, resolveGitIdentity in scripts/cli/telemetry-markers.mjs, still runs Git without a timeout and is small enough to fix without a plan.
