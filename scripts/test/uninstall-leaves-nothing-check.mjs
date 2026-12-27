@@ -10,6 +10,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { withIsolatedUninstallSweep } from "./lib/uninstall-process-sweep.mjs";
+import { DELIVERY_RECORD_FOLDERS } from "../harnesses/delivery-records.mjs";
 import { listHarnessProviders } from "../harnesses/registry.mjs";
 import { withdrawJsonConfig } from "../harnesses/config-withdraw.mjs";
 import { withdrawCodexConfig } from "../cli/root-config-merge.mjs";
@@ -69,6 +70,11 @@ function contents(home) {
 
 function installEverything(h) {
   h.script("scripts/install/main.sh", "--no-presets-onboard", "--on-conflict", "keep");
+  // Before any update: a sandboxed shell may write inside these folders but cannot create their parent.
+  assert.ok(h.read(".claude/settings.json").includes(DELIVERY_RECORD_FOLDERS[0]), "the first install grants the record folders");
+  for (const folder of ["~/.roborepo/scratch", ...DELIVERY_RECORD_FOLDERS]) {
+    assert.ok(fs.existsSync(folder.replace("~", h.home)), `the first install creates ${folder}`);
+  }
   for (const id of ["plan-suite", "telemetry", "github-agent-identity"]) h.roborepo("package", "enable", id);
   h.roborepo("update");
 }

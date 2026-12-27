@@ -63,6 +63,8 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // jobLog(cwd, repo, jobId) -> one finished job's output as plain text, ending at its last error when
   // it marks one; untrusted text. timedOutJobs(cwd, repo, runId) -> the ids of the run's jobs that
   // the host stopped at their time limit, which a host may conclude no differently from a cancel.
+  // runJobs(cwd, repo, runId) -> the jobs of the run's latest attempt, [{ name, outcome, started }],
+  // with `outcome` as in a check; `started` is false when the host never gave the job a machine.
   // reviewThreads(cwd, repo, number, { env, timeoutMs }) -> { author, threads: [{ id, url, path,
   // line, resolved, comments: [remark] }], reviews: [remark], comments: [remark] }: the pull
   // request's author and everything said on it, unfiltered. A remark is { id, author, association,
@@ -80,7 +82,7 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
     methods: [
       "repositoryUrl", "pullRequestUrl", "checkRunUrl", "repositoryInfo", "findPullRequests", "checkRun", "editBody", "markReady",
       "rerunFailedChecks", "readConversation", "comment", "findMergedPullRequests", "commitCheckRuns", "deleteBranch",
-      "branchStatuses", "pullRequestChecks", "commitChecks", "jobLog", "timedOutJobs", "reviewThreads",
+      "branchStatuses", "pullRequestChecks", "commitChecks", "jobLog", "timedOutJobs", "runJobs", "reviewThreads",
       "reviewThread", "replyToThread", "resolveThread", "createPullRequest",
     ],
   },
