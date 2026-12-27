@@ -539,6 +539,7 @@ The archive record names the kept branch. Archiving still removes nothing unless
   validation pass over the files both sides changed was clean.
 - CI at 300decb91b213ef9c361eb1a389f6ed0ca1f039f: Ubuntu and the Windows installer passed. The macOS job never started in two attempts (GitHub had
   no free runner). Its command, `npm run check`, passed on a Mac at that commit instead, with Node 26, not 22.
+- Approval: the user answered "Approve 300decb9" on 2026-12-27.
 
 ### Result
 - Status: complete
