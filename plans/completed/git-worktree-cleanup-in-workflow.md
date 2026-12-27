@@ -1,6 +1,6 @@
 ---
 id: aai90j9l
-next_action: Review the finished work with /plan-review.
+next_action:
 blocked_by: []
 depends_on: [w4n8tq2d]
 related: [b2sgiejd, 46qth5z8, f0jwe76j]
