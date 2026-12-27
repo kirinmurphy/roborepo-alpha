@@ -1,6 +1,6 @@
 ---
 id: developer-runtime-remote-branch-status
-next_action: Decide the opt-in and TTL questions in Open Questions, then build the GitHub lookup in modules/forge/github.mjs, the host module GitHub Integration Part 01 introduces
+next_action:
 blocked_by: []
 depends_on: ["w7vls1yk"]
 related: ["developer-runtime-metadata-suggestions", "git-exec-consolidation", "zdhivxtb", "f0jwe76j"]
@@ -227,3 +227,7 @@ Completed Runtime Git-health and metadata work remains the local-ref baseline. A
 PR/CI source is still a separate feature and must not widen `git-exec.mjs` to network commands.
 Choose opt-in, authentication dependency, cache/TTL, and rate-limit behavior from the open options
 before adding network activity to scanning. Code inspection in this review did not query a forge.
+
+## Archived
+
+2026-12-27: Superseded: Home now shows each worktree's pull request and CI status (pull request 156), so the Runtime page does not need its own version. Not built: CI status for the main branch, which would be a small Home follow-up if wanted.
