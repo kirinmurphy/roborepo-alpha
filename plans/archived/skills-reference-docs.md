@@ -1,6 +1,6 @@
 ---
 id: skill-reference-docs-and-conventions
-next_action: Compare remaining reference-organization and portal-guidance gaps against the completed compliance work and current review rubric before choosing a second extraction or a new local skill.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["7e21olcs", "ejsc769o"]
@@ -76,3 +76,7 @@ Update `docs/internal/skills-and-commands.md`, `docs/internal/skill-reference-ob
 - Should stack skills remain independently invokable under an umbrella model?
 - Which reference-visibility gaps remain after the completed compliance work?
 - Is an always-on review gate worth its task cost, and where should the user opt into it?
+
+## Archived
+
+2026-12-27: Abandoned as low priority: the plan names no concrete defect, and later work covered much of its ground, including skill reference tracking, the implementation-review skill, and required and recommended skill links.
