@@ -1,6 +1,6 @@
 ---
 id: 8ac41f2d
-next_action: Resolve the evidence-consent, automatic chat-candidate, and retention decisions before implementation begins
+next_action:
 blocked_by: []
 depends_on: []
 related: []
@@ -504,3 +504,7 @@ The tracked CLI/state paths do not yet expose this incident workflow. Telemetry 
 on-demand oracle are reusable diagnostics, not consented incident evidence capture or its lifecycle.
 Resolve the recorded consent, automatic-candidate, and retention decisions before enabling capture;
 reuse current retention primitives only after that policy is selected. This remains a draft.
+
+## Archived
+
+2026-12-27: Abandoned as low priority: still a rough draft with nine open questions, and no other open plan refers to it. Hook readiness checks, doctor, and the telemetry audit cover some of the same need, but nothing records incidents.
