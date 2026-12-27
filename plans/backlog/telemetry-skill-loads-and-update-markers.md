@@ -1,6 +1,6 @@
 ---
 id: d460ure3
-next_action: Run /plan-promote on this plan to confirm the open facts about OpenCode and Codex skill loads and move it to ready
+next_action: Run /plan-promote on this plan to confirm how OpenCode records a skill load and move it to ready
 blocked_by: []
 depends_on: []
 related: ["f0j4j8y2", "nt33p9jn"]
@@ -12,8 +12,8 @@ worktree:
 
 ## Summary
 
-A large change to RoboRepo's rules or skills should be measured even when nobody remembers to record
-it. This plan does that in three steps:
+A change that adds or removes a lot of text in RoboRepo's rules or skills should be measured even when
+nobody remembers to record it. This plan does that in three steps:
 
 1. Telemetry records which skill each session loaded.
 2. A change marker can compare only the sessions that loaded one skill.
@@ -42,7 +42,7 @@ The right moment to record is when a change reaches new sessions. For RoboRepo's
 
 - A session's captures name each skill it loaded, in every harness where the load can be seen.
 - A change marker can name a skill whose sessions it compares.
-- `roborepo update` records a marker for a large change and none for a small change or a no-op.
+- `roborepo update` records a marker for a large size change and none for a small one or a no-op.
 - No always-loaded rule text is added.
 
 ## Non-goals
@@ -50,58 +50,71 @@ The right moment to record is when a change reaches new sessions. For RoboRepo's
 - Detecting every content edit. [[f0j4j8y2]] owns content hashes in session snapshots, which cover
   small edits, hooks, and edits made outside `roborepo update`.
 - Marking packages turned on or off. Session snapshots already date those (`setups.changes`).
-- Naming skills in sessions captured before this ships. The name was never stored.
+- Filling in skill names for sessions captured before this ships.
 - Claiming cause. Every verdict stays an association.
 
 ## Current state
 
 | Area | Today | Where |
 | --- | --- | --- |
-| Tool capture | Keeps the tool's name, sizes and hashes. A skill load is stored as tool `Skill` with no skill name | `toolMetadata` in `scripts/cli/telemetry-capture.mjs` |
-| Prompt capture | Keeps the first 200 characters of a prompt | `promptMetadata`, same file |
+| Transcript reading | On each hook event, reads what the session's transcript gained and keeps running totals, such as tool counts. Sees skill loads but does not keep them | `transcriptStats` in `scripts/harnesses/transcript-parse.mjs`; `scripts/harnesses/opencode/transcripts.mjs` |
+| Capture record | Stores the session's totals. A skill load appears as tool `Skill` with no skill name | `scripts/cli/telemetry-capture.mjs` |
 | Session config | Lists installed skills, not loaded ones | `buildEffectiveSnapshot` in `scripts/cli/telemetry-schemas/snapshot-schema.mjs` |
 | Sessions a marker compares | One repo or all repos | `compareObservationBoundary` in `scripts/cli/telemetry-boundaries.mjs`; `splitCohortsByMarker` in `scripts/cli/telemetry-compare.mjs` |
 | `roborepo update` | Hashes installed rules and skills before and after the install, prints what changed, then discards both | `runUpdateWithReport` in `scripts/cli/update-report.mjs` |
 
-How a skill load reaches the capture hook differs by harness:
+Each harness records a skill load in its transcript:
 
-| Harness | What the hook sees | Evidence |
+| Harness | What the transcript holds | Already read by |
 | --- | --- | --- |
-| Claude, loaded by the model | Tool `Skill`, with the name in the tool input | 658 `Skill` captures in the local log |
-| Claude, typed as `/name` | A prompt starting `/name`, with no `Skill` call as the next tool | The 2 typed commands in the local log |
-| OpenCode | Tool `skill` | 2 captures; the input field that holds the name is unconfirmed |
-| Codex | No skill tool; `SKILL.md` is read as a file | No skill tool in 6,762 captures |
+| Claude | A `Skill` tool call with the name in `input.skill`, or a typed `/name` as a `<command-name>` tag | `scripts/harnesses/claude/paired-skill-gate.mjs` |
+| Codex | A tool call that names the skill's `SKILL.md`, or a message opening with `<skill><name>` when a person picks the skill | `scripts/harnesses/codex/paired-skill-gate.mjs` |
+| OpenCode | A `skill` tool part in its database. The field that holds the name is unconfirmed | Nothing yet |
 
 ## Proposed design
 
+For example, a pull request cuts the `code-style` skill from 2,600 tokens to 1,900:
+
+1. The change merges, and `roborepo update` installs it.
+2. The update sees that the skill lost 700 tokens and records a marker for it.
+3. Sessions keep running. Each capture lists the skills its session has loaded.
+4. Once 10 sessions that loaded `code-style` exist on each side of the marker, the report says whether
+   those sessions now have fewer token spikes, repeated-command loops and read warnings.
+
 ```mermaid
 flowchart LR
-  Load["Session loads a skill"] -->|"hook stores its name"| Capture["Capture log"]
+  Load["Session loads a skill"] -->|"transcript reader keeps its name"| Capture["Capture log"]
   Update["roborepo update"] -->|"large change installed"| Marker["Change marker"]
   Capture -->|"selects sessions that used the skill"| Verdict["Verdict in the report"]
   Marker -->|"splits before and after"| Verdict
 ```
 
-### 1. Record the loaded skill
+### 1. Record the loaded skills
 
-Each capture gains an optional top-level `skill`: the skill's name, or `null` when that event loaded
-none. A capture written before this ships has no such key, which means unknown.
+Each capture's `session` object gains `skills_loaded`: the names of every skill loaded so far in
+the transcript that capture read, in the order first seen. A session can have several transcripts, because
+each subagent writes its own, so a session's skills are the union across its captures. The transcript readers fill it, beside the tool counts they already
+keep. Because the list is cumulative, no later step depends on keeping the one capture where the load
+happened.
 
-One function answers "which skill did this event load?" from the hook input:
-
-| Signal | Rule |
+| Value | Meaning |
 | --- | --- |
-| Skill tool | Take the name from the tool input |
-| Prompt starting `/name` | Take `name` only when `<skills folder>/<name>/SKILL.md` exists |
-| A file read, or a shell command that reads a file | Take `<name>` from a path `<skills folder>/<name>/SKILL.md` |
+| A list, possibly empty | The transcript was read from its start; these are the loads found |
+| Missing or `null` | Unknown: an older capture, no transcript yet, a reader that cannot tell, or a session already under way when this shipped |
 
-The skills folder is `paths.skills` in the harness's `provider.json`. Restricting paths to it keeps
-an edit or search of a skill's source in a repo from counting as a load.
+Rules for reading a load:
 
-The function is a leaf module under `scripts/harnesses/`, beside `transcript-parse.mjs`, because the
-capture hook runs on every tool call and must not load a provider's full adapter. Skill names are
-stored as they are, including the user's own skills: telemetry stays on the machine, and a hash could
-not be shown in a report.
+- **Claude and Codex picks:** the patterns the paired-skill gates use today, moved to one shared
+  record-level function so a gate and telemetry cannot disagree.
+- **Codex file reads:** only a `SKILL.md` under the harness's skills folder (`paths.skills` in
+  `provider.json`) or under `skills/` in RoboRepo's state folder, which the first links to. Any shell
+  command that names such a path counts. The gate stays broader on purpose; telemetry must not count
+  work on a skill's source in a repo.
+- **OpenCode:** until the name's field is confirmed, the reader returns `null`, never an empty list.
+
+Names are stored as they are, including the user's own skills: telemetry stays on the machine, and a
+hash could not be shown in a report. A typed command that is not a skill, such as `/clear`, is stored
+too and matches no skill's marker.
 
 ### 2. Compare only the sessions that used a skill
 
@@ -114,13 +127,16 @@ roborepo telemetry mark --type change --scope all --sessions-using code-style \
 
 | A session's captures | Use of the skill | In the comparison |
 | --- | --- | --- |
-| At least one names the skill | Used | Yes |
-| All have the `skill` key and none names it | Not seen | No |
-| Any lacks the key, and none names it | Unknown | No, and counted as unknown |
+| Any lists the skill | Used | Yes |
+| None has the skill, and every transcript's latest capture has a list | Not seen | No |
+| None has the skill, and any transcript's latest capture has no list | Unknown | No, and counted as unknown |
 
-The filter applies in every place that selects a marker's sessions: the problem comparison, the metric
-comparison, the nearby span used for mixed verdicts, and the independent oracle. `--skill` keeps its
-present meaning, "associated with", and does not filter.
+A capture's `counter` field already says which transcript it read.
+
+Use is worked out once per session from every capture, before a report filter or a token check drops
+any. That one result then selects sessions for the problem comparison, the metric comparison, and the
+nearby span used for mixed verdicts. The independent oracle implements the same table separately.
+`--skill` keeps its present meaning, "associated with", and does not filter.
 
 ### 3. `roborepo update` records large changes
 
@@ -141,7 +157,9 @@ Skill code-style 2,600 → 1,900 tokens (roborepo update)
 
 The numbers above are examples. The description lists the rule sections (`##` headings) and skill
 descriptions that changed. Each marker is scoped to all repos and tagged `roborepo-update`, and takes
-its commit from the application folder rather than the folder the command ran in.
+its commit from the application folder rather than the folder the command ran in. When that folder is
+not itself a Git checkout, as in a package install, the commit is empty and the description gives the
+installed version.
 
 These markers name no metric, so they are judged on spikes, loops and read warnings. The size change is
 already exact in the title, and startup context would hide it: the measured median is 93,036 tokens,
@@ -149,7 +167,9 @@ of which Claude's rules file is about 8,400, so even removing it entirely would 
 verdict needs.
 
 The update prints each marker's id. When a person wants to judge the same change differently, they
-record their own with `--supersedes <id>`, so the two do not make each other mixed. If recording
+record their own with `--supersedes <id>`, so the two do not make each other mixed. A marker that
+supersedes another keeps the first one's time. Today it takes the current time, which would move
+sessions run since the update to the "before" side. If recording
 fails, the update prints a warning and still succeeds.
 
 **How often this fires.** On main, skill changes past the threshold came to 6 commits in 30 days. The
@@ -159,9 +179,11 @@ rules baseline, without package rules, passed 500 tokens once in 60 days.
 
 - Text installed outside `roborepo update` is missed. `package enable` also rewrites the rules file, so
   a rule edit pulled just before it is already installed when the next update looks.
-- A short rewrite can change behavior without moving the size. Mark it by hand.
+- A rewrite that leaves the size about the same is missed, however much it changes. Mark it by hand.
 - Several markers from one update make each other's verdicts mixed, because their effects cannot be
   separated.
+- A session whose load was not detected reads as "not seen" and is left out. If detection
+  changes between the two sides of a marker, the compared sessions may be skewed.
 - A rarely used skill stays "collecting" until 10 sessions have used it since the change.
 - Skill verdicts start with sessions captured after step 1 ships, so the first ones need 10 such
   sessions before the change too.
@@ -170,24 +192,27 @@ rules baseline, without package rules, passed 500 tokens once in 60 days.
 
 Each step ships as its own pull request, in this order.
 
-### Step 1: record the loaded skill
+### Step 1: record the loaded skills
 
-- [ ] Confirm which input field names the skill in OpenCode's `skill` tool, and which commands and typed
-      forms Codex uses to load a skill.
-- [ ] Write a failing case per signal in `scripts/test/telemetry-capture-v3-check.mjs`, including
-      a source-repo `SKILL.md` that must not count.
-- [ ] Add the leaf module and store `skill` on each capture.
-- [ ] Validate the field in `scripts/cli/telemetry-schemas/capture-schema-v3.mjs`; a record without it
-      stays valid.
+- [ ] Confirm where OpenCode's `skill` tool part holds the name, and how a typed skill command appears.
+- [ ] Write failing cases in `scripts/test/telemetry-correctness-check.mjs`, which already covers the
+      parser: each form of load, two skills in one command, a source-repo `SKILL.md` that must not count,
+      and a load carried across two reads.
+- [ ] Share the record-level patterns with the two paired-skill gates, and keep the names in the
+      readers' running totals. A cursor saved without the list yields `null`.
+- [ ] Store `session.skills_loaded` and validate it in
+      `scripts/cli/telemetry-schemas/capture-schema-v3.mjs`; a record without it stays valid.
 - [ ] Update the docs for this step.
 
 ### Step 2: compare only the sessions that used a skill
 
 - [ ] Add `session_skill` to the marker schema and `--sessions-using` to `telemetry mark`, refused on any
       type but `change`.
-- [ ] Filter both comparisons and the nearby span through one shared function.
+- [ ] Work out skill use from all captures in one function, and use it for both comparisons and the
+      nearby span.
 - [ ] Implement the same rule separately in `scripts/cli/telemetry-oracle-cohorts.mjs`.
-- [ ] Show the skill in the report's `changes` entries, in text and JSON.
+- [ ] Show the skill and the unknown count in the JSON report's `changes`, and the skill in the text
+      report's recent markers.
 - [ ] Update the `telemetry-marker` and `telemetry-audit` skills and the docs.
 
 ### Step 3: record markers from `roborepo update`
@@ -197,6 +222,7 @@ Each step ships as its own pull request, in this order.
 - [ ] Decide what to mark in a pure function that takes both snapshots, so thresholds are tested
       without an install.
 - [ ] Record through `createMarker`, print the ids, and turn a failure into a warning.
+- [ ] Make a superseding marker keep the superseded one's `effective_at`.
 - [ ] Tell `/telemetry-audit` to pass `--supersedes` when an update marker already covers the change it
       is about to record.
 - [ ] Update the docs.
@@ -205,11 +231,12 @@ Each step ships as its own pull request, in this order.
 
 | Behavior | Check |
 | --- | --- |
-| Each signal stores the right name; a source-repo path, an edit and an unknown `/name` store `null` | `telemetry-capture-v3-check.mjs` |
+| Each form of load is listed once and a source-repo path is not; a session already under way reads as unknown | `telemetry-correctness-check.mjs`, `telemetry-capture-v3-check.mjs` |
+| The paired-skill gates still allow and refuse as before | `plans-skill-gate-check.mjs`, `harness-manifest-check.mjs` |
 | A capture without the field still validates and reads as unknown | `telemetry-schemas-check.mjs`, `telemetry-observations-check.mjs` |
-| Only sessions that used the skill are compared; unknown ones are counted | `telemetry-boundaries-check.mjs`, `telemetry-compare-check.mjs` |
+| Only sessions that used the skill are compared, also under a report filter; unknown ones are counted | `telemetry-conditions-check.mjs`, `telemetry-compare-check.mjs`, `telemetry-setups-check.mjs` |
 | The report and the oracle agree on a `session_skill` marker | `telemetry-oracle-check.mjs` |
-| `--sessions-using` stores the skill and is refused on other types | `telemetry-marker-cli-check.mjs` |
+| `--sessions-using` stores the skill and is refused on other types; a superseding marker keeps the first one's time | `telemetry-marker-cli-check.mjs` |
 | A large change marks; a small change, a no-op, a dry run and tracking turned off do not | A new check for the pure function, plus update cases in `scripts/test/test-cli.sh` |
 | A failure to record leaves the update successful | The same update cases |
 
@@ -218,7 +245,8 @@ Step 3 changes the update flow, so it also runs `bash scripts/doctor.sh --quiet`
 ## Post-merge checks
 
 - [ ] A new Claude session that loads a skill, and one that types `/name`, each store that name. Expected:
-      `roborepo telemetry export` shows it in `skill`. Needs the merge: installed hooks run the merged code.
+      `roborepo telemetry export` shows it in
+      `session.skills_loaded`. Needs the merge: installed hooks run the merged code.
 - [ ] A second `roborepo update` with nothing to install records no marker. Expected: the report's recent
       markers are unchanged. Needs the merge: it must run against the installed release of this change.
 
@@ -226,7 +254,7 @@ Step 3 changes the update flow, so it also runs `bash scripts/doctor.sh --quiet`
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/reference/telemetry.md` | The `skill` field, `--sessions-using`, and the markers `roborepo update` records |
+| `docs/user/reference/telemetry.md` | `skills_loaded`, `--sessions-using`, the time a superseding marker keeps, and the markers `roborepo update` records |
 | `docs/user/guides/telemetry.md` | Which changes are recorded for the reader, and which still need a mark |
 | `docs/user/reference/roborepo-cli.md` | The new flag, and what `roborepo update` records |
 | `docs/internal/telemetry-internals.md` | The unknown-is-not-absent rule for skill use, and its check |
@@ -235,12 +263,17 @@ Step 3 changes the update flow, so it also runs `bash scripts/doctor.sh --quiet`
 
 | Risk | Mitigation |
 | --- | --- |
-| The capture hook gets slower on every tool call | Leaf module, no provider import, and a file check only for a prompt starting with `/` |
-| Codex loads are missed because a read has an unexpected form | Missing evidence reads as "not seen" and is left out of the comparison |
+| The capture hook gets slower on every tool call | It reads no new file: the patterns run on transcript lines it already parses |
+| A harness changes how it records a load, so new loads go unseen | No check catches this, because checks use saved transcripts. The sign is a skill in regular use that stays "collecting"; the post-merge check confirms today's formats |
 | [[nt33p9jn]] also edits `telemetry-capture.mjs` and is in review | Start step 1 from a base that contains it, or merge it in |
 
 ## Decision Log
 
+- 2026-12-27: Take skill names from the transcript, not from each tool call. The reader already runs on
+  every capture, sees typed and picked skills, and keeps a running list.
+- 2026-12-27: Measure at `roborepo update` instead of waiting for [[f0j4j8y2]]. Content hashes would also
+  catch same-size rewrites and `package enable`, but would date a change at the next session start and
+  need verdicts that work without a marker. Once they exist, they can replace step 3.
 - 2026-12-27: Verdicts for one skill come before the update markers. A large skill change can then be
   judged from its first marker, so no unjudged record type is needed.
 - 2026-12-27: Compare the installed files within one update instead of keeping a record between updates.
