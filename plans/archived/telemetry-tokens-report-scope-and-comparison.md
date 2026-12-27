@@ -1,6 +1,6 @@
 ---
 id: nl40n9vr
-next_action: Add time range, harness, and model controls to the Tokens page, wired to the existing /api/data parameters and serialized into the URL
+next_action:
 blocked_by: []
 depends_on: []
 related: ["k8mngttv", "pljvmyh", "tk6s43x3", "jqi1dof", "n8kw3rp2", "5c9yallm"]
@@ -150,3 +150,7 @@ From the review's remaining opportunities:
 - Should the time range default to all time, as today, or to a trailing window?
 - Are the experiment routes wanted by anyone outside this repository's own portal? None found
   in-repo.
+
+## Archived
+
+2026-12-27: Superseded by the telemetry audit (/telemetry-audit): the Tokens page this plan adds filters and comparisons to was removed in pull request 171. Readable repo names stay with plan nt33p9jn.
