@@ -346,10 +346,10 @@ The panel renders these sections:
 - **Hooks** — quick links to the live `~/.claude/settings.json`, `~/.codex/config.toml`,
   and `~/.codex/hooks.json` files.
 - **Code Conventions** — auto-loaded skills (no command). Same skill-link toggle.
-- **Chat-Time Output** — response output (how the agent words every response: a one-line result
-  first, short and scannable by default, visuals over prose, no unexplained internal names, and
-  plain evidence lines, with detail on request; it also defines the shape of the report that closes
-  delivered work or a plan command) plus the inline chat-note behavior (impact awareness), each a
+- **Chat-Time Output** — response output (how the agent words every response, in about ten
+  lines: a one-line result first, outcome before mechanism, short by default, no unexplained
+  internal names, plain evidence lines, and a short outline of the report that closes delivered
+  work; plan commands take their full report shape from the plan suite's own reference) plus the inline chat-note behavior (impact awareness), each a
   `rules` package merged into every managed harness. Skill visibility also lives here: it is a
   hook that tells the agent which skill references it read, with no rule. The note behavior is
   independent: it states its own placement and does not turn on response output. Each is off

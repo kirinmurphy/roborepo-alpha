@@ -2,9 +2,9 @@
 
 Every plan command ends by writing a completion report in the chat: the message it writes when it
 stops, whether it finished, refused, or needs the user. Read this reference before writing one.
-The response output rules define the closing report shape that plan and no-plan work share; the
-plan suite turns them on. This reference adds what is specific to plan commands, and each command's
-own instructions add only what is specific to it.
+This reference holds the whole shape of a plan command's report; the always-loaded response output
+rules give only a one-line outline of it. Each command's own instructions add only what is specific
+to it.
 
 ## Contents
 
@@ -75,7 +75,10 @@ a title to read, run the command as above.
 
 ## Shape
 
-The response output rules' closing report, with these plan columns:
+Skip empty sections, and open each one after the status line with a labelled rule:
+`━━ What changed ━━━━`. The status line's mark says how the run ended: ✅ it reached its goal; 🟡 it
+is done and waits only on the reader's decision; ⛔ it did not reach its goal, and Needs you says
+what is missing.
 
 | Section | In a plan report |
 | --- | --- |
