@@ -82,7 +82,8 @@ records in any other version are ignored.
 
 A marker is an immutable, append-only event: `change`, `phase`, `outcome`, `experiment-start`,
 `experiment-end`, or `note`. Corrections append a new marker referencing the original via
-`supersedes` rather than editing history.
+`supersedes` rather than editing history. In an agent session, `/telemetry-marker` composes the command
+for you; it comes with token tracking.
 
 ```sh
 roborepo telemetry mark --type change --title "Prevent full-suite debugging loops" \
