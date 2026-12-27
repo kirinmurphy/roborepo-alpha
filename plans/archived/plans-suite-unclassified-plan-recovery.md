@@ -1,6 +1,6 @@
 ---
 id: plan-unclassified-plan-recovery
-next_action: Characterize root-file handling in current atomic transitions and repair, then define the explicit confirmed recovery contract before building the warning UI.
+next_action:
 blocked_by: []
 depends_on: []
 related: ["plan-lifecycle-controls-and-filter-aware-toast", "plan-docs-and-plans-portal-plan", "plan-lifecycle-readiness-validation-and-repair-prompts", "age4cm7r"]
@@ -76,3 +76,7 @@ Update `docs/user/reference/plans-portal.md`, the plan-suite walkthrough, and
 
 - Can current atomic operations safely compose recovery, or is an explicit recovery command needed?
 - Should initial portal recovery execute directly or prepare the supported agent/CLI prompt?
+
+## Archived
+
+2026-12-27: Abandoned as low priority: no plan currently sits outside a lifecycle folder, and validation and the Plans page already flag one that does. The design also targets docs/plans, which no longer holds plans. Recovery still means moving the file by hand.
