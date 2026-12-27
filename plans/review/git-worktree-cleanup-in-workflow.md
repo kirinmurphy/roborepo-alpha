@@ -364,7 +364,7 @@ The archive record names the kept branch. Archiving still removes nothing unless
 
 ## Post-merge checks
 
-- [ ] The first wrap-up in this repo removes whatever worktrees landed over 24 hours ago, prunable
+- [x] The first wrap-up in this repo removes whatever worktrees landed over 24 hours ago, prunable
       registrations, and marker-only folders exist by then. The leftovers listed in Context were removed by hand on
       2026-12-21, so first record the counts of each with a dry run (`roborepo git worktrees
       cleanup`) and a search for unregistered folders with no files. Any worktree an unclosed plan
@@ -372,7 +372,15 @@ The archive record names the kept branch. Archiving still removes nothing unless
       remain in `git worktree list`, and no marker-only folder remains under `.claude/worktrees/` or
       `~/.worktrees/roborepo/`. If there were none to record, the check passes on a row that reports
       nothing removed and no error. Needs the merge: the sweep runs from the installed CLI, which
-      `roborepo update` builds from the merged base.
+      `roborepo update` builds from the merged base. — Verified by agent 2026-12-27 at
+      f58d157daa9078c64a525a7bd08dd55461d148af: a dry run of `roborepo git worktrees cleanup` and a search
+      for unregistered folders with no files first recorded 6 marker-only folders (4 under
+      `~/.worktrees/roborepo/`, one of them `fix/follow-up-answer-first`, and 2 under
+      `.claude/worktrees/`), no missing registrations, and no landed worktree free to remove. Then
+      `roborepo delivery wrap-up --branch reviewer-badge-consistency`, a rerun for a branch merged and
+      cleaned up earlier (PR #182) → `Other worktrees: deleted 6 empty folders; kept 14`, naming
+      `/plan-close` for the 3 landed worktrees that unclosed plans own. The same search then found
+      nothing, and `git worktree list` was unchanged.
 
 ## Not tested
 
@@ -550,3 +558,33 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - Decision: approved
 - Reviewed implementation commit: 300decb91b213ef9c361eb1a389f6ed0ca1f039f
 - Confirmed by: human
+
+## Completion summary
+
+Wrap-up now sweeps the repo's other worktrees after cleaning up its own, and `delivery worktree` does a
+time-limited sweep before it creates one. The sweep removes only work that landed over a day ago, clears
+registrations whose folder is gone, deletes folders that hold only empty folders, and names the step that
+would free each worktree it keeps. An archived plan's checkout can be removed while its branch stays.
+
+## Verification
+
+- Approved commit: 300decb91b213ef9c361eb1a389f6ed0ca1f039f, approval fresh with no authored commit after it
+- Absorbing commit: 8087f2a1e06cd5c34e53dcf73f01e92d3a6bfdff
+- Landed files: the approved and absorbing commits have the same Git tree,
+  244eda102ea2ebf58ee2937b4d0122fe2a9a0e98
+- CI at 8087f2a1e06c (run 52176140006): the Windows installer passed. The Ubuntu and macOS jobs were
+  cancelled about three minutes in, when PR #189 merged and its run replaced this one; no job failed. The
+  results relied on are those at the identical tree of 300decb9: Ubuntu passed in CI, and
+  `npm run check` passed on a Mac, with Node 26
+- Checks on 2026-12-27 at 8087f2a1e06c, on macOS: `worktree-lifecycle-check`, `worktree-sweep-check`,
+  `worktree-discard-check`, `worktree-artifacts-check`, `worktree-snapshot-check`,
+  `delivery-worktree-check`, `delivery-wrap-up-check`, `developer-runtime-stop-check`,
+  `plan-suite-skills-check`, and `run-prose-checks` passed
+- Not seen on real leftovers: clearing a missing registration, and the sweep removing a landed worktree.
+  This repo had none at the first wrap-up; `worktree-sweep-check` covers both
+- Implementation review of the landed change at close (fresh-context subagent): every implementation item
+  is in the code, with no blocking or actionable finding. Two notes are left unfixed. `repositories.md`
+  says automatic cleanup "removes nothing" when the plans worktree cannot be read, but empty folders, and
+  landed branches with no worktree under `cleanup --apply`, are still removed. `delivery-worktree-check`
+  does not assert that the sweep runs before the new worktree is created; the code order is correct
+- Docs: the four docs under Documentation impact were read against the landed code; no other drift found
