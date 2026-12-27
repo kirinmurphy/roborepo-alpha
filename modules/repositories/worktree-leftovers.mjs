@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { isInside, removeEmptyParents, removeEmptyTree } from "./empty-folders.mjs";
+import { isInside, pathOnDisk, removeEmptyParents, removeEmptyTree } from "./empty-folders.mjs";
 import { runGitProcess } from "./git-exec.mjs";
 import { linkedWorktrees } from "./worktree-inventory.mjs";
 import { defaultLandingBase, shortBranchName } from "./worktree-landed.mjs";
@@ -101,10 +101,6 @@ function lostWorktrees(gitDir) {
   return linkedWorktrees(gitDir)
     .map((worktree) => ({ ...worktree, hollow: !worktree.prunable && !present(path.join(worktree.path, ".git")) && removeEmptyTree(worktree.path, { apply: false }).removed }))
     .filter((worktree) => worktree.prunable || worktree.hollow);
-}
-
-function pathOnDisk(target) {
-  try { return fs.realpathSync.native(target); } catch { return target; }
 }
 
 function holdsAny(folder, paths) {

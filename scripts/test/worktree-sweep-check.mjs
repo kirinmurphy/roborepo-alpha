@@ -387,6 +387,36 @@ async function letterCase() {
   assert.deepEqual((await repo.sweep()).filter((row) => row.kind), [], "a registered worktree is not an unregistered folder");
 }
 
+// A registration keeps the case its path was typed with; a session and a server report the case on disk.
+async function letterCaseGuards() {
+  const repo = repository("letter-guards");
+  fs.mkdirSync(path.join(repo.folder, "fix"));
+  if (!fs.existsSync(path.join(repo.folder, "FIX"))) return; // A case-sensitive disk.
+  repo.landed("mine", path.join(repo.folder, "Fix", "mine"));
+  const onDisk = path.join(repo.folder, "fix", "mine");
+  const nested = path.join(onDisk, "nested");
+  fs.mkdirSync(nested);
+  const keptReason = async (options) => {
+    const row = byBranch(await repo.sweep(options), "mine");
+    assert.equal(fs.existsSync(onDisk), true, "a worktree in use is never swept");
+    return row.reason;
+  };
+  assert.equal(await keptReason({ currentPath: onDisk }), "current or main checkout");
+  assert.equal(await keptReason({ currentPath: nested }), "current or main checkout");
+  const server = { process: { pid: 1 }, project: { projectRoot: onDisk } };
+  assert.equal(await keptReason({ discover: async () => ({ instances: [server] }) }), "dev server running");
+  let looks = 0;
+  assert.equal(await keptReason({ discover: async () => ({ instances: ++looks === 1 ? [] : [server] }) }), "dev server running", "one started during the sweep");
+  assert.equal(byBranch(await repo.sweep(), "mine").action, "removed", "nothing else kept it");
+}
+
+async function missingPlansStore() {
+  const repo = repository("no-plans");
+  repo.landed("unplanned");
+  fs.renameSync(repo.storeRoot, `${repo.storeRoot}-away`);
+  assert.equal(byBranch(await repo.sweep(), "unplanned").reason, "plans store unreadable");
+}
+
 async function movedFolder() {
   await movedFolderCase("moved", "false");
   // The folder moves to another depth, which breaks a relative link.
@@ -574,7 +604,7 @@ async function withoutWorktreeFolder() {
   const ready = repo.landed("ready");
   repo.landed("spare", path.join(repo.main, ".claude", "worktrees", "spare"));
   const { summary, rows } = await sweepOtherWorktrees({ ...repo.options });
-  assert.match(summary, /^would remove ready; kept 1 —\n {4}nothing was removed: neither the plans config nor Home names this repo's worktree folder\n {4}1 the desktop app made, left to the app$/);
+  assert.match(summary, /^would remove ready; kept 1 —\n {4}no worktree was removed: neither the plans config nor Home names this repo's worktree folder\n {4}1 the desktop app made, left to the app$/);
   assert.equal(byBranch(rows, "ready").action, "kept");
   assert.equal(fs.existsSync(ready), true);
 }
@@ -624,7 +654,7 @@ async function skippedSweeps() {
 
 const CASES = [
   leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, baseBranchWorktree, newWorktreeOfLandedBranch, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
-  claimedRegistration, switchedDuringSweep, reftableSwitch, proofTimesRetention, unreadableFolder, hollowWorktree, letterCase, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, honestReasons, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, skippedSweeps,
+  claimedRegistration, switchedDuringSweep, reftableSwitch, proofTimesRetention, unreadableFolder, hollowWorktree, letterCase, letterCaseGuards, missingPlansStore, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, honestReasons, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, skippedSweeps,
 ];
 
 try {

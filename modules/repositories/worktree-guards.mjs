@@ -3,7 +3,7 @@ import path from "node:path";
 import { runGitProcess } from "./git-exec.mjs";
 
 import { discoverWorktreeArtifacts } from "./worktree-artifacts.mjs";
-import { isInside as inside } from "./empty-folders.mjs";
+import { isInside as inside, pathOnDisk } from "./empty-folders.mjs";
 import { isBaseBranch } from "./worktree-landed.mjs";
 import { RESERVED_PLANS_BRANCH } from "./worktree-inventory.mjs";
 
@@ -53,11 +53,11 @@ function blocked(reason) { return { ok: false, reason, warning: null }; }
 
 // Whether `currentPath` is the worktree or a folder inside it.
 export function isCurrentCheckout(worktreePath, currentPath) {
-  return Boolean(currentPath && (samePath(worktreePath, currentPath) || inside(currentPath, worktreePath)));
+  return Boolean(currentPath && (samePath(worktreePath, currentPath) || inside(pathOnDisk(currentPath), pathOnDisk(worktreePath))));
 }
 
 function samePath(left, right) {
-  return Boolean(left && right && path.resolve(left) === path.resolve(right));
+  return Boolean(left && right && pathOnDisk(path.resolve(left)) === pathOnDisk(path.resolve(right)));
 }
 
 function exists(file, fsApi) {

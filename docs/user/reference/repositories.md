@@ -448,7 +448,7 @@ The sweep also tidies what Git has lost track of, in the worktree folder and `.c
   same `cleanup --apply` run deletes if it landed. A locked or detached registration stays, and so does one
   whose folder cannot be read, one an unfinished plan names, or one outside those two folders, which
   may be on an unplugged disk.
-  When the folder was only moved within them, the row gives the `git worktree repair` command. Moved
+  When the folder was only moved within them, and not into another worktree, the row gives the `git worktree repair` command. Moved
   by hand to anywhere else, it looks deleted and is disconnected from Git; use `git worktree move`.
 - **An unregistered folder that holds only empty folders** is deleted. An unregistered folder with any
   file is reported and kept whole, including empty folders inside it.

@@ -45,6 +45,12 @@ export function removeEmptyParents(folder, root, { fsApi = fs } = {}) {
   }
 }
 
+// `target` as the disk spells it: a registered path keeps the letter case it was typed with, which a
+// case-insensitive disk accepts and a string comparison does not.
+export function pathOnDisk(target) {
+  try { return fs.realpathSync.native(target); } catch { return target; }
+}
+
 export function isInside(candidate, root) {
   const relative = path.relative(root, candidate);
   return Boolean(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);

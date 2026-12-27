@@ -12,7 +12,7 @@ import { clearLostRegistrations, commitsMissingFrom, sweepUnregisteredFolders } 
 import { isAppManagedWorktreePath } from "../../modules/repositories/worktree-spare.mjs";
 import { readProofTimes, writeProofTimes } from "../../modules/repositories/landing-proof-times.mjs";
 import { gitWritePaths, unwritablePaths } from "../../modules/repositories/sandbox-access.mjs";
-import { isInside } from "../../modules/repositories/empty-folders.mjs";
+import { isInside, pathOnDisk } from "../../modules/repositories/empty-folders.mjs";
 import { checkWorktreeRemoval, isCurrentCheckout } from "../../modules/repositories/worktree-guards.mjs";
 import { removeLandedBranch, removeWorktree, retryBranchRetirement } from "../../modules/repositories/worktree-removal.mjs";
 import { withCleanupLock } from "../../modules/repositories/worktree-cleanup-lock.mjs";
@@ -153,13 +153,17 @@ async function cleanupWorktree(context, worktree) {
   const landedAt = sweep && landing.landed ? await commitTime(mainPath, preservation.evidenceCommit || landing.absorbingCommit) : undefined;
   const lastCommitAt = sweep && landing.landed ? await commitTime(mainPath, surveyTip) : undefined;
   const checkedOutAt = sweep ? worktreeCheckedOutAt(context.gitDir, worktree.name) : undefined;
-  const checkRemoval = ({ item = worktree, plans = activePlans, ...options } = {}) => checkWorktreeRemoval({
-    worktree: item, kind, landed: landing.landed, base: landing.base ?? landingBase, worktreeRoot: context.worktreeRoot, mainPath, currentPath: context.currentPath,
-    // A worktree named with --remove and --confirm may be the one this command runs from: that is
-    // how an agent session cleans up its own merged worktree. The automatic sweep never takes it.
-    allowCurrent: kind === "confirmed",
-    activePlan: plans.has(item.name), preservationEvidence: preserved, landedAt, lastCommitAt, checkedOutAt, now: context.clock(), ...options,
-  });
+  const checkRemoval = async ({ item = worktree, plans = activePlans, ...options } = {}) => {
+    const verdict = await checkWorktreeRemoval({
+      worktree: item, kind, landed: landing.landed, base: landing.base ?? landingBase, worktreeRoot: context.worktreeRoot, mainPath, currentPath: context.currentPath,
+      // A worktree named with --remove and --confirm may be the one this command runs from: that is
+      // how an agent session cleans up its own merged worktree. The automatic sweep never takes it.
+      allowCurrent: kind === "confirmed",
+      activePlan: plans.has(item.name), preservationEvidence: preserved, landedAt, lastCommitAt, checkedOutAt, now: context.clock(), ...options,
+    });
+    // An unreadable store claims every worktree, so no plan may be behind this one.
+    return plans.unreadable && verdict.reason === "plan not closed" ? { ...verdict, reason: "plans store unreadable" } : verdict;
+  };
   let guard = await checkRemoval();
   if (!preserved) {
     const reason = preservation.reason || "preservation unknown";
@@ -169,7 +173,7 @@ async function cleanupWorktree(context, worktree) {
     path: worktree.path, name: worktree.name, branch: worktree.branch, action: "kept",
     state: landing.landed ? "landed" : ["not absorbed", "no own work"].includes(landing.reason) ? "not landed" : "unknown",
     eligible: guard.ok, warning: guard.warning,
-    reason: landing.reason === "scan unavailable" ? "landed scan unavailable" : activePlans.unreadable && guard.reason === "plan not closed" ? "plans store unreadable" : guard.reason,
+    reason: landing.reason === "scan unavailable" ? "landed scan unavailable" : guard.reason,
     landingEvidence: landing.landed ? (landing.reused ? "reused" : "scanned") : null, landedAt: landedAt ?? null,
     preservation: preservation.state, assessedTip: preservation.tip || surveyTip, assessedBase: preservation.baseCommit || null, evidenceCommit: preservation.evidenceCommit || null,
     remainingPaths: preservation.remainingPaths || [], blockingPaths: preservation.blockingPaths || [], leftoverPaths: [],
@@ -179,7 +183,7 @@ async function cleanupWorktree(context, worktree) {
   if (!guard.ok) return row;
   // Finding servers and removing count as one step, so a removal the limit allows always finishes.
   if (context.apply && context.outOfTime()) return { ...row, ...notChecked(worktree), state: row.state };
-  if ((await context.runningPaths()).has(worktree.path)) return Object.assign(row, { eligible: false, reason: "dev server running" });
+  if ((await context.runningPaths()).has(pathOnDisk(worktree.path))) return Object.assign(row, { eligible: false, reason: "dev server running" });
   if (context.apply) await removeAssessed(context, { worktree, row, preservation, surveyTip, checkRemoval });
   return row;
 }
@@ -197,7 +201,7 @@ async function removeAssessed(context, { worktree, row, preservation, surveyTip,
   const fresh = linkedWorktrees(gitDir).find((item) => item.name === worktree.name);
   const freshTip = fresh ? await worktreeTip(mainPath, fresh) : null;
   if (!fresh || fresh.path !== worktree.path || fresh.branch !== worktree.branch || !freshTip || freshTip !== surveyTip) return keep("Git state changed after survey");
-  const rechecked = await checkRemoval({ item: fresh, plans: activeWorktreeNames(mainPath), running: running.has(fresh.path), ...(context.sweep ? { checkedOutAt: worktreeCheckedOutAt(gitDir, fresh.name) } : {}) });
+  const rechecked = await checkRemoval({ item: fresh, plans: activeWorktreeNames(mainPath), running: running.has(pathOnDisk(fresh.path)), ...(context.sweep ? { checkedOutAt: worktreeCheckedOutAt(gitDir, fresh.name) } : {}) });
   if (!rechecked.ok) return keep(rechecked.reason);
   const baseEvidence = preservation.baseCommit ? { ref: preservation.baseRef, commit: preservation.baseCommit } : null;
   // Step out of the worktree before removing it: Windows refuses to delete a folder a
@@ -280,16 +284,17 @@ function mainCheckout(cwd) {
 async function runningPaths(discover, callers) {
   const result = await discover();
   if (!Array.isArray(result?.instances)) throw new Error("running process discovery unavailable; the worktree was kept");
-  return new Set(result.instances.filter((instance) => !callers.has(instance.process?.pid)).map((instance) => instance.project?.projectRoot).filter(Boolean));
+  return new Set(result.instances.filter((instance) => !callers.has(instance.process?.pid)).map((instance) => instance.project?.projectRoot).filter(Boolean).map(pathOnDisk));
 }
 
 // Discovery returns one record per listener, with the pid under `process` and the port under `bind`;
 // a server listening on several ports is one entry here.
 function checkoutServers(instances, checkoutPath, callers = new Set()) {
+  const checkout = pathOnDisk(checkoutPath);
   const byPid = new Map();
   for (const instance of instances) {
     const pid = instance.process?.pid;
-    if (instance.project?.projectRoot !== checkoutPath || callers.has(pid)) continue;
+    if (!instance.project?.projectRoot || pathOnDisk(instance.project.projectRoot) !== checkout || callers.has(pid)) continue;
     const server = byPid.get(pid) ?? { pid, ports: [] };
     if (instance.bind?.port != null && !server.ports.includes(instance.bind.port)) server.ports.push(instance.bind.port);
     byPid.set(pid, server);
