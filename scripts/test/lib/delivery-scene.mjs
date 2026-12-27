@@ -133,7 +133,7 @@ export function makeScene(root, { branch = "feature/ci" } = {}) {
       return called("createPullRequest", { number: 161, url });
     },
     ...Object.fromEntries(["editBody", "markReady", "rerunFailedChecks", "readConversation", "comment", "findMergedPullRequests",
-      "commitCheckRuns", "deleteBranch", "branchStatuses"].map((name) => [name, unused])),
+      "commitCheckRuns", "runJobs", "deleteBranch", "branchStatuses"].map((name) => [name, unused])),
   };
   const agentIdentity = {
     ...fakeAgentIdentity,

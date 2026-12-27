@@ -212,9 +212,10 @@ list; adding a Git host gives it the two forge methods.
 request, its state, and its CI result (see Repository Overview Aggregation in
 `docs/internal/portal-architecture.md`).
 
-Three more `pull-requests` methods serve `roborepo delivery post-merge` and `wrap-up` after a merge:
+Four more `pull-requests` methods serve `roborepo delivery post-merge` and `wrap-up` after a merge:
 `findMergedPullRequests` (the merged pull requests whose head is a branch, with their merge
-commit), `commitCheckRuns` (the CI runs for one commit), and `deleteBranch` (returns `deleted`, or
+commit), `commitCheckRuns` (the CI runs for one commit), `runJobs` (one run's jobs, and whether each
+ever got a machine), and `deleteBranch` (returns `deleted`, or
 `already-gone` when the host has no such branch). A close runs three commands, each in its own
 module under `modules/delivery/`:
 
@@ -225,7 +226,10 @@ module under `modules/delivery/`:
 | `wrap-up` | `wrap-up.mjs` | `update-main`, the shared proof, then `stopCheckoutServers` or `stopPlanServers`, the remote branch, and `cleanupWorktrees` with the scratch store for leftovers |
 
 `merged-change.mjs` holds the shared proof (target, merged pull request, landing through
-`inspectBranchLanding` and `planLanding`, and CI) and the report. `post-merge` never moves the base:
+`inspectBranchLanding` and `planLanding`, and CI) and the report. A failed run does not refuse when each
+of its failed jobs never started and passed on the pull request at a commit with the same Git tree: the
+host had no machine for it, so nothing ran, and a merge changes no result when it changes no file.
+`post-merge` never moves the base:
 the push guard compares the permission files before the command starts, so a command that brought the
 merged files in itself would install them unchecked. For the same reason `wrap-up`, which does update
 the base, never runs the repo's commands. Their `deps` option replaces the forge, server, and state
