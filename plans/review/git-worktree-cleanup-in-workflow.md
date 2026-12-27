@@ -509,8 +509,11 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - [x] The `guarded-delivery` permission description and the branch safety rule omit it too — updated on the user's decision (547ba5b3)
 - [x] The sweep removes a worktree that has the base branch checked out, and deletes that branch — fixed (22d40309)
 - [x] The row promises a removal, and points to Home, where naming a folder would not help — fixed (6d6324cf)
-- [ ] On a disk that ignores letter case, a worktree registered as `Fix/x` under `fix/` passes the current-checkout and running-server guards and is swept (`worktree-guards.mjs`, `worktree-cleanup.mjs`)
-- [ ] A landed worktree no plan names reads "plan not closed" when the plans worktree is missing (`worktree-cleanup.mjs`, `describeKept`)
+- [x] On a disk that ignores letter case, a worktree registered as `Fix/x` under `fix/` passes the current-checkout and running-server guards and is swept (`worktree-guards.mjs`, `worktree-cleanup.mjs`) — fixed in review (07500dde)
+- [x] A landed worktree no plan names reads "plan not closed" when the plans worktree is missing (`worktree-cleanup.mjs`, `describeKept`) — fixed in review (07500dde)
+- [x] A row suggests a discard preview that a submodule or nested repo always refuses — fixed in review (fe669750)
+- [x] Stopping a worktree's servers misses one when its path was typed in another letter case — fixed in review (fe669750)
+- [x] A worktree added as `Main` on such a disk lets the sweep delete `main` — fixed in review (af042f1f)
 
 ### Verification
 
