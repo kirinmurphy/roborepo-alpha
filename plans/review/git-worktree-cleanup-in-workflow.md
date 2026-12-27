@@ -545,3 +545,7 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - Reviewed implementation commit: 300decb91b213ef9c361eb1a389f6ed0ca1f039f
 - Base commit: 59074d7a11dd54305c9e65fca238a407b8aa43f5
 
+### Approval
+- Decision: approved
+- Reviewed implementation commit: 300decb91b213ef9c361eb1a389f6ed0ca1f039f
+- Confirmed by: human
