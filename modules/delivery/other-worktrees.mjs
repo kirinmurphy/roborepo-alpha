@@ -43,7 +43,7 @@ function describeSweep(rows, { apply }) {
   const needFolder = worktrees.filter((row) => row.action === "kept" && row.needsFolder);
   const kept = rows.filter((row) => row.action === "kept" && !gone(row) && !row.needsFolder);
   const appMade = kept.filter((row) => !row.kind && !row.nextStep && isAppManagedWorktreePath(row.path));
-  const inProgress = kept.filter((row) => !row.kind && !row.nextStep && row.state === "not landed" && holdsWork(row) && !appMade.includes(row));
+  const inProgress = kept.filter((row) => !row.kind && !row.nextStep && !row.discardBlocker && row.state === "not landed" && holdsWork(row) && !appMade.includes(row));
   const listed = kept.filter((row) => !appMade.includes(row) && !inProgress.includes(row));
 
   const names = (list) => list.map((row) => row.name).join(", ");

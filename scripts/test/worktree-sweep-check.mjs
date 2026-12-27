@@ -17,6 +17,7 @@ import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
 import { withCleanupLock } from "../../modules/repositories/worktree-cleanup-lock.mjs";
 import { linkedWorktrees, worktreeCheckedOutAt } from "../../modules/repositories/worktree-inventory.mjs";
 import { readProofTimes, writeProofTimes } from "../../modules/repositories/landing-proof-times.mjs";
+import { previewWorktreeDiscard } from "../../modules/repositories/worktree-discard.mjs";
 import { assessWorktreePreservation } from "../../modules/repositories/worktree-preservation.mjs";
 import { removalLogPath, removeWorktree } from "../../modules/repositories/worktree-removal.mjs";
 
@@ -568,6 +569,27 @@ async function namedNextSteps() {
   assert.equal(repo.looks, 0);
 }
 
+// A discard preview refuses these, so their rows say why instead of naming it.
+async function discardWouldRefuse() {
+  const repo = repository("refused", { plans: { "archived/dropped.md": "---\nid: dropd123\nworktree: dropped\n---\n" } });
+  git(repo.add("nested"), "init", "-q", "inner");
+  repo.add("plain");
+  git(repo.main, "update-index", "--add", "--cacheinfo", `160000,${git(repo.main, "rev-parse", "HEAD")},vendor`);
+  git(repo.main, "commit", "-qm", "add a submodule");
+  repo.add("unused");
+  repo.work("dropped");
+  const { rows, summary } = await sweepOtherWorktrees({ ...repo.options });
+  for (const [branch, why] of [["nested", "nested repo: inner"], ["unused", "submodule: vendor"], ["dropped", "submodule: vendor"]]) {
+    const row = byBranch(rows, branch);
+    assert.deepEqual([row.nextStep, row.discardBlocker], [null, why], branch);
+    const item = linkedWorktrees(path.join(repo.main, ".git")).find((entry) => entry.branch === branch);
+    const preview = await previewWorktreeDiscard({ mainPath: repo.main, repositoryId: repo.main, worktree: item, stateRoot: repo.stateRoot, scope: "all" });
+    assert.equal(preview.reason, why, "the preview refuses for the reason the row gives");
+    assert.ok(summary.split("\n").some((line) => line.startsWith(`    ${branch}: `) && line.endsWith(`; RoboRepo cannot discard it (${why})`)), summary);
+  }
+  assert.match(byBranch(rows, "plain").nextStep.command, /discard-preview plain --scope all$/);
+}
+
 // A row never calls commits unused, unfinished, or missing from the base unless that was established.
 async function honestReasons() {
   const repo = repository("reasons");
@@ -654,7 +676,7 @@ async function skippedSweeps() {
 
 const CASES = [
   leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, baseBranchWorktree, newWorktreeOfLandedBranch, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
-  claimedRegistration, switchedDuringSweep, reftableSwitch, proofTimesRetention, unreadableFolder, hollowWorktree, letterCase, letterCaseGuards, missingPlansStore, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, honestReasons, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, skippedSweeps,
+  claimedRegistration, switchedDuringSweep, reftableSwitch, proofTimesRetention, unreadableFolder, hollowWorktree, letterCase, letterCaseGuards, missingPlansStore, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, discardWouldRefuse, honestReasons, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, skippedSweeps,
 ];
 
 try {

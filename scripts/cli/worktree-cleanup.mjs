@@ -19,7 +19,7 @@ import { withCleanupLock } from "../../modules/repositories/worktree-cleanup-loc
 import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
 import { checkoutRootsFor, loadRegistry, repositoryRecordFor } from "../../modules/repositories/registry.mjs";
 import { activeWorktreeNames, findPlanAbsorbingCommit, findPlanWorktree, needsWorktreeFolder, plansByWorktree, worktreeFolder } from "./worktree-policy.mjs";
-import { previewWorktreeDiscard, applyWorktreeDiscard } from "../../modules/repositories/worktree-discard.mjs";
+import { previewWorktreeDiscard, applyWorktreeDiscard, discardBlocker } from "../../modules/repositories/worktree-discard.mjs";
 import { legacyRecovery, restoreLegacyBackup, legacyRecoveryCount } from "../../modules/repositories/worktree-legacy-recovery.mjs";
 import { STATE_ROOT } from "./paths.mjs";
 import { shellQuote } from "../harnesses/shell-quote.mjs";
@@ -237,7 +237,13 @@ async function describeKept(context, { worktree, row, preservation, landing, che
   }
   row.nextStep = context.activePlans.unreadable || worktree.locked || isCurrentCheckout(worktree.path, context.currentPath) ? null
     : freeingStep({ worktree, plan, row, landing, base: await nonDefaultBase(context), inFolder: Boolean(context.worktreeRoot && isInside(worktree.path, context.worktreeRoot)) });
+  if (row.nextStep?.command.startsWith(DISCARD_PREVIEW)) {
+    row.discardBlocker = await discardBlocker({ worktree, mainPath: context.mainPath, currentPath: context.currentPath });
+    if (row.discardBlocker) row.nextStep = null;
+  }
 }
+
+const DISCARD_PREVIEW = "roborepo git worktrees discard-preview";
 
 // The base this sweep checked, when a discard preview would not pick it by itself.
 async function nonDefaultBase({ mainPath, landingBase }) {
@@ -250,7 +256,7 @@ function freeingStep({ worktree, plan, row, landing, base, inFolder }) {
   const merged = landing.landed || (plan?.lifecycle === "review" && row.unmergedCommits === 0);
   if (plan?.unfinished) return merged ? { command: `/plan-${plan.lifecycle === "active" ? "review" : "close"} ${plan.id}`, note: plan.nextAction } : null;
   if (!inFolder || row.preservation === "preserved") return null;
-  const preview = (scope) => ({ command: `roborepo git worktrees discard-preview ${shellQuote(worktree.name)} --scope ${scope}${base ? ` --base ${shellQuote(base)}` : ""}`, note: null });
+  const preview = (scope) => ({ command: `${DISCARD_PREVIEW} ${shellQuote(worktree.name)} --scope ${scope}${base ? ` --base ${shellQuote(base)}` : ""}`, note: null });
   if (landing.reason === "no own work" && row.unmergedCommits === 0) return preview("all");
   if (landing.landed) return row.preservation === "remaining" ? preview("leftovers") : null;
   return plan?.lifecycle === "archived" && worktree.branch ? preview("all --keep-branch") : null;
@@ -268,6 +274,7 @@ export function keptPhrase(row) {
         : row.state === "landed" && row.preservation === "remaining" ? `landed, but local files are not all in ${row.base} (${row.reason})`
           : row.state === "landed" && row.preservation === "unknown" ? `landed, but its local files could not be checked (${row.reason})`
             : [row.plan?.lifecycle === "archived" ? "archived plan" : null, commits ?? row.reason].filter(Boolean).join(", ");
+  if (row.discardBlocker) return `${why}; RoboRepo cannot discard it (${row.discardBlocker})`;
   return row.nextStep ? `${why}; to free it, run ${row.nextStep.command}` : why;
 }
 

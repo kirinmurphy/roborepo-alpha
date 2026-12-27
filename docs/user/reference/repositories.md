@@ -437,6 +437,7 @@ The two delivery commands print the result as one **Other worktrees** row:
 | Holds no commits the base lacks | `discard-preview <name> --scope all` |
 | Landed, with local files the base lacks | `discard-preview <name> --scope leftovers` |
 | Holds commits that have not landed | Finishing the work; the row only counts it |
+| Has a submodule or holds another repo | Nothing here: a discard refuses it, and the row says why |
 | Could not be checked, such as a repo with a Git filter configured | Nothing automatic; the row gives the reason |
 
 #### Leftover registrations and folders

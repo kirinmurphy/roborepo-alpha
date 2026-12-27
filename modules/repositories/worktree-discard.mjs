@@ -140,13 +140,24 @@ export async function applyWorktreeDiscard(options) {
   return locked.locked ? kept("cleanup already running") : locked.result;
 }
 
+// Why a discard preview of `worktree` would refuse it, whatever the scope (submodules, a nested repo), or
+// null. It reads every file and writes nothing.
+export async function discardBlocker({ worktree, mainPath, currentPath, timeoutMs = 30000 }) {
+  try { await readDiscardable({ worktree, mainPath, currentPath, timeoutMs }); return null; }
+  catch (error) { return error.message; }
+}
+
+async function readDiscardable({ worktree, mainPath, currentPath, activePlan = false, ...options }) {
+  const guard = await checkWorktreeRemoval({ worktree, kind: "confirmed", consent: true, mainPath, currentPath, activePlan });
+  if (!guard.ok) throw new Error(guard.reason);
+  return { guard, inventory: await inventoryDiscard(worktree.path, options) };
+}
+
 async function assessDiscard({ mainPath, repositoryId, worktree, scope = "all", base = null, currentPath = mainPath, activePlans = () => new Set(), servers = [], runGit = runGitProcess }) {
   if (!["all", "leftovers"].includes(scope)) throw new Error("scope must be leftovers or all");
   const fresh = linkedWorktrees(path.join(mainPath, ".git")).find((item) => item.name === worktree.name);
   if (!fresh || fresh.path !== worktree.path || fresh.branch !== worktree.branch || fresh.detachedCommit !== worktree.detachedCommit) throw new Error("worktree identity changed");
-  const guard = await checkWorktreeRemoval({ worktree: fresh, kind: "confirmed", consent: true, mainPath, currentPath, activePlan: activePlans().has(fresh.name) });
-  if (!guard.ok) throw new Error(guard.reason);
-  const inventory = await inventoryDiscard(fresh.path, { runGit });
+  const { guard, inventory } = await readDiscardable({ worktree: fresh, mainPath, currentPath, activePlan: activePlans().has(fresh.name), runGit });
   const { baseRef, baseCommit } = await resolveDiscardBase(mainPath, fresh.branch, base, scope, runGit);
   const reachable = scope === "leftovers" && fresh.branch
     && (await runGit(mainPath, ["merge-base", "--is-ancestor", inventory.tip, baseCommit])).ok;
