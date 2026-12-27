@@ -6,7 +6,6 @@
 // suffix (`opencode-cli`). Only the program counts: a path or argument that mentions a harness does not.
 
 import path from "node:path";
-import { listHarnessProviders } from "../../scripts/harnesses/registry.mjs";
 import { defaultRunCommand } from "./command-exec.mjs";
 import { agentForProgram } from "./provenance.mjs";
 
@@ -19,12 +18,16 @@ const INTERPRETER = /^(node|bun|deno)$/;
 export async function identifyAgentSessions(pids, { runCommand = defaultRunCommand } = {}) {
   const agents = new Map();
   if (!pids.length) return agents;
+  // Loaded here and not at the top: the registry fixes the state folder's path when it loads, and
+  // everything that uses Runtime imports this module.
+  const { listHarnessProviders } = await import("../../scripts/harnesses/registry.mjs");
+  const harnesses = listHarnessProviders().map(({ manifest }) => ({ label: manifest.displayName, executables: manifest.detection.executables }));
   // Two reads, because each hides something: `comm` keeps a path with spaces in one piece, and `args`
   // shows the script an interpreter runs, or the title a CLI gave itself.
   const [programs, commandLines] = await Promise.all(["comm", "args"].map((field) => readPs(field, pids, runCommand)));
   for (const [pid, program] of programs) {
     if (!commandLines.has(pid)) continue;
-    agents.set(pid, agentNamed(program) ?? agentNamed(scriptOrTitle(program, commandLines.get(pid))));
+    agents.set(pid, agentNamed(program, harnesses) ?? agentNamed(scriptOrTitle(program, commandLines.get(pid)), harnesses));
   }
   return agents;
 }
@@ -49,11 +52,11 @@ function scriptOrTitle(program, commandLine) {
   return INTERPRETER.test(path.basename(first)) ? rest.find((word) => !word.startsWith("-")) ?? null : first;
 }
 
-function agentNamed(program) {
+function agentNamed(program, harnesses) {
   if (!program) return null;
   const name = path.basename(program).toLowerCase();
-  const provider = listHarnessProviders().find(({ manifest }) => manifest.detection.executables.some((executable) => name === executable || name.startsWith(`${executable}-`)));
-  return provider?.manifest.displayName ?? agentForProgram(name)?.label ?? null;
+  const harness = harnesses.find(({ executables }) => executables.some((executable) => name === executable || name.startsWith(`${executable}-`)));
+  return harness?.label ?? agentForProgram(name)?.label ?? null;
 }
 
 // "an agent session is open there (Claude Code, pid 37966)", for a reason a person reads.
