@@ -83,7 +83,10 @@ diamond is a lookup with five sub-cases the model must work out from the report'
 | `globals/system/rules/capabilities/background-wake/50-wait-in-background.md` | The background wait |
 | `globals/packages/pr-followup/skills/pr-followup/SKILL.md`, step 2 | "Follow the delivery rule's Follow CI section", plus four bullets of its own: plan branches, the automatic run's stop at `failedHeads` 4, `pending`, and which states let it go on |
 | `globals/packages/plan-suite/skills/plan-execute/references/handoff.md`, Watch CI | Its own copy of the table, with plan-specific actions |
-| `scripts/test/agent-workflow-rules-check.mjs` | Twenty-five clauses of the rule, pinned word for word |
+| `globals/system/rules/shared/06-branch-safety.md` | A cross-reference to the rule's "Follow CI" heading |
+| `modules/delivery/follow-up.mjs`, the follow-up note | Tells the agent to run `roborepo delivery ci --wait` again on `pending` |
+| `scripts/test/pr-followup-skill-check.mjs` | Pins `pr-followup`'s `pending` and `failedHeads` 4 bullets |
+| `scripts/test/agent-workflow-rules-check.mjs` | The rule's delivery and CI clauses, pinned word for word |
 
 ### What the existing commands already do
 
@@ -129,7 +132,8 @@ All six stay. Plan skills call them directly, and the new command is built from 
 - Review comments. `pr-followup` still reads and answers them after CI passes.
 - The post-merge half of delivery (`update-main`, `post-merge`, `wrap-up`).
 - Merging a pull request, marking it ready, or turning on automatic merging.
-- Other rules. A separate effort trims them; this plan edits only the two delivery fragments.
+- Other rules. A separate effort trims them. This plan edits the two delivery fragments and the
+  one cross-reference to them in `06-branch-safety.md`.
 
 ## Proposed design
 
@@ -194,8 +198,9 @@ exists also exit 1: the code says only whether delivery is finished and green.
 One row per action and condition. A run first places the work in one of three stages: on the
 primary checkout or a protected branch; **not pushed**, a feature branch with no upstream set; or **pushed**, one
 whose upstream `git push -u` has set. A pushed branch with nothing left to commit or push goes to the pull request and CI
-rows. Within a stage the conditions do not overlap, except that several checks can fail in different
-ways at once; the order for that case follows the table. "Code does" is what a run decides without the model; "Model does" is what the printed
+rows. Two cases can match more than one row, and each has a fixed order. In the not-pushed stage a name
+clash on the remote comes first. When several checks fail in different ways at once, the order is
+the one given after the table. "Code does" is what a run decides without the model; "Model does" is what the printed
 sentence leaves to it.
 
 | Action | When | Code does | Model does |
@@ -329,6 +334,8 @@ means a case in the new `scripts/test/delivery-next-check.mjs`; "Pinned" means a
 | `moved`: drop the result; unless a wait for the new commit already runs, match local and remote, wait again | `sync-head`, or `stop` when the CI record shows a live wait | Test for both |
 | `closed`: stop, report how it ended | `stop` | Test |
 | `pending`: run again; stop after 3 hours at one commit | `wait-again`; `stop` past 3 hours | Test with an injected clock |
+| Follow the active skill's delivery rules when it defines its own | Sentence kept | Pinned |
+| Never check out a new or different branch in the primary checkout | Sentence kept; `start-worktree` is the only action offered there | Pinned, Test |
 | Worktree from `delivery worktree`, never `git worktree add` | `start-worktree`; sentence kept | Test, Pinned |
 | Name another remote, such as `upstream`, when the repo uses one | `--remote`, carried into every printed command | Test |
 | Reuse the session's own feature worktree when the branch name is unused on the remote, it has no commits ahead, and it has no edits you did not make | Name: `start-worktree` with the reason. Commits: `edit-here` only with none ahead; otherwise `push` lists them and the model judges whose they are. Edits: `commit` lists them and the model judges whose they are | Test, one case per check |
@@ -395,7 +402,11 @@ user asked for starts its own count" becomes "passes `--reset-fixes`".
 - [ ] Replace the two rule fragments with the target text; rewrite the delivery and CI sections of
       `scripts/test/agent-workflow-rules-check.mjs` to pin the kept sentences, the word limits, and
       the absence of the state table.
-- [ ] Update `pr-followup` step 2 as described under Across harnesses.
+- [ ] Update `pr-followup` step 2 as described under Across harnesses, with its pins in
+      `scripts/test/pr-followup-skill-check.mjs`.
+- [ ] Point the "Follow CI" cross-reference in `globals/system/rules/shared/06-branch-safety.md` and
+      the `pending` sentence of the follow-up note in `modules/delivery/follow-up.mjs` at the new
+      command.
 - [ ] Register the new test in `scripts/test/check-groups.json`.
 - [ ] Update the docs listed under Documentation impact.
 
@@ -405,6 +416,7 @@ user asked for starts its own count" becomes "passes `--reset-fixes`".
 | --- | --- |
 | `node scripts/test/delivery-next-check.mjs` | Every Test row of the mapping: the action, the exit code, and that a second run writes nothing |
 | `node scripts/test/agent-workflow-rules-check.mjs` | Every Pinned sentence renders for each harness; the delivery rule is at most 350 words and the fragment at most 60; the fragment reaches only providers that declare `background-wake` |
+| `node scripts/test/pr-followup-skill-check.mjs`, `node scripts/test/delivery-follow-up-check.mjs` | The skill's step 2 and the follow-up note name the new command |
 | `node scripts/test/delivery-ci-check.mjs`, `node scripts/test/delivery-pr-open-check.mjs` | The commands the new one is built from behave as before |
 | The repo's health check and generated-output checks | Allow rules and rendered rules are current for all three harnesses |
 | CI's full gate | The change touches shared code, permission rules, and generated outputs |
