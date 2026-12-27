@@ -469,6 +469,9 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - 2026-12-27 (user decision): Update the `guarded-delivery` permission description and the branch safety
   rule to cover the new cleanup. The alternative was to leave both, which saves one approval prompt at the
   next `roborepo update` but hides the removals from anyone reviewing the permission.
+- 2026-12-27: A missing registration that an unfinished plan names is kept, and so is any while the plans
+  store cannot be read. The design cleared it like every other one; keeping it lets a person restore or
+  reconnect the worktree under the name the plan records.
 
 ## Documentation impact
 
