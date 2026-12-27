@@ -6,5 +6,6 @@ tell the user to run `roborepo git github setup` in their own terminal. Never ru
 or ask for the token in chat.
 
 A certificate error (`x509`, `tls: failed to verify certificate`, `OSStatus -26276`) is not a token
-problem, even when `gh auth status` then calls the token invalid: rerun the command outside the
+problem, even when `gh auth status` then calls the token invalid. A sandbox that
+blocks the system's certificate check causes it: rerun the `gh` command on its own outside the
 sandbox.
