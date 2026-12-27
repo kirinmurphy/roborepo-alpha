@@ -368,8 +368,9 @@ open plan and the day that cleanup waits after landing add no note.
 
 **Stop Server** stops the dev servers listening from that worktree, as `/plan-close` does.
 Cleanup and discard never count the process that runs them, or its parents, as a server: an agent
-session can clean up the worktree it works in. Another session still listening there keeps the
-worktree.
+session can clean up the worktree it works in. Another agent session still listening there is never
+stopped and keeps the worktree, along with any servers running in it: leave the worktree in that
+session or close it, then try again. **Stop Server** stops the servers and leaves the session alone.
 **Delete Worktree** previews the folder, local branch, unmerged commit subjects, tracked changes,
 untracked and ignored files, and disposable generated directories. The confirmation warns when a
 plan still uses the worktree or servers are running. Confirming permanently removes the displayed

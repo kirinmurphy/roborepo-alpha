@@ -17,6 +17,8 @@ const { mergedScene, hostFor, addPlan } = createMergedScenes(fixture);
 const stateRoot = path.join(tmp, "home", ".roborepo");
 process.env.ROBOREPO_STATE_ROOT = stateRoot;
 const { wrapUp, formatWrapUp } = await import("../../modules/delivery/wrap-up.mjs");
+const { stopCheckoutServers } = await import("../../modules/developer-runtime/stop.mjs");
+const { stopPlanServers } = await import("../../modules/plan-suite/stop-servers.mjs");
 const { sweepOtherWorktrees } = await import("../../modules/delivery/other-worktrees.mjs");
 const { retryBranchRetirement } = await import("../../modules/repositories/worktree-removal.mjs");
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -241,6 +243,33 @@ exit $code
   assert.match(step(report, "servers").summary, /a server did not stop \(pid 4242\)/);
   assertKept(scene);
   console.log("✓ A dev server that keeps running stops the wrap-up before anything is removed.");
+
+  // Another agent session in the worktree, beside a dev server: neither is signalled, by branch or by
+  // plan, and everything after the step is kept.
+  for (const plan of [null, "ses12345"]) {
+    scene = mergedScene(plan ? "session-plan" : "session-branch", { store: Boolean(plan) });
+    if (plan) addPlan(scene, { id: plan, lifecycle: "completed", absorbingCommit: scene.merge });
+    const signals = [];
+    const processes = { 4301: { comm: "node", port: 4386 }, 4302: { comm: "/Applications/claude.app/Contents/MacOS/claude", port: 61339 } };
+    const held = (checkout, options) => stopCheckoutServers(checkout, {
+      ...options, platform: "darwin", callerPids: [process.pid], signal: (...args) => signals.push(args),
+      runCommand: async (command, args) => {
+        if (command === "ps") return { stdout: Object.entries(processes).map(([pid, item]) => `${pid} ${item.comm}`).join("\n") };
+        if (args.includes("-iTCP")) return { stdout: Object.entries(processes).map(([pid, item]) => `p${pid}\nc${path.basename(item.comm)}\nn127.0.0.1:${item.port}`).join("\n") };
+        return { stdout: `p${args[args.indexOf("-p") + 1]}\nfcwd\nn${fs.realpathSync(scene.worktree.path)}\n` };
+      },
+    });
+    const stopPlan = (options) => stopPlanServers({ ...options, stop: held });
+    for (const dryRun of [true, false]) {
+      report = await run(scene, { plan, dryRun, stop: held, stopPlan });
+      assertSteps(report, { servers: "refused", "remote-branch": "not-run", cleanup: "not-run" });
+      assert.match(step(report, "servers").summary, /agent session .*\(Claude Code, pid 4302\).*leave the worktree.*then rerun.*pid 4301/);
+      assert.deepEqual(step(report, "servers").evidence.sessions, [{ pid: 4302, ports: [61339], agent: "Claude Code" }]);
+    }
+    assert.deepEqual(signals, [], "nothing in the worktree is signalled");
+    assertKept(scene);
+  }
+  console.log("✓ Another agent session in the worktree is never stopped: the worktree is kept, and the report names the session.");
 
   // Branch mode never targets the base branch.
   scene = mergedScene("base-target");

@@ -569,6 +569,7 @@ async function plansStopServersCommand(args) {
       const ports = server.ports.map((port) => `:${port}`).join(" ");
       console.log(`${server.result}: pid ${server.pid} ${server.command} ${ports}${server.error ? ` (${server.error})` : ""}`);
     }
+    for (const session of result.sessions) console.log(`left alone: pid ${session.pid} ${session.agent} session`);
     if (result.supported && !result.reason && result.servers.length === 0) console.log("no servers running in the worktree");
   }
   if (!result.ok) process.exit(1);
