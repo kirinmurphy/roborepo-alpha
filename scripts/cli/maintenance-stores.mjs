@@ -325,9 +325,12 @@ export function checkStoreBounds() {
   return over.length === 0 ? 0 : 1;
 }
 
+// Advises a plain `rm`, not `reset --all`: by the time it runs the link may have been replaced by a
+// real folder, which `rm` refuses and `--all` would delete with its records.
 function linkedStoreAdvice(store) {
-  return `${path.join(stateDir, store.path)} is a link, and a reset leaves a linked folder alone. Free space in the`
-    + ` folder it points to, or remove only the link: roborepo maintenance stores reset ${store.id} --all`;
+  const link = path.join(stateDir, store.path);
+  return `${link} is a link, and a reset leaves a linked folder alone. Free space in the folder it points to,`
+    + ` or remove only the link: rm '${link.replaceAll("'", "'\\''")}'`;
 }
 
 // Registry-backed store list for doctor, which needs sizes and bounds without the CLI formatting.

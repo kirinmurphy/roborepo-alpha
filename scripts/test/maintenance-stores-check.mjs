@@ -163,10 +163,17 @@ try {
   const linkedCheck = run(["--check"]);
   assert.equal(linkedCheck.status, 1, "--check still fails for a linked store over its cap");
   assert.ok(linkedCheck.stderr.includes(`${ciStore} is a link`), `--check names the link: ${linkedCheck.stderr}`);
-  assert.doesNotMatch(linkedCheck.stderr, /stores reset delivery-ci-records(?! --all)/, "--check does not advise a reset that refuses");
-  assert.match(linkedCheck.stderr, /stores reset delivery-ci-records --all/);
-  assert.equal(run(["reset", "delivery-ci-records", "--all"]).status, 0);
+  assert.doesNotMatch(linkedCheck.stderr, /stores reset/, "--check does not advise a reset that refuses");
+  const advised = linkedCheck.stderr.match(/remove only the link: (.+)/)[1];
+  const runAdvised = () => spawnSync("sh", ["-c", advised], { encoding: "utf8" });
+  assert.equal(runAdvised().status, 0);
   assert.throws(() => fs.lstatSync(ciStore), { code: "ENOENT" }, "the advised command removes the link");
+  // Run again after a CI wait made the folder anew, it must not take the new records with it.
+  fs.mkdirSync(ciStore);
+  fs.writeFileSync(path.join(ciStore, "new.json"), "{}");
+  assert.notEqual(runAdvised().status, 0, "the advised command refuses a real folder");
+  assert.deepEqual(fs.readdirSync(ciStore), ["new.json"], "and keeps its records");
+  fs.rmSync(ciStore, { recursive: true });
   assert.deepEqual(fs.readdirSync(linkedFiles), ["old.json"], "and leaves the folder it pointed to");
   assert.equal(run(["--check"]).status, 0, "--check passes once the link is gone");
 
