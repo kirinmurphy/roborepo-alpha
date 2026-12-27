@@ -523,11 +523,25 @@ The archive record names the kept branch. Archiving still removes nothing unless
 - [x] `cleanup --apply` can delete a default branch not named `main` that has no worktree — fixed in review on the user's decision (31fac03a)
 - [x] `cleanup --apply` can delete a landed branch in the middle of a rebase or bisect — fixed in review on the user's decision (25de0dcd)
 - [x] A failed lookup of the default branch is read as `main`, so the real one can be deleted — fixed in review (398b378d, 25de0dcd)
+- [x] The rebase fix misses the lower branches of a `git rebase --update-refs` stack — fixed in review (5ba9e650)
 
 ### Verification
 
 - Base failure: `cli-surface-integration-check.mjs` fails intermittently in its remote-sync menu case at
   the fork point 43925fde too (one of two runs there).
-- Validation: ended at the soft limit after pass 9 (fresh-context subagents), which had no blocking
-  finding. Later commits (6d6324cf, 547ba5b3, 3be6f4e2) were not revalidated.
-- CI passed at 3be6f4e2, with main merged in: Ubuntu, macOS, and the Windows installer.
+- Validation before review: ended at the soft limit after pass 9 (fresh-context subagents), which had no
+  blocking finding.
+- Validation in review: eight passes over the whole diff, later commits included. The last, at 5ba9e650, was
+  clean, with two notes left unfixed: a sweep given another remote's base does not protect a default branch
+  with a different name, and an open bisect whose branch is still checked out does not keep its worktree.
+- CI passed at 3be6f4e2 and at 5ba9e650: Ubuntu, macOS, and the Windows installer.
+- Sync: main (59074d7a11dd54305c9e65fca238a407b8aa43f5) merged cleanly as 300decb91b213ef9c361eb1a389f6ed0ca1f039f. The 16 checks that cover the changed files pass there, and a
+  validation pass over the files both sides changed was clean.
+- CI at 300decb91b213ef9c361eb1a389f6ed0ca1f039f: Ubuntu and the Windows installer passed. The macOS job never started in two attempts (GitHub had
+  no free runner). Its command, `npm run check`, passed on a Mac at that commit instead, with Node 26, not 22.
+
+### Result
+- Status: complete
+- Reviewed implementation commit: 300decb91b213ef9c361eb1a389f6ed0ca1f039f
+- Base commit: 59074d7a11dd54305c9e65fca238a407b8aa43f5
+
