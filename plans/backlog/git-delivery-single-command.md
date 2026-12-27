@@ -309,9 +309,9 @@ what you will do next, then end the turn. A headless session, or a shell tool wi
 
 | Text | Words today | Target text here | Limit the test enforces |
 | --- | --- | --- | --- |
-| Delivery rule | 1,090 | 348 | 350 |
+| Delivery rule | 1,090 | 349 | 350 |
 | Background fragment | 106 | 60 | 60 |
-| Total on Claude | 1,196 | 408 | 410 |
+| Total on Claude | 1,196 | 409 | 410 |
 
 ### Where each piece of today's rule goes
 
