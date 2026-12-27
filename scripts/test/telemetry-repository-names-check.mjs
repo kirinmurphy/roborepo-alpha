@@ -26,6 +26,7 @@ testRepositoriesOutsideTheRegistry();
 testFilteredReportKeepsTheNames();
 testTextReportNamesRepositories();
 testTextReportSurvivesACorruptRegistry();
+testReportSurvivesAMalformedRepositoryId();
 testReportLeavesAnOutdatedRegistryAlone();
 testJsonReportNamesRepositories();
 console.log("telemetry repository names checks passed");
@@ -124,6 +125,12 @@ function testTextReportSurvivesACorruptRegistry() {
   const events = checkoutEvents();
   const { stdout } = runReport(events, { registryText: "{ not json" });
   assert.deepEqual(sectionRows(stdout, "repos"), [["tool", String(events.length)]], "the ID still names the repository");
+}
+
+// The spool keeps any row that parses, so one bad row would otherwise fail every later report.
+function testReportSurvivesAMalformedRepositoryId() {
+  const { stdout } = runReport([capture("good", { id: TOOL_ID }), capture("bad", { id: 42 })], {});
+  assert.deepEqual(sectionRows(stdout, "repos").sort(), [["no repo", "1"], ["tool", "1"]]);
 }
 
 // Other readers replace a registry from an older version with an empty one. A report only reads.

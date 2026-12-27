@@ -11,8 +11,8 @@ const NO_REPOSITORY = "no repo";
 //   direct      — the record carries a canonical repository_id
 //   unresolved  — it does not; the record stays unassociated
 export function repositoryRefForEvent(event) {
-  const repositoryId = event?.repo?.repository_id || null;
-  return repositoryId ? { repositoryId, provenance: "direct" } : { repositoryId: null, provenance: "unresolved" };
+  const repositoryId = event?.repo?.repository_id;
+  return repositoryId && typeof repositoryId === "string" ? { repositoryId, provenance: "direct" } : { repositoryId: null, provenance: "unresolved" };
 }
 
 // Returns the function that names an event's repository. `events` must hold every event it will be
