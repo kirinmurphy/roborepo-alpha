@@ -1,6 +1,6 @@
 ---
 id: txhlglk
-next_action: Run /plan-promote to validate and prepare the minimal plan-execute skill change
+next_action:
 blocked_by: []
 depends_on: []
 related: []
@@ -95,3 +95,7 @@ This is illustrative wording, not a harness-specific command syntax. Where the h
 ## Open questions
 
 None blocking. The smoke checks determine how well the shared instruction works in each harness; any future provider-specific mechanism is a separate, evidence-driven decision.
+
+## Archived
+
+2026-12-27: Abandoned as low priority: it would interrupt plan runs that are meant to continue without check-ins, and it cites no case of lost progress. The plan file already lets a run resume. If the problem appears, a short edit to the plan-execute skill would do.
