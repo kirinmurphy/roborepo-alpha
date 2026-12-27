@@ -181,9 +181,10 @@ flowchart TD
 
 An item blocks the next step when it is a failure, a decision whose `Blocks:` line names open
 work, or the approval or merge the next step needs. A decision that blocks nothing and a manual
-check do not end the drive before review. Once `/plan-review` has run at the current commit, every
-open item on the plan ends it: `plans next` returns `owner` for a review plan whose `### Result` is
-pending and that has open items. That is the approval stop.
+check do not end the drive before review. Once `/plan-review` has run at the current commit, an open
+decision or manual check ends it: `plans next` returns `owner` for a review plan that has not
+landed, whose `### Result` is pending, and that has either kind of item open. That is the approval
+stop. A post-merge check never blocks starting `/plan-close`, which is the command that settles it.
 
 Three properties keep it small:
 
@@ -212,16 +213,18 @@ Three properties keep it small:
 | The owner types `/plan-close` after merging | Starts close when the merge is seen |
 | The offer of help after a close refusal | Turns the refusal into a queue item |
 
-**Decisions that can wait are batched into the approval.** Execute's blocked decisions that do not
-block review, escalated findings, and review comments that need the owner arrive together with the
-approval, as one stop. A decision that blocks further work cannot wait; it is its own, earlier
-item. The two `plan-review` rules about manual checks stay as they are.
+**Decisions that can wait are batched at the approval stop.** Execute's blocked decisions that do
+not block review, escalated findings, and review comments that need the owner are held until the
+review has run and are then shown together. A decision that blocks further work cannot wait; it is
+its own, earlier item. The two `plan-review` rules about manual checks stay as they are.
 
-The stop has two forms. When nothing but the approval is open, `### Result` is complete and the
-stop is the approval item alone. When the review left a manual check or an escalated finding open,
-`### Result` stays pending, as the plan schema requires, and the stop's action is an interactive
-`/plan-review`: it settles those items, completes the Result, and asks for the review on the pull
-request. Either way the owner is stopped once.
+The stop takes one of three forms:
+
+| What the review left open | `### Result` | The owner's action |
+| --- | --- | --- |
+| Nothing but the approval | Complete | Approve on the pull request. One visit |
+| A manual check | Pending, as the plan schema requires | Open an interactive `/plan-review`: it walks the checks, completes the Result, and asks for the review on the pull request. One visit |
+| An escalated finding or other decision | Pending | Answer it with `roborepo plans answer` and drive again; the next `/plan-review` applies the answer and completes the Result, and the approval follows as a second visit. An interactive `/plan-review` settles both in one sitting instead |
 
 So "stops only at the approval" holds for a plan that raises no blocking decision and needs no
 repair. The merge is a second owner action (decision 4).
