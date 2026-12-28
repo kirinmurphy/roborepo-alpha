@@ -93,6 +93,8 @@ try {
   assert.equal(swept.status, "created");
   assert.equal(swept.otherWorktrees.status, "ok", swept.otherWorktrees.summary);
   assert.match(swept.otherWorktrees.summary, /^removed landed-one/);
+  assert.deepEqual(swept.otherWorktrees.rows.filter((row) => row.path === swept.path || row.branch === "feat-s"), [], "the sweep ran before the new worktree existed, so no row judges it");
+  assert.ok(swept.otherWorktrees.rows.some((row) => row.branch === "feat-a"), "an earlier worktree does get a row, so a missing one means something");
   assert.equal(fs.existsSync(landed), false);
   assert.equal(fixture.tryGit(repo, "show-ref", "--verify", "--quiet", "refs/heads/landed-alone").status, 0, "a landed branch without a worktree is left alone");
 
