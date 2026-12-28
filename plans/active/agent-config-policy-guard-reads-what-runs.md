@@ -317,6 +317,11 @@ None.
 - [x] Python's import match ran past the import statement, so a `globals/system/` path asked — fixed (426a49a2)
 - [x] The doc's subprocess-word list read as complete — fixed (426a49a2)
 - [x] Multi-line calls whose launcher or remote runner holds the guarded words (`uv run python -c`, `npx tsx -e`, `find -exec sh -c`, `ssh host`, `osascript -e`) lost the ask with the newline rule; a git alias (`alias.x='!…'`) was not a definition — fixed (744238af)
+- [x] A Perl variable such as `$s;` opened a fake substitution that hid the code after it — fixed (e80e7548)
+- [x] sed's `e` command and `s///e` flag, and `mawk`/`nawk` `system()`, were excluded from the multi-line rule but never judged — fixed (e80e7548)
+- [x] A gh shell alias (`gh alias set … --shell`) defined and run in one call was not a definition — fixed (e80e7548)
+- [x] Perl (`readpipe`, `do './…'`, `require './…'`, `IPC::`, `eval`) and Ruby (`require_relative`, `load`, `eval`) code-loading words were missing — fixed (e80e7548)
+- [x] Python's `import … exec…` word matched prose inside a string — anchored to a statement (e80e7548)
 
 ### Verification
 
@@ -352,6 +357,9 @@ None.
   same cause (calls on several lines that the old newline rule covered), both settled by one rule in
   744238af (Decision Log), with its test and formatting notes. The snapshot check, the push and
   characterization checks, and the prose checks passed at 744238af.
+- Validator pass 7 at 744238af: 2 blocking, 2 actionable, 1 note, all `fix`, fixed in e80e7548 with
+  tests. The snapshot check, the push and characterization checks, and the prose checks passed at
+  e80e7548.
 - At 281dc4d1: `hook-policy-snapshot-check.mjs`, `protected-branch-push-check.mjs`, `safeguard-characterization-check.mjs` (58 cases), and the prose checks (5/5) passed.
 
 ## Documentation impact
