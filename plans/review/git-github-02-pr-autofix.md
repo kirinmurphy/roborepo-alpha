@@ -1,6 +1,6 @@
 ---
 id: f0jwe76j
-next_action: "The automatic follow-up post-merge check failed: Claude and OpenCode followed up before answering the user. Fix the note in a new pull request, then rerun that check and /plan-close."
+next_action: "Claude and OpenCode still follow up on the pull request before they answer the user, even with the reworded note. Change how the automatic follow-up starts in a new pull request, then rerun that post-merge check in both tools and run /plan-close."
 blocked_by: []
 depends_on: ["w7vls1yk", "cngtkkqx"]
 related: ["w4n8tq2d", "h7c3pz5k", "0ji5jg0", "developer-runtime-remote-branch-status", "i5mnkm7z", "cl5aiypu", "vzgsx5vz", "permva27"]
@@ -803,8 +803,22 @@ CI on the pull request is the full gate.
         reply was the pull request report.
       - OpenCode claimed the pull request before it answered, said "I've answered your question" while it
         waited, and wrote the answer only after the 45-minute CI wait ended.
-      Needs: the note to make the agent reply to the user's request before it starts the follow-up, through a
-      new pull request, then this check again.
+      The note was then reworded in kirinmurphy/roborepo-alpha#178 to ask for the full answer first, as a
+      message of its own, and to wait for a CI result.
+      Failed again 2026-12-28 with that note, on pull request 197, a throwaway one, with the same question. CI
+      was running each time. Claude ran at f5e914e6; Codex and OpenCode ran at 0e94a20c, with CI restarted
+      before each:
+      - Every tool's session got the note, claimed the pull request, waited for a CI result, reported it, and
+        answered the question. No session ended while CI was pending.
+      - Codex (0.175.0) passed: it wrote the full answer, then claimed the pull request, waited about 49 minutes
+        until CI passed, and repeated the answer in its last message.
+      - Claude (`claude -p`, claude-opus-5-5) read the README, then claimed the pull request. It answered only
+        in its last message, 15 minutes later. CI ended as failed because GitHub cancelled the macOS job, which
+        never got a runner.
+      - OpenCode read the README, then claimed the pull request. It answered only in its last message, about
+        53 minutes later, after CI passed.
+      Needs: a change that makes Claude and OpenCode answer first, since the reworded note did not, through a
+      new pull request; then this check again in both.
 
 ## Documentation impact
 
