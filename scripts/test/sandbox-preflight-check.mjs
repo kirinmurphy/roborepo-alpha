@@ -118,10 +118,122 @@ try {
   assert.equal(ssh?.kind, "ssh", "a fetch over SSH under Codex is stopped up front");
   assert.equal(sandboxPreflight({ cwd: repo, commandWords: ["delivery", "fetch", "origin"], git: {}, remote: "origin", env: {} }), null, "an SSH remote from a person's terminal is not refused");
 
+  // ---- the address checked is the one the command's own Git call uses: the agent identity's trusted
+  // Git settings apply, and nothing else an agent puts in its environment does
+  {
+    const saved = { ...process.env };
+    const stateRoot = path.join(tmp, "state");
+    const identity = path.join(stateRoot, "package-runtime", "github-agent-identity", "gitconfig");
+    fs.mkdirSync(path.dirname(identity), { recursive: true });
+    fs.copyFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "globals", "packages", "github-agent-identity", "gitconfig"), identity);
+    const untrusted = path.join(tmp, "untrusted.gitconfig");
+    fs.writeFileSync(untrusted, '[url "https://github.com/"]\n\tinsteadOf = git@github.com:\n');
+    const agentShell = (pairs) => {
+      for (const key of Object.keys(process.env)) if (/^GIT_CONFIG_(COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$/.test(key)) delete process.env[key];
+      if (pairs.length) process.env.GIT_CONFIG_COUNT = String(pairs.length);
+      pairs.forEach(([key, value], i) => { process.env[`GIT_CONFIG_KEY_${i}`] = key; process.env[`GIT_CONFIG_VALUE_${i}`] = value; });
+    };
+    const identityOn = () => agentShell([["include.path", identity]]);
+    const check = (options = {}) => sandboxPreflight({ cwd: repo, commandWords: ["delivery", "fetch", "origin"], git: {}, remote: "origin", env: codexEnv, ...options });
+    const setUrls = (fetchUrl, ...pushUrls) => {
+      spawnSync("git", ["config", "--unset-all", "remote.origin.pushurl"], { cwd: repo, env: gitEnv });
+      git(repo, "config", "remote.origin.url", fetchUrl);
+      for (const url of pushUrls) git(repo, "config", "--add", "remote.origin.pushurl", url);
+    };
+    const SSH = "git@github.com:example/app.git";
+    const HTTPS = "https://github.com/example/app.git";
+    const OTHER_SSH = "git@example.com:a/b.git";
+    try {
+      Object.assign(process.env, { ROBOREPO_STATE_ROOT: stateRoot, GIT_CONFIG_GLOBAL: os.devNull });
+      for (const url of [SSH, "ssh://git@github.com/example/app.git"]) {
+        setUrls(url);
+        identityOn();
+        assert.equal(check(), null, `${url} goes over HTTPS with the agent identity on`);
+        assert.equal(check({ push: true }), null, `a push to ${url} does too`);
+        assert.equal(git(repo, "config", "--get", "remote.origin.url"), url, "the repo's own remote is unchanged");
+        agentShell([]);
+        assert.equal(check()?.kind, "ssh", `${url} stays blocked without the identity`);
+      }
+      identityOn();
+      setUrls(OTHER_SSH);
+      assert.equal(check()?.kind, "ssh", "the identity does not cover another host");
+      setUrls(SSH);
+      assert.equal(check({ env: { ...codexEnv, CODEX_SANDBOX_NETWORK_DISABLED: "1" } })?.kind, "network", "HTTPS still needs the network");
+
+      for (const shell of [identityOn, () => agentShell([])]) {
+        shell();
+        setUrls(HTTPS);
+        assert.equal(check({ push: true }), null, "an HTTPS remote is allowed with or without the identity");
+      }
+
+      // Settings an agent adds are dropped by the real Git call, so they must not pass the check.
+      setUrls(SSH);
+      agentShell([["url.https://github.com/.insteadOf", "git@github.com:"], ["include.path", untrusted]]);
+      assert.equal(check()?.kind, "ssh", "an untrusted rewrite or include does not unblock SSH");
+      agentShell([]);
+      process.env.GIT_CONFIG_PARAMETERS = "'url.https://github.com/.insteadOf=git@github.com:'";
+      assert.equal(check()?.kind, "ssh", "nor does one in GIT_CONFIG_PARAMETERS");
+
+      // Each direction is judged by its own address, and only for a command that uses it.
+      agentShell([]);
+      setUrls(HTTPS, OTHER_SSH);
+      assert.equal(check(), null, "a fetch ignores an SSH push address");
+      const push = check({ push: true });
+      assert.equal(push?.kind, "ssh", "a command that also pushes does not");
+      assert.match(formatSandboxBlock(push), /Blocked: {2}the remote's push address, which uses SSH/);
+      setUrls(HTTPS, HTTPS, OTHER_SSH);
+      assert.equal(check({ push: true })?.kind, "ssh", "every push address counts");
+      setUrls(OTHER_SSH, HTTPS);
+      assert.match(formatSandboxBlock(check()), /Blocked: {2}the remote, which uses SSH/, "an HTTPS push address does not unblock an SSH fetch");
+      // A repo rewrite the real call also follows can send an HTTPS address over SSH.
+      setUrls(HTTPS);
+      git(repo, "config", "url.ssh://git@github.com/.insteadOf", "https://github.com/");
+      assert.equal(check()?.kind, "ssh", "a rewrite from HTTPS to SSH is blocked");
+      git(repo, "config", "--unset", "url.ssh://git@github.com/.insteadOf");
+
+      assert.equal(check({ remote: "missing", push: true }), null, "an unknown remote is left to the command's own error");
+      setUrls("https://user:secret-token@example.com/a.git", "ssh://git:secret-token@example.com/a.git");
+      const secret = check({ push: true });
+      assert.equal(secret?.kind, "ssh");
+      assert.doesNotMatch(formatSandboxBlock(secret) + JSON.stringify(sandboxBlockJson(secret)), /secret-token/, "a block never prints an address");
+
+      // The two commands end to end, from a repo whose own remote is SSH. The trusted settings here
+      // route GitHub to a local bare repo, so both finish only if the check and the Git calls agree.
+      const hosted = path.join(tmp, "hosted", "example", "app.git");
+      const work = path.join(tmp, "ssh-app");
+      git(tmp, "init", "-q", "-b", "main", work);
+      git(work, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "base");
+      fs.mkdirSync(path.dirname(hosted), { recursive: true });
+      git(tmp, "clone", "-q", "--bare", work, hosted);
+      git(work, "remote", "add", "origin", SSH);
+      fs.writeFileSync(identity, `[url "${path.join(tmp, "hosted")}/"]\n\tinsteadOf = git@github.com:\n[user]\n\tname = bot\n\temail = bot@example.com\n`);
+      const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "cli", "main.mjs");
+      const run = (...args) => spawnSync(process.execPath, [cli, ...args], { cwd: work, encoding: "utf8", env: { ...process.env, ...codexEnv, ROBOREPO_ALLOW_LOCAL_GIT_REMOTES: "1" } });
+      const init = () => run("plans", "init", "--worktree-root", path.join(tmp, "worktrees"), "--json");
+      agentShell([]);
+      const stopped = init();
+      assert.equal(stopped.status, 1);
+      assert.equal(JSON.parse(stopped.stdout).error.kind, "ssh", "without the identity, init is stopped before it contacts anything");
+      identityOn();
+      const created = init();
+      assert.equal(created.status, 0, `plans init runs\n${created.stdout}${created.stderr}`);
+      assert.equal(JSON.parse(created.stdout).state, "created");
+      const worktree = run("delivery", "worktree", "codex/example");
+      assert.equal(worktree.status, 0, `delivery worktree runs\n${worktree.stdout}${worktree.stderr}`);
+      assert.match(worktree.stdout, /from origin\/main, no upstream/);
+      assert.equal(git(work, "config", "--get", "remote.origin.url"), SSH, "the repo keeps its SSH remote");
+    } finally {
+      for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+      Object.assign(process.env, saved);
+      setUrls(OTHER_SSH);
+    }
+  }
+
   // ---- advice, in order: network, SSH, approvals off, an always-allow rule, untrusted, escalate
   assert.equal(advice({ kind: "network" }).actor, "user");
   assert.match(advice({ kind: "network" }).text, /GitHub agent identity/);
   assert.match(advice({ kind: "ssh" }).text, /HTTPS address/);
+  assert.match(advice({ kind: "ssh" }).text, /roborepo git github setup/, "the way to keep an SSH remote is named");
   fs.writeFileSync(path.join(codexHome, "config.toml"), `approval_policy = "never"\n\n[projects.${JSON.stringify(repo)}]\ntrust_level = "trusted"\n`);
   assert.match(advice().text, /approvals are off/);
   trust("trusted");
