@@ -276,6 +276,15 @@ None.
 
 ## Review
 
+### Findings
+
+- [x] An alias defined with options (`alias -- r=roborepo`) no longer counted as a definition — fixed (281dc4d1)
+- [x] An interpreter running a file the call did not write lost its ask when it also read a heredoc on stdin — fixed (281dc4d1)
+- [x] A written file a shell runs by another name (`bash < x.sh`, `bash ../x.sh`), and an interpreter script that starts `roborepo delivery post-merge`, lost the shared-call ask — fixed (281dc4d1)
+- [x] Python's bare `system(` after `from os import system`, and `__import__`, were missing from the subprocess words — fixed (281dc4d1)
+- [x] The hooks-internals paragraph left out bodies fed to an unknown program and bodies the shell expands — fixed (281dc4d1)
+- [x] A companion on another line could be named as empty backticks (`X=1`) or as `true` — fixed (281dc4d1)
+
 ### Verification
 
 - Before the change, on main at f5e914e6: the four defer rows, the three inline-code rows
@@ -285,6 +294,9 @@ None.
   `node scripts/test/protected-branch-push-check.mjs` passed, and
   `node scripts/test/safeguard-characterization-check.mjs` passed (58 cases on every recorded
   harness). `node scripts/test/run-prose-checks.mjs` passed 5/5 for the doc change.
+- Validator pass 1 (fresh-context subagent) at 81f53c30: 3 blocking and 3 actionable findings, all fixed in 281dc4d1.
+- CI at 81f53c30: passed (check on ubuntu-latest and macos-latest, windows-installer).
+- At 281dc4d1: `hook-policy-snapshot-check.mjs`, `protected-branch-push-check.mjs`, `safeguard-characterization-check.mjs` (58 cases), and the prose checks (5/5) passed.
 
 ## Documentation impact
 
