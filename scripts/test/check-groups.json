@@ -12,6 +12,7 @@
     "package-source-git-check.mjs",
     "add-command-check.mjs",
     "package-update-check.mjs",
+    "update-markers-check.mjs",
     "portal-folders-route-check.mjs",
     "workspace-move-check.mjs",
     "portal-package-routes-check.mjs",

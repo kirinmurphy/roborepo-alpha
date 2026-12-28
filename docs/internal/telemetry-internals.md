@@ -20,6 +20,7 @@ How telemetry is built, for people changing it. User-facing behavior is in
 | `scripts/cli/telemetry-audit-window.mjs` | What was captured since the last audit marker. |
 | `scripts/cli/telemetry-policy.mjs` | Package telemetry policy validation and evaluation. |
 | `scripts/cli/telemetry-markers.mjs` | `createMarker()` and the experiment functions behind the CLI. |
+| `scripts/cli/update-markers.mjs` | Which rule and skill changes `roborepo update` records as change markers, and recording them. |
 | `scripts/cli/telemetry-task-infer.mjs` | An analysis-time task inference path with no live caller; outcome categories are always explicit. |
 
 ## Analytics Correctness
@@ -48,6 +49,8 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 | An unknown-scope marker is "can't compare fairly", not "too little data" | `compareObservationBoundary`, `compareAcrossMarker` | `telemetry-comparison-integrity-check` |
 | Ledger ties break on persisted order | ledger sort in `telemetry-conditions.mjs`, `ambientChanges` | `telemetry-comparison-integrity-check` |
 | A supersede names a real, active change marker | `assertSupersedable` in `telemetry-markers.mjs` | `telemetry-comparison-integrity-check` |
+| A superseding marker keeps the superseded one's `effective_at`, so sessions since the change stay after it | `createMarker` in `telemetry-markers.mjs` | `update-markers-check` |
+| An update marks only text that was installed both before and after it, never a harness, package or skill it added or removed, and a failure to record never fails the update | `largeTextChanges`, `recordUpdateMarkers` in `update-markers.mjs` | `update-markers-check`, `test-cli.sh` |
 | Findings that cannot be tied to a session are counted, not silently dropped | `data_quality.findings_lost_to_fallback` | `telemetry-comparison-integrity-check` |
 | Shell results group by the command behind them, never by shell tool name; only shell tools are classified | `linkShellResultCategories` in `telemetry-analyze.mjs`; `SHELL_TOOL_NAMES`/`shellOperation` in `telemetry-classify.mjs` | `telemetry-shell-groups-check`, `telemetry-classify-check` |
 | `edit_since_last_test` compares with the previous test run, not the previous capture; a run's Pre and Post agree | `editSinceLastTestRun` in `telemetry-capture.mjs` | `telemetry-capture-signals-check` (edit between passing runs, Codex `apply_patch`, shell edit on a clean tree) |

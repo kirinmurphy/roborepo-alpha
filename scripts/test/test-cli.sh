@@ -1268,12 +1268,54 @@ assert "lifecycle: package enable and update leave the tracked Codex hooks basel
 # A stale skill cache is invisible to a before/after snapshot when nothing is written, so the dry
 # run must predict the refresh itself — and agree with the real update that follows.
 stale_cache="${update_home}/.roborepo/skills/case-study"
+# Large enough that an update putting it back is a change worth a telemetry marker.
+pad_installed_text() {
+  node -e "require('fs').appendFileSync(process.argv[1], '\n## Padding\n' + 'x'.repeat(12000) + '\n')" "$1"
+}
 printf '\nstale local edit\n' >> "${stale_cache}/SKILL.md"
+pad_installed_text "${stale_cache}/SKILL.md"
 stale_digest="$(cd "${stale_cache}" && find . -type f -exec shasum {} + | sort | shasum)"
 assert "lifecycle: update --dry-run previews a stale skill refresh without writing it" \
   bash -c "HOME='${update_home}' ROBOREPO_STATE_ROOT='${update_home}/.roborepo' node '${cli}' update --dry-run >'${update_out}.stale' 2>&1 && grep -q -- '- would update skill case-study' '${update_out}.stale' && ! grep -q 'changed: none' '${update_out}.stale' && [[ \"\$(cd '${stale_cache}' && find . -type f -exec shasum {} + | sort | shasum)\" == '${stale_digest}' ]]"
 assert "lifecycle: update refreshes the skill the dry run previewed" \
   bash -c "HOME='${update_home}' ROBOREPO_STATE_ROOT='${update_home}/.roborepo' node '${cli}' update >'${update_out}.refresh' 2>&1 && grep -q -- '- updated skill case-study' '${update_out}.refresh' && ! grep -q 'stale local edit' '${stale_cache}/SKILL.md'"
+
+# With token tracking on, an update records a marker for a large rule or skill change it installs.
+# Padding what is installed makes the next update shrink it back.
+update_markers="${update_home}/.roborepo/telemetry/events/markers.jsonl"
+marker_count() {
+  if [[ -f "${update_markers}" ]]; then wc -l < "${update_markers}" | tr -d ' '; else echo 0; fi
+}
+run_marked_update() {
+  local out="$1"
+  shift
+  HOME="${update_home}" ROBOREPO_STATE_ROOT="${update_home}/.roborepo" node "${cli}" update "$@" >"${out}" 2>&1
+}
+assert "lifecycle: update records no marker while token tracking is off" test "$(marker_count)" = 0
+mkdir -p "${update_home}/.roborepo/telemetry"
+printf '{"enabled":true}\n' > "${update_home}/.roborepo/telemetry/state.json"
+pad_installed_text "${stale_cache}/SKILL.md"
+run_marked_update "${update_out}.dry" --dry-run || true
+assert "lifecycle: update --dry-run records no marker" test "$(marker_count)" = 0
+run_marked_update "${update_out}.marked" || true
+# Tracking brings its own packages with it, so this update also changes which rule sections belong.
+assert "lifecycle: update marks the skill it changed, and not the packages it turned on" \
+  node -e "const rows=require('fs').readFileSync(process.argv[1],'utf8').trim().split('\n').map(JSON.parse);const out=require('fs').readFileSync(process.argv[2],'utf8');const [r]=rows;process.exit(rows.length===1&&r.session_skill==='case-study'&&r.scope==='all'&&r.sha===process.argv[3]&&out.includes(r.marker_id)?0:1)" \
+  "${update_markers}" "${update_out}.marked" "$(git -C "${repo_root}" rev-parse --short HEAD)"
+# Only the managed block is RoboRepo's to put back; text outside it is the user's own.
+node -e "const fs=require('fs');const [,f]=process.argv;const text=fs.readFileSync(f,'utf8');const end=text.indexOf('<!-- END managed:');if(end<0)process.exit(1);fs.writeFileSync(f,text.slice(0,end)+'## Padding\n'+'x'.repeat(12000)+'\n'+text.slice(end))" "${update_home}/.claude/CLAUDE.md"
+run_marked_update "${update_out}.rules" || true
+assert "lifecycle: update marks a large change to the installed rules" \
+  node -e "const rows=require('fs').readFileSync(process.argv[1],'utf8').trim().split('\n').map(JSON.parse);const r=rows[1];process.exit(rows.length===2&&/^Always-loaded text /.test(r.title)&&/Rule sections changed: Padding\./.test(r.description)&&!r.session_skill?0:1)" "${update_markers}"
+run_marked_update "${update_out}.noop" || true
+assert "lifecycle: an update that installs nothing records no marker" test "$(marker_count)" = 2
+pad_installed_text "${stale_cache}/SKILL.md"
+mv "${update_home}/.roborepo/telemetry/events" "${update_home}/.roborepo/telemetry/events-aside"
+printf 'in the way\n' > "${update_home}/.roborepo/telemetry/events"
+assert "lifecycle: an update that cannot record a marker still succeeds" run_marked_update "${update_out}.unrecorded"
+assert "lifecycle: and says the change was not marked" grep -q "^warn: could not mark this update's large changes" "${update_out}.unrecorded"
+rm "${update_home}/.roborepo/telemetry/events"
+mv "${update_home}/.roborepo/telemetry/events-aside" "${update_home}/.roborepo/telemetry/events"
 
 assert "lifecycle: CLI surface help and menu routes work in sandbox" \
   node "${repo_root}/scripts/test/cli-surface-integration-check.mjs"
