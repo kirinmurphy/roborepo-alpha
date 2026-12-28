@@ -1,8 +1,8 @@
 ---
 id: h7c3pz5k
-next_action: Run /plan-promote on this plan once Guarded Delivery and Dev Commands (w4n8tq2d) has merged, to confirm the command list against the skills as they stand then.
+next_action: Run /plan-promote on this plan once Guarded Delivery and Dev Commands (w4n8tq2d) and A Delivery Command Replaces the Hand-Run Delivery Rule (vttxofoy) have merged, to confirm the command list against the skills as they stand then.
 blocked_by: []
-depends_on: [1byrqfpb, w4n8tq2d]
+depends_on: [1byrqfpb, w4n8tq2d, vttxofoy]
 related: [kw3zm7a0, p3vbk03v, iz3vuxyi, plan-lifecycle-suite-blockers-dependencies, r39y8kgu, txhlglk, 0jped168]
 reviewed_commit: b183dd3e8f3375e42eb8e6c26b56b8c488c76000
 worktree:
@@ -80,7 +80,8 @@ them (`plans show --out`, `plans save --reviewed`) are left to later work; see N
 | Plan | Lifecycle | How this plan sequences against it |
 | --- | --- | --- |
 | Move Repeated Agent Steps into Commands (1byrqfpb) | ready | Depends on it for the prompt counter |
-| Guarded Delivery and Dev Commands (w4n8tq2d) | backlog | Depends on it: `plans handoff` calls `delivery pr-open` and `delivery ci --wait` |
+| Guarded Delivery and Dev Commands (w4n8tq2d) | backlog | Depends on it for the delivery commands that `delivery next` runs |
+| A Delivery Command Replaces the Hand-Run Delivery Rule (vttxofoy) | backlog | Depends on it: `plans handoff` calls `roborepo delivery next` for the pull request, the review request, and the CI wait, and keeps no copy of those steps. `plan-execute`'s Watch CI table goes in this plan |
 | Commit-Time Gate for Required Paired Skills (kw3zm7a0) | completed | Landed; the write-side commands join `GATED_SUBCOMMANDS` |
 | Surface Plan Reference Integrity Where Plans Are Edited (p3vbk03v) | backlog | `plans related` reads relationships; it does not validate links. No overlap beyond shared parsing |
 | Plans that edit the same skill files: iz3vuxyi, plan-lifecycle-suite-blockers-dependencies, r39y8kgu, txhlglk, 0jped168 | backlog | A rebase, not a scope change |
@@ -103,8 +104,11 @@ stops doing the step by hand.
 | `plans handoff <plan>` (write) | Nine ordered handoff steps: sync-base, push and PR, request-review, CI wait, state | `handoff.md` |
 
 `plans handoff` starts after the agent's plain `git push`: it refuses when the remote head differs
-from local, then runs `delivery pr-open`, `delivery request-review`, and `delivery ci --wait`, and
-stops at the first refusal with the command that resolves it. It is resumable.
+from local, then runs `roborepo delivery next` from [[vttxofoy]], which opens the pull request,
+requests the automated reviews, and waits for CI. It stops at the first refusal with the command
+that resolves it, and it is resumable. `plans handoff` adds only the plan steps around that call
+(base sync and plan state), and `plan-execute`'s Watch CI table is replaced by the `next:` line
+that command prints.
 
 The write-side work also fixes the transition-check contradiction: `transition-checks.mjs:50` names the plans command
 that repairs a bad transition instead of Git in the plans worktree.
@@ -145,6 +149,9 @@ days.
 ## Decision Log
 
 - 2026-12-08: Split from 1byrqfpb so each plan is one pull request. Owner's choice.
+- 2026-12-28: `plans handoff` calls `roborepo delivery next` instead of running the three delivery
+  commands itself, and this plan depends on vttxofoy, so the delivery steps exist once. Owner's
+  choice.
 
 ## Documentation impact
 
