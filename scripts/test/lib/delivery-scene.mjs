@@ -131,7 +131,8 @@ export function makeScene(root, { branch = "feature/ci", linked = false } = {}) 
       scene.comments = [...scene.comments, { author: "agent-bot", body, createdAt: "2026-01-01T00:01:00Z", viewerDidAuthor: true }];
       return called("comment");
     },
-    findMergedPullRequests: async () => called("findMergedPullRequests", scene.merged),
+    // `merged: null` is a host that cannot say.
+    findMergedPullRequests: async () => (scene.merged ? called("findMergedPullRequests", scene.merged) : Promise.reject(new ForgeError("unavailable", "no answer"))),
     async timedOutJobs() {
       called("timedOutJobs");
       if (!scene.timedOut) throw new ForgeError("unavailable", "no answer");

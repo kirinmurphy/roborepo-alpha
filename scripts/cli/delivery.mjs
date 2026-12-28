@@ -170,7 +170,7 @@ async function nextCommand(args) {
     const { options, positional } = parseOptions(rest, { values: ["remote", "base", "branch", "title", "body-file", "timeout", "retry-run"], flags: ["reset-fixes", "resolved", "json"] }, NEXT_USAGE);
     const badNumber = (options.timeout !== undefined && !/^[1-9][0-9]{0,5}$/.test(options.timeout))
       || (options["retry-run"] !== undefined && !(/^[1-9][0-9]*$/.test(options["retry-run"]) && Number.isSafeInteger(Number(options["retry-run"]))));
-    if (positional.length > 0 || badNumber || options.title?.trim() === "") throw new Error(NEXT_USAGE);
+    if (positional.length > 0 || badNumber || options.title?.trim() === "" || options.branch?.trim() === "") throw new Error(NEXT_USAGE);
     const remote = options.remote ?? "origin";
     // With --branch the run writes what `delivery worktree` writes; otherwise a fetch, and the index
     // and shared Git folder a merge or fast-forward writes.

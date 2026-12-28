@@ -150,7 +150,7 @@ const step = (name, detail = {}) => ({ run: name, ...detail });
 //                            local branch has, so it never counts
 //   fastForwards, moves      how often this run fast-forwarded, and saw the branch move during a wait
 //   pullRequest              the open pull request, once read
-//   ci                       the CI report after a wait, with `pendingMs` since the first wait at this head
+//   ci                       the CI report after a wait, with `pendingMs` since the wait at this head began, counted again after each CI result there
 //   restarted, retryRun      the runs this run restarted, and the `--retry-run` still to act on
 //   restartUnconfirmed       a restart the host has not shown as started
 //   hostRefusal              what the host refused to do
@@ -373,8 +373,9 @@ const STEPS = {
     const open = await host.findPullRequests(cwd, target.repo, target.branch);
     if (!Array.isArray(open)) throw new Error("The host's list of open pull requests could not be read");
     if (open.length === 0) {
-      // A branch whose pull request already merged at this commit must not get a second one.
-      const merged = await host.findMergedPullRequests(cwd, target.repo, target.branch).catch(() => []);
+      // A branch whose pull request already merged at this commit must not get a second one, so a
+      // host that cannot say refuses the run: nothing is opened on an unknown answer.
+      const merged = await host.findMergedPullRequests(cwd, target.repo, target.branch);
       if (merged.some((pr) => pr.headRefOid === target.head)) {
         const landed = merged.find((pr) => pr.headRefOid === target.head);
         run.report = { state: "closed", head: target.head, pullRequest: { number: landed.number, url: landed.url }, failing: [], running: [], passed: [], skipped: [] };
@@ -438,7 +439,11 @@ async function waitForCi(context, { all = false, pr = null, target = null } = {}
 // for, and returns every answer the record holds. An answer that names no failing check is refused.
 function keepBaseResults({ stateRoot, run }, { report, record, target, base }) {
   const stored = { ...record?.baseResults };
-  if (run.baseResults.length === 0 || report.failing.length === 0) return stored;
+  if (run.baseResults.length > 0 && report.failing.length === 0) {
+    run.notes.push("No check is failing, so the --base-result answer was not kept. Give it again if a later run asks for it.");
+    run.baseResults = [];
+  }
+  if (run.baseResults.length === 0) return stored;
   if (!base) throw new Error("The commit this branch last shares with its base could not be found, so a --base-result cannot be kept");
   for (const { check, fails } of run.baseResults) {
     const named = report.failing.filter((failure) => failure.check === check || failureLabel(failure) === check);
@@ -626,23 +631,28 @@ async function readEdits(cwd) {
 
 // ---- the result ----
 
-function result({ checkout, run }, facts, decision) {
+function result({ cwd, checkout, run }, facts, decision) {
   const lists = [];
   const list = (title, items) => {
     if (items.length === 0) return;
     lists.push(`${title} (${items.length}):`, ...items.slice(0, MAX_LISTED).map((item) => `  ${cleanLine(item)}`));
     if (items.length > MAX_LISTED) lists.push(`  and ${items.length - MAX_LISTED} more`);
   };
+  // Git lists paths from the top of the checkout; `roborepo delivery commit` reads them from the
+  // folder it runs in, so they are printed from the folder this command ran in.
+  const here = fs.realpathSync(cwd);
+  const paths = (files) => files.map((file) => path.relative(here, path.join(checkout.top, file)) || ".");
+  const listPaths = (title, files) => list(title, paths(files));
   if (decision.action === "push") {
     lists.push(`Target: ${facts.repository ? `${facts.repository}, remote ${facts.remote}` : `remote ${facts.remote}`}, base ${facts.base ?? "the pull request's base"}`);
     list("Outgoing commits", facts.outgoing);
   }
   if (decision.action === "commit") {
-    list("Changed paths", facts.edits.changed);
-    list("Already staged", facts.edits.staged);
+    listPaths("Changed paths", facts.edits.changed);
+    listPaths("Already staged", facts.edits.staged);
   }
-  else if (checkout.stage === "pushed") list("Untracked paths, left out of the pushed work", facts.edits.untracked ?? []);
-  if (decision.action === "resolve-conflict") list("Unmerged paths", facts.merge.unmerged);
+  else if (checkout.stage === "pushed") listPaths("Untracked paths, left out of the pushed work", facts.edits.untracked ?? []);
+  if (decision.action === "resolve-conflict") listPaths("Unmerged paths", facts.merge.unmerged);
   if (decision.action === "sync-head") list("Local commits the remote lacks", facts.outgoing);
   const report = run.report;
   const baseJudged = decision.action === "continue" && decision.cause === "base-failure";

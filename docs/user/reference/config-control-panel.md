@@ -489,7 +489,7 @@ These default-allow behaviors cover the named workflow operations.
 
 | Behavior | Covered commands |
 | --- | --- |
-| `guarded-delivery` | `delivery ci`, `delivery fetch`, `delivery follow-up`, `delivery pr-body`, `delivery pr-ready`, `delivery retry-ci`, `delivery request-review`, `delivery review-threads list`, `delivery update-main`, `delivery worktree`, `delivery wrap-up` |
+| `guarded-delivery` | `delivery next`, `delivery ci`, `delivery fetch`, `delivery follow-up`, `delivery pr-body`, `delivery pr-ready`, `delivery retry-ci`, `delivery request-review`, `delivery review-threads list`, `delivery update-main`, `delivery worktree`, `delivery wrap-up` |
 | `plan-lifecycle` | `plans sync-base`, `plans stop-servers` |
 | `plan-store-commands` | Named plan-store reads, writes, lifecycle transitions, and checks, including `plans validate` and `plans repair` |
 | `scratch-folders` | `scratch <name>` |

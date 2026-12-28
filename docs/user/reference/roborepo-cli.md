@@ -791,7 +791,10 @@ state changes nothing.
 | Only the remote branch has new commits | Fast-forwards the local branch, once per run, then waits at the new commit |
 
 It never pushes, never rebases, never merges into the base, and never aborts a merge. It makes no
-Git write over uncommitted edits to tracked files.
+Git write over uncommitted edits to tracked files, and none once the checkout is on another branch
+than the one the run began on. The paths it lists are relative to the folder it ran in. A run that
+restarts a check near its `--timeout` can end up to about a minute and a half after it, so pass a
+timeout that leaves that much room below the harness's command limit.
 
 | `next:` action | Meaning | Exit |
 | --- | --- | --- |

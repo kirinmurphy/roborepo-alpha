@@ -1,7 +1,8 @@
 // What the last wait for CI learned about a pull request (`roborepo delivery ci --wait` or
 // `roborepo delivery next`), kept in the state folder so another session can tell that a wait is live,
 // and so three things survive a session: the number of heads in a row a check has failed on, when the
-// first wait at the current head began, and what an agent reported about a check on the base commit.
+// wait at the current head began (counted again after each CI result there), and what an agent
+// reported about a check on the base commit.
 // One file per repo and pull request.
 import { createHash } from "node:crypto";
 import fs from "node:fs";

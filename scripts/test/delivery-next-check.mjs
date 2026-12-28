@@ -495,6 +495,23 @@ try {
   assert.ok(!merging(scene) && git(scene.checkout, "rev-parse", "elsewhere") === scene.head, "no base merge into the other branch");
   console.log("✓ A checkout switched to another branch during the wait gets no fast-forward and no merge.");
 
+  // ---- a host that cannot say whether the pull request merged: nothing is opened
+  scene = newScene();
+  scene.pullRequests = [];
+  scene.merged = null;
+  await assert.rejects(next(scene, [{ checks: ALL_GREEN }]), /no answer/, "an unknown answer about a merged pull request refuses the run");
+  assert.equal(scene.opened.length, 0, "and no pull request is opened");
+
+  // ---- from a subfolder, paths are listed as `delivery commit` there will read them
+  scene = newScene();
+  fs.mkdirSync(path.join(scene.checkout, "sub"));
+  commitFiles(scene, { "sub/x.txt": "one\n", "top.txt": "one\n" });
+  fs.writeFileSync(path.join(scene.checkout, "sub", "x.txt"), "edited\n");
+  fs.writeFileSync(path.join(scene.checkout, "top.txt"), "edited\n");
+  outcome = await next(scene, [], { cwd: path.join(scene.checkout, "sub") });
+  assert.match(outcome.text, /Changed paths \(2\):\n {2}x\.txt\n {2}\.\.\/top\.txt\n/);
+  console.log("✓ An unreadable merged list opens nothing, and paths are listed from the folder the run is in.");
+
   // ---- the local and remote branches differ
   scene = newScene();
   let ahead = remoteCommit(scene);
@@ -681,7 +698,7 @@ try {
 
   // Refusals carry status error and a reason, and no action.
   for (const [args, pattern] of [
-    [["--timeout", "0"], /^Usage: roborepo delivery next /], [["--base-result", "linux"], /^Usage:/], [["--retry-run", "abc"], /^Usage:/], [["extra"], /^Usage:/],
+    [["--timeout", "0"], /^Usage: roborepo delivery next /], [["--branch", ""], /^Usage:/], [["--base-result", "linux"], /^Usage:/], [["--retry-run", "abc"], /^Usage:/], [["extra"], /^Usage:/],
     [["--resolved"], /No merge is in progress here/], [["--remote", "nowhere"], /Unknown configured remote: nowhere/],
   ]) {
     answer = run(worktree, args);
