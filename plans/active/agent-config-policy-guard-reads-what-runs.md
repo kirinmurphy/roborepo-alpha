@@ -1,6 +1,6 @@
 ---
 id: ai09i38b
-next_action: Implemented and pushed on branch policy-guard-reads-what-runs; the Validation Loop runs next, then the CI watch and the submit to review.
+next_action: Validator pass 11 runs at 970519e8 (pass 10 fixes); then the handoff, CI watch, and the submit to review.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, vttxofoy]
@@ -332,6 +332,8 @@ None.
 - [x] awk's `||` and a `-F'|'` separator counted as pipes — fixed (0ca715f7)
 - [x] File operands (`tests/e2e/x.md`, `system.log`) were searched as code, so one-line mentions asked — only code option values and sed's or awk's first operand are searched (0ca715f7)
 - [x] Comment wrapping above the policy check — fixed (0ca715f7)
+- [x] Combined flags (`node -pe`) and module options ending in `e` (`perl -Mautodie`, `perl -Mre`, `ruby -rtime`) hid the inline code, so those calls lost the shared-call ask — fixed (970519e8)
+- [x] No snapshot rows covered combined flags or a value option before the code option — added (970519e8)
 
 ### Verification
 
@@ -377,6 +379,10 @@ None.
 - Validator pass 9 at bc0d6543: 1 blocking, 2 actionable, 1 note, all `fix`, fixed in 0ca715f7
   with tests. The blocking finding earns pass 10. The snapshot check, the push and characterization
   checks, and the prose checks passed at 0ca715f7.
+- Validator pass 10 at 0ca715f7: 1 blocking, 1 actionable, both `fix`, fixed in 970519e8 with
+  tests. It found no call that asks on main and only reaches the file comparison on the branch. The
+  blocking finding earns pass 11. The snapshot check, the push and characterization checks, and the
+  prose checks passed at 970519e8.
 - At 281dc4d1: `hook-policy-snapshot-check.mjs`, `protected-branch-push-check.mjs`, `safeguard-characterization-check.mjs` (58 cases), and the prose checks (5/5) passed.
 
 ## Documentation impact
