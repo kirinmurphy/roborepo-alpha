@@ -546,6 +546,10 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "sed -i '/roborepo update/d' README.md\ngit diff",
       "sed -ne 's/old/roborepo update/p' a.md\ngit diff",
       "sed -i -e 's/old/roborepo update/g' a.md\nsed -i -e 's/x/y/' b.md",
+      "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",
+      "awk '$1==\"roborepo\" || $2==\"update\" {print}' docs/x.md\nwc -l docs/x.md",
+      "sed -i '' 's/roborepo update/x/' tests/e2e/setup.md\ngit diff",
+      "awk '{print}' system.log # roborepo update\necho done",
       "perl -0pi -e 's/\\$s/roborepo update/' a.md\ngit diff",
       "D=/private/tmp/x; cat > $D/edit.py <<'E'\nimport pathlib\nlines = '''\nroborepo delivery wrap-up --plan x\nroborepo update\n'''\npathlib.Path('notes.md').write_text(lines)\nE\npython3 $D/edit.py",
     ]) assert.equal(decision(command), "defer", `a mention of a guarded command needs no prompt: ${command}`);
@@ -650,6 +654,9 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "perl -e'system(\"roborepo update\")' f\ncp a b",
       "sed --expression='1e roborepo update' f\ncp a b",
       "awk -f prog.awk f # roborepo update\ncp a b",
+      "python3 - <<'EOF'\nimport pty\npty.spawn(['roborepo','update'])\nEOF\ncp a b",
+      "awk '{ print | \"sh\" }' f # roborepo update\ncp a b",
+      "perl -e 'system(\"roborepo update\")' system.log\ncp a b",
       "python3 - <<'EOF'\nfrom os import (\n    system as s,\n)\ns('roborepo update')\nEOF",
       "perl -e 'print \"s/\"; system(\"roborepo update\"); print \"/x/\"'\ncp a b",
       // A heredoc this hook cannot pair with its command counts as one that runs it.

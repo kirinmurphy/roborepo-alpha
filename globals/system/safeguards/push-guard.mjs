@@ -3671,9 +3671,7 @@ function codeMayStartProcess(reading) {
     // interpreter script this hook judged.
     const files = programFiles(parts)
     if (files.length) return !readsInterpreterScript(parts.program) || files.some((file) => !reading.written.has(scriptPath(file)))
-    const inline = !readsWordsAsCode(parts.args) ? [] : /sed$/.test(parts.program) ? sedScriptWords(parts.args)
-      // Code glued to its option (`-e'system(…)'`, `--eval=…`) is read without the option letters too.
-      : parts.args.slice(1).flatMap((arg) => (arg.startsWith('-') ? [arg, arg.replace(/^--[\w-]+=|^-[A-Za-z0-9]*?[eEcp]/, '')] : [arg]))
+    const inline = inlineCode(parts)
     if (inline.length || parts.hereStrings.length) return startsProcess(parts.program, [...inline, ...parts.hereStrings].join('\n'))
     if (parts.heredocs && readsScriptFromStdin(parts.args.slice(1))) return false
     const file = scriptOperand(parts)
@@ -3690,14 +3688,37 @@ function programFiles(parts) {
   })
 }
 
-// sed's script and file words without its options, keeping code glued to one (`-e'1e …'`,
-// `--expression=…`): an option such as `-e` or `-ne` is not sed's `e` command.
-function sedScriptWords(args) {
-  return args.slice(1).flatMap((arg) => {
-    if (!arg.startsWith('-')) return [arg]
-    const glued = /^(?:-[A-Za-z]*e|--expression=)(.+)$/.exec(arg)
-    return glued ? [glued[1]] : []
-  })
+// The inline code a command runs: each code option's value, glued (`-e'…'`, `--eval=…`) or the next
+// word, or, for sed and awk with no such option, the first operand. File operands and other options'
+// values (`awk -F'|'`, `sed -i ''`) are not code: `docs/e.md` is not sed's `e` command.
+function inlineCode(parts) {
+  const language = languageOf(parts.program)
+  const option = CODE_OPTION[language]
+  if (!option) return []
+  const rest = parts.args.slice(1)
+  const code = []
+  let operand
+  for (let i = 0; i < rest.length; i += 1) {
+    const match = option.exec(rest[i])
+    if (match) code.push(match[1] || rest[++i] || '')
+    else if (OPTION_TAKES_VALUE[language]?.(rest[i], rest[i + 1])) i += 1
+    else if (!rest[i].startsWith('-') && operand === undefined) operand = rest[i]
+  }
+  return code.length || !['sed', 'awk'].includes(language) ? code : operand === undefined ? [] : [operand]
+}
+// Each language's code option, its glued value captured.
+const CODE_OPTION = {
+  python: /^-[A-Za-z]*?c(.*)$/s,
+  node: /^(?:-[A-Za-z]*?[ep]|--eval=?|--print=?)(.*)$/s,
+  perl: /^-[A-Za-z0-9]*?[eE](.*)$/s,
+  ruby: /^-[A-Za-z]*?e(.*)$/s,
+  sed: /^(?:-[A-Za-z]*?e|--expression=?)(.*)$/s,
+  awk: /^(?:--source=?)(.*)$/s,
+}
+// Options whose value is the next word, when it is not glued on: `awk -F '|'`, BSD `sed -i ''`.
+const OPTION_TAKES_VALUE = {
+  awk: (word) => /^-[Fv]$/.test(word),
+  sed: (word, next) => word === '-i' && (next === '' || /^\./.test(next ?? '')),
 }
 
 // Pattern readers whose inline code can start a process: sed's `e` command and `s///e` flag, awk's
@@ -3709,12 +3730,12 @@ const STREAM_EDITORS = new Set(['sed', 'gsed', 'mawk', 'nawk'])
 // prose that names `os.system` counts. Perl's `s/…/…/` text is a pattern, not code, unless its `e`
 // flag runs the replacement, so it is read without them.
 const PROCESS_CALLS = {
-  python: /subprocess|\b(?:system|popen|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|eval)\s*\(|\.\s*(?:system|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|popen)\b|(?:^|;)\s*(?:from\s+[\w.]+\s+)?import\b[^;\n]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bimport\s*\([^)]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bpopen\b|\brunpy\b|\bimportlib\b|__import__/m,
+  python: /subprocess|\b(?:system|popen|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|eval)\s*\(|\.\s*(?:system|exec[lv]?p?e?|spawn(?:[lv]p?e?)?|posix_spawnp?|popen)\b|(?:^|;)\s*(?:from\s+[\w.]+\s+)?import\b[^;\n]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bimport\s*\([^)]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bpopen\b|\brunpy\b|\bimportlib\b|__import__/m,
   node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\./,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*\||popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
   ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b|\bopen\b[^;\n]*['"]\||\bIO\.\w+\s*\(?\s*['"]\|/,
   sed: /(?:^|[^A-Za-z])e(?![A-Za-z])/,
-  awk: /\bsystem\b|\|/,
+  awk: /\bsystem\b|(?<!\|)\|(?!\|)/,
 }
 const PERL_SUBSTITUTION = /(?<![$@%&*'"]|->)\b(?:s|tr|y)([^\w\s{}()[\]<>])(?:\\[\s\S]|(?!\1)[^\\])*\1(?:\\[\s\S]|(?!\1)[^\\])*\1([A-Za-z]*)/g
 // The same with paired brackets (`s{…}{…}`, `s(…)(…)`), without nesting.
@@ -3722,8 +3743,12 @@ const PERL_BRACKETED_SUBSTITUTION = /(?<![$@%&*'"]|->)\b(?:s|tr|y)\s*(?:\{[^{}]*
 // sed's `s/…/…/` and `y/…/…/`, which may follow an address (`1s/…/`, `$s/…/`).
 const SED_SUBSTITUTION = /(?<![A-Za-z_])(?:s|y)([^\w\s\\])(?:\\[\s\S]|(?!\1)[^\\])*\1(?:\\[\s\S]|(?!\1)[^\\])*\1([A-Za-z0-9]*)/g
 
+function languageOf(program) {
+  return /^python/.test(program) ? 'python' : /awk$/.test(program) ? 'awk' : /^g?sed$/.test(program) ? 'sed' : program
+}
+
 function startsProcess(program, code) {
-  const language = /^python/.test(program) ? 'python' : /awk$/.test(program) ? 'awk' : /^g?sed$/.test(program) ? 'sed' : program
+  const language = languageOf(program)
   const pattern = PROCESS_CALLS[language]
   if (!pattern) return true // make, pwsh, busybox: code this hook does not read
   const read = language === 'perl' ? code.replace(PERL_SUBSTITUTION, (match, _, flags) => (flags.includes('e') ? match : ''))
@@ -3772,14 +3797,14 @@ function classifyPolicyApply(text, command = text) {
   if (!guarded) return null
   // The shared-call and unread-word asks are for a call that may run the guarded command, read with
   // each heredoc body placed by its reader (`policyReading`): one that launches its words in order
-  // (`runsWords`), defines an alias, function, hashed name, or trap, could run shell text (a shell, `eval`, `source`, a
-  // runner such as `xargs`, a program named by a variable or path), or runs an interpreter whose
-  // script could start a process or cannot be read (`codeMayStartProcess`). A call that names
-  // it only as data (`grep -rn "roborepo update" docs`, a commit message, an edit script's text, a
-  // second line of `perl -pi -e 's/…/…/'`) or runs another subcommand
-  // (`roborepo plans show x | grep update`) gets the digest comparison alone, so it asks only when the
-  // permission files changed. A call whose heredocs cannot be paired with their readers counts as one
-  // that runs it.
+  // (`runsWords`), defines an alias, function, hashed name, or trap, could run shell text (a shell,
+  // `eval`, `source`, a runner such as `xargs`, a program named by a variable or path), or runs an
+  // interpreter whose script could start a process or cannot be read (`codeMayStartProcess`). A
+  // call that names it only as data (`grep -rn "roborepo update" docs`, a commit message, an edit
+  // script's text, a second line of `perl -pi -e 's/…/…/'`) or runs another subcommand (`roborepo
+  // plans show x | grep update`) gets the digest comparison alone, so it asks only when the
+  // permission files changed. A call whose heredocs cannot be paired with their readers counts as
+  // one that runs it.
   const guardedWords = guarded.split(' ')
   const reading = policyReading(command)
   const shellText = reading?.shell ?? text
