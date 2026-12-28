@@ -3,8 +3,10 @@ import { marker, regressionTieCase, seededCase, skillUseCase } from "./fixtures/
 import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
 import { conditionDemoEvidence } from "../cli/telemetry-conditions-demo.mjs";
 import { runTelemetryOracle } from "../cli/telemetry-oracle-run.mjs";
-import { acceptedRows, stableJson } from "../cli/telemetry-oracle-observations.mjs";
+import { acceptedRows, buildSessions, stableJson } from "../cli/telemetry-oracle-observations.mjs";
 import { comparisonEntries } from "../cli/telemetry-oracle-compare.mjs";
+import { skillUseOf } from "../cli/telemetry-oracle-cohorts.mjs";
+import { sessionSkillUse } from "../cli/telemetry-skill-use.mjs";
 
 // The comparator knows both implementations; independent calculation stays in the oracle core.
 // Display-band states belong to that core's policy checks, not the production UI formatters.
@@ -16,6 +18,15 @@ function verify(events, options = {}) {
   const expected = runTelemetryOracle(events, options), report = analyzeTelemetry(events, options);
   for (const { field, actual, expected: value } of comparisonEntries(report, expected)) equal(field, actual, value);
   return expected;
+}
+
+// Session by session, because two wrong choices can leave the compared totals equal.
+function verifySkillUse({ events, markers }) {
+  const { session_skill: skill } = markers.find((item) => item.session_skill);
+  const useOf = sessionSkillUse(events);
+  for (const session of buildSessions(acceptedRows(events))) {
+    equal(`skill use of ${session.harness} ${session.session_id}`, useOf(session, skill), skillUseOf(session, skill));
+  }
 }
 
 function stillFails(testCase) {
@@ -108,6 +119,7 @@ function main() {
     requireCoverage(users.unknown_condition > 0, `seed ${seed} unknown skill use`);
     requireCoverage(compared(everyone) > compared(users) + users.unknown_condition, `seed ${seed} sessions that did not use the skill`);
     summaries.push(runCase(`seed ${seed}, one skill's sessions`, skillCase));
+    verifySkillUse(skillCase);
   }
 
   const total = (field) => summaries.reduce((sum, row) => sum + row[field], 0);

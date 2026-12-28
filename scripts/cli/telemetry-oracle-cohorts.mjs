@@ -55,28 +55,26 @@ function splitBoundary(sessions, marker) {
   return result;
 }
 
-// Keeps the sessions that used the marker's skill and counts those that cannot be told: no row names
-// it, and some transcript's newest row (every row, when several share that time) carries no list.
+// "unknown" when no row names the skill and some transcript's newest row (every row, when several
+// share that time) carries no list.
+export function skillUseOf(session, skill) {
+  if (session.rows.some((row) => Array.isArray(row.session?.skills_loaded) && row.session.skills_loaded.indexOf(skill) >= 0)) return "used";
+  const newest = new Map();
+  for (const row of session.rows) {
+    if (!row.counter) continue;
+    const time = Date.parse(row.ts), listed = Array.isArray(row.session?.skills_loaded), seen = newest.get(row.counter);
+    if (!Number.isFinite(time)) newest.set(row.counter, seen ?? { time: -Infinity, listed: false });
+    else if (!seen || time > seen.time) newest.set(row.counter, { time, listed });
+    else if (time === seen.time) seen.listed &&= listed;
+  }
+  return !newest.size || [...newest.values()].some((row) => !row.listed) ? "unknown" : "not_seen";
+}
+
+// Keeps the sessions that used the marker's skill and counts those that cannot be told.
 function usersOfSkill(sessions, skill) {
   if (skill == null) return { scoped: sessions, unknown: 0 };
-  const scoped = [];
-  let unknown = 0;
-  for (const session of sessions) {
-    if (session.rows.some((row) => Array.isArray(row.session?.skills_loaded) && row.session.skills_loaded.indexOf(skill) >= 0)) {
-      scoped.push(session);
-      continue;
-    }
-    const newest = new Map();
-    for (const row of session.rows) {
-      if (!row.counter) continue;
-      const time = Date.parse(row.ts), listed = Array.isArray(row.session?.skills_loaded), seen = newest.get(row.counter);
-      if (!Number.isFinite(time)) newest.set(row.counter, seen ?? { time: -Infinity, listed: false });
-      else if (!seen || time > seen.time) newest.set(row.counter, { time, listed });
-      else if (time === seen.time) seen.listed &&= listed;
-    }
-    if (!newest.size || [...newest.values()].some((row) => !row.listed)) unknown++;
-  }
-  return { scoped, unknown };
+  const uses = sessions.map((session) => skillUseOf(session, skill));
+  return { scoped: sessions.filter((_, index) => uses[index] === "used"), unknown: uses.filter((use) => use === "unknown").length };
 }
 
 export function changeRows(sessions, snapshots, markers, affectedByKind) {

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   splitCohortsByMarker, equalizeCohorts, compareAcrossMarker,
 } from "../cli/telemetry-compare.mjs";
+import { changeStatus } from "../cli/telemetry-insights.mjs";
 import { sessionSkillUse } from "../cli/telemetry-skill-use.mjs";
 
 // Marker-relative comparisons and their confidence and data-quality gates.
@@ -15,6 +16,7 @@ testCompareAcrossMarkerDominantSessionFlag();
 testCompareRecomputesDeltasPerCounter();
 testCompareCountsGrowthSeenBeforeTheTool();
 testCompareKeepsOnlySessionsUsingTheSkill();
+testSessionsLeftOutAreNotMissing();
 testUnknownMetricThrows();
 console.log("telemetry compare checks passed");
 
@@ -155,6 +157,16 @@ function testCompareKeepsOnlySessionsUsingTheSkill() {
   const everyone = compareAcrossMarker(tokenCaptures, marker({ skills: ["code-style"] }), "tokens.total", { useOf });
   assert.deepEqual(everyone.eligible, { before: 20, after: 23 }, "associated skills do not choose sessions");
   assert.equal(everyone.unknown_condition, 0);
+}
+
+// A session running across the change is left out of the comparison, but it did use the skill.
+function testSessionsLeftOutAreNotMissing() {
+  const spanning = [-5, 5].map((minutesFromMarker) => (
+    { ...event({ sessionId: "spans", minutesFromMarker }), counter: "main", session: { skills_loaded: ["code-style"] } }));
+  const labelOf = (captures) => changeStatus(
+    compareAcrossMarker(captures, marker({ session_skill: "code-style" }), "tokens.total"), { skill: "code-style" }).label;
+  assert.equal(labelOf(spanning), "Can't judge: only 0 sessions before the change");
+  assert.equal(labelOf([]), "Can't judge: no session is known to have used code-style");
 }
 
 function testUnknownMetricThrows() {
