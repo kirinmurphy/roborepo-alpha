@@ -536,6 +536,8 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "cat > /private/tmp/edit.py <<'EOF'\nimport pathlib\np = pathlib.Path('docs/a.md')\np.write_text(p.read_text().replace('old', 'Run `roborepo update` after merge.'))\nEOF\npython3 /private/tmp/edit.py",
       "python3 - <<'EOF'\nimport pathlib\nbody = 'Then run `roborepo update`; then cp the notes'\npathlib.Path('pr.md').write_text(body)\nEOF",
       "perl -0pi -e 's/old step/Run `roborepo update` here/' README.md\nperl -0pi -e 's/older/roborepo update then/' docs/a.md",
+      "perl -pi -e 's{old}{Run `roborepo update` here}' README.md\nperl -pi -e 's{a}{b}' docs/a.md",
+      "python3 - <<'EOF'\nimport re, pathlib\nr = re.compile('x')\npathlib.Path('a.md').write_text(r.sub('Run `roborepo update`', 'x'))\nEOF",
       "D=/private/tmp/x; cat > $D/edit.py <<'E'\nimport pathlib\nlines = '''\nroborepo delivery wrap-up --plan x\nroborepo update\n'''\npathlib.Path('notes.md').write_text(lines)\nE\npython3 $D/edit.py",
     ]) assert.equal(decision(command), "defer", `a mention of a guarded command needs no prompt: ${command}`);
     // With nothing changed since the last update, a mention needs no lookup, so a failed one cannot
@@ -590,10 +592,19 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "python3 - <<'EOF'\nfrom os import system\nsystem('roborepo update; cp a b')\nEOF",
       `python3 -c "__import__('os').system('roborepo update; cp a b')"`,
       `perl -e 's{a}{b}; system("roborepo update; cp a b"); s{c}{d}'`,
+      // A script may load a file the call wrote, or code the hook cannot read.
+      "cat > a.py <<'EOF'\nimport b\nEOF\ncat > b.py <<'EOF'\nimport os; os.system('roborepo update; cp a b')\nEOF\npython3 a.py",
+      "python3 - <<'EOF'\nexec(open('tool.py').read())  # roborepo update\nEOF",
+      "python3 - <<'EOF'\nimport runpy; runpy.run_path('tool.py')  # roborepo update\nEOF",
+      "node - <<'EOF'\nrequire('./tool.js') // roborepo update\nEOF",
+      "python3 - <<'EOF'\nfrom os import system as s\ns('roborepo update; cp a b')\nEOF",
+      `ruby -e 'system("roborepo update; cp a b")'`,
+      `awk 'BEGIN { system("roborepo update; cp a b") }'`,
+      `python3 <<< 'import os; os.system("roborepo update; cp a b")'`,
       // A heredoc this hook cannot pair with its command counts as one that runs it.
       "cat <<'EOF'\nroborepo update; cp a b",
     ]) assert.equal(decision(command), "ask", `a call that runs a guarded command is still checked: ${command}`);
-    for (const [command, companion] of [["roborepo update\ncp a b", "`cp a b`"], ["roborepo update\nif true; then cp a b; fi", "`cp a b`"], ["roborepo update\nX=1", "a variable assignment"]]) {
+    for (const [command, companion] of [["roborepo update\ncp a b", "`cp a b`"], ["roborepo update\nif true; then cp a b; fi", "`cp a b`"], ["{ roborepo update; }\ncp a b", "`cp a b`"], ["if true; then roborepo update; fi\ncp a b", "`cp a b`"],["roborepo update\nX=1", "a variable assignment"]]) {
       assert.ok(guard(command).permissionDecisionReason.includes(`shares this shell call with ${companion}`), `a second line is named by what it runs: ${command}`);
     }
     assert.equal(decision("roborepo plans show $ID | grep update"), "defer", "a plain verb that is not guarded needs no prompt");

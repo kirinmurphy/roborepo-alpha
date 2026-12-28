@@ -156,14 +156,17 @@ call through `policyReading`, which places each heredoc body by its reader: a bo
 runner such as `xargs`, a program the hook does not know (`ssh host <<EOF`), or an interpreter that
 runs other code (`python3 tool.py <<EOF`), a body piped onward or expanded by the shell, and a body
 written to a file while the call runs any shell reader, are shell text; a body an interpreter reads as
-its script, or written to a file an interpreter runs (matched by the path word as written), is that
-interpreter's script; any other body is data. A call whose bodies cannot be paired with their
-commands, such as an unclosed heredoc, counts as one that runs the command. An interpreter's script
-(a heredoc body, `-c`/`-e` inline code, a here-string) could start a process when it holds a
-subprocess word (`subprocess`, `os.system` or a bare `system(`, `__import__`, `child_process`,
-`execSync`, Perl's `system`, backticks, or `qx`, with `s/…/…/` text read as a pattern unless its `e`
-flag is set); an interpreter running a file no heredoc in the call wrote, a module, or a pipe counts
-as one that could, and the interpreter is then the companion the shared-call ask names. A call that only names the command, such as
+its script, or written to a file while the call runs an interpreter (a script may load another file
+the call wrote), is that interpreter's script; any other body is data. A call whose bodies cannot be
+paired with their commands, such as an unclosed heredoc, counts as one that runs the command. An
+interpreter's script (a heredoc body, `-c`/`-e` inline code, a here-string) could start a process
+when it holds a subprocess word (`subprocess`, `os.system` or a bare `system(`, a process call
+imported by name, `exec(`, `runpy`, `importlib`, `__import__`, `child_process`, `execSync`, a
+relative `require('./…')`, Perl's `system`, backticks, or `qx`, with `s/…/…/` and `s{…}{…}` text
+read as a pattern unless its `e` flag is set); an interpreter running a file no heredoc in the call
+wrote, a module, or a pipe counts as one that could. A plain `import tool` of a local module is not a
+subprocess word, so such a script relies on the file comparison and the sandbox. When the rules above
+find no other companion, the shared-call ask names the interpreter script. A call that only names the command, such as
 `grep -rn "roborepo update" docs`, `echo roborepo update`, `roborepo plans show x | grep update`, an
 edit script whose text names it, or two `perl -pi -e 's/…/…/'` lines, gets the file comparison alone.
 

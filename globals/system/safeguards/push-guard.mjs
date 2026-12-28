@@ -3550,9 +3550,13 @@ function unsharedCompanion(text, commands) {
     const countValue = ['head', 'tail'].includes(program) && args.some((arg, i) => arg === '-n' && operands[0] === args[i + 1]) ? 1 : 0
     if (['head', 'tail', 'cat'].includes(program) && operands.length === countValue) continue
     if (program === 'grep' && operands.length === 1) continue
-    // `true`, `false`, and `:` run nothing; `if true; then cp a b; fi` is named by its `cp`.
-    if (['true', 'false', ':'].includes(program) && args.length === 0) continue
-    if (!program) return 'a variable assignment'
+    // `true`, `false`, `:`, and the words that close a group or compound command run nothing, so
+    // `if true; then cp a b; fi` is named by its `cp`.
+    if (['true', 'false', ':', 'fi', 'done', 'esac', 'then', 'do', 'else', '{', '}'].includes(program) && args.length === 0) continue
+    if (!program) {
+      if (/(?:^|[\s;&|(])[A-Za-z_]\w*\+?=/.test(masked)) return 'a variable assignment'
+      continue
+    }
     return `\`${[program, ...args].join(' ')}\``
   }
   return null
@@ -3563,7 +3567,7 @@ function unsharedCompanion(text, commands) {
 // `xargs`), to a program this hook does not know, piped onward, expanded by the shell, or written to
 // a file while the call runs a shell reader at all (`bash < x.sh` and `bash ../x.sh` name the file
 // in ways this hook does not match). A body an interpreter reads as its script (`python3 - <<'EOF'`),
-// or written to a file an interpreter then runs, is that interpreter's script, in `scripts`; a body
+// or written to a file while the call runs an interpreter, is that interpreter's script, in `scripts`; a body
 // fed to an interpreter that runs other code (`python3 tool.py <<'EOF'`) is input that code may run
 // as shell, so it stays shell text. Any other body is data and is dropped. A file is matched by its path word as written,
 // so the body of `cat > $D/e.py` is the script `python3 $D/e.py` runs, and `written` lists every file
@@ -3576,6 +3580,9 @@ function policyReading(command) {
   if (fed.length !== bodies.length || fed.some((parts, k) => parts.program !== bodies[k].program)) return null
   const shell = [skeleton]
   const shellReader = mayRunShellText(skeleton, { interpreters: false })
+  // A script the call runs may load another file it wrote (`import b`), so a written body is read as
+  // a script of every interpreter the call runs.
+  const interpreters = [...new Set(commands.filter((parts) => isInterpreter(parts.program) && !READ_SHELLS.has(parts.program)).map((parts) => parts.program))]
   const scripts = []
   const written = new Set()
   bodies.forEach(({ body, expands, pipedOn }, k) => {
@@ -3589,10 +3596,8 @@ function policyReading(command) {
       asShell(pipedOn)
       for (const file of writes) {
         written.add(scriptPath(file))
-        const readers = commands.filter((parts) => scriptPath(parts.args[0]) === scriptPath(file)
-          || scriptPath(scriptOperand(parts)) === scriptPath(file))
         asShell(shellReader)
-        for (const parts of readers.filter((parts) => isInterpreter(parts.program))) scripts.push({ program: parts.program, code: body })
+        for (const program of interpreters) scripts.push({ program, code: body })
       }
     } else asShell(true)
   })
@@ -3656,18 +3661,21 @@ function interpreterMayStartProcess(reading) {
 // prose that names `os.system` counts. Perl's `s/…/…/` text is a pattern, not code, unless its `e`
 // flag runs the replacement, so it is read without them.
 const PROCESS_CALLS = {
-  python: /subprocess|\b(?:system|popen|exec[lv]p?e?|spawn[lv]p?e?|posix_spawnp?)\s*\(|\bos\s*\.\s*(?:system|exec\w*|spawn\w*|posix_spawn\w*|popen)\b|\bpopen\b|\bpty\s*\.\s*spawn\b|__import__/,
-  node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn|\bBun\s*\.\s*spawn|\bDeno\s*\.\s*(?:run|Command)\b/,
+  python: /subprocess|\b(?:system|popen|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|eval)\s*\(|\.\s*(?:system|exec\w*|spawn\w*|posix_spawn\w*|popen)\b|\bimport\b[^\n]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bpopen\b|\brunpy\b|\bimportlib\b|__import__/,
+  node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn|\bBun\s*\.\s*spawn|\bDeno\s*\.\s*(?:run|Command)\b|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\./,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*\||popen|\bspawn\b|\bOpen3\b|\bfork\b/,
   awk: /\bsystem\b|\|/,
 }
 const PERL_SUBSTITUTION = /\b(?:s|tr|y)([^\w\s{}()[\]<>])(?:\\[\s\S]|(?!\1)[^\\])*\1(?:\\[\s\S]|(?!\1)[^\\])*\1([A-Za-z]*)/g
+// The same with paired brackets (`s{…}{…}`, `s(…)(…)`), without nesting.
+const PERL_BRACKETED_SUBSTITUTION = /\b(?:s|tr|y)\s*(?:\{[^{}]*\}\s*\{[^{}]*\}|\([^()]*\)\s*\([^()]*\)|\[[^[\]]*\]\s*\[[^[\]]*\]|<[^<>]*>\s*<[^<>]*>)([A-Za-z]*)/g
 
 function startsProcess(program, code) {
   const language = /^python/.test(program) ? 'python' : program === 'ruby' ? 'perl' : /awk$/.test(program) ? 'awk' : program
   const pattern = PROCESS_CALLS[language]
   if (!pattern) return true // make, pwsh, busybox: code this hook does not read
-  const read = language === 'perl' ? code.replace(PERL_SUBSTITUTION, (match, _, flags) => (flags.includes('e') ? match : '')) : code
+  const read = language === 'perl' ? code.replace(PERL_SUBSTITUTION, (match, _, flags) => (flags.includes('e') ? match : ''))
+    .replace(PERL_BRACKETED_SUBSTITUTION, (match, flags) => (flags.includes('e') ? match : '')) : code
   return pattern.test(read)
 }
 
