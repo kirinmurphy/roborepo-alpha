@@ -332,6 +332,7 @@ try {
     const scene = await newScene({ checks: FAILED });
     const { plans, plan } = openPlan(scene, lifecycle);
     const note = await say(scene);
+    assert.match(note, lifecycle === "review" ? /while `roborepo delivery ci --wait` returns pending, run it again/ : /while `roborepo delivery next` answers wait-again, run it again/, `${lifecycle}: the wait that changes nothing, where nothing may change`);
     assert.match(note, lifecycle === "review" ? /open plan in review\/: push nothing\. Wait for CI if it is still running, then report a failure or conflict and name \/plan-review/ : /open plan in active\/: settle CI and conflicts only/);
     const inReview = path.join(plans, "plans", "review", "some-plan.md");
     fs.mkdirSync(path.dirname(inReview), { recursive: true });

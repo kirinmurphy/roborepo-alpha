@@ -99,7 +99,10 @@ const SENTENCES = {
       again(f), ...new Set(retry));
   },
   "check-on-base": (f, { checks }) => {
-    const answers = checks.map((check) => again(f, ` --base-result ${shellWord(`${failureLabel(check)}=fails`)}`));
+    // A bare name with nothing for a shell to quote is printed where it names one failing check:
+    // Codex approves only plain words, so the quoted `workflow / name` form needs the user there.
+    const named = (check) => (/^[A-Za-z0-9_.-]+$/.test(check.check) && f.ci.failing.filter((other) => other.check === check.check).length === 1 ? check.check : failureLabel(check));
+    const answers = checks.map((check) => again(f, ` --base-result ${shellWord(`${named(check)}=fails`)}`));
     return told(
       `Nothing says whether ${quoted(checks)} ${checks.length === 1 ? "fails" : "fail"} on the base commit${f.baseCommit ? ` ${f.baseCommit.slice(0, 12)}` : ""}. `
       + `Run ${checks.length === 1 ? "that check" : "each check"} locally on that commit, then run \`${answers.join("` and `")}\`, with \`=passes\` for a check that passes there.`,
@@ -279,8 +282,10 @@ const STEPS = {
 
   // Concludes a merge found in progress. With `--resolved` it first stages exactly the unmerged
   // paths, on the agent's word that each is resolved, and refuses one that still holds a marker.
-  async "conclude-merge"({ checkout, run }, facts) {
+  async "conclude-merge"(context, facts) {
+    const { checkout, run } = context;
     const { unmerged } = facts.merge;
+    await requireSameBranch(context);
     const marked = unmerged.filter((file) => CONFLICT_MARKER.test(readOrEmpty(path.join(checkout.top, file))));
     if (marked.length > 0) throw new Error(`Conflict markers remain in ${marked.join(", ")}. Finish resolving ${marked.length === 1 ? "it" : "them"}, then run the command with --resolved again`);
     // Git lists unmerged paths from the top of the checkout, so they are staged from there, wherever the command was run.
@@ -290,7 +295,9 @@ const STEPS = {
     run.notes.push(`Concluded the merge${unmerged.length > 0 ? ` after staging ${count(unmerged.length, "resolved path")}` : ""}.`);
   },
 
-  async "fast-forward"({ cwd, run }, facts) {
+  async "fast-forward"(context, facts) {
+    const { cwd, run } = context;
+    await requireSameBranch(context);
     await gitWrite(cwd, ["merge", "--ff-only", "--quiet", `refs/remotes/${facts.remote}/${facts.branch}`], `The fast-forward to ${facts.remote}/${facts.branch} failed`);
     run.fastForwards += 1;
     run.report = null;
@@ -299,8 +306,10 @@ const STEPS = {
 
   // Merges the base in. A conflict leaves the merge in progress for the next read to report; any
   // other failure, such as an untracked file in the way, is a refusal with Git's message.
-  async "base-merge"({ cwd, checkout, fetch, run }, facts) {
+  async "base-merge"(context, facts) {
+    const { cwd, checkout, fetch, run } = context;
     await fetch(cwd, facts.remote);
+    await requireSameBranch(context);
     const before = await gitLine(cwd, ["rev-parse", "HEAD"]);
     const merged = await runGitProcess(cwd, ["merge", "--no-edit", `refs/remotes/${facts.remote}/${facts.base}`], { timeoutMs: GIT_NETWORK_TIMEOUT_MS, keepAgentGitConfig: true });
     // The branch already holds the base, so there is nothing to push and no reason to wait again:
@@ -466,6 +475,16 @@ function refusedByHost(run, what, error) {
   run.notes.push(`The host's answer, as data: ${cleanLine(error.message)}`);
 }
 
+// A wait can last 90 minutes, and the session may have switched this checkout to another branch
+// meanwhile. Every read and every Git write is for the branch the run began on, so the run refuses
+// before it could fast-forward or merge into whatever is checked out now.
+async function requireSameBranch({ cwd, checkout }) {
+  const now = await gitLine(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+  if (now !== checkout.branch) {
+    throw new Error(`This checkout was on ${checkout.branch} when the run began and is now ${now ? `on ${now}` : "detached"}, so nothing more was changed. Run the command again from the branch to deliver`);
+  }
+}
+
 // ---- the facts ----
 
 // What does not change during a run except by the run's own steps: where it was started.
@@ -475,7 +494,9 @@ async function readCheckout(cwd, remoteOption) {
   const commonDir = await gitLine(cwd, ["rev-parse", "--git-common-dir"]);
   if (!top || !gitDir || !commonDir) throw new Error("This directory is not inside a Git checkout");
   const branch = await gitLine(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
-  const primary = path.resolve(cwd, commonDir) === gitDir;
+  // Git prints one of these resolved and the other as given, so a checkout under a symlinked folder
+  // is compared by where each really is.
+  const primary = fs.realpathSync(path.resolve(cwd, commonDir)) === fs.realpathSync(gitDir);
   const upstreamRemotes = branch ? await gitLines(cwd, ["config", "--get-all", `branch.${branch}.remote`]) : [];
   const upstreamMerges = branch ? await gitLines(cwd, ["config", "--get-all", `branch.${branch}.merge`]) : [];
   // Pushed means `git push -u` has set the upstream to the branch's own name on one remote.
@@ -531,6 +552,7 @@ async function readFacts(context) {
     hostRefusal: run.hostRefusal, baseCommit: run.baseCommit, mergeChangedNothing: Boolean(run.mergeChangedNothing), repository: null,
   };
   if (facts.request || stage === "primary") return facts;
+  await requireSameBranch(context);
   if (checkout.merging) {
     facts.merge = { unmerged: await unmergedPaths(cwd), resolved: Boolean(options.resolved) };
     return facts;

@@ -45,7 +45,9 @@ Do not start an automatic run in plan mode, or when the user has said to leave t
    say why.
 2. **Settle CI.** Skip this when this task already saw `passed` at the current head. Otherwise run
    `roborepo delivery next` and do what its `next:` line says, again after each push.
-   - On an open plan's branch, settle a conflict with `roborepo plans sync-base`.
+   - On an open plan's branch too, the command merges the base in itself: conclude a conflict with
+     `--resolved`, as its `next:` line says, not with `roborepo plans sync-base`, which refuses a
+     merge already in progress.
    - When it ends on `stop` because three fixes have not worked, an automatic run reports that and
      ends. A run the user asked for passes `--reset-fixes`.
    - On `wait-again`, run `roborepo delivery next` again: the wait has not ended, so neither has

@@ -4,6 +4,7 @@
 // synthetic host with an injected clock (so no test sleeps for CI), and the stages before a pull
 // request through the real CLI in a throwaway repository.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -107,7 +108,10 @@ assert.match(said(ci("failed", { failing: [failure({ failedHeads: 3 })] })).next
 for (const attempt of [2, null]) assert.doesNotMatch(said(ci("failed", { failing: [failure({ attempt })] })).next, /--retry-run/, "a restart is offered only on a known first attempt");
 assert.match(said(ci("failed", { failing: [failure({ failedHeads: 4 })] })).next, /Only when the user says to try again, run `roborepo delivery next --reset-fixes`/);
 const asked = said(ci("failed", { failing: [failure({ failsOnBase: null }), failure({ check: "e2e", failsOnBase: null }), failure({ check: "lint" })] }));
-assert.deepEqual(asked.commands, ["roborepo delivery next --base-result 'test / unit=fails'", "roborepo delivery next --base-result 'test / e2e=fails'"], "every check whose base result is unknown, and no other");
+assert.deepEqual(asked.commands, ["roborepo delivery next --base-result unit=fails", "roborepo delivery next --base-result e2e=fails"], "every check whose base result is unknown, and no other");
+// A name two workflows share, or one a shell would split, is given by its whole label, quoted.
+const shared = said(ci("failed", { failing: [failure({ failsOnBase: null }), failure({ workflow: "nightly" }), failure({ check: "unit (linux)", failsOnBase: null })] }));
+assert.deepEqual(shared.commands, ["roborepo delivery next --base-result 'test / unit=fails'", "roborepo delivery next --base-result 'test / unit (linux)=fails'"]);
 assert.match(asked.next, /on the base commit a{12}\b/);
 assert.match(said({ outgoing: ["x"], pullRequest: null }).next, /Write a pull request body for a person in a file, then run `roborepo delivery next --body-file <file>`/);
 assert.doesNotMatch(said({ outgoing: ["x"] }).next, /--body-file/, "an open pull request needs no body");
@@ -142,7 +146,7 @@ const testReviewer = {
   classifyReply: () => "started",
 };
 let count = 0;
-const newScene = () => makeScene(path.join(root, `scene-${count += 1}`));
+const newScene = () => makeScene(path.join(root, `scene-${count += 1}`), { linked: true });
 const writes = (scene) => ({ opened: scene.opened.length, bodies: scene.bodies.length, comments: scene.comments.length, reruns: scene.reruns.length });
 const NO_WRITES = { opened: 0, bodies: 0, comments: 0, reruns: 0 };
 
@@ -175,12 +179,10 @@ function commitFiles(scene, files, { pushed = true, message = "Edit" } = {}) {
 }
 // A new commit on the base branch as the remote holds it.
 function commitOnBase(scene, files) {
-  git(scene.checkout, "switch", "-q", "main");
-  for (const [file, content] of Object.entries(files)) fs.writeFileSync(path.join(scene.checkout, file), content);
-  git(scene.checkout, "add", "--", ...Object.keys(files));
-  git(scene.checkout, "commit", "-q", "-m", "Base moves");
-  git(scene.checkout, "update-ref", "refs/remotes/origin/main", "HEAD");
-  git(scene.checkout, "switch", "-q", scene.branch);
+  for (const [file, content] of Object.entries(files)) fs.writeFileSync(path.join(scene.primary, file), content);
+  git(scene.primary, "add", "--", ...Object.keys(files));
+  git(scene.primary, "commit", "-q", "-m", "Base moves");
+  git(scene.primary, "update-ref", "refs/remotes/origin/main", "HEAD");
 }
 // A commit the remote branch has and the local one lacks, on top of `parent`.
 function remoteCommit(scene, parent = "HEAD") {
@@ -189,7 +191,7 @@ function remoteCommit(scene, parent = "HEAD") {
   return commit;
 }
 const localHead = (scene) => git(scene.checkout, "rev-parse", "HEAD");
-const merging = (scene) => fs.existsSync(path.join(scene.checkout, ".git", "MERGE_HEAD"));
+const merging = (scene) => spawnSync("git", ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], { cwd: scene.checkout }).status === 0;
 
 try {
   // ---- passed, and a second run at the same state
@@ -265,7 +267,7 @@ try {
   scene = newScene();
   outcome = await next(scene, [{ checks: RED }]);
   assert.deepEqual(shape(outcome), ["pushed", "failed", "check-on-base", null, 1]);
-  assert.deepEqual(outcome.commands, ["roborepo delivery next --base-result 'CI / linux=fails'"]);
+  assert.deepEqual(outcome.commands, ["roborepo delivery next --base-result linux=fails"]);
   await assert.rejects(next(scene, [{ checks: RED }], { baseResults: [{ check: "windows", fails: true }] }), /No failing check is named "windows"\. The failing checks are: "CI \/ linux"/);
   outcome = await next(scene, [{ checks: RED }], { baseResults: [{ check: "linux", fails: true }] });
   assert.deepEqual(shape(outcome), ["pushed", "base-failure", "continue", "base-failure", 1], "it fails on the base too, and nothing else fails");
@@ -475,6 +477,23 @@ try {
   outcome = await next(scene, [{ checks: ALL_GREEN }], { clock: undefined, timeoutMs: 1, waits: { ...FAST, shortestWaitMs: 1 } });
   assert.ok(["continue", "wait-again"].includes(outcome.action), `a wait on the system clock ends (${outcome.action})`);
   console.log("✓ An untracked file does not hold a pushed branch back, a restart gets its own 3 hours, and the system clock can wait.");
+
+  // ---- a checkout switched to another branch during the wait: the run writes to no other branch
+  for (const other of ["elsewhere", "main-copy"]) {
+    scene = newScene();
+    git(scene.checkout, "branch", other, "origin/main");
+    const was = git(scene.checkout, "rev-parse", other);
+    scene.onSleep = () => { scene.onSleep = null; scene.head = remoteCommit(scene); git(scene.checkout, "switch", "-q", other); };
+    await assert.rejects(next(scene, [{ checks: [running("linux")] }]), new RegExp(`This checkout was on feature/ci when the run began and is now on ${other}, so nothing more was changed`));
+    assert.equal(git(scene.checkout, "rev-parse", other), was, `${other} is where it was`);
+  }
+  scene = newScene();
+  commitOnBase(scene, { "b.txt": "base\n" });
+  git(scene.checkout, "branch", "elsewhere", scene.head);
+  scene.onSleep = () => { scene.onSleep = null; git(scene.checkout, "switch", "-q", "elsewhere"); };
+  await assert.rejects(next(scene, [{ mergeable: "conflicting", checks: ALL_GREEN }]), /is now on elsewhere, so nothing more was changed/);
+  assert.ok(!merging(scene) && git(scene.checkout, "rev-parse", "elsewhere") === scene.head, "no base merge into the other branch");
+  console.log("✓ A checkout switched to another branch during the wait gets no fast-forward and no merge.");
 
   // ---- the local and remote branches differ
   scene = newScene();

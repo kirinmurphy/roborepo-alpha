@@ -26,21 +26,25 @@ export function check(name, conclusion = "success", extra = {}) {
 }
 export const running = (name, extra) => check(name, null, extra);
 
-export function makeScene(root, { branch = "feature/ci" } = {}) {
+// With `linked`, the feature branch is checked out in a linked worktree and `main` stays in the
+// primary checkout, `scene.primary`, as it does for real feature work.
+export function makeScene(root, { branch = "feature/ci", linked = false } = {}) {
   const checkout = path.join(root, "checkout");
+  const primary = linked ? path.join(root, "primary") : checkout;
   const stateRoot = path.join(root, "state");
   fs.mkdirSync(root, { recursive: true });
-  git(root, "init", "-q", "-b", "main", checkout);
-  git(checkout, "commit", "-q", "--allow-empty", "-m", "Base");
-  const base = git(checkout, "rev-parse", "HEAD");
-  git(checkout, "remote", "add", "origin", "https://forge.example.test/example/project.git");
-  git(checkout, "update-ref", "refs/remotes/origin/main", base);
-  git(checkout, "switch", "-q", "-c", branch);
+  git(root, "init", "-q", "-b", "main", primary);
+  git(primary, "commit", "-q", "--allow-empty", "-m", "Base");
+  const base = git(primary, "rev-parse", "HEAD");
+  git(primary, "remote", "add", "origin", "https://forge.example.test/example/project.git");
+  git(primary, "update-ref", "refs/remotes/origin/main", base);
+  if (linked) git(primary, "worktree", "add", "-q", "-b", branch, checkout);
+  else git(checkout, "switch", "-q", "-c", branch);
   git(checkout, "config", `branch.${branch}.remote`, "origin");
   git(checkout, "config", `branch.${branch}.merge`, `refs/heads/${branch}`);
 
   const scene = {
-    checkout, stateRoot, base, branch, start: Date.parse("2026-01-01T00:00:00Z"), now: 0, calls: [],
+    checkout, primary, stateRoot, base, branch, start: Date.parse("2026-01-01T00:00:00Z"), now: 0, calls: [],
     // Adds a commit and, as a push does, moves the remote-tracking branch to it.
     push() {
       git(checkout, "commit", "-q", "--allow-empty", "-m", "Change");

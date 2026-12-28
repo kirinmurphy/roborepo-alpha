@@ -796,7 +796,7 @@ Git write over uncommitted edits to tracked files.
 | `next:` action | Meaning | Exit |
 | --- | --- | --- |
 | `continue` | CI passed at the pushed commit. Also printed, with exit 1, when the only failures are ones the base branch has too, or when no check started: neither is a pass | 0 or 1 |
-| `wait-again` | CI is still running, the branch moved twice in one run, or the host reports a conflict that merging the base here does not show: run the command again | 2 |
+| `wait-again` | CI is still running, the branch moved twice in one run, a restarted run has not shown as started yet, or the host reports a conflict that merging the base here does not show: run the command again | 2 |
 | `start-worktree` | Run it again with `--branch <name>` to create a worktree | 1 |
 | `enter-worktree` | The worktree exists: work from the folder it prints | 1 |
 | `edit-here` | This worktree is ready for the work | 1 |
@@ -814,8 +814,11 @@ A refusal (no remote, an unknown remote, a host that does not answer) also exits
 A check that fails on four commits in a row ends on `stop` with cause `fixes-spent`; the count
 survives sessions, and `--reset-fixes` clears it when the user says to try again. A wait that has
 lasted three hours at one commit, counted from the last result CI gave there, ends on `stop` with cause `ci-timeout`. `--retry-run <run-id>`
-restarts a failed first attempt the agent judges to be a runner or network error. `--remote` and
-`--base` are carried into every command the run prints.
+restarts a failed first attempt the agent judges to be a runner or network error. `--remote`,
+`--base` and `--timeout` are carried into every `roborepo delivery next` command the run prints; the
+`--branch <name>` command carries `--remote` alone. `check-on-base` prints a check's bare name
+where that names one failing check and needs no quoting, and its `workflow / name` label, quoted,
+otherwise; a quoted command is one Codex asks the user to approve.
 
 `--json` prints one object in place of the text. Programs may rely on these names and values:
 

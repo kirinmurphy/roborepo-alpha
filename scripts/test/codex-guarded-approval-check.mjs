@@ -63,6 +63,16 @@ try {
   approves("roborepo plans save ~/drafts/plan.md", {}, "a plan save in the trusted primary checkout");
   approves("roborepo delivery worktree feat-b", {}, "a worktree from the primary checkout");
   approves("roborepo delivery fetch origin", { cwd: linked }, "a fetch from a session rooted in a listed linked worktree");
+  // The delivery command and every plain form its `next:` line prints.
+  for (const command of [
+    "roborepo delivery next", "roborepo delivery next --json", "roborepo delivery next --branch feat-b", "roborepo delivery next --resolved",
+    "roborepo delivery next --retry-run 8812", "roborepo delivery next --reset-fixes", "roborepo delivery next --base-result linux=fails",
+    "roborepo delivery next --remote upstream --timeout 600",
+  ]) {
+    approves(command, {}, `${command}, from the primary checkout`);
+    approves(command, { cwd: linked }, `${command}, from a linked worktree`);
+  }
+  silent("roborepo delivery next --base-result 'CI / linux=fails'", { cwd: linked }, "a check name that needs quoting is left to the user");
   approves("roborepo plans sync-base --continue", { cwd: path.join(linked) }, "plan-lifecycle commands");
   approves("roborepo plans show abc123 --json", { cwd: link, session: link }, "a symlinked repo path resolves to the trusted primary checkout");
   config([[link, "trusted"]]);
