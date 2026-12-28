@@ -214,6 +214,8 @@ rules baseline, without package rules, passed 500 tokens once in 60 days.
   a rule edit pulled just before it is already installed when the next update looks.
 - When an update also adds or removes a package, a core rule section added or removed by that same update is
   missed, because the rules file does not say which package a section came from.
+- When a package cannot be found, its rules leave the file while RoboRepo's record still lists it, so a
+  large one is marked as a rule change.
 - A rewrite that leaves the size about the same is missed, however much it changes. Mark it by hand.
 - Several markers from one update make each other's verdicts mixed, because their effects cannot be
   separated.
@@ -357,7 +359,12 @@ Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
 - [x] Step 1: an OpenCode table that cannot be queried returned an empty list instead of unknown — fixed (57056fee)
 - [x] Step 2: no test covered the metric comparison's use of every capture, or its own unknown count — added (2a4cd4ed)
 - [x] Step 2: no test covered the oracle refusing a malformed `session_skill` — added (2a4cd4ed)
+- [x] Step 3: a person's own rules file made a newly set up harness count as a rule change — fixed (0b2040b2)
+- [x] Step 3: the commit source, version text, partial failure, package swap and per-harness descriptions had
+      no test — added (0b2040b2)
+- [x] Step 3: a rule section was listed as changed when it only became the last one — fixed
 
 ### Verification
 
 - Step 1 validation: clean on pass 3 at 57056fee (fresh-context subagent).
+- Step 2 validation: clean on pass 2 at 2a4cd4ed (fresh-context subagent).
