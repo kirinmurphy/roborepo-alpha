@@ -1,14 +1,11 @@
 # Skill reference observation
 
-The `skill-visibility` package renders one line at the end of a response:
-
-```text
-> 🧩 **Skills loaded:** plan-write, technical-writing
-```
-
-A `PostToolUse` hook tells the agent which skill references it actually read, so the line reports
-observed reads rather than the agent's recall. This document describes that hook, the one
-assumption it rests on, and how to re-check that assumption when the harness changes.
+The `skill-visibility` package is one `PostToolUse` hook that tells the agent which skill
+references it actually read. No rule asks the agent to report them: the package once added a
+`Skills loaded` line to every reply, and that rule was removed to cut always-loaded rule text. The
+injected lines remain in the agent's context, where it can cite them when asked which references
+it read. This document describes the hook, the one assumption it rests on, and how to re-check that
+assumption when the harness changes.
 
 ## How it works
 
@@ -17,15 +14,14 @@ The Claude and Codex hook sources at
 `globals/packages/skill-visibility/hooks/codex/skill-reference-observer.mjs` run after a tool read. When
 the read targets a file under a harness skill root's `references/` directory, it writes
 `hookSpecificOutput.additionalContext` naming the observed `<skill>/<reference>`. That text lands
-in the agent's context mid-turn, and the agent writes the line it already writes — from what it was
-told it read, not from what it remembers reading.
+in the agent's context mid-turn, so an answer about which references it read can come from what it
+was told it read, not from what it remembers reading.
 
 ```mermaid
 flowchart LR
     A[Agent reads a skill reference] -->|fires| H[PostToolUse hook]
     H -->|injects additionalContext| C[Agent context]
-    C -->|informs| L[Skills loaded line]
-    L -->|surfaces to| U[User, in the response]
+    C -->|informs| L[Agent's answer when asked what it read]
 ```
 
 Anything else — a read outside a skill root, a `SKILL.md`, a malformed payload — exits 0 with no
@@ -64,13 +60,8 @@ Each injection therefore carries a per-session sequence number:
 [skill-visibility] observed reference read: plan-write/references/plan-schema.md (observation 3 this session)
 ```
 
-An agent that sees observation 7 without having seen 1–6 knows its earlier observations were
-dropped, and reports observation as unavailable rather than computing a tally that would undercount
-real reads:
-
-```text
-> 🧩 **Skills loaded:** plan-write, technical-writing — reference observation unavailable (context compacted)
-```
+An agent that sees observation 7 without having seen 1–6 can tell its earlier observations were
+dropped, so a tally from the surviving lines would undercount real reads.
 
 A gap is positive evidence. Absence alone is not.
 

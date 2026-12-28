@@ -1,21 +1,14 @@
 ## Branch Safety
 
-Ask before moving a checkout: `checkout`, `switch`, `reset --hard`, `rebase`, `merge`, or stashing
-edits you did not make. A branch that looks wrong for the task is still the one the user chose.
+Ask before moving a checkout (`checkout`, `switch`, `reset --hard`, `rebase`, `merge`): a branch
+that looks wrong for the task is still the one the user chose. Merging the base branch into a pull
+request's own feature branch needs no approval (Follow CI). Ask before creating a branch or
+worktree too, unless Deliver Finished Work or a workflow the user invoked that creates its own
+worktree, such as `/plan-execute`, calls for it.
 
-Never check out a new branch in the primary checkout, and never move a checkout that has `main` or
-another protected branch checked out; a hook refuses both. Isolate work in a worktree instead:
-`roborepo delivery worktree <name>` makes the branch in a new worktree without moving any checkout.
+Never move a checkout that has `main` or another protected branch checked out, and never check out
+a new branch in the primary checkout, even with approval or from a script.
 
-Ask before creating a branch or worktree, even to isolate work or to commit. Delivering finished
-work (Deliver Finished Work) authorizes exactly one new worktree and its branch, without asking.
-Invoking a workflow that explicitly creates its own worktree, such as `/plan-execute`, authorizes
-that worktree under the workflow's directory policy. Merging the base branch into a pull request's
-own feature branch needs no approval either (Follow CI). Follow the selected delivery procedure for
-other work and retain the harness approval for any other worktree creation or checkout changes.
+Once work belongs in a worktree, move the session into it before the first edit.
 
-Once work belongs in a worktree, whether you created it or the user named it, move the session into
-it before the first edit, so the user approves the folder once rather than every file in it.
-
-Uncommitted changes you did not make belong to someone else. Never revert or stash them, and stage
-explicit paths rather than `-A`/`.` so they cannot ride along in your commit.
+Uncommitted changes you did not make belong to someone else: never revert or stash them.

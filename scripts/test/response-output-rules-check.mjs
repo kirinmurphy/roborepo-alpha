@@ -3,8 +3,10 @@
 //
 // - Every rules-capable harness renders the same response-output block when enabled, and none of
 //   it when disabled.
-// - The rules load every turn, so they stay within their size budget and never repeat a sentence
+// - The rules load every turn, so they stay within their word budget and never repeat a sentence
 //   the always-on shared fragments already say.
+// - The closing report is a one-line outline here; plan commands take the full shape from the plan
+//   suite's completion report reference (plan-suite-skills-check.mjs).
 // - The precedence paragraph that keeps outcome, decisions, and evidence status under a caveman
 //   mode (the caveman package is archived; the external plugin can still enable one) is rendered.
 // - The marker packages stand alone: no `requires`, and each states its own placement.
@@ -20,13 +22,13 @@ import { loadPackageCatalog } from "../cli/package-catalog.mjs";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const rulesPath = path.join(repoRoot, "globals", "packages", "response-output", "rules.md");
 const rules = fs.readFileSync(rulesPath, "utf8");
-const MAX_RULE_LINES = 100;
-// The closing report shape. The plan suite's report template states the last two sentences in the
-// same words (plan-suite-skills-check.mjs), so plan and no-plan reports count alike.
-const REPORT_SECTIONS = ["Status line", "Plan summary", "Terms (skip if familiar)", "What changed", "Needs you", "Confirm or update", "Next step", "Record"];
-const NEEDS_YOU_COUNT = "Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>`, or ` · needs you: nothing`, to its end.";
-const CONFIRM_OR_UPDATE = "Confirm or update lists its items as `Label: value`; they never block the next step and are not counted.";
-const MARKERS = ["impact-awareness", "skill-visibility"];
+const MAX_RULE_WORDS = 300;
+// What the short rules must still say.
+const KEPT = ["**Headline first.**", "**Outcome before mechanism.**", "**Short by default.**", "**Plain names.**", "✓ only for an executed check that passed",
+  "◎ for behavior observed but not asserted, never presented as passed", "✗ for a failure", "`Needs you: <n>` or `Needs you: nothing`",
+  "ends with what needs the reader"];
+const REPORT_SECTIONS = ["What changed, ", "Needs you, ", "Next step, ", "Record ("];
+const MARKERS = ["impact-awareness"];
 
 // ---- Same text in every harness when enabled, none when disabled ----
 const harnesses = harnessIdsWithCapability("rules");
@@ -37,25 +39,19 @@ for (const harness of harnesses) {
   assert.ok(!renderRulesPreview(harness, []).includes("## Response Output"), `${harness} renders none of it when disabled`);
 }
 
-// ---- The closing report shape renders in every harness ----
+// ---- What the short rules keep, in every harness ----
 for (const harness of harnesses) {
-  const rendered = renderRulesPreview(harness, ["response-output"]);
-  const rows = REPORT_SECTIONS.map((section) => rendered.indexOf(`| ${section} |`));
+  const rendered = normalize(renderRulesPreview(harness, ["response-output"]));
+  for (const clause of KEPT) assert.ok(rendered.includes(clause), `${harness} renders: ${clause}`);
+  const rows = REPORT_SECTIONS.map((section) => rendered.indexOf(section));
   assert.ok(rows.every((at) => at >= 0), `${harness} renders every closing report section`);
   assert.deepEqual([...rows].sort((a, b) => a - b), rows, `${harness} renders the sections in report order`);
   for (const mark of ["✅", "🟡", "⛔"]) assert.ok(rendered.includes(mark), `${harness} renders the ${mark} mark`);
-  assert.ok(rendered.includes(NEEDS_YOU_COUNT), `${harness} renders the needs-you count`);
-  assert.ok(rendered.includes(CONFIRM_OR_UPDATE), `${harness} renders Confirm or update as uncounted`);
 }
-for (const rule of [/Leave out retries, sandbox reruns, and tool workarounds/, /Facts as `Label: value`/, /Name existing features; don't explain them/,
-  /Draw a diagram\*\* for three or more connected parts, a sequence of steps, or a before\/after/, /screenshot only when the screen itself is the evidence/]) {
-  assert.match(normalize(rules), rule, `the rules state ${rule}`);
-}
-assert.doesNotMatch(rules, /self-contained wins/, "short reports are no longer overruled by self-containment");
 
 // ---- Size and no duplication of always-on fragments ----
-const lineCount = rules.trimEnd().split("\n").length;
-assert.ok(lineCount <= MAX_RULE_LINES, `response-output rules are ${lineCount} lines; the budget is ${MAX_RULE_LINES}`);
+const wordCount = rules.trim().split(/\s+/).length;
+assert.ok(wordCount <= MAX_RULE_WORDS, `response-output rules are ${wordCount} words; the budget is ${MAX_RULE_WORDS}`);
 const shared = normalize(renderSharedRulesPreview());
 for (const sentence of sentences(rules)) {
   assert.ok(!shared.includes(sentence), `response-output repeats a shared fragment: "${sentence}"`);
@@ -91,7 +87,7 @@ const grep = spawnSync("git", [
 });
 assert.equal(grep.stdout.trim(), "", `files still name response-shape:\n${grep.stdout}`);
 
-console.log(`ok: response-output rules (${lineCount} lines, ${harnesses.length} harnesses, markers standalone)`);
+console.log(`ok: response-output rules (${wordCount} words, ${harnesses.length} harnesses, markers standalone)`);
 
 function sentences(text) {
   return normalize(text.replace(/```[\s\S]*?```/g, ""))

@@ -660,17 +660,17 @@ assert "config: marker rule renders its own placement line" \
   bash -c "grep -q 'on its own line at the end of the response' '${cfg_home}/.claude/CLAUDE.md'"
 # Independence: enabling a second behavior must not disturb the first; disabling the first must leave
 # the second in place in both harnesses.
-bash -c "${cfg_env} node '${cli}' package enable skill-visibility >/dev/null 2>&1" || true
+bash -c "${cfg_env} node '${cli}' package enable response-output >/dev/null 2>&1" || true
 bash -c "${cfg_env} node '${cli}' package disable impact-awareness >/dev/null 2>&1" || true
 assert "config: disable rules pkg removes its block from both harnesses" \
   bash -c "! grep -q 'Impact Awareness' '${cfg_home}/.claude/CLAUDE.md' && ! grep -q 'Impact Awareness' '${cfg_home}/.codex/AGENTS.md'"
 assert "config: disabling one rules pkg leaves the others (Claude)" \
-  bash -c "grep -q 'Skill Visibility' '${cfg_home}/.claude/CLAUDE.md'"
+  bash -c "grep -q 'Response Output' '${cfg_home}/.claude/CLAUDE.md'"
 assert "config: disabling one rules pkg leaves the others (Codex)" \
-  bash -c "grep -q 'Skill Visibility' '${cfg_home}/.codex/AGENTS.md'"
+  bash -c "grep -q 'Response Output' '${cfg_home}/.codex/AGENTS.md'"
 assert "config: existing Codex override keeps user text after rerender" \
-  bash -c "grep -q 'Skill Visibility' '${cfg_home}/.codex/AGENTS.override.md' && grep -q 'override custom' '${cfg_home}/.codex/AGENTS.override.md'"
-bash -c "${cfg_env} node '${cli}' package disable skill-visibility >/dev/null 2>&1" || true
+  bash -c "grep -q 'Response Output' '${cfg_home}/.codex/AGENTS.override.md' && grep -q 'override custom' '${cfg_home}/.codex/AGENTS.override.md'"
+bash -c "${cfg_env} node '${cli}' package disable response-output >/dev/null 2>&1" || true
 
 broken_home="${work}/broken-rules-home"
 mkdir -p "${broken_home}/.codex"

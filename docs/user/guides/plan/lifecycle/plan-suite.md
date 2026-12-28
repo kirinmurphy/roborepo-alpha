@@ -96,8 +96,8 @@ them, though not a move hidden inside a script or alias
 ## What Each Command Reports
 
 Every plan command ends with a report written for you coming back later, without memory of the
-chat. Plan commands and work delivered without a plan share one shape, set by the response output
-rules that the plan suite turns on. Sections with nothing to say are left out:
+chat. The plan suite's completion report reference sets the shape; work delivered without a plan
+follows the short outline in the response output rules. Sections with nothing to say are left out:
 
 | Section | What it holds |
 | --- | --- |
