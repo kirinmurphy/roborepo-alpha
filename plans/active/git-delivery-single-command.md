@@ -638,7 +638,9 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
   another branch's pull request.
 - **`--base-result` matches a check by its name or by `workflow / name`,** and is stored under the
   full label with the merge-base commit. Alternative: the name only, which is ambiguous when two
-  workflows share a job name. A name with a space is shell-quoted in the printed command.
+  workflows share a job name. `check-on-base` prints the bare name where it names one failing
+  check and needs no quoting, so Codex's hook approves the command; otherwise it prints the quoted
+  label, which Codex asks the user to approve, as it does for `pr-open --title` with spaces today.
 - **The `--json` result has one field beyond the pinned table: `worktree`,** `null` or
   `{ branch, path }`. A program driving `--branch` needs the path, and the text output already
   prints it. No pinned name or value changed.
@@ -659,7 +661,19 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
   `checkHead: false`, used only here): the run has just confirmed the head itself, and the host can
   lag a push by seconds. `roborepo delivery pr-body` keeps its check.
 - **In `pr-followup`, the row for an automatic run on a `review/` plan keeps `roborepo delivery ci
-  --wait`.** That run must change nothing, and `delivery next` could merge the base in locally.
+  --wait`,** and the follow-up note names that command for such a plan. That run must change
+  nothing, and `delivery next` could merge the base in locally.
+- **In `pr-followup`, the bullet for an open plan's branch changed, though the design said it
+  stays.** It sent a conflict to `roborepo plans sync-base`, but `delivery next` has already begun
+  the merge by the time the agent reads `conflicting`, and `sync-base` refuses a merge in progress.
+  The bullet now says to conclude it with `--resolved`. Alternative: keep plan branches on
+  `delivery ci --wait`, which would need the old state table copied into the skill. The second
+  validator pass raised this as the owner's choice; the owner can overturn it.
+- **A checkout switched to another branch during a wait is a refusal,** before any read or Git
+  write. The run delivers the branch it began on and writes to no other.
+- **A host conflict the local merge never shows answers `wait-again` on every run, with no count.**
+  The sentence tells the agent to report it when a second run says the same. Counting it would
+  need a new `stop` cause; a program that reruns on exit 2 should bound its own reruns.
 - **`plan-suite-skills-check.mjs` pinned the old rule's sentence "After opening a pull request, run
   `roborepo delivery request-review`".** The request is now made inside the run that opens the pull
   request, so the pin moved to the two sentences that replace it. Not in the plan's file list; the
@@ -669,10 +683,13 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
 
 ## Not tested
 
-- [ ] A Codex session runs `roborepo delivery next` through an approved escalation. Steps: in a
-      Codex session in this worktree, run `roborepo delivery next --json` with `require_escalated`.
-      Expected: the approval hook approves it with no prompt and it prints a result object. Needs a
-      person: it needs a signed-in Codex session, an account an agent here cannot use.
+- [ ] A live Codex session runs `roborepo delivery next` through an escalation with no prompt.
+      Steps: in a Codex session in this worktree, run `roborepo delivery next --json` with
+      `require_escalated`. Expected: no approval prompt, and a result object. Needs a person: it
+      needs a signed-in Codex session, an account an agent here cannot use.
+- [x] Codex's approval hook approves `delivery next` and each plain command it prints, and leaves a
+      quoted one to the user. — Verified by agent 2026-12-28 at 95711c2e:
+      `node scripts/test/codex-guarded-approval-check.mjs` → passed.
 - [x] The sandbox preflight stops a sandboxed `delivery next`, with and without `--branch`, with
       the blocked message. — Verified by agent 2026-12-28 at c9027bc9:
       `node scripts/test/sandbox-preflight-check.mjs` → passed.
@@ -693,9 +710,17 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
 - [x] An untracked file on a pushed branch keeps the run from the pull request and CI — decided and fixed (c9027bc9), see Decision Log
 - [x] The sandbox preflight for `delivery next` has no test, and its Not tested reason does not hold — fixed (c9027bc9)
 - [x] No test waits on the command's own clock — fixed (c9027bc9)
+- [x] The whole-run tests pass only where the temp folder is a symlink: a primary checkout is told by unresolved paths — fixed (95711c2e)
+- [x] A checkout switched to another branch during a wait is fast-forwarded — fixed (95711c2e)
+- [x] Codex's hook does not approve the quoted command `check-on-base` prints — fixed for plain names (95711c2e), see Decision Log
+- [x] The `pr-followup` bullet for plan branches names a command that refuses a merge in progress — decided and fixed (95711c2e), see Decision Log
+- [x] The follow-up note names `delivery next` for a plan in `review/` — fixed (95711c2e)
+- [x] The Codex hook approval has no `delivery next` case — fixed (95711c2e)
 
 ### Verification
 - Validation pass 1 at 256f243d (fresh-context subagent): 2 blocking, 6 actionable, 1 note (two inexact rows in the CLI reference, corrected in c9027bc9)
+- Validation pass 2 at c9027bc9 (fresh-context subagent): 2 blocking, 4 actionable, 2 notes (the unbounded `wait-again`, kept, see Decision Log; two doc sentences, corrected in 95711c2e)
+- CI at c9027bc9: `check (macos-latest)` was cancelled by GitHub with "The job was not acquired by Runner of type hosted even after multiple attempts"; not a result for the change
 
 ## Risks
 
