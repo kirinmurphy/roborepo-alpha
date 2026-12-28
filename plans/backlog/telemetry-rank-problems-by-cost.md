@@ -220,9 +220,9 @@ for startup context. With neither present it is 1x.
 
 Shares divide by the sum of session costs.
 
-**When a price is missing.** A problem reads `not_measured`, with the unpriced models as the reason, when more
-than half of its tokens at stake have no price. It never reads "checked, nothing to do" for that reason. Its
-token size and evidence are kept, and the text report and the audit show them beside the reason.
+**When a price is missing.** A problem whose priced part reaches the 1% floor is `todo`, as usual. One that
+would otherwise read `checked`, while more than half of its tokens at stake have no price, reads
+`not_measured` instead, with the unpriced models as the reason. Its token size and evidence are kept, and the text report and the audit show them beside the reason.
 
 **Startup context** uses the model of the first capture on the session's first counter. The block is also
 written again when the cache expires or the conversation is compacted, which this leaves out. Pricing each
@@ -251,7 +251,7 @@ Four rules do change, and the reference will say so:
 - `insights` and the up-to-five `sessions` under each are ordered by cost.
 - `setups.ranked` is grouped by model, the model with the most sessions first, and ordered by cost within each
   model. Cost units on two models do not compare, so the audit names a best and worst setup per model, and
-  only for a model with at least two ranked setups.
+  only for a model with at least two setups that have a cost figure.
 - `status` applies the 1% floor to `cost_share`.
 - The `long_sessions` evidence sentence quotes cost per tool call.
 
@@ -304,9 +304,9 @@ pricing module gets its own checks with hand-worked numbers.
   cache writes and older ones at 1.25x.
 - **Surcharges are left out:** GPT prompts above 272,000 tokens, Claude Haiku 5.5 prompts above 100,000, and
   fast mode.
-- **Claude comparisons start empty.** Claude setups have no cost figure until 10 complete sessions exist. A
-  marker recorded before then stays "can't judge", because later sessions cannot add to its "before" side. The
-  audit says so before it records one. OpenCode sessions with cache writes
+- **Claude comparisons start empty.** A Claude setup has no cost figure until 10 complete sessions have run
+  with it. A marker recorded before one model has 10 comparable sessions in the marker's scope stays "can't
+  judge", because later sessions cannot add to its "before" side. OpenCode sessions with cache writes
   never become complete.
 
 ## Defaults the owner can change
@@ -364,9 +364,9 @@ recorded with it.
 | Costs match hand-worked numbers for each kind; an unknown model is unpriced; a prefix, suffix, or date still matches; an entry with no source or date is refused | `telemetry-pricing-check.mjs` |
 | A session with two models costs the sum of its parts, and under a filter its cost covers the same usage as its tokens | `telemetry-token-report-check.mjs` |
 | A problem with fewer tokens but more cost ranks first | `telemetry-token-report-check.mjs` |
-| An unpriced session does not move the median; a problem mostly on unpriced models is `not_measured` and keeps its token size | `telemetry-token-report-check.mjs` |
+| An unpriced session does not move the median; a problem mostly on unpriced models is `not_measured` and keeps its token size, unless its priced part alone reaches 1% | `telemetry-token-report-check.mjs` |
 | Fewer tokens at a higher cost gives "got worse"; a token marker is still judged by tokens | `telemetry-compare-check.mjs`, `telemetry-token-report-check.mjs` |
-| An unchanged habit gets no "worked" or "got worse" from a model switch or from old captures without a lifetime; the 10-session minimum holds after trimming; a marker just recorded reads "collecting" | `telemetry-compare-check.mjs` |
+| An unchanged habit gets no "worked" or "got worse" from a model switch or from old captures without a lifetime; the 10-session minimum holds after trimming; a marker just recorded reads "collecting" when some model has 10 sessions before it | `telemetry-compare-check.mjs` |
 | The new metric and its unit are registered | `telemetry-metrics-check.mjs` |
 | Setups are ordered by cost within each model, and thin ones have no figure | `telemetry-setups-check.mjs` |
 | Existing report fields keep their values | `telemetry-token-report-check.mjs` |
@@ -396,7 +396,7 @@ This work records no change marker. It corrects the measurement and does not mak
 | `docs/user/reference/telemetry.md` | The two capture fields, new report fields, ordering and status rules, `cost.per_tool_call`, the metric count, and unpriced models |
 | `docs/user/guides/telemetry.md` | What a cost unit is, sizes and setups by cost, and the limit across models |
 | `docs/internal/telemetry-internals.md` | The pricing module, the sizing table, why comparisons use complete sessions only, and how to add a model |
-| `globals/packages/telemetry-audit/skills/telemetry-audit/SKILL.md` | Read the cost fields, show tokens beside them, report `unpriced_model`, and use `cost.per_tool_call` for manual changes about long sessions |
+| `globals/packages/telemetry-audit/skills/telemetry-audit/SKILL.md` | Read the cost fields, show tokens beside them, name the best and worst setup per model, show the token size and evidence of a problem that lacks a price, report `unpriced_model`, and use `cost.per_tool_call` for manual changes about long sessions |
 | `globals/packages/telemetry-audit/skills/telemetry-audit/references/concepts.md` | Explain rereads by price. "One long session costs more than two that split the same task" is not always true, because a fresh session writes its context again |
 
 ## Risks
