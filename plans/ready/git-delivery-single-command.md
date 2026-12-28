@@ -534,6 +534,12 @@ removal, and the two delivery sections of `generated/claude/CLAUDE.md` total at 
       Expected: the same pull request state, with Codex asking the user for nothing beyond what
       `roborepo delivery ci` needs today. Needs the merge: both read rules installed from the merged
       base.
+- [ ] Seven days after the merge, run
+      `node scripts/dev/count-permission-prompts.mjs --since <merge date> --until <merge date plus 6 days>`
+      in the primary checkout and compare it with the week of 2026-12-20 under Context. Expected: no
+      more push guard prompts than the 28 counted then; record both weeks' figures under Decisions, 2.
+      Needs the merge: the count must come from sessions that run the installed command and rule.
+      This entry waits seven days, and the plan closes after it.
 
 ## Documentation impact
 
@@ -579,7 +585,7 @@ turned down.
 
    | Option | Prompts and retries it removes | Gains | Costs |
    | --- | --- | --- | --- |
-   | A. The agent runs a plain `git push`, alone in its shell call (chosen) | Up to 7 prompts and 136 retries, as far as agents follow the kept sentence and run the one command the `push` action prints | The push guard stays the only reader of pushes; no change to a safety boundary | Delivery is two commands per round, not one. The saving depends on the agent, so the counter should be run again a week after the change |
+   | A. The agent runs a plain `git push`, alone in its shell call (chosen) | Up to 7 prompts and 136 retries, as far as agents follow the kept sentence and run the one command the `push` action prints | The push guard stays the only reader of pushes; no change to a safety boundary | Delivery is two commands per round, not one. The saving depends on the agent, so the counter is run again a week after the change (Post-merge checks) |
    | B. `delivery next` pushes, calling the push guard's decision itself | The same upper bounds, by construction: no agent-written call holds a delivery push | One command per round | A second path to a hosted remote, in a script the guard cannot read; needs its own review of `globals/system/safeguards/push-guard.mjs`, and a way for a command to raise a prompt when the guard would ask |
 
 3. **How are the 3 fix commits counted?**
