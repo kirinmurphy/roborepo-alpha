@@ -580,8 +580,22 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       `perl -e 'system("roborepo update; cp a b")'`,
       `node -e 'require("child_process").execSync("roborepo update; cp a b")'`,
       "roborepo update\ncp a b",
+      "alias -- r=roborepo\nr update; cp a b",
+      // A heredoc fed to a script the call did not write is input that script may run.
+      "python3 /private/tmp/edit.py <<'EOF'\nroborepo update\nEOF",
+      // A shell may run a written file however it names it.
+      "cat > x.sh <<'EOF'\nroborepo delivery post-merge --branch x\nEOF\nbash < x.sh",
+      "cat > x.sh <<'EOF'\nroborepo delivery post-merge --branch x\nEOF\ncd sub && bash ../x.sh",
+      "python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['roborepo', 'delivery', 'post-merge', '--branch', 'x'])\nEOF",
+      "python3 - <<'EOF'\nfrom os import system\nsystem('roborepo update; cp a b')\nEOF",
+      `python3 -c "__import__('os').system('roborepo update; cp a b')"`,
+      `perl -e 's{a}{b}; system("roborepo update; cp a b"); s{c}{d}'`,
+      // A heredoc this hook cannot pair with its command counts as one that runs it.
+      "cat <<'EOF'\nroborepo update; cp a b",
     ]) assert.equal(decision(command), "ask", `a call that runs a guarded command is still checked: ${command}`);
-    assert.match(guard("roborepo update\ncp a b").permissionDecisionReason, /shares this shell call with `cp a b`/, "a second line is named by the command it runs");
+    for (const [command, companion] of [["roborepo update\ncp a b", "`cp a b`"], ["roborepo update\nif true; then cp a b; fi", "`cp a b`"], ["roborepo update\nX=1", "a variable assignment"]]) {
+      assert.ok(guard(command).permissionDecisionReason.includes(`shares this shell call with ${companion}`), `a second line is named by what it runs: ${command}`);
+    }
     assert.equal(decision("roborepo plans show $ID | grep update"), "defer", "a plain verb that is not guarded needs no prompt");
     // `roborepo` as a search pattern runs nothing, whatever words follow it.
     for (const command of [

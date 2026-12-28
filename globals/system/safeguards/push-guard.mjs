@@ -2722,7 +2722,7 @@ function withoutHeredocBodies(text, skeleton = false, expanded = null, bodies = 
         const lineEnd = text.indexOf('\n', k)
         const pipedOn = text.slice(k, lineEnd === -1 ? text.length : lineEnd).includes('|')
         const program = ownCommand ? programName(ownCommand[programIndex(ownCommand)]) : ''
-        pending.push({ delimiter, stripTabs, literal, program, pipedOn, kept:!skeleton && (runsScripts || pipedOn || !readsHeredocAsData(ownCommand)) })
+        pending.push({ delimiter, stripTabs, literal, program, pipedOn, kept: !skeleton && (runsScripts || pipedOn || !readsHeredocAsData(ownCommand)) })
       }
       out += text.slice(i, k)
       i = k
@@ -3550,6 +3550,9 @@ function unsharedCompanion(text, commands) {
     const countValue = ['head', 'tail'].includes(program) && args.some((arg, i) => arg === '-n' && operands[0] === args[i + 1]) ? 1 : 0
     if (['head', 'tail', 'cat'].includes(program) && operands.length === countValue) continue
     if (program === 'grep' && operands.length === 1) continue
+    // `true`, `false`, and `:` run nothing; `if true; then cp a b; fi` is named by its `cp`.
+    if (['true', 'false', ':'].includes(program) && args.length === 0) continue
+    if (!program) return 'a variable assignment'
     return `\`${[program, ...args].join(' ')}\``
   }
   return null
@@ -3558,9 +3561,11 @@ function unsharedCompanion(text, commands) {
 // What a call runs, as the policy check reads it. Each heredoc body goes where its reader takes it.
 // A body a shell reads stays in `shell` as shell text: one fed to a shell or a runner (`bash <<EOF`,
 // `xargs`), to a program this hook does not know, piped onward, expanded by the shell, or written to
-// a file that a shell, `source`, or a path then runs. A body fed to an interpreter
-// (`python3 - <<'EOF'`), or written to a file an interpreter then runs, is that interpreter's script,
-// in `scripts`. Any other body is data and is dropped. A file is matched by its path word as written,
+// a file while the call runs a shell reader at all (`bash < x.sh` and `bash ../x.sh` name the file
+// in ways this hook does not match). A body an interpreter reads as its script (`python3 - <<'EOF'`),
+// or written to a file an interpreter then runs, is that interpreter's script, in `scripts`; a body
+// fed to an interpreter that runs other code (`python3 tool.py <<'EOF'`) is input that code may run
+// as shell, so it stays shell text. Any other body is data and is dropped. A file is matched by its path word as written,
 // so the body of `cat > $D/e.py` is the script `python3 $D/e.py` runs, and `written` lists every file
 // a heredoc wrote. Null when the bodies cannot be paired with the commands that read them.
 function policyReading(command) {
@@ -3570,6 +3575,7 @@ function policyReading(command) {
   const fed = commands.flatMap((parts) => Array(parts.heredocs).fill(parts))
   if (fed.length !== bodies.length || fed.some((parts, k) => parts.program !== bodies[k].program)) return null
   const shell = [skeleton]
+  const shellReader = mayRunShellText(skeleton, { interpreters: false })
   const scripts = []
   const written = new Set()
   bodies.forEach(({ body, expands, pipedOn }, k) => {
@@ -3577,14 +3583,15 @@ function policyReading(command) {
     // An expanded body is already in the skeleton.
     const asShell = (yes) => yes && !expands && shell.push(body)
     if (isInterpreter(program) && !READ_SHELLS.has(program)) {
-      scripts.push({ program, code: body })
+      if (readsScriptFromStdin(args.slice(1))) scripts.push({ program, code: body })
+      else asShell(true)
     } else if (readsHeredocAsData(args)) {
       asShell(pipedOn)
       for (const file of writes) {
         written.add(scriptPath(file))
         const readers = commands.filter((parts) => scriptPath(parts.args[0]) === scriptPath(file)
           || scriptPath(scriptOperand(parts)) === scriptPath(file))
-        if (readers.some((parts) => parts.args[0].includes('/') || READ_SHELLS.has(parts.program) || ['source', '.'].includes(parts.program))) asShell(true)
+        asShell(shellReader)
         for (const parts of readers.filter((parts) => isInterpreter(parts.program))) scripts.push({ program: parts.program, code: body })
       }
     } else asShell(true)
@@ -3619,8 +3626,12 @@ function commandParts(words) {
 
 // The file a command's first operand names, if any: the script `python3 e.py` or `bash x.sh` runs.
 function scriptOperand(parts) {
-  return parts.args.slice(1).find((arg) => !arg.startsWith('-'))
+  const rest = parts.args.slice(1)
+  return rest.find((arg, i) => !arg.startsWith('-') && !OPTIONS_WITH_VALUE.has(rest[i - 1]))
 }
+// Interpreter options whose value is the next word, not a script: `python3 -X dev e.py`,
+// `node -r ./setup.js e.js`.
+const OPTIONS_WITH_VALUE = new Set(['-X', '-W', '-r', '--require', '--import', '--loader', '--experimental-loader'])
 
 function scriptPath(word) {
   return word?.replace(/^(?:\.\/)+/, '')
@@ -3635,7 +3646,7 @@ function interpreterMayStartProcess(reading) {
     if (!isInterpreter(parts.program) || READ_SHELLS.has(parts.program)) return false
     const inline = readsWordsAsCode(parts.args) ? parts.args.slice(1) : []
     if (inline.length || parts.hereStrings.length) return startsProcess(parts.program, [...inline, ...parts.hereStrings].join('\n'))
-    if (parts.heredocs) return false
+    if (parts.heredocs && readsScriptFromStdin(parts.args.slice(1))) return false
     const file = scriptOperand(parts)
     return !file || parts.args.includes('-m') || !reading.written.has(scriptPath(file))
   })
@@ -3645,12 +3656,12 @@ function interpreterMayStartProcess(reading) {
 // prose that names `os.system` counts. Perl's `s/…/…/` text is a pattern, not code, unless its `e`
 // flag runs the replacement, so it is read without them.
 const PROCESS_CALLS = {
-  python: /subprocess|\bos\s*\.\s*(?:system|exec\w*|spawn\w*|posix_spawn\w*|popen)\b|\bpopen\b|\bpty\s*\.\s*spawn\b/,
+  python: /subprocess|\b(?:system|popen|exec[lv]p?e?|spawn[lv]p?e?|posix_spawnp?)\s*\(|\bos\s*\.\s*(?:system|exec\w*|spawn\w*|posix_spawn\w*|popen)\b|\bpopen\b|\bpty\s*\.\s*spawn\b|__import__/,
   node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn|\bBun\s*\.\s*spawn|\bDeno\s*\.\s*(?:run|Command)\b/,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*\||popen|\bspawn\b|\bOpen3\b|\bfork\b/,
   awk: /\bsystem\b|\|/,
 }
-const PERL_SUBSTITUTION = /\b(?:s|tr|y)([^\w\s])(?:\\[\s\S]|(?!\1)[^\\])*\1(?:\\[\s\S]|(?!\1)[^\\])*\1([A-Za-z]*)/g
+const PERL_SUBSTITUTION = /\b(?:s|tr|y)([^\w\s{}()[\]<>])(?:\\[\s\S]|(?!\1)[^\\])*\1(?:\\[\s\S]|(?!\1)[^\\])*\1([A-Za-z]*)/g
 
 function startsProcess(program, code) {
   const language = /^python/.test(program) ? 'python' : program === 'ruby' ? 'perl' : /awk$/.test(program) ? 'awk' : program
@@ -3662,7 +3673,7 @@ function startsProcess(program, code) {
 
 // Whether a line defines an alias or a function, which a later line could run under another name.
 function definesAliasOrFunction(text) {
-  return /(?:^|[\s;&|(])(?:alias\s+[^\s=;&|]+=|function\s+[^\s;&|()]+|[A-Za-z_][\w.:-]*\s*\(\s*\))/.test(maskQuotedOperators(withoutComments(text)))
+  return /(?:^|[\s;&|(])(?:alias\s[^;&|\n]*=|function\s+[^\s;&|()]+|[A-Za-z_][\w.:-]*\s*\(\s*\))/.test(maskQuotedOperators(withoutComments(text)))
 }
 
 function classifyPolicyApply(text, command = text) {
@@ -3689,11 +3700,15 @@ function classifyPolicyApply(text, command = text) {
   const guardedWords = guarded.split(' ')
   const reading = policyReading(command)
   const shellText = reading?.shell ?? text
-  const runsGuarded = !reading || definesAliasOrFunction(shellText) || mayRunShellText(shellText, { interpreters: false })
-    || interpreterMayStartProcess(reading) || launchedCommands(shellText).some((words) => runsWords(words, guardedWords))
+  const interpreterRuns = Boolean(reading) && interpreterMayStartProcess(reading)
+  const runsGuarded = !reading || interpreterRuns || definesAliasOrFunction(shellText)
+    || mayRunShellText(shellText, { interpreters: false }) || launchedCommands(shellText).some((words) => runsWords(words, guardedWords))
   if (runsGuarded) {
     const shared = classifySharedCall(shellText, guarded)
     if (shared) return shared
+    // The interpreter's script is not in the shell text, so no rule above saw what it runs beside the
+    // guarded command: it is the companion.
+    if (interpreterRuns) return askSeparateCall(guarded, 'an interpreter script that could start a process')
     // The guard reads the call's words as written, so a word the shell fills in could hide an option
     // it would answer differently, such as `$'--accept-repo'` or `--accept-r?po`. Only single-quoted
     // text is plain; a `$`, backtick, backslash, or glob anywhere else asks.
