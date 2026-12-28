@@ -81,10 +81,10 @@ export const CAPABILITY_REQUIRED_METHODS = Object.freeze({
   "background-wake": { group: "rules", methods: [] },
   // Hooks can read the user's message when a turn starts and give the agent more text when it ends, so
   // shared code decides what to say without reading one harness's format. readHookInput(text) returns
-  // { prompt, sessionId, cwd, busy } from either hook's input: the prompt as the person typed it (""
-  // without one), null for a missing session or folder, and busy true at an end that is not the
-  // agent's last word: a subagent's turn, a turn a hook already continued, or one whose background
-  // work still runs. It throws on input it cannot read. hookOutput({ context }) returns the text the
+  // { prompt, wake, sessionId, cwd, busy } from either hook's input: the prompt as the person typed it
+  // ("" without one), wake true for a prompt the harness wrote itself, null for a missing session or
+  // folder, and busy true at an end that is not the agent's last word: a subagent's turn, or one whose
+  // background work still runs. It throws on input it cannot read. hookOutput({ context }) returns the text the
   // end-of-turn hook prints to continue the turn with `context`.
   "turn-end-context": { group: "turnEndContext", methods: ["readHookInput", "hookOutput"] },
 });

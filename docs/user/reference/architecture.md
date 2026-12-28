@@ -214,7 +214,7 @@ of it part of the portable profile.
 | Browser evidence | `browser/evidence/` | one file per screenshot, video, or trace | 14 days, 250MB |
 | Agent scratch | `scratch/` | one folder per plan or topic, from `roborepo scratch <name>` | 14 days since the last change inside a folder, 500MB (folders changed in the last hour, and the newest folder, are kept) |
 | CI wait records | `delivery/ci/` | one file per PR: the last result and how many commits each check failed on | 14 days, 5MB |
-| PR follow-up records | `delivery/follow-up/` | one file per branch: which session follows up, and the host's last answer; one per session that ran a plan command | 14 days, 5MB |
+| PR follow-up records | `delivery/follow-up/` | one file per branch: which session follows up, and the host's last answer; one per session: whether its last message ran a plan command or already got a follow-up | 14 days, 5MB |
 | Worktree removal log | `worktree-cleanup/removals.jsonl` | append/compact JSONL | 30 days, 2 MiB |
 | Worktree transactions | `worktree-cleanup/transactions/` | one file per removal | 7 days, 5 MiB |
 | Worktree landing-check times | `worktree-cleanup/landing-proofs/` | one file per repo | 30 days, 1 MiB |

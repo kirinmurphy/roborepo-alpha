@@ -217,7 +217,7 @@ assertThrows(
     assert(read.prompt === "fix it" && read.sessionId === "s1" && read.cwd === "/repo" && read.busy === false, `${provider.id} reads the prompt, session, and folder`);
     const bare = readHookInput("{}");
     assert(bare.prompt === "" && bare.sessionId === null && bare.cwd === null && bare.busy === false, `${provider.id}: what the input leaves out`);
-    assert(readHookInput(JSON.stringify({ background_tasks: [], stop_hook_active: false })).busy === false, `${provider.id}: no background work is not busy`);
+    assert(readHookInput(JSON.stringify({ background_tasks: [] })).busy === false, `${provider.id}: no background work is not busy`);
     assertThrows(() => readHookInput("[]"), "not a JSON object", `${provider.id}: malformed input`);
   }
   for (const method of ["readHookInput", "hookOutput"]) {

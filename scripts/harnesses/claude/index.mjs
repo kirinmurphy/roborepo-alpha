@@ -132,7 +132,12 @@ export const claudeProvider = defineHarnessProvider({
     },
     projectInventory: claudeProjectInventory,
     sessionTitle: claudeSessionTitle,
-    turnEndContext: turnEndContextAdapter(),
+    // Claude runs the message hook when a finished background task or another session wakes it. The tag
+    // may follow a line of text. A message that quotes one costs a note at most; a missed wake-up
+    // would let a follow-up start another.
+    turnEndContext: turnEndContextAdapter({
+      isWake: (prompt) => /<(task-notification|agent-message|cross-session-message|side-sessions-event|ci-monitor-event)\b/.test(prompt),
+    }),
     pairedSkillGate: claudePairedSkillGate,
     mcp: {
       ...stubGroups.mcp,

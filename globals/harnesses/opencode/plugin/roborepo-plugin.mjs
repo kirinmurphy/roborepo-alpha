@@ -148,8 +148,6 @@ export function createRoborepoPlugin(deps) {
   // Orders tool calls and the shells they start, which carry no id of their own.
   let sequence = 0
   const sessions = new Map()
-  // Sessions whose turn a Stop hook's text continued, until the user's next message.
-  const continued = new Set()
 
   async function decide(request) {
     const refusal = cannotDecide()
@@ -517,7 +515,6 @@ export function createRoborepoPlugin(deps) {
       await addRepoInstructions(sessionID, cwd)
       await runSidecar('SessionStart', { session_id: sessionID, cwd, source: 'startup' }, { matcher: 'startup', cwd })
     }
-    continued.delete(sessionID)
     const prompt = typeof event.prompt === 'string' ? event.prompt : typeof event.prompt?.text === 'string' ? event.prompt.text : ''
     const title = typeof info?.title === 'string' && info.title.trim() ? info.title : undefined
     const outputs = await runSidecar('UserPromptSubmit', { session_id: sessionID, cwd, prompt, ...(title ? { session_title: title } : {}) }, { cwd })
@@ -541,7 +538,6 @@ export function createRoborepoPlugin(deps) {
     const outputs = await runSidecar('Stop', {
       session_id: sessionID,
       cwd,
-      stop_hook_active: continued.has(sessionID),
       background_tasks: Array.isArray(event.background) ? event.background : [],
       ...(info?.parentID ? { agent_id: sessionID } : {}),
     }, { cwd })
@@ -549,7 +545,6 @@ export function createRoborepoPlugin(deps) {
     if (!text) return
     try {
       if (!deps.continueSession) throw new Error('this OpenCode release has no call for it')
-      continued.add(sessionID)
       await deps.continueSession({ sessionID, text })
     } catch (error) {
       log(`roborepo: could not hand the agent its follow-up (${error?.message ?? error})`)

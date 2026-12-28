@@ -33,16 +33,18 @@ const synthetic = {
   id: "synthetic",
   wrap: ({ prompt = "", sessionId, cwd, busy = "" }) => `${sessionId}\n${cwd}\n${busy}\n${prompt}`,
   busyInputs: ["busy"],
+  wakePrompt: "WAKE",
   turnEndContext: {
-    readHookInput: (text) => { const [sessionId, cwd, busy, ...rest] = text.split("\n"); return { sessionId, cwd, busy: busy !== "", prompt: rest.join("\n") }; },
+    readHookInput: (text) => { const [sessionId, cwd, busy, ...rest] = text.split("\n"); return { sessionId, cwd, busy: busy !== "", wake: rest[0] === "WAKE", prompt: rest.join("\n") }; },
     hookOutput: ({ context }) => `say: ${context}`,
   },
   noteOf: (output) => output.replace(/^say: /, ""),
 };
 const declared = listHarnessProviders().filter((provider) => provider.manifest.capabilities.includes("turn-end-context")).map((provider) => ({
   id: provider.id,
-  wrap: ({ prompt, sessionId, cwd, busy }) => JSON.stringify({ prompt, session_id: sessionId, cwd, hook_event_name: prompt === undefined ? "Stop" : "UserPromptSubmit", stop_hook_active: false, ...busy }),
-  busyInputs: [{ stop_hook_active: true }, { agent_id: "a1" }, { background_tasks: [{ id: "b1", type: "shell", status: "running" }] }],
+  wrap: ({ prompt, sessionId, cwd, busy }) => JSON.stringify({ prompt, session_id: sessionId, cwd, hook_event_name: prompt === undefined ? "Stop" : "UserPromptSubmit", ...busy }),
+  wakePrompt: provider.id === "claude" ? "<task-notification>\n<task-id>b1</task-id>\n</task-notification>" : null,
+  busyInputs: [{ agent_id: "a1" }, { background_tasks: [{ id: "b1", type: "shell", status: "running" }] }],
   turnEndContext: provider.adapters.turnEndContext,
   noteOf: (output) => {
     const { decision, reason, hookSpecificOutput } = JSON.parse(output);
@@ -141,6 +143,22 @@ try {
       assert.deepEqual(scene.calls, [], label("no host call while busy"));
       assert.ok(await say(scene), label("a note once the agent is done"));
     }
+
+    // ---- one note per message, whatever changes on the pull request ----
+    const looping = await newScene({ checks: FAILED });
+    assert.ok(await say(looping), label("the first note"));
+    looping.timeline = [{ checks: [running("linux")] }];
+    pass(looping, 45);
+    assert.equal(await hook(looping, "end", { sessionId: "s1" }), null, label("no second note for one message"));
+    if (harness.wakePrompt) {
+      await hook(looping, "start", { sessionId: "s1", prompt: harness.wakePrompt });
+      assert.equal(await hook(looping, "end", { sessionId: "s1" }), null, label("a wake-up is not a new message"));
+      const waking = await newScene({ checks: FAILED });
+      await say(waking, { prompt: "/plan-execute x" });
+      await hook(waking, "start", { sessionId: "s1", prompt: harness.wakePrompt });
+      assert.equal(await hook(waking, "end", { sessionId: "s1" }), null, label("a wake-up keeps the plan command"));
+    }
+    assert.ok(await say(looping), label("the next message can start a follow-up again"));
 
     // ---- a message that runs a plan command ----
     const planned = await newScene({ checks: FAILED });
@@ -274,7 +292,7 @@ try {
   const locked = await newScene({ checks: FAILED });
   await say(locked);
   const storeDir = path.join(locked.stateRoot, "delivery", "follow-up");
-  const [branchFile] = fs.readdirSync(storeDir).filter((name) => !name.startsWith("accounts-"));
+  const [branchFile] = fs.readdirSync(storeDir).filter((name) => !/^(accounts|turn)-/.test(name));
   fs.rmSync(path.join(storeDir, branchFile));
   const lockPath = path.join(storeDir, `${branchFile}.lock`);
   const held = acquireExclusiveLock(lockPath, 0);
@@ -285,7 +303,7 @@ try {
   // ---- a record another process wrote ----
   const rewrite = (scene, change) => {
     const dir = path.join(scene.stateRoot, "delivery", "follow-up");
-    const file = path.join(dir, fs.readdirSync(dir).find((name) => !name.startsWith("accounts-") && name.endsWith(".json")));
+    const file = path.join(dir, fs.readdirSync(dir).find((name) => !/^(accounts|turn)-/.test(name) && name.endsWith(".json")));
     const stored = { ...JSON.parse(fs.readFileSync(file, "utf8")), notes: {} };
     change(stored);
     fs.writeFileSync(file, JSON.stringify(stored));

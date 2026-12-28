@@ -515,7 +515,7 @@ try {
       return JSON.stringify({ hookSpecificOutput: { hookEventName: "Stop", additionalContext: note } });
     };
     writeSidecar({ Stop: [{ hooks: [{ type: "command", command: "note" }] }] });
-    const state = ({ stop_hook_active, background_tasks, agent_id }) => [stop_hook_active, background_tasks, agent_id];
+    const state = ({ background_tasks, agent_id }) => [background_tasks, agent_id];
     const ending = plugin({ cwd: home, runHook: speaking });
     putCalls = [];
     await ending["session.prompt"]({ sessionID: "s3", prompt: { text: "hello" } });
@@ -523,10 +523,8 @@ try {
     await ending["session.experimental.idle"]({ sessionID: "s3", background: [] });
     assert.deepEqual(continued, [{ sessionID: "s3", text: note }], "the text is sent once the turn ends");
     await ending["session.experimental.idle"]({ sessionID: "s3", background: ["npm test"] });
-    await ending["session.prompt"]({ sessionID: "s3", prompt: { text: "thanks" } });
-    await ending["session.experimental.idle"]({ sessionID: "s3", background: [] });
-    assert.deepEqual(stopInputs.map(state), [[false, [], undefined], [true, ["npm test"], undefined], [false, [], undefined]],
-      "a continued turn and running shells are reported, and the next message starts afresh");
+    assert.deepEqual(stopInputs.map(state), [[[], undefined], [["npm test"], undefined]],
+      "running shells are reported");
     await plugin({ cwd: home, runHook: speaking, parentID: "s3" })["session.experimental.idle"]({ sessionID: "s4", background: [] });
     assert.equal(stopInputs.at(-1).agent_id, "s4", "a child session's turn is a subagent's");
     continued = [];

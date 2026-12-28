@@ -56,21 +56,28 @@ function readRecord(stateRoot, name) {
   return { ...rest, ...(goodAnswer && { answer }), ...(goodClaim && { claim }) };
 }
 
-// ---- the start of a turn ----
+// ---- the user's last message ----
 
-// What a session's turn began with. The end of a turn does not show the message, and a plan command
-// can move the session to another branch, so this is kept per session and not in the branch's record.
+// What a session's last message from the user began, kept per session: the end of a turn does not show
+// the message, a plan command can move the session to another branch, and a session can run several
+// turns for one message.
 const turnFile = (sessionId) => `turn-${digest(sessionId)}.json`;
+const writeTurn = (stateRoot, sessionId, turn) => writePullRequestFile(stateRoot, FOLLOW_UP_STORE_ID, turnFile(sessionId), turn);
 
-// Remembers whether the turn runs a plan command, which does its own wait. Writes nothing for a
-// session that has run none, so most messages touch no file.
-export function recordTurnStart({ prompt, sessionId, stateRoot }) {
-  if (!sessionId) return;
-  const planCommand = Boolean(leadingPlanCommand(prompt));
-  if (planCommand !== runsPlanCommand(stateRoot, sessionId)) writePullRequestFile(stateRoot, FOLLOW_UP_STORE_ID, turnFile(sessionId), { planCommand });
+function readTurn(stateRoot, sessionId) {
+  const { planCommand, told } = readRecord(stateRoot, turnFile(sessionId));
+  return { planCommand: planCommand === true, told: told === true };
 }
 
-const runsPlanCommand = (stateRoot, sessionId) => readRecord(stateRoot, turnFile(sessionId)).planCommand === true;
+// Remembers whether the user's message runs a plan command, which does its own wait, and allows one
+// note for it. A turn the harness started itself (`wake`) still belongs to the message before it.
+// Writes only a change, so most messages touch no file.
+export function recordTurnStart({ prompt, wake, sessionId, stateRoot }) {
+  const planCommand = Boolean(leadingPlanCommand(prompt));
+  if (!sessionId || (wake && !planCommand)) return;
+  const last = readTurn(stateRoot, sessionId);
+  if (last.told || last.planCommand !== planCommand) writeTurn(stateRoot, sessionId, { planCommand, told: false });
+}
 
 // Reads, changes, and writes one record with no other process in between. `change` gets the record
 // and returns the new one, or null to leave it. Returns what `change` returned, or null when another
@@ -99,7 +106,9 @@ const isWaitLive = (stateRoot, repo, number, now) => within(readCiRecord(stateRo
 export async function followUpNote({
   sessionId, busy, cwd, stateRoot, packageEnabled, refreshAccounts, providers, reviewers = PROVIDERS, now = Date.now, limitMs = HOST_LIMIT_MS,
 }) {
-  if (!sessionId || busy || runsPlanCommand(stateRoot, sessionId)) return null;
+  if (!sessionId || busy) return null;
+  const turn = readTurn(stateRoot, sessionId);
+  if (turn.planCommand || turn.told) return null;
 
   const target = await localDeliveryTarget(cwd, { providers });
   if (await isProtectedBranch(cwd, target.branch, target.remote) || !(await isPushed(cwd, target))) return null;
@@ -140,7 +149,9 @@ export async function followUpNote({
       notes: { ...record.notes, [sessionId]: [...told, key].slice(-MAX_NOTES) },
     };
   });
-  return given && noteText({ ...given, reason, plan });
+  if (!given) return null;
+  writeTurn(stateRoot, sessionId, { ...turn, told: true });
+  return noteText({ ...given, reason, plan });
 }
 
 // True when the local commit is the one last pushed to the branch's remote.
