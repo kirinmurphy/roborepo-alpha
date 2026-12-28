@@ -601,10 +601,20 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       `ruby -e 'system("roborepo update; cp a b")'`,
       `awk 'BEGIN { system("roborepo update; cp a b") }'`,
       `python3 <<< 'import os; os.system("roborepo update; cp a b")'`,
+      // A heredoc fed to a program the hook does not know is code it cannot read.
+      "uv run python - <<'EOF'\nimport os; os.system('roborepo update; cp a b')\nEOF",
+      "sqlite3 db <<'EOF'\n.shell roborepo update; cp a b\nEOF",
+      "ssh host <<'EOF'\nroborepo update; cp a b\nEOF",
+      // A function, and a script written by tee or with the redirect after the heredoc.
+      'r() { roborepo "$@"; }\nr update; cp a b',
+      'function r { roborepo "$@"; }\nr update; cp a b',
+      "tee x.sh <<'EOF'\nroborepo update\nEOF\nbash x.sh",
+      "cat <<'EOF' > x.sh\nroborepo update\nEOF\n. x.sh",
+      `ruby -e 'r = y/2/3; system("roborepo update; cp a b"); File.read("a/b")'`,
       // A heredoc this hook cannot pair with its command counts as one that runs it.
       "cat <<'EOF'\nroborepo update; cp a b",
     ]) assert.equal(decision(command), "ask", `a call that runs a guarded command is still checked: ${command}`);
-    for (const [command, companion] of [["roborepo update\ncp a b", "`cp a b`"], ["roborepo update\nif true; then cp a b; fi", "`cp a b`"], ["{ roborepo update; }\ncp a b", "`cp a b`"], ["if true; then roborepo update; fi\ncp a b", "`cp a b`"],["roborepo update\nX=1", "a variable assignment"]]) {
+    for (const [command, companion] of [["roborepo update\ncp a b", "`cp a b`"], ["roborepo update\nif true; then cp a b; fi", "`cp a b`"], ["{ roborepo update; }\ncp a b", "`cp a b`"], ["if true; then roborepo update; fi\ncp a b", "`cp a b`"],["roborepo update\nX=1", "a variable assignment"], ['r() { roborepo "$@"; }\nr update; cp a b', "an alias or function definition"]]) {
       assert.ok(guard(command).permissionDecisionReason.includes(`shares this shell call with ${companion}`), `a second line is named by what it runs: ${command}`);
     }
     assert.equal(decision("roborepo plans show $ID | grep update"), "defer", "a plain verb that is not guarded needs no prompt");

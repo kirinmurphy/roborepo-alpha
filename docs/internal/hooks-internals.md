@@ -152,10 +152,11 @@ clause; or an interpreter's script could start a process), two more rules apply:
 `head`, `tail`, `cat`, or `grep` reading the output, naming the companion it finds (a command on
 another line is named by its words), and a call whose words hold a `$`, backtick, backslash, or glob
 outside single quotes asks, since the hook cannot read the options they become. These rules read the
-call through `policyReading`, which places each heredoc body by its reader: a body fed to a shell, a
-runner such as `xargs`, a program the hook does not know (`ssh host <<EOF`), or an interpreter that
-runs other code (`python3 tool.py <<EOF`), a body piped onward or expanded by the shell, and a body
-written to a file while the call runs any shell reader, are shell text; a body an interpreter reads as
+call through `policyReading`, which places each heredoc body by its reader: a body fed to a shell or
+a runner such as `xargs`, a body piped onward or expanded by the shell, and a body written to a file
+while the call runs any shell reader, are shell text; a body fed to a program the hook does not know
+(`ssh host <<EOF`, `uv run python - <<EOF`) or to an interpreter that runs other code
+(`python3 tool.py <<EOF`) is code the hook cannot read, which counts as running the command; a body an interpreter reads as
 its script, or written to a file while the call runs an interpreter (a script may load another file
 the call wrote), is that interpreter's script; any other body is data. A call whose bodies cannot be
 paired with their commands, such as an unclosed heredoc, counts as one that runs the command. An

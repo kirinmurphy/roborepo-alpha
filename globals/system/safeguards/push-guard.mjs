@@ -3543,6 +3543,7 @@ function unsharedCompanion(text, commands) {
   const redirects = masked.replace(/(\d*|&)([<>]+)&?\s*/g, (match) => match.replace(/\s+$/, '')).match(/(?:\d+|&)?[<>]+&?[^\s;&|]*/g) ?? []
   const strange = redirects.find((redirect) => !/^(?:\d?>&\d|(?:\d|&)?>\/dev\/null)$/.test(redirect))
   if (strange) return `the redirect \`${strange}\``
+  if (definesAliasOrFunction(text)) return 'an alias or function definition'
   for (const [program, ...args] of commands) {
     if (program === 'roborepo' && ['update', 'web'].includes(args.find((arg) => !arg.startsWith('-')))) continue
     if (program === 'cd' && args.length === 1 && /^[A-Za-z0-9._/~-]+$/.test(args[0])) continue
@@ -3564,14 +3565,16 @@ function unsharedCompanion(text, commands) {
 
 // What a call runs, as the policy check reads it. Each heredoc body goes where its reader takes it.
 // A body a shell reads stays in `shell` as shell text: one fed to a shell or a runner (`bash <<EOF`,
-// `xargs`), to a program this hook does not know, piped onward, expanded by the shell, or written to
-// a file while the call runs a shell reader at all (`bash < x.sh` and `bash ../x.sh` name the file
-// in ways this hook does not match). A body an interpreter reads as its script (`python3 - <<'EOF'`),
-// or written to a file while the call runs an interpreter, is that interpreter's script, in `scripts`; a body
-// fed to an interpreter that runs other code (`python3 tool.py <<'EOF'`) is input that code may run
-// as shell, so it stays shell text. Any other body is data and is dropped. A file is matched by its path word as written,
-// so the body of `cat > $D/e.py` is the script `python3 $D/e.py` runs, and `written` lists every file
-// a heredoc wrote. Null when the bodies cannot be paired with the commands that read them.
+// `xargs`), piped onward, expanded by the shell, or written to a file while the call runs a shell
+// reader at all (`bash < x.sh` and `bash ../x.sh` name the file in ways this hook does not match).
+// A body an interpreter reads as its script (`python3 - <<'EOF'`), or written to a file while the
+// call runs an interpreter (a script may load another file the call wrote, `import b`), is that
+// interpreter's script, in `scripts`. A body fed to a program this hook does not know (`ssh host`,
+// `uv run python -`), or to an interpreter that runs other code (`python3 tool.py <<'EOF'`), is code
+// it cannot read: it stays shell text, and `unread` is set. Any other body is data and is dropped. A
+// file is matched by its path word as written, so the body of `cat > $D/e.py` is the script
+// `python3 $D/e.py` runs, and `written` lists every file a heredoc wrote. Null when the bodies cannot
+// be paired with the commands that read them.
 function policyReading(command) {
   const bodies = []
   const skeleton = withoutHeredocBodies(command, true, null, bodies)
@@ -3580,28 +3583,38 @@ function policyReading(command) {
   if (fed.length !== bodies.length || fed.some((parts, k) => parts.program !== bodies[k].program)) return null
   const shell = [skeleton]
   const shellReader = mayRunShellText(skeleton, { interpreters: false })
-  // A script the call runs may load another file it wrote (`import b`), so a written body is read as
-  // a script of every interpreter the call runs.
-  const interpreters = [...new Set(commands.filter((parts) => isInterpreter(parts.program) && !READ_SHELLS.has(parts.program)).map((parts) => parts.program))]
+  const interpreters = [...new Set(commands.map((parts) => parts.program).filter(readsInterpreterScript))]
   const scripts = []
   const written = new Set()
+  let unread = false
   bodies.forEach(({ body, expands, pipedOn }, k) => {
     const { args, program, writes } = fed[k]
     // An expanded body is already in the skeleton.
-    const asShell = (yes) => yes && !expands && shell.push(body)
-    if (isInterpreter(program) && !READ_SHELLS.has(program)) {
+    const keepAsShell = () => !expands && shell.push(body)
+    if (readsInterpreterScript(program)) {
       if (readsScriptFromStdin(args.slice(1))) scripts.push({ program, code: body })
-      else asShell(true)
+      else {
+        unread = true
+        keepAsShell()
+      }
     } else if (readsHeredocAsData(args)) {
-      asShell(pipedOn)
+      if (pipedOn) keepAsShell()
       for (const file of writes) {
         written.add(scriptPath(file))
-        asShell(shellReader)
-        for (const program of interpreters) scripts.push({ program, code: body })
+        if (shellReader) keepAsShell()
+        for (const reader of interpreters) scripts.push({ program: reader, code: body })
       }
-    } else asShell(true)
+    } else {
+      if (!READ_SHELLS.has(program) && !SCRIPT_RUNNERS.has(program) && !COMMAND_RUNNERS.has(program)) unread = true
+      keepAsShell()
+    }
   })
-  return { shell: shell.join('\n'), scripts, written }
+  return { shell: shell.join('\n'), scripts, written, unread }
+}
+
+// Whether `program` is an interpreter whose script this hook reads as that language, not as shell.
+function readsInterpreterScript(program) {
+  return isInterpreter(program) && !READ_SHELLS.has(program)
 }
 
 // A simple command's launched words without redirects (`args`, program first), its program's name,
@@ -3642,13 +3655,14 @@ function scriptPath(word) {
   return word?.replace(/^(?:\.\/)+/, '')
 }
 
-// Whether an interpreter in the call could start a process: a script it reads (a heredoc body, inline
-// code, a here-string) holds a subprocess call, or it runs code this hook cannot read: a file no
-// heredoc in the call wrote, a module, or its standard input from a pipe.
+// Whether a program in the call could start a process from code that is not shell text: a script an
+// interpreter reads (a heredoc body, inline code, a here-string) holds a subprocess call, or the call
+// feeds code this hook cannot read: a heredoc to a program it does not know, or an interpreter given a
+// file no heredoc in the call wrote, a module, or its standard input from a pipe.
 function interpreterMayStartProcess(reading) {
-  if (reading.scripts.some(({ program, code }) => startsProcess(program, code))) return true
+  if (reading.unread || reading.scripts.some(({ program, code }) => startsProcess(program, code))) return true
   return splitCommands(exposeNestedCommands(withoutComments(reading.shell))).map(commandParts).some((parts) => {
-    if (!isInterpreter(parts.program) || READ_SHELLS.has(parts.program)) return false
+    if (!readsInterpreterScript(parts.program)) return false
     const inline = readsWordsAsCode(parts.args) ? parts.args.slice(1) : []
     if (inline.length || parts.hereStrings.length) return startsProcess(parts.program, [...inline, ...parts.hereStrings].join('\n'))
     if (parts.heredocs && readsScriptFromStdin(parts.args.slice(1))) return false
@@ -3662,7 +3676,7 @@ function interpreterMayStartProcess(reading) {
 // flag runs the replacement, so it is read without them.
 const PROCESS_CALLS = {
   python: /subprocess|\b(?:system|popen|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|eval)\s*\(|\.\s*(?:system|exec\w*|spawn\w*|posix_spawn\w*|popen)\b|\bimport\b[^\n]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bpopen\b|\brunpy\b|\bimportlib\b|__import__/,
-  node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn|\bBun\s*\.\s*spawn|\bDeno\s*\.\s*(?:run|Command)\b|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\./,
+  node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\bBun\s*\.\s*spawn|\bDeno\s*\.\s*(?:run|Command)\b|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\./,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*\||popen|\bspawn\b|\bOpen3\b|\bfork\b/,
   awk: /\bsystem\b|\|/,
 }
@@ -3671,8 +3685,8 @@ const PERL_SUBSTITUTION = /\b(?:s|tr|y)([^\w\s{}()[\]<>])(?:\\[\s\S]|(?!\1)[^\\]
 const PERL_BRACKETED_SUBSTITUTION = /\b(?:s|tr|y)\s*(?:\{[^{}]*\}\s*\{[^{}]*\}|\([^()]*\)\s*\([^()]*\)|\[[^[\]]*\]\s*\[[^[\]]*\]|<[^<>]*>\s*<[^<>]*>)([A-Za-z]*)/g
 
 function startsProcess(program, code) {
-  const language = /^python/.test(program) ? 'python' : program === 'ruby' ? 'perl' : /awk$/.test(program) ? 'awk' : program
-  const pattern = PROCESS_CALLS[language]
+  const language = /^python/.test(program) ? 'python' : program === 'ruby' ? 'ruby' : /awk$/.test(program) ? 'awk' : program
+  const pattern = PROCESS_CALLS[language === 'ruby' ? 'perl' : language]
   if (!pattern) return true // make, pwsh, busybox: code this hook does not read
   const read = language === 'perl' ? code.replace(PERL_SUBSTITUTION, (match, _, flags) => (flags.includes('e') ? match : ''))
     .replace(PERL_BRACKETED_SUBSTITUTION, (match, flags) => (flags.includes('e') ? match : '')) : code
