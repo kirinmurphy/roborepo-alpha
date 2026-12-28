@@ -84,7 +84,7 @@ export function createMarker(fields, { cwd = process.cwd() } = {}) {
     marker_id: generateMarkerId(),
     ts,
     // A correction judges the same change differently; it does not move when the change happened.
-    effective_at: superseded?.effective_at ?? ts,
+    effective_at: superseded?.effective_at ?? superseded?.ts ?? ts,
     scope: fields.scope ?? (identity.repository_id ? "repository" : "unknown"),
     repository_id: fields.scope === "all" ? null : identity.repository_id,
     watching_kinds: fields.watching_kinds ?? ["spike", "loop", "read-warning"],

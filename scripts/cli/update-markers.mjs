@@ -5,6 +5,7 @@ import path from "node:path";
 import { estimateTokens } from "./context-cost.mjs";
 import { readAppliedPackageIds } from "./package-state.mjs";
 import { repoRoot } from "./paths.mjs";
+import { hasRenderedRules } from "./rules-render.mjs";
 import { frontmatterDescription } from "./slash-commands.mjs";
 import { stateSkillsDir, telemetryDir } from "./state-paths.mjs";
 import { readPackageVersion } from "./workspace.mjs";
@@ -14,11 +15,15 @@ const MINIMUM_SKILL_SHARE = 0.1;
 const OUTSIDE_SECTIONS = "(text outside the rule sections)";
 
 // The installed text a session can load. `harnesses` rows are { harness, rulesFile, skills }, where
-// `skills` names the skills linked into that harness.
+// `skills` names the skills linked into that harness. `rules` is null for a harness whose file holds
+// none of RoboRepo's rules: it is not set up, even when the person has a file of their own.
 export function measureInstalledText(harnesses) {
   return {
     packages: readAppliedPackageIds(),
-    harnesses: harnesses.map(({ harness, rulesFile, skills }) => ({ harness, rules: readText(rulesFile), skills })),
+    harnesses: harnesses.map(({ harness, rulesFile, skills }) => {
+      const text = readText(rulesFile);
+      return { harness, rules: text != null && hasRenderedRules(text) ? text : null, skills };
+    }),
     skills: installedSkills(),
   };
 }
@@ -29,7 +34,7 @@ export function largeTextChanges(before, after) {
 }
 
 // Returns the lines to print. Never throws: a marker is not worth failing an update that worked.
-export async function recordUpdateMarkers(before, after) {
+export async function recordUpdateMarkers(before, after, { appRoot = repoRoot } = {}) {
   if (!trackingEnabled()) return [];
   const lines = [];
   try {
@@ -37,7 +42,7 @@ export async function recordUpdateMarkers(before, after) {
     if (!changes.length) return lines;
     const { createMarker, isGitRoot } = await import("./telemetry-markers.mjs");
     // A package install can sit inside some other repo, whose commit says nothing about this change.
-    const fromCheckout = isGitRoot(repoRoot);
+    const fromCheckout = isGitRoot(appRoot);
     for (const change of changes) {
       const marker = createMarker({
         ...change,
@@ -45,7 +50,7 @@ export async function recordUpdateMarkers(before, after) {
         scope: "all",
         tags: ["roborepo-update"],
         description: fromCheckout ? change.description : `${change.description} Installed version ${readPackageVersion()}.`,
-      }, { cwd: fromCheckout ? repoRoot : null });
+      }, { cwd: fromCheckout ? appRoot : null });
       lines.push(`marked for telemetry: ${marker.title}: ${marker.marker_id}`);
     }
   } catch (error) {
@@ -58,7 +63,7 @@ function alwaysLoadedChange(before, after) {
   const samePackages = sameSet(before.packages, after.packages);
   const large = after.harnesses.flatMap((current) => {
     const previous = before.harnesses.find((row) => row.harness === current.harness);
-    // A harness this update set up had no rules file, so its whole file is not a change.
+    // A harness this update set up had no rules from RoboRepo, so all of them are not a change.
     if (previous?.rules == null || current.rules == null) return [];
     const parts = [
       // A package turned on or off brings or takes whole sections, which session snapshots already
@@ -124,28 +129,31 @@ function sameSet(a, b) {
 
 function installedSkills() {
   const skills = {};
-  for (const name of readDir(stateSkillsDir).map((entry) => entry.name).sort()) {
-    const manifest = readText(path.join(stateSkillsDir, name, "SKILL.md"));
-    if (manifest == null) continue;
-    skills[name] = {
-      description: frontmatterDescription(manifest) ?? "",
-      tokens: estimateTokens(markdownIn(path.join(stateSkillsDir, name)).join("")).tokens,
-    };
+  for (const name of skillFolders()) {
+    const dir = path.join(stateSkillsDir, name);
+    try {
+      skills[name] = {
+        description: frontmatterDescription(fs.readFileSync(path.join(dir, "SKILL.md"), "utf8")) ?? "",
+        tokens: estimateTokens(markdownIn(dir).join("")).tokens,
+      };
+    } catch {
+      // A skill that cannot be read in full has no known size, so it is left out, not counted as small.
+    }
   }
   return skills;
 }
 
 function markdownIn(dir) {
-  return readDir(dir).flatMap((entry) => {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const target = path.join(dir, entry.name);
     if (entry.isDirectory()) return markdownIn(target);
-    return entry.name.endsWith(".md") ? [readText(target) ?? ""] : [];
+    return entry.name.endsWith(".md") ? [fs.readFileSync(target, "utf8")] : [];
   });
 }
 
-function readDir(dir) {
+function skillFolders() {
   try {
-    return fs.readdirSync(dir, { withFileTypes: true });
+    return fs.readdirSync(stateSkillsDir).sort();
   } catch {
     return [];
   }

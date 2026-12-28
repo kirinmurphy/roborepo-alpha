@@ -151,7 +151,7 @@ change records a marker for it and prints its id:
 
 These markers reach all repos, carry the tag `roborepo-update`, and are judged on spikes, loops and read
 warnings. They hold the commit of the RoboRepo checkout, or name the installed version for a package install.
-A harness set up by the same update, an added or removed package or skill, and a dry run record nothing.
+A harness that had none of RoboRepo's rules before the update, an added or removed package or skill, and a dry run record nothing.
 If a marker cannot be recorded, the update prints a warning and still succeeds.
 
 Mark a change by hand when the update cannot see it: one that leaves the size about the same, or one that

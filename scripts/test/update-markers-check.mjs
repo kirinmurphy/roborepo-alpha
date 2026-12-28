@@ -30,7 +30,7 @@ try {
   testSkills();
   testMeasuresWhatIsInstalled();
   await testRecording();
-  testGitRoot();
+  await testCommit();
   testSupersedingKeepsTheTime();
   console.log("update markers checks passed");
 } finally {
@@ -73,6 +73,9 @@ function testHarnesses() {
   assert.match(changes[0].title, /3,00\d → 2,00\d/, "titled by the harness that changed most");
   assert.match(changes[0].description, /codex 3,00\d → 2,00\d; claude 3,00\d → 2,40\d\./);
   assert.doesNotMatch(changes[0].description, /opencode/);
+
+  const linked = (count) => ({ ...installed({ skills: { elsewhere: [tokens(count), 10] } }), harnesses: [{ harness: "claude", rules: section("Core", 10), skills: [] }] });
+  assert.deepEqual(largeTextChanges(linked(900), linked(100)), [], "a harness loads only the descriptions of its own skills");
 }
 
 function testPackagesAddedOrRemoved() {
@@ -82,6 +85,8 @@ function testPackagesAddedOrRemoved() {
   assert.deepEqual(titles(without(3000), withPackage(3000)), [], "a package turned on is not a rule change");
   assert.deepEqual(titles(withPackage(3000), without(3000)), [], "nor is one turned off");
   assert.match(titles(without(3000), withPackage(2000))[0], /3,00\d → 2,00\d/, "a shared section that also changed is, without the package's text");
+  const swapped = (id) => ({ packages: ["core", id], rules: core(3000) + section(id, id === "small" ? 10 : 900) });
+  assert.deepEqual(titles(swapped("small"), swapped("large")), [], "nor is one swapped for another");
   assert.equal(titles({ rules: core(3000) }, { rules: core(3000) + section("New rule", 900) }).length, 1, "with the same packages, a new section is a change");
 }
 
@@ -107,12 +112,16 @@ function writeSkill(name, files) {
 
 function testMeasuresWhatIsInstalled() {
   const rulesFile = path.join(tmp, "RULES.md");
-  fs.writeFileSync(rulesFile, section("Core", 10));
+  fs.writeFileSync(rulesFile, `# Generated Harness Rules\n\n${section("Core", 10)}`);
+  const ownFile = path.join(tmp, "OWN.md");
+  fs.writeFileSync(ownFile, "## My rules\n\nBe kind.\n");
   const manifest = "---\nname: Other Name\ndescription: >\n  Folded\n  text\n---\n";
   writeSkill("a-skill", { "SKILL.md": manifest, "references/more.md": tokens(100), "scripts/run.sh": tokens(5000) });
-  const measured = measureInstalledText([{ harness: "claude", rulesFile, skills: ["a-skill"] }, { harness: "codex", rulesFile: path.join(tmp, "missing"), skills: [] }]);
-  assert.deepEqual(measured.skills, { "a-skill": { description: "Folded text", tokens: Math.ceil((manifest.length + 400) / 4) } }, "every Markdown file, and nothing else");
-  assert.deepEqual(measured.harnesses.map((row) => [row.harness, row.rules == null]), [["claude", false], ["codex", true]]);
+  writeSkill("damaged", { "SKILL.md": manifest });
+  fs.symlinkSync(path.join(tmp, "missing"), path.join(process.env.ROBOREPO_STATE_ROOT, "skills", "damaged", "gone.md"));
+  const measured = measureInstalledText([{ harness: "opencode", rulesFile: ownFile, skills: [] }, { harness: "claude", rulesFile, skills: ["a-skill"] }, { harness: "codex", rulesFile: path.join(tmp, "missing"), skills: [] }]);
+  assert.deepEqual(measured.skills, { "a-skill": { description: "Folded text", tokens: Math.ceil((manifest.length + 400) / 4) } }, "every Markdown file, and no skill that cannot be read in full");
+  assert.deepEqual(measured.harnesses.map((row) => [row.harness, row.rules == null]), [["opencode", true], ["claude", false], ["codex", true]], "a person's own file does not mean the harness was set up");
 }
 
 async function testRecording() {
@@ -144,15 +153,47 @@ async function testRecording() {
   assert.equal(failed.length, 1);
   assert.match(failed[0], /^warn: could not mark this update's large changes for telemetry: /);
   fs.rmSync(events);
+
+  // A blank skill name is one the marker schema refuses, after the first marker was written.
+  const partly = (count, size) => installed({ rules: section("Core", count), skills: { " ": ["d", size] } });
+  const [kept, warning] = await recordUpdateMarkers(partly(3000, 2600), partly(2000, 1900));
+  assert.ok(kept.includes(listMarkers().at(-1).marker_id), "the id of a marker that was recorded is still printed");
+  assert.match(warning, /^warn: /);
 }
 
-function testGitRoot() {
+// The commit is the application folder's, whatever folder the command runs in.
+async function testCommit() {
   const checkout = path.join(tmp, "checkout");
   const installedInside = path.join(checkout, "node_modules", "roborepo");
   fs.mkdirSync(installedInside, { recursive: true });
-  assert.equal(spawnSync("git", ["init", "-q", checkout]).status, 0);
+  // Fixture commits run without the agent hooks an agent shell carries in these variables.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_CONFIG_")));
+  const git = (...args) => {
+    const result = spawnSync("git", ["-C", checkout, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8", env });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "first");
   assert.equal(isGitRoot(checkout), true);
-  assert.equal(isGitRoot(installedInside), false, "a package installed inside some other repo");
+
+  const record = async (appRoot) => {
+    await recordUpdateMarkers(installed({ skills: { a: ["d", 2600] } }), installed({ skills: { a: ["d", 1900] } }), { appRoot });
+    return listMarkers().at(-1);
+  };
+  const started = process.cwd();
+  process.chdir(tmp);
+  try {
+    const fromCheckout = await record(checkout);
+    assert.equal(fromCheckout.sha, git("rev-parse", "--short", "HEAD"));
+    assert.deepEqual(fromCheckout.skills, ["a"]);
+    assert.doesNotMatch(fromCheckout.description, /Installed version/);
+    const fromPackage = await record(installedInside);
+    assert.deepEqual([fromPackage.repo, fromPackage.branch, fromPackage.sha], [null, null, null], "a package inside some other repo does not take its commit");
+    assert.match(fromPackage.description, /Installed version \d+\.\d+\.\d+/);
+  } finally {
+    process.chdir(started);
+  }
 }
 
 function testSupersedingKeepsTheTime() {
@@ -165,4 +206,9 @@ function testSupersedingKeepsTheTime() {
   assert.ok(second.ts > first.ts, "its own time still says when it was recorded");
   const third = createMarker({ type: "change", title: "third", scope: "all", supersedes: second.marker_id }, { cwd: null });
   assert.equal(third.effective_at, first.effective_at, "through a chain of corrections");
+
+  // Markers from before the field existed are dated by `ts`.
+  const old = { schema: 1, marker_id: "mark_0123456789abcdef", type: "change", title: "old", ts: "2026-01-01T00:00:00.000Z" };
+  fs.appendFileSync(path.join(process.env.ROBOREPO_STATE_ROOT, "telemetry", "events", "markers.jsonl"), `${JSON.stringify(old)}\n`);
+  assert.equal(createMarker({ type: "change", title: "new", scope: "all", supersedes: old.marker_id }, { cwd: null }).effective_at, old.ts);
 }
