@@ -8,7 +8,7 @@ import { deselectTelemetryBundle } from "./presets.mjs";
 import { repoRoot, stateRoot, rootConfigActive } from "./paths.mjs";
 import { portalPidPathForPort, telemetryBackupDir, telemetryCollectorDir, telemetryDir, telemetrySpoolDir, repositoriesRegistryPath } from "./state-paths.mjs";
 import { analyzeTelemetry } from "./telemetry-analyze.mjs";
-import { repositoryNames } from "./telemetry-repository.mjs";
+import { repositoryNames, repositoryRefForEvent } from "./telemetry-repository.mjs";
 import { readMarkers, readSnapshots, readExperiments } from "./telemetry-schemas/persistence.mjs";
 import {
   createMarker, startExperiment, endExperiment, experimentStatus,
@@ -1231,7 +1231,7 @@ export function reconcileTelemetryRepositories() {
   // every repository in the spool "seen today", so none of them could ever age out.
   const seen = new Map();
   for (const event of readSpoolEventsCached()) {
-    const id = event?.repo?.repository_id;
+    const { repositoryId: id } = repositoryRefForEvent(event);
     const at = Date.parse(event?.ts);
     if (id && Number.isFinite(at)) seen.set(id, Math.max(at, seen.get(id) ?? at));
   }

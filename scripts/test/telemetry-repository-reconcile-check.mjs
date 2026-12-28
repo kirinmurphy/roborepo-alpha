@@ -75,6 +75,19 @@ try {
   assert.ok(after.repositories[laterKnownId].discoveries.some((entry) => entry.source === "telemetry"));
   assert.equal(after.repositories[neverKnownId], undefined);
 
+  // One malformed row must not cost the other repositories in its batch their last-seen date.
+  fs.appendFileSync(path.join(spoolDir, "codex.jsonl"), [
+    { ts: "2026-11-05T10:00:00.000Z", repo: { repository_id: 42 } },
+    { ts: "2026-11-05T10:00:00.000Z", repo: { repository_id: sourceIdentity.repositoryId } },
+  ].map((row) => JSON.stringify(row)).join("\n") + "\n");
+  reconcileTelemetryRepositories();
+  after = loadRegistry({ stateRoot });
+  assert.equal(
+    after.repositories[sourceIdentity.repositoryId].discoveries.find((entry) => entry.source === "telemetry")?.lastSeenAt,
+    "2026-11-05T10:00:00.000Z",
+    "a malformed repository id does not stop a known repository's last-seen date from updating",
+  );
+
   console.log("telemetry repository reconcile checks passed");
 } finally {
   if (originalStateRoot === undefined) delete process.env.ROBOREPO_STATE_ROOT;
