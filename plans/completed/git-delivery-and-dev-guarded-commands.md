@@ -1,6 +1,6 @@
 ---
 id: w4n8tq2d
-next_action: One post-merge check failed: the policy guard asks on heredoc edit scripts that only mention `roborepo update` (7 of 28 prompts from 2026-12-24 to 2026-12-28). Fix that in a new pull request, then rerun the prompt count over three working days and /plan-close.
+next_action:
 blocked_by: []
 depends_on: [1byrqfpb, f0jwe76j]
 related: [h7c3pz5k, qkbk9i19, kqgr1d65, developer-runtime-remote-branch-status]
