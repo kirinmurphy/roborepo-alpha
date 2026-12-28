@@ -295,6 +295,8 @@ None.
 - [x] A process call imported under another name (`from os import system as s`) was missed — fixed (1ed3a6d8)
 - [x] A group or compound command's closing word was named as the companion (`}`, `fi`) — fixed (1ed3a6d8)
 - [x] Perl `s{…}{…}` edits still asked, and the doc said the interpreter is always the named companion — fixed (1ed3a6d8)
+- [x] A heredoc fed to a program the hook does not know (`uv run python -`, `sqlite3`, `osascript`) lost the ask — fixed (9e0489e9)
+- [x] No tests for function definitions, `tee` writes, a redirect after the heredoc, or `. x.sh` — fixed (9e0489e9)
 
 ### Verification
 
@@ -309,6 +311,12 @@ None.
 - CI at 81f53c30: passed (check on ubuntu-latest and macos-latest, windows-installer).
 - Validator pass 2 at 281dc4d1: 2 blocking and 2 actionable findings, all fixed in 1ed3a6d8; the
   guard suites and prose checks passed again at 1ed3a6d8.
+- CI at 1ed3a6d8: the macOS check was cancelled (GitHub could not be reached for its log); the
+  run was superseded by the next commit, not retried.
+- Validator pass 3 at 1ed3a6d8: 1 blocking and 2 actionable findings, all fixed in 9e0489e9, along
+  with its notes (Ruby no longer read with Perl's substitutions, Node's `spawn` word narrowed, a
+  definition named as one, a shared helper for interpreter programs); the guard suites and prose
+  checks passed at 9e0489e9.
 - At 281dc4d1: `hook-policy-snapshot-check.mjs`, `protected-branch-push-check.mjs`, `safeguard-characterization-check.mjs` (58 cases), and the prose checks (5/5) passed.
 
 ## Documentation impact
