@@ -106,7 +106,7 @@ roborepo telemetry mark --type change --title "Prevent full-suite debugging loop
 ```
 
 `--type` and `--title` are required. Repeatable/optional flags: `--package`, `--skill`, `--tag`,
-`--scope all|repo`, `--action-kind` or `--metric`, `--expect increase|decrease|no-change`, `--description`, `--session`, `--phase` (phase
+`--scope all|repo`, `--sessions-using` (change markers only), `--action-kind` or `--metric`, `--expect increase|decrease|no-change`, `--description`, `--session`, `--phase` (phase
 markers only), `--status` (outcome markers only — `successful`/`partial`/`failed`/`abandoned`/
 `unknown`), `--supersedes`, and for outcome markers `--task-category`, `--files-touched`,
 `--directories-touched`, `--insertions`, `--deletions`. Repository, branch, SHA, timestamp, and a
@@ -119,6 +119,26 @@ machine-derived identity fields.
 | --- | --- | --- |
 | `repo` (default) | The repo of the folder the command runs in. Asked for outside a Git repo, it is refused; left out there, the marker is stored as `unknown` and gets no verdict | `repository` |
 | `all` | Every repo: a harness setting, a global rule or skill | `all` |
+
+**A change to one skill** is best judged on the sessions that loaded it. `--sessions-using` names the skill,
+stored as `session_skill`:
+
+```sh
+roborepo telemetry mark --type change --scope all --sessions-using code-style \
+  --title "Shorter code-style skill"
+```
+
+Whether a session used the skill comes from the `skills_loaded` list in its captures:
+
+| A session's captures | Use of the skill | In the comparison |
+| --- | --- | --- |
+| Any lists the skill | Used | Yes |
+| None lists it, and every transcript's latest capture has a list | Not seen | No |
+| None lists it, and some transcript's latest capture has no list, or no capture read a transcript | Unknown | No, but counted as unknown |
+
+Sessions captured before RoboRepo recorded loaded skills are unknown, so a skill's first markers can read
+"can't judge" for want of sessions before the change. The flag is refused on any other marker type.
+`--skill` only says what a change is associated with; it never chooses sessions.
 
 A `change` marker may carry `action_kind`, the action it tries: `long_sessions`, `startup_context`,
 `oversized_tool_output`, `document_reads`, `repeated_commands`, `redundant_test_runs` or
@@ -222,7 +242,7 @@ skills, its harness and its model. Snapshots that differ only in app version or 
 **Overlapping changes.** A verdict compares the sessions before a marker with those after it, so any
 other change close by is measured along with it. Each change marker therefore lists the setup changes
 and other change markers between the 10th session before it and the 10th after it, counting only
-sessions its scope covers. For a repo's marker, another repo's marker does not count. A setup change
+the sessions it compares. For a repo's marker, another repo's marker does not count. A setup change
 made only of packages or skills the marker itself names, along with any skills those packages bring or
 take away, is that change, not an overlap. Overlaps never alter a verdict; older changes outside the
 span can still blur one without being listed.
@@ -293,7 +313,7 @@ valid, with zero counts.
 | `composition`, `startup_context`, `insights` | As in [Report fields](#report-fields). `insights` is empty with no captures |
 | `data_quality_warnings`, `read_warnings` | Problems with the evidence, and large or repeated document reads. `read_warnings[].repo` is the repo's name, as in the [text report](#cli-report), not a checkout's folder |
 | `since_last_audit` | `audited_at` (null before the first audit), and the `sessions` and `tokens` captured after it. A session running across the audit adds only its later tokens |
-| `changes[]` | Per change marker not superseded: `marker_id`, `title`, `action_kind`, `scope`, `repository_id`, `effective_at`, `nearby_span` (`from`, `to`; null for an unknown scope), `overlaps` and `verdicts` |
+| `changes[]` | Per change marker not superseded: `marker_id`, `title`, `action_kind`, `scope`, `repository_id`, `session_skill` (null when it compares every session), `unknown_skill_sessions` (left out because their use of that skill is unknown), `effective_at`, `nearby_span` (`from`, `to`; null for an unknown scope), `overlaps` and `verdicts` |
 | `changes[].overlaps[]` | `kind` `setup` (`at`, `harness`, `packages` and `skills`, each with `added` and `removed`) or `marker` (`at`, `marker_id`, `title`), oldest first |
 | `changes[].verdicts[]` | One for the marker's `metric`, or one per watched `event_kind` when it has none: `metric` or `event_kind`, `state`, `label`, `detail`, and `count` and `minimum` while collecting |
 | `conditions[]` | Single-condition comparisons with a `relative_delta`, largest first: `dimension`, `value`, `event_kind`, the counts and rates with and without the condition |

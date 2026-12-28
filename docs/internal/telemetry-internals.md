@@ -16,6 +16,7 @@ How telemetry is built, for people changing it. User-facing behavior is in
 | `scripts/cli/telemetry-analysis/` | Production report assembly (`rows.mjs`), capture indexing, sessions, costs, findings, regression, data-quality warnings, and testing metrics in focused modules. |
 | `scripts/cli/telemetry-insights.mjs` | The ranked actions, their definitions by kind, and the one verdict vocabulary. |
 | `scripts/cli/telemetry-setups.mjs` | Setup comparison, setup changes, and each change marker's nearby span, overlaps and verdicts. |
+| `scripts/cli/telemetry-skill-use.mjs` | Whether a session used a skill, and which sessions a change marker compares. |
 | `scripts/cli/telemetry-audit-window.mjs` | What was captured since the last audit marker. |
 | `scripts/cli/telemetry-policy.mjs` | Package telemetry policy validation and evaluation. |
 | `scripts/cli/telemetry-markers.mjs` | `createMarker()` and the experiment functions behind the CLI. |
@@ -54,6 +55,7 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 | A filter never moves usage from a dropped capture to a kept one | `analyzeTelemetry`, `tokenComposition` | `telemetry-detector-rules-check`, `telemetry-token-report-check` (each filtered mid-session) |
 | A model call is counted only for a real response: not for a notice Claude Code writes itself, nor a Codex usage event that repeats the last total | `countModelResponse`, `applyCodexEntry` in `scripts/harnesses/transcript-parse.mjs` | `telemetry-correctness-check` |
 | A skill load that could not be read is unknown, never "not loaded": a cursor saved without the list, a Codex file read with no known skills folder, an OpenCode record without its id, or an OpenCode table that cannot be queried gives `null` | `transcriptStats`; `loadedSkills` in `scripts/harnesses/opencode/transcripts.mjs` | `telemetry-correctness-check`, `opencode-provider-check` |
+| Unknown skill use is not absence: a marker with a `session_skill` compares only sessions known to have used it, worked out from every capture whatever filter scopes the report, and counts the unknown ones | `sessionSkillUse`, `sessionsForMarker` in `telemetry-skill-use.mjs` | `telemetry-conditions-check` (each case, under a filter), `telemetry-compare-check`, `telemetry-setups-check`, `telemetry-oracle-check` |
 | The paired-skill gates and telemetry read a load from the same record patterns; only telemetry limits Codex file reads to installed skills | `skill-loads.mjs` in `scripts/harnesses/claude/` and `scripts/harnesses/codex/` | `plans-skill-gate-check`, `telemetry-correctness-check` |
 | A model response counts once, however many transcript entries repeat its usage | `transcriptStats` in `scripts/harnesses/transcript-parse.mjs` | `telemetry-capture-v3-check`, `telemetry-correctness-check` (a response split across captures) |
 | A loop repeats one shell command or one file read; any other call never extends a run | `detectLoops` in `telemetry-analysis/loops.mjs`, `REPEATABLE_FILE_TOOLS` in `policy.mjs` | `telemetry-detector-rules-check` |
@@ -260,7 +262,7 @@ or presentation helpers, fixtures, logging, or filesystem reads.
 | --- | --- |
 | `telemetry-oracle-observations.mjs` | Raw acceptance, operation deduplication, harness-scoped sessions, and independent repository identity checks. |
 | `telemetry-oracle-findings.mjs` | Spike, loop, and read-warning detection. |
-| `telemetry-oracle-cohorts.mjs` | Condition rates, marker boundaries and exclusions, and locally encoded evidence policy. |
+| `telemetry-oracle-cohorts.mjs` | Condition rates, marker boundaries and exclusions, the sessions that used a marker's skill, and locally encoded evidence policy. |
 | `telemetry-oracle-regression.mjs` | Per-call regression at distinct timestamp boundaries. |
 | `telemetry-oracle-run.mjs` | Independent calculation and evidence coverage inspection. |
 | `telemetry-oracle-compare.mjs` | Black-box production invocation, covered projections, and sanitized comparison output. This boundary alone knows both implementations. |
@@ -367,7 +369,7 @@ of the independent calculation modules.
 | Missing model, missing referenced snapshot, unknown snapshot evaluability, or conflicting session condition evidence | Counted coverage gaps; agreeing calculations remain `partial`. A session that changes snapshot IDs is conservatively partial. |
 | Snapshot schema `2` | Independently evaluate package/skill arrays and their evaluability. Other schemas, malformed arrays, and duplicate IDs make input unavailable. |
 | Native tool names (any bare name such as `Read`, `Bash`, `Skill`, `Agent`, or `apply_patch`) and prefixed `mcp__...` tool names | Supported. Only a prefixed `mcp__<server>__<tool>` name is attributed to an MCP server; every bare name is a native tool on both sides. |
-| Marker schema `2` | Supported arithmetic for active change markers watching spike, loop, and read-warning. Unknown scope, missing watched kinds, or unresolved supersede references prevent a pass. |
+| Marker schema `2` | Supported arithmetic for active change markers watching spike, loop, and read-warning. A `session_skill` is computed again from the raw rows. Unknown scope, missing watched kinds, or unresolved supersede references prevent a pass. |
 | Unsupported watched kinds such as `over-testing`, malformed/unknown markers, or duplicate marker IDs | Input unavailable. Phase, outcome, experiment, and note markers have no covered change projection. |
 | Filtered analysis options | Unsupported. The live boundary accepts an unfiltered evidence snapshot. |
 | Reader-skipped or malformed persisted records | The evidence reader supplies nonnegative parse-failure counts for events, markers, and snapshots through `skippedEvidence`; any positive count prevents a pass. Parsed unsafe shapes remain in the supplied evidence. |
