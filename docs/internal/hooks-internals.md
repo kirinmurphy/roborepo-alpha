@@ -176,7 +176,8 @@ as a pattern unless its `e` flag is set; a Perl variable such as `$s` starts no 
 interpreter running a file no heredoc in the call wrote, a module, or a pipe, and an `awk -f` or
 `sed -f` program file, counts as one that could start a process. Only code is searched: a code
 option's value, glued (`-e'…'`, `--eval=…`) or not, or sed's and awk's first operand, never a file
-operand (a file named `e` is not sed's `e` command) or another option's value such as `awk -F'|'`.
+operand (a file named `e` is not sed's `e` command) or another option's value such as `awk -F'|'`
+or `perl -Mre`. Combined flags such as `node -pe` read the next word as the code.
 A plain `import tool` of a local module holds no such word, so that script relies on the file comparison and
 the sandbox. When the rules above find no other companion, the shared-call ask names that unread
 code. A call that only names the command, such as `grep -rn "roborepo update" docs`,

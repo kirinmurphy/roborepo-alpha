@@ -3690,7 +3690,9 @@ function programFiles(parts) {
 
 // The inline code a command runs: each code option's value, glued (`-e'…'`, `--eval=…`) or the next
 // word, or, for sed and awk with no such option, the first operand. File operands and other options'
-// values (`awk -F'|'`, `sed -i ''`) are not code: `docs/e.md` is not sed's `e` command.
+// values (`awk -F'|'`, `sed -i ''`, `perl -Mautodie`) are not code: `docs/e.md` is not sed's `e`
+// command. A glued value of letters alone may be more combined flags (`node -pe`), so the next word
+// is read as code too.
 function inlineCode(parts) {
   const language = languageOf(parts.program)
   const option = CODE_OPTION[language]
@@ -3699,10 +3701,16 @@ function inlineCode(parts) {
   const code = []
   let operand
   for (let i = 0; i < rest.length; i += 1) {
+    const valueWords = OPTION_TAKES_VALUE[language]?.(rest[i], rest[i + 1]) ?? 0
+    if (valueWords) {
+      i += valueWords - 1
+      continue
+    }
     const match = option.exec(rest[i])
-    if (match) code.push(match[1] || rest[++i] || '')
-    else if (OPTION_TAKES_VALUE[language]?.(rest[i], rest[i + 1])) i += 1
-    else if (!rest[i].startsWith('-') && operand === undefined) operand = rest[i]
+    if (match) {
+      if (match[1]) code.push(match[1])
+      if (/^[A-Za-z]*$/.test(match[1]) && i + 1 < rest.length) code.push(rest[++i])
+    } else if (!rest[i].startsWith('-') && operand === undefined) operand = rest[i]
   }
   return code.length || !['sed', 'awk'].includes(language) ? code : operand === undefined ? [] : [operand]
 }
@@ -3715,10 +3723,15 @@ const CODE_OPTION = {
   sed: /^(?:-[A-Za-z]*?e|--expression=?)(.*)$/s,
   awk: /^(?:--source=?)(.*)$/s,
 }
-// Options whose value is the next word, when it is not glued on: `awk -F '|'`, BSD `sed -i ''`.
+// Options that take a value, as the count of words they span: 1 when the value is glued on
+// (`perl -Mautodie`), 2 when it is the next word (`awk -F '|'`, BSD `sed -i ''`, `ruby -r time`).
+// Read before the code option, so a value ending in `e` (`-Mre`, `-rtime`) is not taken for `-e`.
+const gluedOrNext = (word) => (word.length === 2 ? 2 : 1)
 const OPTION_TAKES_VALUE = {
-  awk: (word) => /^-[Fv]$/.test(word),
-  sed: (word, next) => word === '-i' && (next === '' || /^\./.test(next ?? '')),
+  perl: (word) => (/^-[MmI]/.test(word) ? gluedOrNext(word) : 0),
+  ruby: (word) => (/^-[rI]/.test(word) ? gluedOrNext(word) : 0),
+  awk: (word) => (/^-[Fv]$/.test(word) ? 2 : 0),
+  sed: (word, next) => (word === '-i' && (next === '' || /^\./.test(next ?? '')) ? 2 : 0),
 }
 
 // Pattern readers whose inline code can start a process: sed's `e` command and `s///e` flag, awk's

@@ -657,6 +657,12 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "python3 - <<'EOF'\nimport pty\npty.spawn(['roborepo','update'])\nEOF\ncp a b",
       "awk '{ print | \"sh\" }' f # roborepo update\ncp a b",
       "perl -e 'system(\"roborepo update\")' system.log\ncp a b",
+      "node -pe \"require('child_process').execSync('roborepo update; cp a b')\"",
+      "perl -Mautodie -e 'system(\"roborepo update; cp a b\")'",
+      "perl -Mre -e 'system(\"roborepo update; cp a b\")'",
+      "ruby -rtime -e 'system(\"roborepo update; cp a b\")'",
+      "node -r ./x.js -e \"require('child_process').execSync('roborepo update; cp a b')\"",
+      "python3 -X dev -c 'import os; os.system(\"roborepo update; cp a b\")'",
       "python3 - <<'EOF'\nfrom os import (\n    system as s,\n)\ns('roborepo update')\nEOF",
       "perl -e 'print \"s/\"; system(\"roborepo update\"); print \"/x/\"'\ncp a b",
       // A heredoc this hook cannot pair with its command counts as one that runs it.
