@@ -362,9 +362,16 @@ Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
 - [x] Step 3: a person's own rules file made a newly set up harness count as a rule change — fixed (0b2040b2)
 - [x] Step 3: the commit source, version text, partial failure, package swap and per-harness descriptions had
       no test — added (0b2040b2)
-- [x] Step 3: a rule section was listed as changed when it only became the last one — fixed
+- [x] Step 3: a rule section was listed as changed when it only became the last one — fixed (7a3abc22)
+- [x] Step 1, after reviewer fixes: a renamed message id column in OpenCode lost all token and tool counts —
+      fixed (93574698)
 
 ### Verification
 
-- Step 1 validation: clean on pass 3 at 57056fee (fresh-context subagent).
-- Step 2 validation: clean on pass 2 at 2a4cd4ed (fresh-context subagent).
+- Step 1 validation: clean on pass 3 at 57056fee, and again on pass 5 at 93574698 after reviewer fixes.
+- Step 2 validation: clean on pass 2 at 2a4cd4ed.
+- Step 3 validation: clean on pass 3 at 7a3abc22. One doc row was reworded after it (8859ae0a).
+- Every pass ran in a fresh-context subagent.
+- Local checks at 7a3abc22: telemetry group 36 of 36, prose 5 of 5, all 16 `roborepo update` cases, doctor.
+- CI: Linux and the Windows installer run on every pull request. The macOS job was cancelled each time
+  because GitHub had no macOS runner to give it; the same happened on main at 0e94a20c.
