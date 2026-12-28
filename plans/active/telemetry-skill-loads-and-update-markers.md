@@ -1,6 +1,6 @@
 ---
 id: d460ure3
-next_action: Run /plan-execute on this plan to start step 1, which records the skills each session loads
+next_action: Continue /plan-execute at step 2, which lets a change marker compare only the sessions that used one skill
 blocked_by: []
 depends_on: []
 related: ["f0j4j8y2", "nt33p9jn", "57sy12d1"]
@@ -231,18 +231,18 @@ Each step ships as its own pull request, in this order.
 
 ### Step 1: record the loaded skills
 
-- [ ] Write failing cases in `scripts/test/telemetry-correctness-check.mjs`, which already covers the
+- [x] Write failing cases in `scripts/test/telemetry-correctness-check.mjs`, which already covers the
       parser: each Claude and Codex form of load, two skills in one command, a source-repo `SKILL.md` that
       must not count, and a load carried across two reads.
-- [ ] Write failing cases in `scripts/test/opencode-provider-check.mjs`, which already builds an OpenCode
+- [x] Write failing cases in `scripts/test/opencode-provider-check.mjs`, which already builds an OpenCode
       database: a completed skill part, a skill in a user message's `skills` list, a `skill` message row, a
       skill whose name differs from its id, a part still running, and each record with no id.
-- [ ] Share the record-level patterns with the two paired-skill gates, and keep the names in the
+- [x] Share the record-level patterns with the two paired-skill gates, and keep the names in the
       readers' running totals. A cursor saved without the list yields `null`.
-- [ ] Read all three OpenCode records in `scripts/harnesses/opencode/transcripts.mjs`.
-- [ ] Store `session.skills_loaded` and validate it in
+- [x] Read all three OpenCode records in `scripts/harnesses/opencode/transcripts.mjs`.
+- [x] Store `session.skills_loaded` and validate it in
       `scripts/cli/telemetry-schemas/capture-schema-v3.mjs`; a record without it stays valid.
-- [ ] Update the docs for this step.
+- [x] Update the docs for this step.
 
 ### Step 2: compare only the sessions that used a skill
 
@@ -314,6 +314,13 @@ Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
 
 ## Decision Log
 
+- 2026-12-28 (execution): Stack the three pull requests, each on the branch of the step before it, in one
+  worktree. Waiting for each merge would stall the plan, and separate branches from main would conflict in
+  the docs all three steps edit. They merge in order; the last branch holds the whole change.
+- 2026-12-28 (execution): A Codex read of a `SKILL.md` with no known skills folder makes the list unknown
+  instead of leaving that load out, by the rule that a reader that cannot tell returns `null`.
+- 2026-12-28 (execution): Skills that Codex plugins keep in their own cache folder are not counted, because
+  the design limits file reads to the two installed-skills folders. RoboRepo installs none there.
 - 2026-12-27: Take skill names from the transcript, not from each tool call. The reader already runs on
   every capture, sees typed and picked skills, and keeps a running list.
 - 2026-12-27: Measure at `roborepo update` instead of waiting for [[f0j4j8y2]]. Content hashes would also
