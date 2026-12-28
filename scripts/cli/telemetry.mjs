@@ -8,6 +8,7 @@ import { deselectTelemetryBundle } from "./presets.mjs";
 import { repoRoot, stateRoot, rootConfigActive } from "./paths.mjs";
 import { portalPidPathForPort, telemetryBackupDir, telemetryCollectorDir, telemetryDir, telemetrySpoolDir, repositoriesRegistryPath } from "./state-paths.mjs";
 import { analyzeTelemetry } from "./telemetry-analyze.mjs";
+import { repositoryNames } from "./telemetry-repository.mjs";
 import { readMarkers, readSnapshots, readExperiments } from "./telemetry-schemas/persistence.mjs";
 import {
   createMarker, startExperiment, endExperiment, experimentStatus,
@@ -467,8 +468,9 @@ function telemetryReport(args) {
   const { format, deep, conditions } = parseReportArgs(args);
   const state = readTelemetryState();
   const events = readSpoolEvents();
+  const repositoryNameOf = repositoryNames(events, readRegistryForNames());
   if (format === "json") {
-    const report = analyzeTelemetry(events, { markers: readMarkers(), snapshots: readSnapshots() });
+    const report = analyzeTelemetry(events, { markers: readMarkers(), snapshots: readSnapshots(), repositoryNameOf });
     console.log(JSON.stringify(reportDocument(report, { captureEnabled: state.enabled === true }), null, 2));
     return;
   }
@@ -478,7 +480,7 @@ function telemetryReport(args) {
     return;
   }
   const markers = readMarkers();
-  const report = analyzeTelemetry(events, { markers, snapshots: readSnapshots() });
+  const report = analyzeTelemetry(events, { markers, snapshots: readSnapshots(), repositoryNameOf });
   if (conditions) console.log(JSON.stringify(report.conditions, null, 2));
   // The ranked actions come first, before any raw table.
   printInsights(report.insights);
@@ -487,7 +489,7 @@ function telemetryReport(args) {
   printCodexProviderRateLimits(report.codex_provider_rate_limits);
   if (deep) printDeepRead(report);
   console.log(`\nevents: ${report.event_count}  (with token data: ${report.capture_count})`);
-  printTop("repos", countBy(events, (event) => event.repo?.label ?? "unknown"));
+  printTop("repos", countBy(events, repositoryNameOf));
   printTop("tools/events", countBy(events, (event) => event.tool?.name ?? event.event ?? "unknown"));
   // Recent markers (plan CLI report change: "recent markers"). Shown even when there is no token
   // data yet, since markers can exist independent of capture activity.
@@ -512,6 +514,16 @@ function telemetryReport(args) {
   printTokenContributors("token by tool", report.top_tools);
   printTokenContributors("token by MCP server", report.top_mcp);
   printComparison(report.comparison);
+}
+
+// The registry only improves the names, so one that cannot be read must not stop the report, and
+// running the report must not change it.
+function readRegistryForNames() {
+  try {
+    return loadRegistry({ stateRoot, readOnly: true });
+  } catch {
+    return null;
+  }
 }
 
 const REPORT_USAGE = "usage: roborepo telemetry report [--format text|json] [--deep] [--conditions]\n"

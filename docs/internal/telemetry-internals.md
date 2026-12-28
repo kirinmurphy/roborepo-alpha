@@ -10,6 +10,7 @@ How telemetry is built, for people changing it. User-facing behavior is in
 | `scripts/cli/telemetry-capture.mjs` | The hot hook path, `roborepo telemetry capture`. A minimal-import module so every hook invocation does not pay to load the portal/config/analysis dependency graph — a `node` cold-start just to append one JSONL line. |
 | `scripts/cli/telemetry-metrics.mjs` | The metrics registry: every formula, unit, and direction. |
 | `scripts/cli/telemetry-cohort.mjs` | The normalized cohort filter. |
+| `scripts/cli/telemetry-repository.mjs` | Which repository an event belongs to (`repositoryRefForEvent`), and the name reports show for it (`repositoryNames`). |
 | `scripts/cli/telemetry-compare.mjs` | Marker-relative comparison. |
 | `scripts/cli/telemetry-analyze.mjs` | Public analysis entry point: cohort filtering, normalization, conditions, setups, and the audit window. |
 | `scripts/cli/telemetry-analysis/` | Production report assembly (`rows.mjs`), capture indexing, sessions, costs, findings, regression, data-quality warnings, and testing metrics in focused modules. |
@@ -58,6 +59,17 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 | A spike cause is named only from a measured size, of the tool result or of the prompt | `spikeCause` in `telemetry-analysis/spikes.mjs` | `telemetry-detector-rules-check` |
 | A capture's split is taken within its own counter and never exceeds its delta | `splitDelta` in `telemetry-analysis/counters.mjs` | `telemetry-token-report-check` |
 | The text and JSON reports show one ranked action list | `deriveInsights` in `telemetry-insights.mjs` | `telemetry-token-report-check` |
+
+### Repository names
+
+Every repository name in the report comes from `repositoryNames()` in
+`scripts/cli/telemetry-repository.mjs`. It gives each repository ID a name of its own, so code that
+groups by that name groups by repository. Never name or group by `repo.label`: it is the checkout's
+folder name, so each worktree of one repository has a different one.
+
+`telemetryReport()` builds the names from all captured events and the repository registry, and passes
+the function to `analyzeTelemetry()` as `repositoryNameOf`. A caller that passes none gets names from
+the events alone. `telemetry-repository-names-check` covers both.
 
 ### Counters and recomputed deltas
 

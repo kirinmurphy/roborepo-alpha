@@ -1,14 +1,15 @@
 import { sessionKeyOf } from "./captures.mjs";
 import { PLACEHOLDER_MODEL } from "../../harnesses/transcript-parse.mjs";
 import { LONG_SESSION_COUNT, STARTUP_MAX_MODEL_CALLS } from "./policy.mjs";
-// One row per session, and the token composition and startup figures built from them.
-export function rollupSessions(captures) {
+// One row per session, and the token composition and startup figures built from them. A caller that
+// needs only the figures leaves out repositoryNameOf, and the rows then name no repository.
+export function rollupSessions(captures, repositoryNameOf = () => null) {
   const bySession = new Map();
   for (const event of captures) {
     const id = sessionKeyOf(event);
     const current = bySession.get(id) ?? {
       session_id: event.session_id || "unknown",
-      repo: event.repo?.label ?? "unknown",
+      repo: repositoryNameOf(event),
       harness: event.harness,
       models: new Set(),
       branch: event.repo?.branch ?? null,

@@ -1,7 +1,7 @@
 import { hasRateLimitsCapability } from "./captures.mjs";
 // One capture traversal supplies rankings, timeline, and provider limits. Usage windows are local estimates.
 // The timeline is each capture's corrected delta, which the checks read to prove every total built on it.
-export function indexCaptures(captures) {
+export function indexCaptures(captures, repositoryNameOf) {
   const index = {
     latestTs: captures[0]?.ts ?? new Date().toISOString(),
     latestCodexRateLimits: null,
@@ -20,7 +20,7 @@ export function indexCaptures(captures) {
       index.latestCodexRateLimits = event.details.codex_rate_limits;
       index.latestCodexRateLimitsTs = String(event.ts);
     }
-    countTop(index.topRepos, event.repo?.label ?? "unknown", event.delta_tokens || 0);
+    countTop(index.topRepos, repositoryNameOf(event), event.delta_tokens || 0);
     countTop(index.topTools, event.tool?.name ?? event.event ?? "unknown", event.delta_tokens || 0);
     if (event.tool?.is_mcp) countTop(index.topMcp, event.tool?.mcp_server ?? "unknown", event.delta_tokens || 0);
     countTop(index.topEvents, event.event ?? "unknown", event.delta_tokens || 0);
