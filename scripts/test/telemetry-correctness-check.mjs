@@ -150,6 +150,12 @@ function testCodexSkillLoads() {
   ]), ["written-in-full", "from-tilde", "from-home", "braced", "quoted", "after-newline", "bundled", "in-script", "in-argv", "picked"]);
 
   assert.deepEqual(codexSkills([
+    codexCommand('bash -lc "cat \\$HOME/.codex/skills/escaped/SKILL.md"'),
+    { type: "response_item", payload: { type: "custom_tool_call", name: "exec", input: "exec(`cat \\${HOME}/.codex/skills/in-template/SKILL.md`)" } },
+    codexCommand('cat "$HOME/.codex/skills"/quoted-folder/SKILL.md ~/.codex/skills//doubled/SKILL.md'),
+  ]), ["escaped", "in-template", "quoted-folder", "doubled"], "escapes, a quote closed after the folder, and a doubled slash");
+
+  assert.deepEqual(codexSkills([
     codexCommand("cat /repo/globals/packages/x/skills/source/SKILL.md"),
     codexCommand("cat skills/relative/SKILL.md .codex/skills/project/SKILL.md"),
     codexCommand(`cat /backup${codexFolder}/copied/SKILL.md`),

@@ -161,7 +161,9 @@ function toolParts(db, sessionId, assistantMessages) {
   } catch {
     return assistantMessages.flatMap(({ id, data }) => (Array.isArray(data?.content) ? data.content : [])
       .filter((part) => part?.type === "tool")
-      .map((part) => ({ messageId: id, part })));
+      .map((part) => ({ messageId: id, part }))
+      // Unreadable content may hold a tool call.
+      .concat(data === null ? [{ messageId: id, part: null }] : []));
   }
   return rows.map((row) => ({ messageId: row.message_id, part: parsed(row.data) }));
 }
@@ -173,11 +175,17 @@ function toolParts(db, sessionId, assistantMessages) {
 // when a record has no id where it belongs: the format has changed, and a partial list would read as
 // "not loaded".
 function loadedSkills(messages, parts) {
+  const called = new Map();
+  for (const { messageId, part } of parts) called.set(messageId, [...(called.get(messageId) ?? []), ...calledSkill(part)]);
   const ids = messages.flatMap(({ id, type, data }) => {
     if (type === "skill") return [data?.skill];
     if (type === "user") return data === null ? [undefined] : pickedSkills(data.skills);
-    return parts.filter(({ messageId }) => messageId === id).flatMap(({ part }) => calledSkill(part));
+    const skills = called.get(id) ?? [];
+    called.delete(id);
+    return skills;
   });
+  // A call whose message was not found still loaded its skill; it has no place in the order.
+  ids.push(...[...called.values()].flat());
   return ids.every((id) => typeof id === "string" && id) ? [...new Set(ids)] : null;
 }
 

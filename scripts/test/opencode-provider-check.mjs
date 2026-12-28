@@ -428,6 +428,7 @@ if (!sqlite) {
   assert.equal(skillsIn([["a1", "assistant", {}]], [["a1", skillPart("completed", { name: "no-id" })]]), null, "a skill call without an id is an unknown format");
   assert.equal(skillsIn([["u1", "user", { skills: [{ name: "no-id" }] }]]), null, "so is a picked skill without one");
   assert.equal(skillsIn([["k1", "skill", { name: "no-id" }]]), null, "and a skill message without one");
+  assert.deepEqual(skillsIn([], [["missing", skillPart("completed", { id: "by-agent" })]]), ["by-agent"], "a call whose message is gone still counts");
 
   // A database without session_part counts tool parts the messages' content keeps.
   const older = path.join(tmp, "older.db");
@@ -441,6 +442,12 @@ if (!sqlite) {
   const olderStats = parseOpencodeSession(older, { sessionId: "ses_1" }).stats;
   assert.deepEqual(olderStats.tools, { Bash: 1 }, "an older database counts tools from message content");
   assert.deepEqual([olderStats.model_calls, olderStats.context_tokens], [0, null], "and a message without input tokens is no reported call");
+
+  assert.deepEqual(olderStats.skills_loaded, [], "with no skill call among them");
+  const damaged = new sqlite.DatabaseSync(older);
+  damaged.exec("INSERT INTO session_message VALUES ('m2', 'ses_1', 'assistant', '{')");
+  damaged.close();
+  assert.equal(parseOpencodeSession(older, { sessionId: "ses_1" }).stats.skills_loaded, null, "unreadable content may hold a load");
 
   // A schema without a column the reader needs gives empty stats, never a throw.
   const drifted = path.join(tmp, "drifted.db");

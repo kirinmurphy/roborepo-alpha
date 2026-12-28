@@ -40,17 +40,19 @@ export function namesSkillFile(record) {
 // so work on a skill's source in a repo does not count as loading it. A relative path cannot be told
 // from a source path, so it does not count either.
 export function skillFileIn(folders) {
-  const separator = "(?:/|\\\\+)";
+  const separator = "(?:/+|\\\\+)";
   const segments = (folder) => folder.split(/[/\\]+/).map((segment) => segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(separator);
+  // A quote closed partway through the path, as in `"$HOME"/...`. A script can hold it, and the `$`, escaped.
+  const quote = "(?:\\\\*[\"'])?";
   const home = os.homedir();
   const spellings = folders.flatMap((folder) => {
     const rest = folder.startsWith(home) ? folder.slice(home.length) : null;
-    return rest && /^[/\\]/.test(rest) ? [segments(folder), `(?:~|\\$HOME|\\$\\{HOME\\})"?${segments(rest)}`] : [segments(folder)];
+    return rest && /^[/\\]/.test(rest) ? [segments(folder), `(?:~|\\\\*\\$(?:HOME|\\{HOME\\}))${quote}${segments(rest)}`] : [segments(folder)];
   });
   // A path that only ends in one of the folders (/backup/Users/me/...) is another folder. An escaped
   // line break (`\n` in a script's source) can touch the path.
   const start = "(?:(?<![\\w.~}/\\\\-])|(?<=\\\\[nrt]))";
-  return new RegExp(`${start}(?:${spellings.join("|")})${separator}(?:[\\w.-]+${separator})*?([\\w.-]+)${separator}SKILL\\.md(?![\\w-]|\\.\\w)`, "g");
+  return new RegExp(`${start}(?:${spellings.join("|")})${quote}${separator}(?:[\\w.-]+${separator})*?([\\w.-]+)${separator}SKILL\\.md(?![\\w-]|\\.\\w)`, "g");
 }
 
 function isToolCall(payload) {
