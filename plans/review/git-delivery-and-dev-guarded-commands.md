@@ -305,20 +305,6 @@ The guard changes come first: they remove the most prompts and need nothing from
 
 ## Post-merge checks
 
-- [ ] Run `node scripts/dev/count-permission-prompts.mjs --since <install date>` over at least three
-      working days. Expected: no prompts for variable deletes, heredoc bodies, discard previews, or
-      permission files that match the merged default branch, against about 7 prompts a day in all
-      before. Needs the merge: the installed hooks and rules come from the merged base.
-      Failed 2026-12-28 at f5e914e6: `node scripts/dev/count-permission-prompts.mjs --since 2026-12-24`
-      read 329 transcripts and counted 28 prompts in 16 sessions (7 on 12-24, 8 on 12-25, 13 on 12-27;
-      none on 12-26 or 12-28): push guard 13, delete guard 9, ask rule 4, other tools 2. No prompt came
-      from a delete through a variable (those 5 were refused instead), from `discard-preview`, or from
-      installing merged permission files. But 7 prompts came from heredoc or multi-line edit scripts
-      (`cat > edit.py <<'EOF'`, `python3 - <<'EOF'`, a two-line `perl -0pi`) whose text only mentions
-      `roborepo update`: the policy guard asked "`roborepo update` shares this shell call with a
-      substitution, heredoc, or second line", though no such call ran `roborepo update`. Three working
-      days averaged about 9 prompts each, against about 7 a day before. Needs a fix in a new pull request
-      so the shared-call ask fires only on calls that run `roborepo update`, then a new count.
 - [x] Merge a pull request that changes a permission file, then run `roborepo delivery post-merge` in
       a Claude session. Expected: no prompt. Needs the merge: the new guard must be installed before
       another merge can exercise it. — Verified by agent 2026-12-28 at f5e914e6: pull requests 179, 186, 188, 190 and 194 changed permission files after this plan merged. Read from Claude transcripts: `roborepo delivery post-merge --branch wrap-up-never-started-ci` ran 2026-12-27 16:13 right after 188 merged, and `post-merge --plan aai90j9l` ran 21:46, a minute after 186 merged, each with no permission prompt; neither had a push guard ask. Every one of the 16 `post-merge` runs from 2026-12-25 to 2026-12-28 ran without a prompt
@@ -342,6 +328,19 @@ The guard changes come first: they remove the most prompts and need nothing from
 | Loosening the false-refusal check lets a disguised push through | Every push case in `protected-branch-push-check.mjs` keeps its answer; the accepted limit is stated under Push guard changes |
 | `move-edits` loses work on a failed apply | The stash is dropped only after a clean apply; otherwise it stays and its name is reported |
 | Forge methods drift from Part 03's lookup | One module, `pull-requests.mjs`, for both |
+
+## Completion summary
+
+Pull request 180 merged into main on 2026-12-23 and landed at c6a9bece. Agents now have guarded
+commands for opening a draft pull request (`delivery pr-open`), answering and resolving review
+threads (`delivery review-threads reply|resolve`), moving their own edits into a worktree
+(`delivery move-edits`), throwaway Git fixtures (`dev git-fixture`), sandbox-home runs
+(`dev sandbox-home run`), fresh scratch folders (`scratch --fresh`), and a discard preview
+(`git worktrees discard-preview`). All of them are allow-listed. The push guard refuses, with the fix,
+variable deletes and unreadable heredocs that it used to ask about. It no longer falsely refuses
+non-shell programs that mention `git` and `push`. Merged permission-file changes now install without
+a prompt when they match GitHub's default branch. Three post-merge checks passed. The fourth, a
+prompt count, found one remaining false ask and moved to [[ai09i38b]].
 
 ## Review
 
@@ -425,6 +424,9 @@ The guard changes come first: they remove the most prompts and need nothing from
 - Landed: pull request 180 merged into main; `roborepo plans landed` scanned base history (not reused) and found the absorbing commit below. `roborepo delivery post-merge` at c6a9bece: base ok, landing ok, post-merge command `roborepo update` exit 0. CI at c6a9bece on main: windows-installer passed, `check (macos-latest)` cancelled for lack of a runner, `check (ubuntu-latest)` still running when read on 2026-12-23
 - Absorbing commit: c6a9bece5ea0c75843579355a47c4fef890d63d8
 
+- Closure 2026-12-28: CI run 51412588764 at c6a9bece on main: `check (ubuntu-latest)` and windows-installer passed; `check (macos-latest)` cancelled for lack of a runner, as on the pull request's last 8 commits. The macOS evidence is the local `npm run check` at 4524d3b8. The landed tree is the approved 4524d3b8 plus clean base merges only (`roborepo plans approval`: fresh, no authored commits)
+- Closure 2026-12-28: docs of record checked against the landed code: `docs/user/reference/roborepo-cli.md` documents every new command and `scratch --fresh`; `local/skills/roborepo-development/SKILL.md` lists them as worked examples; `repositories.md` and `config-control-panel.md` name `discard-preview`; `claude-hooks.md`, `codex-hooks.md` and `hooks-internals.md` say when merged permission files install without a prompt. No new implementation-review pass ran at closure: the landed code is the reviewed tree, and the last review pass at 4524d3b8 was clean
+- Not verified at closure: the three-day prompt count after the fix, which [[ai09i38b]] now owns
 - Approval: the owner approved 56914dca ("Approve 56914dca", 2026-12-22), then, after the merge of main 868fb1eb went stale, approved 4524d3b8 ("Approve 4524d3b8", 2026-12-23) after seeing the resolved hunks and the two follow-up commits, in the /plan-review session
 
 ### Result
@@ -438,6 +440,14 @@ The guard changes come first: they remove the most prompts and need nothing from
 - Confirmed by: human
 
 ## Decision Log
+
+- 2026-12-28: The post-merge prompt-count check was removed from this plan by the owner's decision and
+  handed to [[ai09i38b]] ("Policy Guard Asks Only When a Call Runs `roborepo update`"). The count of
+  2026-12-24 to 2026-12-28 failed on one cause: the policy guard asked on 7 heredoc or multi-line edit
+  scripts whose text only mentions `roborepo update`. ai09i38b fixes that ask and carries the recount
+  over three working days as its own post-merge check. Every other expectation of the removed check
+  held: no prompts from deletes through a variable, `discard-preview`, or installing merged
+  permission files.
 
 - 2026-12-07: `delivery pr-open` leaves the push a plain `git push`; the command verifies the remote
   head and opens the draft PR. Owner's answer, recorded in 1byrqfpb. The push guard stays the single
