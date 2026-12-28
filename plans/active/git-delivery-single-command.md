@@ -618,10 +618,19 @@ removal, and the two delivery sections of `generated/claude/CLAUDE.md` total at 
 
 Decisions made during implementation, 2026-12-28, without asking. Each had one clear answer.
 
-- **Untracked files count as uncommitted edits in every stage.** Alternative: only tracked files.
-  A new file is the commonest form of unfinished work, and `commit` must list it. Only the base
-  merge and the fast-forward look at tracked files alone, because Git itself refuses to overwrite
-  an untracked file.
+- **Untracked files count as uncommitted edits before the first push, and not after it.** Before a
+  push a new file is the commonest form of unfinished work, so `commit` lists it. On a pushed
+  branch only edits to tracked files and staged paths end on `commit`; untracked files are listed
+  as "left out of the pushed work" and the run goes on to the pull request and CI. The first
+  validator pass raised this as a choice for the owner: holding a pushed branch back for an
+  untracked file (a body file written in the worktree, a build output) was a dead end, since the
+  only offer was to commit a file that may not be the agent's. The cost is that a new file the
+  agent forgot to add is listed, not refused. The owner can overturn this.
+- **A conflict the host reports but the local base merge does not show ends on `wait-again`,** with
+  a sentence saying the host may be behind and to report it if a second run says the same.
+  Alternative: a new `stop` cause, which would add a value to a list two other plans read.
+- **The three hours are counted from the last CI result at a commit,** not from the first wait
+  there, so a run restarted hours after it failed is not stopped at once.
 - **A detached HEAD is stage `primary`.** Alternative: a refusal. It has no branch to deliver, and
   `start-worktree` is the one useful answer there.
 - **`pushed` means the upstream names the branch itself.** An upstream on another branch, as a
@@ -660,12 +669,33 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
 
 ## Not tested
 
-- [ ] A Codex session runs `roborepo delivery next` through an approved escalation, and its sandbox
-      preflight stops a sandboxed run with the blocked message. Steps: in a Codex session in this
-      worktree, run `roborepo delivery next --json` once inside the sandbox and once with
-      `require_escalated`. Expected: the first prints the blocked message naming the escalated
-      rerun; the second prints a result object. Needs a person: it needs a signed-in Codex session,
-      an account an agent here cannot use.
+- [ ] A Codex session runs `roborepo delivery next` through an approved escalation. Steps: in a
+      Codex session in this worktree, run `roborepo delivery next --json` with `require_escalated`.
+      Expected: the approval hook approves it with no prompt and it prints a result object. Needs a
+      person: it needs a signed-in Codex session, an account an agent here cannot use.
+- [x] The sandbox preflight stops a sandboxed `delivery next`, with and without `--branch`, with
+      the blocked message. — Verified by agent 2026-12-28 at c9027bc9:
+      `node scripts/test/sandbox-preflight-check.mjs` → passed.
+- [x] The command works against the real host, not only the scripted one. — Verified by agent
+      2026-12-28 at c9027bc9: `node scripts/cli/main.mjs delivery next` on pull request 201 waited
+      for CI, saw the branch move when a commit was made during the wait, and ended on `push`
+      listing that one commit. An earlier run at 256f243d was refused ("clock.sleep is not a
+      function"), fixed in 6b0973d8 with a test.
+
+## Review
+
+### Findings
+- [x] A run never ends while the host reports a conflict the local base merge does not show — fixed (c9027bc9)
+- [x] `--resolved` from a subfolder stages a same-named file beside the unmerged path — fixed (c9027bc9)
+- [x] The 3-hour stop counts from the first wait at a commit, so a restarted run stops at once — fixed (c9027bc9)
+- [x] The `enter-worktree` command drops `--remote` — fixed (c9027bc9)
+- [x] `pullRequest` is null in `--json` on `push` while a pull request is open — fixed (c9027bc9)
+- [x] An untracked file on a pushed branch keeps the run from the pull request and CI — decided and fixed (c9027bc9), see Decision Log
+- [x] The sandbox preflight for `delivery next` has no test, and its Not tested reason does not hold — fixed (c9027bc9)
+- [x] No test waits on the command's own clock — fixed (c9027bc9)
+
+### Verification
+- Validation pass 1 at 256f243d (fresh-context subagent): 2 blocking, 6 actionable, 1 note (two inexact rows in the CLI reference, corrected in c9027bc9)
 
 ## Risks
 
