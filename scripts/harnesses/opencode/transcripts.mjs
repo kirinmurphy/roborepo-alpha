@@ -5,7 +5,8 @@
 // Columns read (OpenCode 2 schema): session_v2.id, model, cost, tokens_input, tokens_output,
 // tokens_reasoning, tokens_cache_read, tokens_cache_write, title; session_message.session_id, type,
 // data (JSON: one assistant message per model call, with tokens.input, output, and cache.read and
-// cache.write); session_part.session_id, type, data (JSON: a tool part's name). OpenCode changes its
+// cache.write; the skills a user message or a skill message loaded); session_part.message_id,
+// session_id, type, data (JSON: a tool part's name and state). OpenCode changes its
 // schema often, so a query that fails returns the empty stats, never a throw; a database with no
 // session_part table counts tool parts kept in the message's content instead.
 
@@ -75,6 +76,8 @@ export function emptyStats() {
     mcp_calls: 0,
     tools: {},
     mcp_servers: {},
+    // Null while unknown: a session that was read has a list, possibly empty.
+    skills_loaded: null,
     details: { token_schema_seen: false, unsupported_usage_seen: false, reasoning_output_tokens: 0, cost_usd: 0 },
     last_result: null,
     biggest_result: null,
@@ -102,9 +105,13 @@ export function parseOpencodeSession(dbPath, { sessionId, mcpServers = [] } = {}
     stats.tokens.total = stats.tokens.input + stats.tokens.output + stats.tokens.cache_creation + stats.tokens.cache_read;
     stats.model = modelName(session.model);
     stats.details = { ...stats.details, token_schema_seen: true, reasoning_output_tokens: reasoning, cost_usd: Number(session.cost) || 0 };
-    const messages = db.prepare("SELECT data FROM session_message WHERE session_id = ? AND type = 'assistant' ORDER BY rowid").all(sessionId).map((row) => parsed(row.data))
-    for (const message of messages) countAssistantMessage(stats, message)
-    for (const name of toolNames(db, sessionId, messages)) countTool(stats, claudeToolName(name, mcpServers))
+    const messages = db.prepare("SELECT id, type, data FROM session_message WHERE session_id = ? AND type IN ('assistant', 'user', 'skill') ORDER BY rowid").all(sessionId)
+      .map((row) => ({ id: row.id, type: row.type, data: parsed(row.data) }))
+    const assistantMessages = messages.filter((message) => message.type === "assistant")
+    for (const message of assistantMessages) countAssistantMessage(stats, message.data)
+    const parts = toolParts(db, sessionId, assistantMessages)
+    for (const { part } of parts) if (typeof part?.name === "string") countTool(stats, claudeToolName(part.name, mcpServers))
+    stats.skills_loaded = loadedSkills(messages, parts)
     return { stats };
   } catch {
     return { stats: emptyStats() };
@@ -145,18 +152,45 @@ function countAssistantMessage(stats, message) {
   stats.context_tokens = size;
 }
 
-// The session's tool calls, by the name OpenCode gives each: from its session_part rows, or, in a
+// The session's tool calls, each with the message that made it: from its session_part rows, or, in a
 // database without that table, from tool parts kept in the messages' content.
-function toolNames(db, sessionId, messages) {
+function toolParts(db, sessionId, assistantMessages) {
   let rows;
   try {
-    rows = db.prepare("SELECT data FROM session_part WHERE session_id = ? AND type = 'tool' ORDER BY rowid").all(sessionId);
+    rows = db.prepare("SELECT message_id, data FROM session_part WHERE session_id = ? AND type = 'tool' ORDER BY rowid").all(sessionId);
   } catch {
-    return messages.flatMap((message) => (Array.isArray(message?.content) ? message.content : []))
-      .filter((part) => part?.type === "tool" && typeof part.name === "string")
-      .map((part) => part.name);
+    return assistantMessages.flatMap(({ id, data }) => (Array.isArray(data?.content) ? data.content : [])
+      .filter((part) => part?.type === "tool")
+      .map((part) => ({ messageId: id, part })));
   }
-  return rows.map((row) => parsed(row.data)?.name).filter((name) => typeof name === "string");
+  return rows.map((row) => ({ messageId: row.message_id, part: parsed(row.data) }));
+}
+
+// The ids of the skills the session loaded, in the order of the conversation. OpenCode keeps a load in
+// one of three records: the agent's completed `skill` tool call, the `skills` list of the person's own
+// message for one picked with /skills, and a `skill` message for one loaded through its API. The id is
+// the skill's folder name; the `name` beside it comes from the skill's frontmatter and can differ. Null
+// when a record has no id where it belongs: the format has changed, and a partial list would read as
+// "not loaded".
+function loadedSkills(messages, parts) {
+  const ids = messages.flatMap(({ id, type, data }) => {
+    if (type === "skill") return [data?.skill];
+    if (type === "user") return data === null ? [undefined] : pickedSkills(data.skills);
+    return parts.filter(({ messageId }) => messageId === id).flatMap(({ part }) => calledSkill(part));
+  });
+  return ids.every((id) => typeof id === "string" && id) ? [...new Set(ids)] : null;
+}
+
+function pickedSkills(skills) {
+  if (skills == null) return [];
+  return Array.isArray(skills) ? skills.map((skill) => skill?.id) : [undefined];
+}
+
+function calledSkill(part) {
+  if (typeof part?.name !== "string") return [undefined];
+  if (part.name !== "skill") return [];
+  if (typeof part.state?.status !== "string") return [undefined];
+  return part.state.status === "completed" ? [part.state.input?.id] : [];
 }
 
 function countTool(stats, name) {

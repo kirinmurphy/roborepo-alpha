@@ -397,6 +397,38 @@ if (!sqlite) {
   assert.deepEqual(stats.tools, { Bash: 1, mcp__docs__find: 1 }, "tools are counted under the names captures use");
   assert.deepEqual([stats.mcp_calls, stats.mcp_servers], [1, { docs: 1 }], "and MCP calls by server");
 
+  // Skill loads: the agent's completed skill calls, a person's picks kept in their own message, and a
+  // load through OpenCode's API. Each record keeps the skill's id, which its display name can differ from.
+  assert.deepEqual(stats.skills_loaded, [], "a session with no load has an empty list");
+  let skillDatabases = 0;
+  const skillsIn = (messages, parts = []) => {
+    const file = path.join(tmp, `skills-${skillDatabases++}.db`);
+    const s = new sqlite.DatabaseSync(file);
+    s.exec(`CREATE TABLE session_v2 (id text PRIMARY KEY, model text, cost real, tokens_input integer, tokens_output integer,
+      tokens_reasoning integer, tokens_cache_read integer, tokens_cache_write integer);
+      CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, data text NOT NULL);
+      CREATE TABLE session_part (message_id text NOT NULL, session_id text NOT NULL, ordinal integer NOT NULL, type text NOT NULL, data text NOT NULL);
+      INSERT INTO session_v2 VALUES ('ses_1', null, 0, 1, 1, 0, 0, 0);`);
+    for (const [id, type, data] of messages) s.prepare("INSERT INTO session_message VALUES (?, 'ses_1', ?, ?)").run(id, type, JSON.stringify(data));
+    parts.forEach(([messageId, data], ordinal) => s.prepare("INSERT INTO session_part VALUES (?, 'ses_1', ?, 'tool', ?)").run(messageId, ordinal, JSON.stringify(data)));
+    s.close();
+    return parseOpencodeSession(file, { sessionId: "ses_1" }).stats.skills_loaded;
+  };
+  const skillPart = (status, input) => ({ type: "tool", name: "skill", state: { status, input } });
+  assert.deepEqual(skillsIn([
+    ["u1", "user", { text: "go", skills: [{ id: "picked", name: "Picked Skill" }] }],
+    ["a1", "assistant", { content: [] }],
+    ["k1", "skill", { skill: "by-api", name: "By API", text: "x" }],
+  ], [
+    ["a1", skillPart("completed", { id: "by-agent" })],
+    ["a1", skillPart("completed", { id: "by-agent" })],
+    ["a1", skillPart("running", {})],
+    ["a1", skillPart("error", { id: "refused" })],
+  ]), ["picked", "by-agent", "by-api"], "each completed load once, by id, in the order of the conversation");
+  assert.equal(skillsIn([["a1", "assistant", {}]], [["a1", skillPart("completed", { name: "no-id" })]]), null, "a skill call without an id is an unknown format");
+  assert.equal(skillsIn([["u1", "user", { skills: [{ name: "no-id" }] }]]), null, "so is a picked skill without one");
+  assert.equal(skillsIn([["k1", "skill", { name: "no-id" }]]), null, "and a skill message without one");
+
   // A database without session_part counts tool parts the messages' content keeps.
   const older = path.join(tmp, "older.db");
   const o = new sqlite.DatabaseSync(older);
@@ -417,6 +449,7 @@ if (!sqlite) {
   d.close();
   const empty = parseOpencodeSession(drifted, { sessionId: "ses_1" });
   assert.equal(empty.stats.tokens.total, 0, "a missing column gives empty stats");
+  assert.equal(empty.stats.skills_loaded, null, "and unknown skill loads");
   assert.equal(parseOpencodeSession(path.join(tmp, "missing.db"), { sessionId: "ses_1" }).stats.tokens.total, 0, "a missing database gives empty stats");
 
   // A capture hook the plugin runs names no transcript file; capture reads the session's tokens
@@ -441,6 +474,7 @@ if (!sqlite) {
   const records = fs.readFileSync(path.join(telemetryDir, "spool", "opencode.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
   assert.equal(records.at(-1).tokens.total, 1590, "an OpenCode capture records the session's tokens");
   assert.equal(records.at(-1).details.cost_usd, 0.25, "and its cost");
+  assert.deepEqual(records.at(-1).session.skills_loaded, [], "and its skill loads");
   assert.ok(records.every((record) => typeof record.counter === "string" && record.counter === records[0].counter), "every capture names the session's one running total");
   assert.deepEqual(records.map((record) => record.delta_tokens), [1590, 0, 0, 0], "so the session's tokens count once");
   assert.equal(records[0].tool.file_ext, "js", "an edit records its file type");
