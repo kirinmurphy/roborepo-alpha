@@ -377,13 +377,13 @@ The panel renders these sections:
 
 ### PR follow-up
 
-**PR Follow-up** (`pr-followup`), in Development Workflows, is off by default. It adds a skill and one hook on
-your messages, in every harness RoboRepo manages.
+**PR Follow-up** (`pr-followup`), in Development Workflows, is off by default. It adds a skill and an automatic
+start, in every harness RoboRepo manages.
 
 | What | Behavior |
 | --- | --- |
 | The `pr-followup` skill | Finishes the current branch's pull request: waits for CI, fixes failures and conflicts, then fixes or answers unresolved review comments. Ask for it in your own words, such as "get this PR green" |
-| The message hook | When the branch's pull request has a failed check, a conflict, a check still running, or review threads waiting for an answer, it adds a short note to your message so the agent picks the pull request up after doing what you asked |
+| The automatic start | When the agent has answered your message and the branch's pull request has a failed check, a conflict, a check still running, or review threads waiting for an answer, a hook hands it a short note and it picks the pull request up. It waits while a background command or subagent still runs, so a dev server the agent keeps running in the background holds it off |
 
 Agents never merge, approve, or close the pull request.
 

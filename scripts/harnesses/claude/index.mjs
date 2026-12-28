@@ -22,7 +22,7 @@ import { withdrawJsonConfig } from "../config-withdraw.mjs";
 import { mergeClaudeSettings, normalizeRootConfigContent } from "../../cli/root-config-merge.mjs";
 import { claudeManagedRules, renderClaudeSettings, resolveBehaviors } from "../permissions-render.mjs";
 import { claudeSandboxSettings } from "./sandbox-settings.mjs";
-import { promptContextAdapter } from "../prompt-context.mjs";
+import { turnEndContextAdapter } from "../turn-end-context.mjs";
 import { claudeSessionTitle } from "./session-title.mjs";
 import { claudePairedSkillGate } from "./paired-skill-gate.mjs";
 import { mcpRemove, mcpAddServer, mcpRemoveServer, mcpList } from "./mcp.mjs";
@@ -132,7 +132,7 @@ export const claudeProvider = defineHarnessProvider({
     },
     projectInventory: claudeProjectInventory,
     sessionTitle: claudeSessionTitle,
-    promptContext: promptContextAdapter(),
+    turnEndContext: turnEndContextAdapter(),
     pairedSkillGate: claudePairedSkillGate,
     mcp: {
       ...stubGroups.mcp,

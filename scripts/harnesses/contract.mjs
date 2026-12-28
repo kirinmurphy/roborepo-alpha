@@ -20,7 +20,7 @@ export const HARNESS_CAPABILITIES = Object.freeze([
   "session-title-rename",
   "paired-skill-gate",
   "background-wake",
-  "prompt-context",
+  "turn-end-context",
 ]);
 
 const CAPABILITY_SET = new Set(HARNESS_CAPABILITIES);
@@ -79,11 +79,14 @@ export const CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // starts the wait with its own shell tool, so no adapter method is needed. An upper bound per
   // provider: one provider can also serve a session that does not wake, such as a headless run.
   "background-wake": { group: "rules", methods: [] },
-  // A hook can read the user's message and add text the agent sees with it, so shared code decides
-  // what to say without reading one harness's format. readHookInput(text) returns { prompt,
-  // sessionId, cwd }, with the prompt as the person typed it ("" without one) and null for a missing session or folder;
-  // it throws on input it cannot read. hookOutput({ context }) returns the text the hook prints.
-  "prompt-context": { group: "promptContext", methods: ["readHookInput", "hookOutput"] },
+  // Hooks can read the user's message when a turn starts and give the agent more text when it ends, so
+  // shared code decides what to say without reading one harness's format. readHookInput(text) returns
+  // { prompt, sessionId, cwd, busy } from either hook's input: the prompt as the person typed it (""
+  // without one), null for a missing session or folder, and busy true at an end that is not the
+  // agent's last word: a subagent's turn, a turn a hook already continued, or one whose background
+  // work still runs. It throws on input it cannot read. hookOutput({ context }) returns the text the
+  // end-of-turn hook prints to continue the turn with `context`.
+  "turn-end-context": { group: "turnEndContext", methods: ["readHookInput", "hookOutput"] },
 });
 
 // Adapter groups no capability requires. A provider may omit one; one it supplies must be complete.

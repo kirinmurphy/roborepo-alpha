@@ -187,7 +187,7 @@ These serve `roborepo delivery ci`, `retry-ci`, and `review-threads list`:
 | `ci-record.mjs` | One record per pull request: the last read of a live wait, and how many commits in a row each check has failed on |
 | `review-threads.mjs` | The trust rule for comment text |
 | `agent-account.mjs` | The agent's own account, or null when agents act as the user |
-| `follow-up.mjs` | The message hook's decision and the claim ([Hooks Internals](hooks-internals.md#pull-request-follow-up--userpromptsubmit)) |
+| `follow-up.mjs` | The turn hooks' decision and the claim ([Hooks Internals](hooks-internals.md#pull-request-follow-up--userpromptsubmit--stop)) |
 
 GitHub reports a job that ran out of time as `cancelled`, the same as one a person stopped. Only the
 job's annotation tells them apart, so the GitHub provider reads it, and `retry-ci` accepts a cancelled

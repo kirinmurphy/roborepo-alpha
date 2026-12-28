@@ -277,13 +277,20 @@ installed copy as a subprocess against fixture repos.
 
 ---
 
-#### Pull request follow-up — UserPromptSubmit
+#### Pull request follow-up — UserPromptSubmit / Stop
 
-`roborepo delivery follow-up --harness <id>` (package `pr-followup`) runs on every message in Claude,
-Codex, and OpenCode. The decision is in `modules/delivery/follow-up.mjs`; each harness's
-`prompt-context` adapter translates input and output.
+`roborepo delivery follow-up --harness <id> --turn <start|end>` (package `pr-followup`) runs at both
+ends of every turn in Claude, Codex, and OpenCode. The decision is in `modules/delivery/follow-up.mjs`;
+each harness's `turn-end-context` adapter translates input and output.
 
-- **Cheap first.** Local state decides most messages: a plan command, the branch, the remote, another
+- **After the answer.** The note is given when a turn ends, never with the message: told along with the
+  message, agents followed up before they answered. `--turn start` only records, per session, whether
+  the message runs a plan command, because the end of a turn does not show the message.
+- **Only when the agent is done.** The adapter reports `busy` for a subagent's turn, a turn a hook
+  already continued (so a follow-up never starts another), and a turn with background work still
+  running, such as a CI wait. Codex reports no background work, so there a note can arrive while a
+  background command runs. A claim during a live CI wait is refused.
+- **Cheap first.** Local state decides most turns: a plan command, the branch, the remote, another
   session's live claim, and a live CI wait on the pull request it last saw. Only then does it ask the
   host, with one three-second limit, after which the process exits. It keeps the answer, a failed read
   included, for a minute.
@@ -579,8 +586,8 @@ the permission render fills the rest (`opencodePluginOptions`).
 | `permission.evaluate` `external_directory` | Each folder as one core request, a read for the `read`, `glob`, and `grep` tools and a write otherwise (or when the call is unknown); a `*` resource is denied unless `repo-write-boundary` is `allow` |
 | `permission.evaluate` `grep` | Refuses a search of one secret file or folder |
 | `tool.execute.after` | Drops matches in secret files from a `grep` result; sidecar `PostToolUse` hooks |
-| `session.prompt` | On a session's first prompt: repo instructions, then sidecar `SessionStart`. Every prompt: sidecar `UserPromptSubmit`; a returned `sessionTitle` is applied with `session.update`, and returned `additionalContext` becomes the session instruction `roborepo-note`, cleared on the next message without one |
-| `session.experimental.idle` | Sidecar `Stop` (not for background sessions) |
+| `session.prompt` | On a session's first prompt: repo instructions, then sidecar `SessionStart`. Every prompt: sidecar `UserPromptSubmit`; a returned `sessionTitle` is applied with `session.update` |
+| `session.experimental.idle` | Sidecar `Stop` (not for background sessions), told about running background shells, a child session, and a turn it already continued. Returned `additionalContext` continues the turn through `session.synthetic`, or is logged where the release has no such call |
 
 **Raise rules.** The plugin never answers `ask`: it cannot tell a person from an unattended
 `opencode run --auto`, which approves any ask a policy does not require. It never loosens a

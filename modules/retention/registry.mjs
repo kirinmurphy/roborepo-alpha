@@ -173,10 +173,10 @@ export function retentionStores(stateRoot, { home = os.homedir() } = {}) {
       label: "Pull request follow-up records",
       shape: FILE_SET_SHAPE,
       target: path.join(stateRoot, "delivery", "follow-up"),
-      // One small file per pull request or branch: which session has it, and what sessions were
-      // already told. Pruned like the CI records.
+      // One small file per pull request, branch, or session: which session has it, what sessions were
+      // already told, and whether a session runs a plan command. Pruned like the CI records.
       policy: { maxAgeDays: 14, maxBytes: 5 * MB, floorBytes: 0, keepFraction: null },
-      description: "Which session follows up on each pull request, and the notes already given.",
+      description: "Which session follows up on each pull request, the notes already given, and which sessions run a plan command.",
     },
     {
       id: SCRATCH_STORE_ID,

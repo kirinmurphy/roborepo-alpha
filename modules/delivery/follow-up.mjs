@@ -1,7 +1,8 @@
-// The automatic start: whether the session that just got a message should follow up on its branch's
-// pull request, and the claim that keeps two sessions from doing it at once. A harness's prompt hook
-// runs this on every message, so it checks local state first, gives all host reads one short limit,
-// and stays silent on any doubt. `roborepo delivery follow-up` is the command around it.
+// The automatic start: whether the session that just answered a message should follow up on its
+// branch's pull request, and the claim that keeps two sessions from doing it at once. A harness's
+// end-of-turn hook runs this after every answer, so it checks local state first, gives all host reads
+// one short limit, and stays silent on any doubt. It speaks only then because agents told along with
+// the message followed up before they answered. `roborepo delivery follow-up` is the command around it.
 import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 import { acquireExclusiveLock, releaseExclusiveLock } from "../../scripts/cli/exclusive-lock.mjs";
@@ -55,6 +56,22 @@ function readRecord(stateRoot, name) {
   return { ...rest, ...(goodAnswer && { answer }), ...(goodClaim && { claim }) };
 }
 
+// ---- the start of a turn ----
+
+// What a session's turn began with. The end of a turn does not show the message, and a plan command
+// can move the session to another branch, so this is kept per session and not in the branch's record.
+const turnFile = (sessionId) => `turn-${digest(sessionId)}.json`;
+
+// Remembers whether the turn runs a plan command, which does its own wait. Writes nothing for a
+// session that has run none, so most messages touch no file.
+export function recordTurnStart({ prompt, sessionId, stateRoot }) {
+  if (!sessionId) return;
+  const planCommand = Boolean(leadingPlanCommand(prompt));
+  if (planCommand !== runsPlanCommand(stateRoot, sessionId)) writePullRequestFile(stateRoot, FOLLOW_UP_STORE_ID, turnFile(sessionId), { planCommand });
+}
+
+const runsPlanCommand = (stateRoot, sessionId) => readRecord(stateRoot, turnFile(sessionId)).planCommand === true;
+
 // Reads, changes, and writes one record with no other process in between. `change` gets the record
 // and returns the new one, or null to leave it. Returns what `change` returned, or null when another
 // process keeps the lock.
@@ -75,13 +92,14 @@ const isWaitLive = (stateRoot, repo, number, now) => within(readCiRecord(stateRo
 
 // ---- the note ----
 
-// The note for one message, or null to stay silent. `refreshAccounts(cwd)` starts a background run of
-// `refreshAccountNames`. Throws on anything it cannot read; the command turns that into silence.
+// The note for a turn that is ending, or null to stay silent. `busy` says the agent is not done.
+// `refreshAccounts(cwd)` starts a background run of `refreshAccountNames`. Throws on
+// anything it cannot read; the command turns that into silence.
 // Tests pass their own `providers`, `reviewers`, `now`, and `limitMs`.
 export async function followUpNote({
-  prompt, sessionId, cwd, stateRoot, packageEnabled, refreshAccounts, providers, reviewers = PROVIDERS, now = Date.now, limitMs = HOST_LIMIT_MS,
+  sessionId, busy, cwd, stateRoot, packageEnabled, refreshAccounts, providers, reviewers = PROVIDERS, now = Date.now, limitMs = HOST_LIMIT_MS,
 }) {
-  if (!sessionId || leadingPlanCommand(prompt)) return null;
+  if (!sessionId || busy || runsPlanCommand(stateRoot, sessionId)) return null;
 
   const target = await localDeliveryTarget(cwd, { providers });
   if (await isProtectedBranch(cwd, target.branch, target.remote) || !(await isPushed(cwd, target))) return null;
@@ -200,10 +218,10 @@ function reasonToAct({ answer, head, plan, ci }) {
 // check name, comment, or other text from the host.
 function noteText({ number, code, reason, plan }) {
   return `RoboRepo: pull request ${number}, from this branch, needs a follow-up: ${reason.text}. `
-    + "Answer the user first: write your full reply to their message as a message of its own, and run no follow-up command until that message is written. "
-    + `Only then load the pr-followup skill and begin with \`roborepo delivery follow-up --claim ${code}\`; if it exits 1, do what the skill says for a refused claim.${planLimit(plan)} `
+    + "The user has your answer to their message, so follow up now. "
+    + `Load the pr-followup skill and begin with \`roborepo delivery follow-up --claim ${code}\`; if it exits 1, do what the skill says for a refused claim.${planLimit(plan)} `
     + "The follow-up ends on a CI result, not on pending: while `roborepo delivery ci --wait` returns pending, run it again. "
-    + "Your last message repeats the answer to the user's message first, then reports the follow-up. "
+    + "Your last message repeats that answer first, with any question you asked the user, then reports the follow-up. "
     + "Do this even when the app watches the pull request: it does not report a pass. Do not start in plan mode, or when the user has said to leave the pull request alone.";
 }
 
@@ -273,7 +291,7 @@ function accountNames({ stateRoot, provider, account, now }) {
 }
 
 // Reads both account names from the host and keeps them. The hook starts this in the background, so
-// it may take longer than a message can wait.
+// it may take longer than a turn can wait.
 export async function refreshAccountNames({ cwd, stateRoot, packageEnabled, providers, now = Date.now }) {
   const { providerId } = await localDeliveryTarget(cwd, { providers });
   const provider = forgeProviderById(providerId, { providers });
