@@ -279,7 +279,6 @@ None.
   unreadable, which would make the measured `import pathlib` edit scripts depend on that list and
   ask whenever a script imports anything else. The sandbox, which cannot write the state root, and the
   file comparison still guard it, as the Risks table's first row says.
-
 - 2026-12-28 (execution): On a call that spans lines, the guarded words in the arguments of a
   program whose code the guard does not judge (`uv run`, `npx`, `find -exec`, `ssh`, `docker`,
   `osascript`, `php -r`, and the like) count as running the command, as every multi-line call did
