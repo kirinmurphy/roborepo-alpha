@@ -1,6 +1,6 @@
 ---
 id: vttxofoy
-next_action: Answer the five open questions in this plan (how much one command covers, who pushes, how fix attempts are counted, whether plan skills switch now, how the background wait is told), then run /plan-promote on it.
+next_action: Run /plan-promote on this plan. The owner chose option A for all five decisions on 2026-12-28, so nothing is left to answer first.
 blocked_by: []
 depends_on: []
 related: [f0jwe76j, h7c3pz5k, w4n8tq2d, r7zlk6zh, dpgx0454]
@@ -141,7 +141,7 @@ That is 136 refused calls. The counter does not say which task a call belonged t
 
 - **A script never pushes to a hosted remote.** The push guard does not read script files, so the
   Temporary Files rule and `pr-open`'s own header keep every push a plain `git push` the guard can
-  check. See Open questions, 2.
+  check. See Decisions, 2.
 - **Codex keeps `.git` read-only in its sandbox.** A delivery command that writes Git data needs an
   approved run, requested as a plain command (`globals/system/rules/codex/90-codex-specific.md`).
 - **Only Claude declares `background-wake`** (`globals/harnesses/claude/provider.json`). Codex and
@@ -305,7 +305,7 @@ Four steps run inside the command, because nothing about them needs judgment:
 
 The fix count reuses a number the code already keeps. `failedHeads` 4 means three fix commits have
 not worked, the threshold `modules/delivery/follow-up.mjs` already uses (`GIVE_UP_HEADS`).
-`--reset-fixes` clears it for the current pull request; see Open questions, 3.
+`--reset-fixes` clears it for the current pull request; see Decisions, 3.
 
 For the 3-hour stop, the CI record gains the time the first wait at a head began.
 
@@ -389,7 +389,7 @@ means a case in the new `scripts/test/delivery-next-check.mjs`; "Pinned" means a
 | --- | --- | --- |
 | `passed`: resume the waiting steps | `continue`, exit 0 | Test |
 | `failed`: fix, commit, push, wait again | `fix` | Test |
-| `failed`: stop after 3 fix commits for one check | `stop` at `failedHeads` 4. **Changed:** the count now survives sessions; see Open questions, 3 | Test |
+| `failed`: stop after 3 fix commits for one check | `stop` at `failedHeads` 4. **Changed:** the count now survives sessions; see Decisions, 3 | Test |
 | `failed`, `failsOnBase` unknown: run locally on base, then judge by other failures | `check-on-base`, then `--base-result` | Test, both answers |
 | `failed` from infrastructure, first attempt: wait for all checks, retry once | Timed out: restarted inside the run. Runner or network error: the `fix` sentence names `--retry-run`, which waits for all checks and restarts | Test for both |
 | `failed` from infrastructure, later attempt: report | Timed out again: `stop`. Otherwise `fix` without the `--retry-run` offer, and `--retry-run` refuses | Test for both |
@@ -446,7 +446,7 @@ it reaches a harness through the `background-wake` capability exactly as it does
 `pr-followup` step 2 changes from "follow the delivery rule's Follow CI section" to "run
 `roborepo delivery next` and do what it says". Its bullets for plan branches and for which states
 let it go on stay. Its `pending` bullet names the new command. Its automatic-run stop at
-`failedHeads` 4 becomes the command's own `stop`, and under Open questions, 3, option A, "a run the
+`failedHeads` 4 becomes the command's own `stop`, and under Decisions, 3, option A, "a run the
 user asked for starts its own count" becomes "passes `--reset-fixes`".
 
 ## Implementation plan
@@ -518,18 +518,19 @@ removal, and the two delivery sections of `generated/claude/CLAUDE.md` total at 
 | A wrong action reaches every harness at once | The decision is a pure function with a case per row; the rule shrinks only in the change that passes them |
 | The command writes to the host (pull request, review comment, rerun) from one call | Each write keeps the guard it has today: `pr-open` and `request-review` recheck that the branch and head are unchanged just before writing, reviews are requested once per head, and a run is restarted once |
 | An output-trimming hook cuts the `next:` line from a long log | The line is printed last, and a test passes the output through `minimize-bash-output` |
-| Plan skills keep a second copy of the CI table | Named under Open questions, 4 |
+| Plan skills keep a second copy of the CI table | Decisions, 4: `h7c3pz5k` removes it, and its `plans handoff` calls `delivery next` |
 
-## Open questions
+## Decisions
 
-Each is a choice between real alternatives for the owner. The design above assumes the recommended
-option; a different answer changes the named part before `/plan-promote`.
+Each was a choice between real alternatives. On 2026-12-28 the owner chose option A for all five,
+which is what the design above describes. The other options stay here as the record of what was
+turned down.
 
 1. **How much does the one command cover?**
 
    | Option | Gains | Costs |
    | --- | --- | --- |
-   | A. Every stage, as designed above (recommended) | The rule drops to about 360 words; one entry point | A new command and module; the stages before a pull request print two lists the model must still judge (whose edits, whose commits) |
+   | A. Every stage, as designed above (chosen) | The rule drops to about 360 words; one entry point | A new command and module; the stages before a pull request print two lists the model must still judge (whose edits, whose commits) |
    | B. CI only: `delivery ci --wait` prints a `next:` line for every state and restarts a timed-out run; no new command | Smallest change; no new allow rules | The worktree, push, pull-request, and review steps stay as rule prose; the rule shrinks to roughly 600 words, not 360 |
    | C. A in two pull requests: the CI half first, the worktree stage second | Each half is reviewed alone | The rule is rewritten twice |
 
@@ -542,26 +543,26 @@ option; a different answer changes the named part before `/plan-promote`.
 
    | Option | Prompts and retries it removes | Gains | Costs |
    | --- | --- | --- | --- |
-   | A. The agent runs a plain `git push`, alone in its shell call (recommended) | Up to 7 prompts and 136 retries, as far as agents follow the kept sentence and run the one command the `push` action prints | The push guard stays the only reader of pushes; no change to a safety boundary | Delivery is two commands per round, not one. The saving depends on the agent, so the counter should be run again a week after the change |
+   | A. The agent runs a plain `git push`, alone in its shell call (chosen) | Up to 7 prompts and 136 retries, as far as agents follow the kept sentence and run the one command the `push` action prints | The push guard stays the only reader of pushes; no change to a safety boundary | Delivery is two commands per round, not one. The saving depends on the agent, so the counter should be run again a week after the change |
    | B. `delivery next` pushes, calling the push guard's decision itself | The same upper bounds, by construction: no agent-written call holds a delivery push | One command per round | A second path to a hosted remote, in a script the guard cannot read; needs its own review of `globals/system/safeguards/push-guard.mjs`, and a way for a command to raise a prompt when the guard would ask |
 
 3. **How are the 3 fix commits counted?**
 
    | Option | Gains | Costs |
    | --- | --- | --- |
-   | A. From `failedHeads` in the CI record, so the count survives sessions; `--reset-fixes` when the user says to try again (recommended) | No model counting; automatic `pr-followup` runs already stop this way | Changes today's rule, and `pr-followup`'s "a run the user asked for starts its own count", which becomes "passes `--reset-fixes`" |
+   | A. From `failedHeads` in the CI record, so the count survives sessions; `--reset-fixes` when the user says to try again (chosen) | No model counting; automatic `pr-followup` runs already stop this way | Changes today's rule, and `pr-followup`'s "a run the user asked for starts its own count", which becomes "passes `--reset-fixes`" |
    | B. Keep a rule sentence and let the model count per task | Behavior unchanged | About 20 words stay in the rule, and the count differs by model |
 
 4. **Do the plan skills switch in this plan?**
 
    | Option | Gains | Costs |
    | --- | --- | --- |
-   | A. No. This plan changes the rule and `pr-followup`; `plan-execute`'s Watch CI table stays until Plan-Store Commands for Lighter Plan Skills (`h7c3pz5k`) reworks the handoff (recommended) | One pull request, no overlap with that plan | Two copies of the CI table remain for a while, with plan-specific actions |
+   | A. No. This plan changes the rule and `pr-followup`; `plan-execute`'s Watch CI table stays until Plan-Store Commands for Lighter Plan Skills (`h7c3pz5k`) reworks the handoff (chosen) | One pull request. That plan now depends on this one, and its `plans handoff` calls `delivery next` instead of repeating its steps | Two copies of the CI table remain for a while, with plan-specific actions |
    | B. Yes. Add a `--plan` mode that prints plan-specific actions | One table everywhere | Larger change; overlaps `h7c3pz5k` and must be sequenced with it |
 
 5. **How is a harness told to wait in the background?**
 
    | Option | Gains | Costs |
    | --- | --- | --- |
-   | A. Keep the capability fragment, at most 60 words (recommended) | No new mechanism; the existing per-provider test still applies | The one harness-specific sentence stays in rule text |
+   | A. Keep the capability fragment, at most 60 words (chosen) | No new mechanism; the existing per-provider test still applies | The one harness-specific sentence stays in rule text |
    | B. The command takes `--harness <id>` and prints "run this in the background" for a provider that declares `background-wake` | No fragment at all | Every call must pass its harness id, and the command gains a dependency on the provider registry |
