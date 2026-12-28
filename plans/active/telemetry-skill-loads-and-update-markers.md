@@ -1,6 +1,6 @@
 ---
 id: d460ure3
-next_action: Continue /plan-execute by validating steps 2 and 3, then finish the handoff of all three pull requests
+next_action: Run /plan-review on this plan; its three pull requests are stacked and merge in step order
 blocked_by: []
 depends_on: []
 related: ["f0j4j8y2", "nt33p9jn", "57sy12d1"]
