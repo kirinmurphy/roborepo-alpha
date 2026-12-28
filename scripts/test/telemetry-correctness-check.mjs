@@ -157,6 +157,7 @@ function testCodexSkillLoads() {
 
   assert.deepEqual(codexSkills([
     codexCommand("cat /repo/globals/packages/x/skills/source/SKILL.md"),
+    codexCommand("cat ~/.codex/skills/../../repo/skills/source/SKILL.md ~/.codex/skills/a/../SKILL.md"),
     codexCommand("cat skills/relative/SKILL.md .codex/skills/project/SKILL.md"),
     codexCommand(`cat /backup${codexFolder}/copied/SKILL.md`),
     codexCommand("cat ~/.codex/skills/other-file/SKILL.md.bak ~/.codex/skills/other-file/README.md"),

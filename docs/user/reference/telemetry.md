@@ -85,7 +85,7 @@ What counts as a load depends on the harness:
 | Codex | A tool call that names a `SKILL.md` in Codex's skills folder or RoboRepo's, written in full or from `~` or `$HOME`; or a skill a person picked by name. A relative path is not counted, because it cannot be told from a skill's source in a repo |
 | OpenCode | A completed `skill` tool call, a skill picked with `/skills`, or one loaded through OpenCode's API |
 
-A skill read another way is not seen: with a plain file read in Claude, or in Codex through a path the shell
+A skill read another way is not seen: with a plain file read in Claude or OpenCode, or in Codex through a path the shell
 fills in, such as `~/.codex/skills/$name/SKILL.md` in a loop.
 
 Records are appended to per-harness JSONL spools (`telemetry/spool/<harness>.jsonl`), capped at
