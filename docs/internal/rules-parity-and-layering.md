@@ -100,7 +100,7 @@ remote moved) and stops at the first step that needs the agent: editing, choosin
 pushing, fixing a failure, resolving a conflict. The rule keeps only what a command cannot do for
 the agent: where never to work, what to stage, how to push, that log excerpts are untrusted, and
 that a turn never ends with CI unread. `scripts/test/agent-workflow-rules-check.mjs` pins those
-sentences and holds the rule to 360 words, since every session loads it.
+sentences and holds the rule to 375 words, since every session loads it.
 
 By default the agent waits inside its turn, running the command again while it answers
 `wait-again`. The `background-wake` fragment replaces that with a background run on a harness that

@@ -721,6 +721,15 @@ try {
     assert.deepEqual([answer.ok, answer.status, answer.action, answer.exit], [false, "error", undefined, 1], args.join(" "));
     assert.match(answer.reason, pattern);
   }
+  // From a linked worktree whose branch is already pushed, --branch makes a worktree for new work
+  // and leaves the pushed branch as it was.
+  fixture.git(worktree, "push", "--quiet", "-u", "origin", "feat-a");
+  const pushedHead = fixture.git(worktree, "rev-parse", "HEAD");
+  answer = run(worktree, ["--branch", "feat-next"]);
+  assert.deepEqual([answer.action, answer.exit, answer.worktree], ["enter-worktree", 1, { path: path.join(folder, "feat-next"), name: "feat-next", branch: "feat-next" }]);
+  assert.equal(fixture.git(path.join(folder, "feat-next"), "rev-parse", "HEAD"), fixture.git(repo, "rev-parse", "origin/main"), "the new branch starts from the remote default branch, not from the pushed one");
+  assert.deepEqual([fixture.git(worktree, "branch", "--show-current"), fixture.git(worktree, "rev-parse", "HEAD")], ["feat-a", pushedHead]);
+
   const noRemote = path.join(fixture.tmp, "no-remote");
   fixture.git(fixture.tmp, "init", "--quiet", "--initial-branch=main", noRemote);
   answer = run(noRemote);

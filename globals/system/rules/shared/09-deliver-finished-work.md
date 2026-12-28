@@ -6,7 +6,8 @@ remote. Follow the active skill's delivery rules when it defines its own.
 
 Run `roborepo delivery next` before the first edit, after each commit, and after each push, and do
 what its `next:` line says. Report the reviewer and CI lines it prints. Run it even when the app watches the pull
-request; when both report one failure, act on the first.
+request; when both report one failure, act on the first. Start a new task on an already-pushed
+branch with `roborepo delivery next --branch <name>`.
 
 It leaves you these:
 

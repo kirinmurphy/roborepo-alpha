@@ -31,6 +31,7 @@ const DELIVERY_CLAUSES = [
   "Skip this for unfinished experiments, when the user asks to keep work local, or when the repository has no remote.",
   "Follow the active skill's delivery rules when it defines its own.",
   "Run `roborepo delivery next` before the first edit, after each commit, and after each push, and do what its `next:` line says.",
+  "Start a new task on an already-pushed branch with `roborepo delivery next --branch <name>`.",
   "Report the reviewer and CI lines it prints.",
   "Run it even when the app watches the pull request; when both report one failure, act on the first.",
   "Never check out a new or different branch in the primary checkout, and never run `git worktree add` by hand.",
@@ -58,7 +59,7 @@ for (const harness of harnessIdsWithCapability("rules")) {
     assert.ok(normalize(delivery).includes(clause), `${harness} delivery rule states: "${clause}"`);
   }
   // Loaded into every session, so its size is a budget.
-  assert.ok(words(delivery) <= 360, `${harness} delivery rule is at most 360 words (${words(delivery)})`);
+  assert.ok(words(delivery) <= 375, `${harness} delivery rule is at most 375 words (${words(delivery)})`);
   // What to do with each CI result is the command's answer now, never a table to apply by hand.
   for (const gone of ["git switch -c", "git checkout -b", "### Follow CI", "| State | Action |", "`base-failure`", "roborepo delivery ci", "roborepo delivery pr-open", "roborepo delivery worktree"]) {
     assert.ok(!delivery.includes(gone), `${harness} delivery rule never mentions \`${gone}\``);
