@@ -1,6 +1,6 @@
 ---
 id: d460ure3
-next_action: Continue /plan-execute at step 2, which lets a change marker compare only the sessions that used one skill
+next_action: Continue /plan-execute at step 3, which has roborepo update record markers for large rule and skill changes
 blocked_by: []
 depends_on: []
 related: ["f0j4j8y2", "nt33p9jn", "57sy12d1"]
@@ -246,15 +246,15 @@ Each step ships as its own pull request, in this order.
 
 ### Step 2: compare only the sessions that used a skill
 
-- [ ] Add `session_skill` to the marker schema and `--sessions-using` to `telemetry mark`, refused on any
+- [x] Add `session_skill` to the marker schema and `--sessions-using` to `telemetry mark`, refused on any
       type but `change`.
-- [ ] Work out skill use from all captures in one function, and use it for both comparisons and the
+- [x] Work out skill use from all captures in one function, and use it for both comparisons and the
       nearby span.
-- [ ] Implement the same rule separately in `scripts/cli/telemetry-oracle-cohorts.mjs`, where
+- [x] Implement the same rule separately in `scripts/cli/telemetry-oracle-cohorts.mjs`, where
       `unknown_condition` is always 0 today, and reject a malformed `session_skill` in `markerSupport`.
-- [ ] Show the skill and the unknown count in the JSON report's `changes`, and the skill in the text
+- [x] Show the skill and the unknown count in the JSON report's `changes`, and the skill in the text
       report's recent markers.
-- [ ] Update the `telemetry-marker` and `telemetry-audit` skills and the docs.
+- [x] Update the `telemetry-marker` and `telemetry-audit` skills and the docs.
 
 ### Step 3: record markers from `roborepo update`
 
@@ -352,3 +352,8 @@ Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
 - [x] Step 1: a Codex read written with an escaped home variable was not seen — fixed (b40a06a0)
 - [x] Step 1: damaged OpenCode records (a call whose message is missing, unreadable message content) returned
       a list instead of unknown or missed a load — fixed (b40a06a0)
+- [x] Step 1: an OpenCode table that cannot be queried returned an empty list instead of unknown — fixed (57056fee)
+
+### Verification
+
+- Step 1 validation: clean on pass 3 at 57056fee (fresh-context subagent).
