@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: [f0jwe76j, h7c3pz5k, w4n8tq2d, r7zlk6zh, dpgx0454]
 reviewed_commit: f5e914e6bd1b5680256cc19a1cbd45520f7d9a59
-worktree:
+worktree: git-delivery-single-command
 case_study: write
 ---
 
