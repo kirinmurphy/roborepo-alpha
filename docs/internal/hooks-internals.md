@@ -153,10 +153,10 @@ clause; or an interpreter's script could start a process), two more rules apply:
 another line is named by its words), and a call whose words hold a `$`, backtick, backslash, or glob
 outside single quotes asks, since the hook cannot read the options they become. These rules read the
 call through `policyReading`, which places each heredoc body by its reader: a body fed to a shell or
-a runner such as `xargs`, a body piped onward or expanded by the shell, and a body written to a file
-while the call runs any shell reader, are shell text; a body fed to a program the hook does not know
-(`ssh host <<EOF`, `uv run python - <<EOF`) or to an interpreter that runs other code
-(`python3 tool.py <<EOF`) is code the hook cannot read, which counts as running the command; a body an interpreter reads as
+a runner such as `xargs`, a body piped onward, and a body written to a file while the call runs any
+shell reader, are shell text; a body fed to a program the hook does not know (`ssh host <<EOF`,
+`uv run python - <<EOF`) or to an interpreter that runs other code (`python3 tool.py <<EOF`), and a
+body the shell expands (its `$(…)` runs inside single quotes too), is code the hook cannot read, which counts as running the command; a body an interpreter reads as
 its script, or written to a file while the call runs an interpreter (a script may load another file
 the call wrote), is that interpreter's script; any other body is data. A call whose bodies cannot be
 paired with their commands, such as an unclosed heredoc, counts as one that runs the command. An
@@ -167,7 +167,7 @@ relative `require('./…')`, Perl's `system`, backticks, or `qx`, with `s/…/�
 read as a pattern unless its `e` flag is set); an interpreter running a file no heredoc in the call
 wrote, a module, or a pipe counts as one that could. A plain `import tool` of a local module is not a
 subprocess word, so such a script relies on the file comparison and the sandbox. When the rules above
-find no other companion, the shared-call ask names the interpreter script. A call that only names the command, such as
+find no other companion, the shared-call ask names that unread code. A call that only names the command, such as
 `grep -rn "roborepo update" docs`, `echo roborepo update`, `roborepo plans show x | grep update`, an
 edit script whose text names it, or two `perl -pi -e 's/…/…/'` lines, gets the file comparison alone.
 

@@ -3551,9 +3551,10 @@ function unsharedCompanion(text, commands) {
     const countValue = ['head', 'tail'].includes(program) && args.some((arg, i) => arg === '-n' && operands[0] === args[i + 1]) ? 1 : 0
     if (['head', 'tail', 'cat'].includes(program) && operands.length === countValue) continue
     if (program === 'grep' && operands.length === 1) continue
-    // `true`, `false`, `:`, and the words that close a group or compound command run nothing, so
-    // `if true; then cp a b; fi` is named by its `cp`.
+    // `true`, `false`, `:`, a test, and the words that open or close a group, loop, or compound
+    // command run nothing, so `if true; then cp a b; fi` is named by its `cp`.
     if (['true', 'false', ':', 'fi', 'done', 'esac', 'then', 'do', 'else', '{', '}'].includes(program) && args.length === 0) continue
+    if (['for', 'while', 'until', 'case', 'select', '[', '[[', 'test'].includes(program)) continue
     if (!program) {
       if (/(?:^|[\s;&|(])[A-Za-z_]\w*\+?=/.test(masked)) return 'a variable assignment'
       continue
@@ -3573,8 +3574,8 @@ function unsharedCompanion(text, commands) {
 // `uv run python -`), or to an interpreter that runs other code (`python3 tool.py <<'EOF'`), is code
 // it cannot read: it stays shell text, and `unread` is set. Any other body is data and is dropped. A
 // file is matched by its path word as written, so the body of `cat > $D/e.py` is the script
-// `python3 $D/e.py` runs, and `written` lists every file a heredoc wrote. Null when the bodies cannot
-// be paired with the commands that read them.
+// `python3 $D/e.py` runs, and `written` lists every file a heredoc wrote. A body the shell expands is
+// unread too. Null when the bodies cannot be paired with the commands that read them.
 function policyReading(command) {
   const bodies = []
   const skeleton = withoutHeredocBodies(command, true, null, bodies)
@@ -3589,7 +3590,9 @@ function policyReading(command) {
   let unread = false
   bodies.forEach(({ body, expands, pipedOn }, k) => {
     const { args, program, writes } = fed[k]
-    // An expanded body is already in the skeleton.
+    // An expanded body is already in the skeleton. The shell runs its `$(…)` and backticks whatever
+    // quotes the body holds (`'$(roborepo update)'` runs it), so it is also code read wrongly as shell.
+    if (expands) unread = true
     const keepAsShell = () => !expands && shell.push(body)
     if (readsInterpreterScript(program)) {
       if (readsScriptFromStdin(args.slice(1))) scripts.push({ program, code: body })
@@ -3655,11 +3658,12 @@ function scriptPath(word) {
   return word?.replace(/^(?:\.\/)+/, '')
 }
 
-// Whether a program in the call could start a process from code that is not shell text: a script an
+// Whether code in the call that is not shell text could start a process: a script an
 // interpreter reads (a heredoc body, inline code, a here-string) holds a subprocess call, or the call
-// feeds code this hook cannot read: a heredoc to a program it does not know, or an interpreter given a
-// file no heredoc in the call wrote, a module, or its standard input from a pipe.
-function interpreterMayStartProcess(reading) {
+// holds code this hook cannot read: a heredoc fed to a program it does not know or expanded by the
+// shell, or an interpreter given a file no heredoc in the call wrote, a module, or its standard input
+// from a pipe.
+function codeMayStartProcess(reading) {
   if (reading.unread || reading.scripts.some(({ program, code }) => startsProcess(program, code))) return true
   return splitCommands(exposeNestedCommands(withoutComments(reading.shell))).map(commandParts).some((parts) => {
     if (!readsInterpreterScript(parts.program)) return false
@@ -3676,7 +3680,7 @@ function interpreterMayStartProcess(reading) {
 // flag runs the replacement, so it is read without them.
 const PROCESS_CALLS = {
   python: /subprocess|\b(?:system|popen|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|eval)\s*\(|\.\s*(?:system|exec\w*|spawn\w*|posix_spawn\w*|popen)\b|\bimport\b[^\n]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bpopen\b|\brunpy\b|\bimportlib\b|__import__/,
-  node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\bBun\s*\.\s*spawn|\bDeno\s*\.\s*(?:run|Command)\b|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\./,
+  node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\./,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*\||popen|\bspawn\b|\bOpen3\b|\bfork\b/,
   awk: /\bsystem\b|\|/,
 }
@@ -3713,7 +3717,7 @@ function classifyPolicyApply(text, command = text) {
   // each heredoc body placed by its reader (`policyReading`): one that launches its words in order
   // (`runsWords`), defines an alias or function, could run shell text (a shell, `eval`, `source`, a
   // runner such as `xargs`, a program named by a variable or path), or runs an interpreter whose
-  // script could start a process or cannot be read (`interpreterMayStartProcess`). A call that names
+  // script could start a process or cannot be read (`codeMayStartProcess`). A call that names
   // it only as data (`grep -rn "roborepo update" docs`, a commit message, an edit script's text, a
   // second line of `perl -pi -e 's/…/…/'`) or runs another subcommand
   // (`roborepo plans show x | grep update`) gets the digest comparison alone, so it asks only when the
@@ -3722,15 +3726,15 @@ function classifyPolicyApply(text, command = text) {
   const guardedWords = guarded.split(' ')
   const reading = policyReading(command)
   const shellText = reading?.shell ?? text
-  const interpreterRuns = Boolean(reading) && interpreterMayStartProcess(reading)
-  const runsGuarded = !reading || interpreterRuns || definesAliasOrFunction(shellText)
+  const unseenCodeRuns = Boolean(reading) && codeMayStartProcess(reading)
+  const runsGuarded = !reading || unseenCodeRuns || definesAliasOrFunction(shellText)
     || mayRunShellText(shellText, { interpreters: false }) || launchedCommands(shellText).some((words) => runsWords(words, guardedWords))
   if (runsGuarded) {
     const shared = classifySharedCall(shellText, guarded)
     if (shared) return shared
-    // The interpreter's script is not in the shell text, so no rule above saw what it runs beside the
-    // guarded command: it is the companion.
-    if (interpreterRuns) return askSeparateCall(guarded, 'an interpreter script that could start a process')
+    // That code is not in the shell text, so no rule above saw what it runs beside the guarded
+    // command: it is the companion.
+    if (unseenCodeRuns) return askSeparateCall(guarded, 'code this hook cannot read that could start a process')
     // The guard reads the call's words as written, so a word the shell fills in could hide an option
     // it would answer differently, such as `$'--accept-repo'` or `--accept-r?po`. Only single-quoted
     // text is plain; a `$`, backtick, backslash, or glob anywhere else asks.
