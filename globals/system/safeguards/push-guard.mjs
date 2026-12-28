@@ -3577,9 +3577,9 @@ function unsharedCompanion(text, commands) {
 // `uv run python -`), or to an interpreter that runs other code (`python3 tool.py <<'EOF'`), is code
 // it cannot read: it stays shell text, and `unread` is set. Any other body is data and is dropped. A
 // file is matched by its path word as written, so the body of `cat > $D/e.py` is the script
-// `python3 $D/e.py` runs, and `written` lists every file a heredoc wrote that no other command in
-// the call writes or names (`>> e.py`, `sed -i … e.py`, `cp x e.py`): such a file may not hold the
-// body when it runs. A body the shell expands, or an interpreter's script whose variables it fills
+// `python3 $D/e.py` runs, and `written` lists every file a heredoc wrote that an interpreter runs
+// while it still holds that body: nothing between the write and the run may write files, change
+// the directory, or set a variable. A body the shell expands, or an interpreter's script whose variables it fills
 // in, is unread too. Null when the bodies cannot be paired with the commands that read them.
 function policyReading(command) {
   const bodies = []
@@ -3618,15 +3618,23 @@ function policyReading(command) {
       keepAsShell()
     }
   })
-  for (const parts of commands) {
-    if (fed.includes(parts)) continue
-    const runs = readsInterpreterScript(parts.program) ? scriptPath(scriptOperand(parts)) : undefined
-    for (const word of [...parts.writes, ...parts.args.slice(1)]) {
-      if (scriptPath(word) !== runs) written.delete(scriptPath(word))
-    }
-  }
+  // A file the interpreter runs holds the body only if the call's last heredoc write of it comes
+  // first and every command between leaves files and the directory alone: a `cd`, a variable set,
+  // `cp`, `rsync`, `tar x`, or code (`node -e 'fs.copyFileSync(…)'`) could make the path name
+  // other code. Commands after the run do not count, so `python3 e.py; rm e.py` keeps it.
+  const leavesFilesAlone = (parts) => (fed.includes(parts) && readsHeredocAsData(parts.args))
+    || (!parts.writes.length && (INERT_PROGRAMS.has(parts.program) || FILE_QUIET_PROGRAMS.has(parts.program)))
+  commands.forEach((parts, run) => {
+    if (fed.includes(parts) || !readsInterpreterScript(parts.program)) return
+    const file = scriptPath(scriptOperand(parts))
+    if (!written.has(file)) return
+    const write = commands.findLastIndex((other, k) => k < run && fed.includes(other) && other.writes.some((w) => scriptPath(w) === file))
+    if (write === -1 || !commands.slice(write + 1, run).every(leavesFilesAlone)) written.delete(file)
+  })
   return { shell: shell.join('\n'), scripts, written, unread }
 }
+// Programs that change no file's content and not the directory, beside `INERT_PROGRAMS`.
+const FILE_QUIET_PROGRAMS = new Set(['chmod', 'mkdir', 'ls', 'pwd'])
 
 // Whether `program` is an interpreter whose script this hook reads as that language, not as shell.
 function readsInterpreterScript(program) {
@@ -3709,7 +3717,8 @@ function codeMayStartProcess(reading) {
 function programFiles(parts) {
   if (!STREAM_EDITORS.has(parts.program) && !/^g?awk$/.test(parts.program)) return []
   return parts.args.slice(1).flatMap((arg, i, rest) => {
-    const option = /^(?:-f|--file=?)(.*)$/.exec(arg)
+    // gawk's `-E` (`--exec`) reads its program from a file too.
+    const option = (/awk$/.test(parts.program) ? /^(?:-[fE]|--file=?|--exec=?)(.*)$/ : /^(?:-f|--file=?)(.*)$/).exec(arg)
     return option ? [option[1] || rest[i + 1] || ''] : []
   })
 }
@@ -3763,8 +3772,9 @@ const gluedOrNext = (word) => (word.length === 2 ? 2 : 1)
 const OPTION_TAKES_VALUE = {
   perl: (word) => (/^-[MmI]/.test(word) ? gluedOrNext(word) : 0),
   ruby: (word) => (/^-[rI]/.test(word) ? gluedOrNext(word) : 0),
-  awk: (word) => (/^-[Fv]$/.test(word) ? 2 : 0),
-  sed: (word, next) => (word === '-i' && (next === '' || /^\./.test(next ?? '')) ? 2 : 0),
+  // gawk's `-i`/`--include` and `-l`/`--load` name a library: `gawk -i inplace '…'`.
+  awk: (word) => (/^(?:-[Fvil]|--include|--load)$/.test(word) ? 2 : 0),
+  sed: (word, next) => ((word === '-i' && (next === '' || /^\./.test(next ?? ''))) || /^(?:-l|--line-length)$/.test(word) ? 2 : 0),
 }
 
 // Pattern readers whose inline code can start a process: sed's `e` command and `s///e` flag, awk's
@@ -3777,7 +3787,7 @@ const STREAM_EDITORS = new Set(['sed', 'gsed', 'mawk', 'nawk'])
 // flag runs the replacement, so it is read without them.
 const PROCESS_CALLS = {
   python: /subprocess|\b(?:system|popen|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|eval)\(|\.\s*(?:system|exec[lv]?p?e?|spawn(?:[lv]p?e?)?|posix_spawnp?|popen)\b|(?:^|;)\s*(?:from\s+[\w.]+\s+)?import\b[^;\n]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bimport\s*\([^)]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bpopen\b|\brunpy\b|\bimportlib\b|__import__/m,
-  node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\./,
+  node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\.|\bprocess\s*\.\s*(?:binding|_linkedBinding|dlopen)\b/,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*?(?<!\|)\|(?!\|)|popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
   ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b|\bopen\b[^;\n]*['"]\||\bIO\.\w+\s*\(?\s*['"]\|/,
   sed: /(?:^|[^A-Za-z])e(?![A-Za-z])/,

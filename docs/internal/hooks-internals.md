@@ -168,8 +168,10 @@ while the call runs an interpreter, a body with an unquoted delimiter whose vari
 fills in (`$C`), is code the hook cannot read, which counts as running the command. A body an
 interpreter reads as its script, or written to a file while the call runs an interpreter (a script
 may load another file the call wrote), is that interpreter's script. Any other body is data. A
-file a heredoc wrote counts as written only while no other command in the call writes or names it
-(`>> e.py`, `sed -i … e.py`, `cp x e.py`), since it may no longer hold the body when it runs. A
+file a heredoc wrote counts as written only when every command between that write and the run
+leaves files, the directory, and variables alone (`echo`, `grep`, `cat`, `chmod`, `mkdir`, another
+heredoc write); a `cd`, `S=…`, `cp`, `rsync`, `tar x`, or code that copies a file means it may no
+longer hold the body. Commands after the run do not count, so `python3 e.py` then `rm e.py` keeps it. A
 call whose bodies cannot be paired with their commands, such as an unclosed heredoc, counts as one
 that runs the command.
 
@@ -182,12 +184,12 @@ pattern or `||`), and code loaded from elsewhere such as `exec(`, `runpy`, `impo
 `require('./…')`, Perl's `do './…'` and `eval`, and Ruby's `require_relative` and `load`. Perl's
 and sed's `s/…/…/` text (and Perl's `s{…}{…}`) is read as a pattern unless its `e` flag is set; a
 Perl variable such as `$s` starts no pattern. An interpreter running a file no heredoc in the call
-wrote, a module, or a pipe, an `awk -f` or `sed -f` program file, interpreter code or a here-string
-the shell fills in (`python3 -c "$C"`), and a sed or awk program that is all a variable
-(`sed "$S"`), count as code that could start a process. Only code is searched: a code option's
-value, glued (`-e'…'`, `--eval=…`) or not, or sed's and awk's first operand, never a file operand
-(a file named `e` is not sed's `e` command) or another option's value such as `awk -F'|'` or
-`perl -Mre`. Combined flags such as `node -pe` read the next word as the code. A plain
+wrote, a module, or a pipe, an `awk -f` (gawk `-E`) or `sed -f` program file, interpreter code or
+a here-string the shell fills in (`python3 -c "$C"`), and a sed or awk program that is all a
+variable (`sed "$S"`), count as code that could start a process. Only code is searched: a code
+option's value, glued (`-e'…'`, `--eval=…`) or not, or sed's and awk's first operand, never a file
+operand (a file named `e` is not sed's `e` command) or another option's value such as `awk -F'|'`,
+`gawk -i inplace`, or `perl -Mre`. Combined flags such as `node -pe` read the next word as the code. A plain
 `import tool` of a local module holds no such word, so that script relies on the file comparison
 and the sandbox. When the rules above find no other companion, the shared-call ask names that
 unread code. A call that only names the command, such as `grep -rn "roborepo update" docs`,
