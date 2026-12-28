@@ -14,11 +14,12 @@ import { readWarnings } from "./read-warnings.mjs";
 import { testingEfficiencySummary } from "./testing.mjs";
 // Assemble the report from focused production calculations; raw evidence stays with the caller.
 // `rows` carry deltas already recomputed by withCounterDeltas, never the stored ones.
-export function analyzeRows(rows, scopedEvents) {
+// `repositoryNameOf` gives the repository name to show for one event.
+export function analyzeRows(rows, scopedEvents, repositoryNameOf) {
   const captures = rows.filter(hasTokens);
   const groupOf = resultGroupOf(rows);
-  const captureIndex = indexCaptures(captures);
-  const sessions = rollupSessions(captures);
+  const captureIndex = indexCaptures(captures, repositoryNameOf);
+  const sessions = rollupSessions(captures, repositoryNameOf);
   const spikeThreshold = deltaSpikeThreshold(captures);
   const spikeCaptures = captures.filter((event) => (event.delta_tokens || 0) >= spikeThreshold && spikeThreshold > 0);
   // Findings nominate turns; summarize only after loops and reads have contributed.
@@ -49,7 +50,7 @@ export function analyzeRows(rows, scopedEvents) {
     startup_context: startupContextSummary(sessions),
     spike_threshold: spikeThreshold,
     spikes: [...bestSpikeBySess.values()]
-      .map((event) => ({ ...spikeRow(event), spike_count: spikeCountBySess.get(sessionKeyOf(event)) || 1 }))
+      .map((event) => ({ ...spikeRow(event, repositoryNameOf), spike_count: spikeCountBySess.get(sessionKeyOf(event)) || 1 }))
       .sort((a, b) => b.delta_tokens - a.delta_tokens),
     cumulative_concern: computeCumulativeConcern(sessions),
     top_repos: rankedTop(captureIndex.topRepos),
@@ -57,7 +58,7 @@ export function analyzeRows(rows, scopedEvents) {
     top_mcp: rankedTop(captureIndex.topMcp),
     top_events: rankedTop(captureIndex.topEvents),
     comparison: compareSpikeVsNormal(captures, spikeThreshold),
-    spike_causes: rollupCauses(spikeCaptures),
+    spike_causes: rollupCauses(spikeCaptures, repositoryNameOf),
     usage_windows: usageWindows(captures, captureIndex.latestTs),
     codex_provider_rate_limits: captureIndex.latestCodexRateLimits,
     timeline: captureIndex.timeline,
@@ -65,9 +66,9 @@ export function analyzeRows(rows, scopedEvents) {
     group_cost: groupCost(captures, groupOf),
     spike_anatomy: spikeAnatomy(captures, spikeCaptures, groupOf),
     regression: regression(captures, groupOf),
-    loops: detectLoops(captures, wasteLedger),
+    loops: detectLoops(captures, wasteLedger, repositoryNameOf),
     data_quality_warnings: dataQualityWarnings(scopedEvents),
-    read_warnings: readWarnings(rows, wasteLedger),
+    read_warnings: readWarnings(rows, wasteLedger, repositoryNameOf),
     testing_efficiency: testingEfficiencySummary(captures),
     action_evidence: actionEvidence(captures, repeatedFailures),
     waste: null,

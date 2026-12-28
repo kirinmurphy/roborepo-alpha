@@ -1151,6 +1151,18 @@ try {
     result = await removeRepositoryWorktree({ repositoryId, branch: "feature", receipt: preview.receipt, stateRoot, stop: stop(false) });
     assert.match(result.reason, /did not stop/);
     assert.equal(fs.existsSync(worktree), true, "a server that keeps running keeps its worktree");
+    const sessions = [{ pid: 103, ports: [61339], agent: "Claude Code" }];
+    const occupied = async (checkoutPath, { forRemoval } = {}) => ({ ok: !forRemoval, servers: [], sessions, warnings: [] });
+    result = await removeRepositoryWorktree({ repositoryId, branch: "feature", receipt: preview.receipt, stateRoot, stop: occupied });
+    assert.match(result.reason, /agent session .*Claude Code, pid 103/);
+    assert.equal(fs.existsSync(worktree), true, "an open agent session keeps its worktree");
+    result = await stopRepositoryWorktreeServers({ repositoryId, branch: "feature", stateRoot, stop: occupied });
+    assert.equal(result.action, "kept", "Stop Server has nothing to stop when only a session listens there");
+    assert.match(result.reason, /pid 103/);
+    const instances = [{ project: { projectRoot: worktree }, process: { pid: 103 }, bind: { port: 61339 } }];
+    result = await previewRepositoryWorktree({ repositoryId, branch: "feature", stateRoot, discover: async () => ({ instances }), identify: async () => new Map([[103, "Claude Code"]]) });
+    assert.equal(result.eligible, false, "a preview never promises to stop a session");
+    assert.match(result.reason, /pid 103/);
     assert.deepEqual(await stopRepositoryWorktreeServers({ repositoryId, branch: "feature", stateRoot, stop: stop(true) }), { action: "stopped", stopped: 1, reason: null });
     result = await removeRepositoryWorktree({ repositoryId, branch: "feature", receipt: preview.receipt, stateRoot, stop: stop(true) });
     assert.equal(result.action, "removed", result.reason);

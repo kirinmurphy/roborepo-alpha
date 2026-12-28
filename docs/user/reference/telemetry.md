@@ -238,6 +238,17 @@ windows, spike causes, testing efficiency, cost breakdowns, what is different in
 exploratory midpoint regression, loops, sessions, spikes, raw contributor tables, and spike against
 normal captures. A section with nothing to show is usually left out.
 
+Every section names a repo the same way, whichever checkout a session ran in: all of a repo's
+worktrees count as that repo. A session line still prints its branch.
+
+| Repo | Name shown |
+| --- | --- |
+| Known to RoboRepo | Its name in the portal |
+| Not known, with an `origin` remote | The last part of the remote, such as `tool` for `github.com/owner/tool` |
+| Not known, no remote | The folder name. Without a remote, each worktree counts as its own repo |
+| Two repos with one name | The name and the owner, such as `tool (owner)`; when the owner does not tell them apart, the name and the repo's key in portal links, or its full ID when RoboRepo does not know it |
+| `no repo` | Everything captured outside a Git repo, in one row |
+
 | Option | Effect |
 | --- | --- |
 | `--format text` | The default, described above |
@@ -266,7 +277,7 @@ valid, with zero counts.
 | `capture_enabled` | Whether capture is on |
 | `capture_count`, `session_count` | Captures with token counts, and the sessions they belong to |
 | `composition`, `startup_context`, `insights` | As in [Report fields](#report-fields). `insights` is empty with no captures |
-| `data_quality_warnings`, `read_warnings` | Problems with the evidence, and large or repeated document reads |
+| `data_quality_warnings`, `read_warnings` | Problems with the evidence, and large or repeated document reads. `read_warnings[].repo` is the repo's name, as in the [text report](#cli-report), not a checkout's folder |
 | `since_last_audit` | `audited_at` (null before the first audit), and the `sessions` and `tokens` captured after it. A session running across the audit adds only its later tokens |
 | `changes[]` | Per change marker not superseded: `marker_id`, `title`, `action_kind`, `scope`, `repository_id`, `effective_at`, `nearby_span` (`from`, `to`; null for an unknown scope), `overlaps` and `verdicts` |
 | `changes[].overlaps[]` | `kind` `setup` (`at`, `harness`, `packages` and `skills`, each with `added` and `removed`) or `marker` (`at`, `marker_id`, `title`), oldest first |

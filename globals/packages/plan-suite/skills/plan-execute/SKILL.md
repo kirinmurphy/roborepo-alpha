@@ -172,7 +172,7 @@ way, the run then proceeds without questions.
    - a `next_action` that names the next concrete step, written for a cold reader as
      `/plan-write`'s `references/completion-report.md` describes.
 8. Do not silently omit objectives.
-9. Do not expand into unrelated cleanup.
+9. Do not expand into unrelated cleanup, and never cite the plan in code: no plan file, id, phase, milestone, or decision in a comment, test name, or error message ("Code outlives plans" in `/plan-write`'s `references/plan-schema.md`).
 10. Perform a final comparison between:
     - the plan;
     - the implementation diff;

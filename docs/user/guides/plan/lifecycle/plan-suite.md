@@ -96,8 +96,8 @@ them, though not a move hidden inside a script or alias
 ## What Each Command Reports
 
 Every plan command ends with a report written for you coming back later, without memory of the
-chat. Plan commands and work delivered without a plan share one shape, set by the response output
-rules that the plan suite turns on. Sections with nothing to say are left out:
+chat. The plan suite's completion report reference sets the shape; work delivered without a plan
+follows the short outline in the response output rules. Sections with nothing to say are left out:
 
 | Section | What it holds |
 | --- | --- |
@@ -547,7 +547,8 @@ It never merges, never synchronizes base into the branch, and never pushes a cod
 
 Step 9 stops only processes listening on a port whose working directory is inside the plan's
 linked worktree. It never touches the main checkout, agent sessions, shells, or editors, and it
-sends `SIGTERM` only: a server that ignores it is reported, not killed, and keeps the worktree. You
+sends `SIGTERM` only: a server that ignores it is reported, not killed, and keeps the worktree. Another
+agent session listening from the worktree keeps it too, and then no server is stopped. You
 can stop them yourself with `roborepo plans stop-servers <plan>`; add `--dry-run` to list without
 stopping.
 

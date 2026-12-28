@@ -11,7 +11,10 @@
 //     their working directory is often the same worktree;
 //   - the caller and its ancestors (`callerPids`). An agent session can listen on local ports from
 //     the worktree it works in, and the command it runs to clean that worktree up must not stop it.
-//     Other agent sessions in the worktree still count, so their checkout is not removed under them.
+//
+// Any other agent session listening from the checkout is reported in `sessions` and never signalled.
+// A caller about to remove the checkout passes `forRemoval`: a session there then fails the run, and
+// the servers keep running too, because the checkout stays and the session may be using them.
 //
 // Only SIGTERM is sent. A server that survives it is reported, never killed: forcing it is the
 // user's call.
@@ -19,6 +22,7 @@
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import { capabilityForPlatform } from "./capabilities.mjs";
+import { identifyAgentSessions } from "./agent-sessions.mjs";
 import { defaultRunCommand } from "./command-exec.mjs";
 import {
   discoverListenerRecords,
@@ -30,6 +34,7 @@ import { callerProcessIds } from "./process-ancestry.mjs";
 export const STOP_WAIT_MS = 5000;
 const POLL_MS = 100;
 const GIT_TIMEOUT_MS = 5000;
+const UNIDENTIFIED = Object.freeze({ result: "failed", error: "could not tell whether it is an agent session" });
 
 export async function findCheckoutServers(checkoutPath, {
   platform = process.platform,
@@ -41,7 +46,7 @@ export async function findCheckoutServers(checkoutPath, {
   const checkout = fs.realpathSync.native(checkoutPath);
   const capabilities = capabilityForPlatform(platform);
   if (capabilities.discovery !== "supported") {
-    return { checkout, supported: false, warnings: [capabilities.message], servers: [] };
+    return { checkout, supported: false, warnings: [capabilities.message], servers: [], sessions: [] };
   }
 
   const { warnings, records } = await discoverListenerRecords({ platform, runCommand });
@@ -56,9 +61,17 @@ export async function findCheckoutServers(checkoutPath, {
     if (!server.ports.includes(listener.port)) server.ports.push(listener.port);
     byPid.set(listener.pid, server);
   }
-  const servers = [...byPid.values()].sort((a, b) => a.pid - b.pid);
-  for (const server of servers) server.ports.sort((a, b) => a - b);
-  return { checkout, supported: true, warnings, servers };
+  const listening = [...byPid.values()].sort((a, b) => a.pid - b.pid);
+  const agents = await identifyAgentSessions(listening.map((item) => item.pid), { runCommand });
+  const servers = [];
+  const sessions = [];
+  for (const item of listening) {
+    item.ports.sort((a, b) => a - b);
+    const agent = agents.get(item.pid);
+    if (agent) sessions.push({ ...item, agent });
+    else servers.push(agents.has(item.pid) ? item : { ...item, unidentified: true });
+  }
+  return { checkout, supported: true, warnings, servers, sessions };
 }
 
 // Result per server:
@@ -67,9 +80,12 @@ export async function findCheckoutServers(checkoutPath, {
 //   still-running  outlived the wait; reported, not escalated
 //   gone           exited on its own before it was signalled
 //   changed        the PID now has a different working directory (reused); left alone
-//   failed         the signal itself was refused, e.g. EPERM for another user's process
+//   failed         the signal itself was refused, e.g. EPERM for another user's process, or the
+//                  process could not be identified, so it may be an agent session
+//   kept           `forRemoval`, and an agent session holds the checkout; nothing was signalled
 export async function stopCheckoutServers(checkoutPath, {
   dryRun = false,
+  forRemoval = false,
   runCommand = defaultRunCommand,
   signal = defaultSignal,
   sleep = defaultSleep,
@@ -78,16 +94,23 @@ export async function stopCheckoutServers(checkoutPath, {
 } = {}) {
   const found = await findCheckoutServers(checkoutPath, { ...findOptions, runCommand });
   const warnings = [...found.warnings];
+  if (forRemoval && found.sessions.length) {
+    return { ...found, warnings, dryRun, ok: false, servers: found.servers.map(({ unidentified, ...server }) => ({ ...server, result: "kept" })) };
+  }
   if (dryRun) {
-    return summarize({ ...found, warnings, dryRun, servers: found.servers.map((server) => ({ ...server, result: "would-stop" })) });
+    return summarize({ ...found, warnings, dryRun, servers: found.servers.map(({ unidentified, ...server }) => ({ ...server, ...(unidentified ? UNIDENTIFIED : { result: "would-stop" }) })) });
   }
 
   const servers = [];
-  for (const server of found.servers) {
+  for (const { unidentified, ...server } of found.servers) {
     // Discovery and the signal are separate moments; re-read so a PID reused in between is never hit.
     const cwd = await resolvePidCwd(server.pid, runCommand, LISTENER_DISCOVERY_TIMEOUT_MS, []);
     if (cwd !== server.cwd) {
       servers.push({ ...server, result: (await isRunning(server.pid, signal, runCommand)) ? "changed" : "gone" });
+      continue;
+    }
+    if (unidentified) {
+      servers.push({ ...server, ...UNIDENTIFIED });
       continue;
     }
     try {

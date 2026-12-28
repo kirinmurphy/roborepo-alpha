@@ -8,6 +8,7 @@ import { checkWorktreeRemoval } from "./worktree-guards.mjs";
 import { inspectBranchLanding, defaultLandingBase } from "./worktree-landed.mjs";
 import { removeWorktree } from "./worktree-removal.mjs";
 import { withCleanupLock } from "./worktree-cleanup-lock.mjs";
+import { describeSessions, freeSessions } from "../developer-runtime/agent-sessions.mjs";
 import { saveTransaction, readTransaction } from "./worktree-transactions.mjs";
 
 const DAY = 86400000;
@@ -127,7 +128,8 @@ export async function applyWorktreeDiscard(options) {
       let fresh = await assess();
       let difference = compareAssessment(record, fresh);
       if (difference) return difference;
-      const stopped = await stop(record.target.path);
+      const stopped = await stop(record.target.path, { forRemoval: true });
+      if (stopped.sessions?.length) return kept(sessionsHold(stopped.sessions));
       if (!stopped.ok) return kept("selected checkout servers did not stop");
       fresh = await assess();
       difference = compareAssessment(record, fresh);
@@ -222,4 +224,6 @@ function differences(before, after = {}) {
   return result;
 }
 function digest(value) { return createHash("sha256").update(JSON.stringify(value)).digest("hex"); }
+// Why a discard refuses while agent sessions work in the worktree.
+export function sessionsHold(sessions) { return `${describeSessions(sessions)}; ${freeSessions(sessions)}, then try again`; }
 function kept(reason) { return { action: "kept", eligible: false, reason, blockers: [reason] }; }

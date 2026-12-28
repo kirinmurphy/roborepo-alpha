@@ -28,7 +28,9 @@ Discovery is split across provider boundaries:
   working directory's Git top level is a given checkout. `roborepo delivery wrap-up` (and so
   `/plan-close` and `/quick-change-close`), `roborepo plans stop-servers`, and the Home worktree
   actions use it. The portal only stops servers when a user
-  selects a worktree action.
+  selects a worktree action. It never signals an agent session, which `agent-sessions.mjs` tells
+  apart from a server by the program it runs, using the executables each harness provider declares.
+  Callers about to remove the checkout pass `forRemoval`, which stops nothing while a session is there.
 
 ## Git Collection
 

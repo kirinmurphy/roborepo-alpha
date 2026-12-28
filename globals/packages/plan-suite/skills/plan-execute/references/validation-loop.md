@@ -34,6 +34,9 @@ target worktree, on the session's own model; never pass `isolation: "worktree"`.
   run takes 15–22 minutes and the loop can run up to twelve passes; the handoff watches CI once the loop
   has ended. Do not run the full local gate to produce it;
 - the paired skills this run loaded;
+- the instruction to report as a finding any comment, test name, or error message in the diff that
+  cites a plan file, plan id, phase, milestone, or plan decision, by "Code outlives plans" in
+  `/plan-write`'s `references/plan-schema.md`;
 - the instruction to load `implementation-review` and report in its format, with the plan's
   acceptance criteria and `## Documentation impact` as the requirements. The rubric also judges
   whether each `## Post-merge checks` reason holds; a check that could run in the worktree is run
@@ -116,5 +119,7 @@ they name the same acceptance criterion or describe the same behavior.
 ```
 
 Unchecked findings are open tasks, so the completion preflight refuses to submit while any remain.
+The record holds only what is specific to this plan; a general tooling or environment issue goes to
+the user in the conversation, by the Review rules in `/plan-write`'s `references/plan-schema.md`.
 Record evidence itself, never a path under `/tmp` or another temporary folder: the OS deletes those within days and the plan outlives them.
 `/plan-review` adds to this same record, and only `/plan-review` writes `### Approval`.

@@ -12,7 +12,7 @@ Every managed harness should share the same global behavior defaults without han
   verification, and temp-file hygiene.
 - Live Claude and Codex home rules are inline in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`,
   inside managed blocks. Their paths come from provider manifests.
-- The three Chat-Time Output behaviors (skill visibility, session capture, impact awareness) are no longer base fragments. They ship as default-on rules packages under `globals/packages/<id>/rules.md` and merge into every managed harness's rules file when enabled, so they can be toggled per behavior. A rules resource with no `harness` merges into every rules-capable harness. See [config-control-panel.md](../user/reference/config-control-panel.md).
+- The Chat-Time Output behaviors (session capture, impact awareness) are no longer base fragments. Skill visibility is now a hook with no rule. They ship as default-on rules packages under `globals/packages/<id>/rules.md` and merge into every managed harness's rules file when enabled, so they can be toggled per behavior. A rules resource with no `harness` merges into every rules-capable harness. See [config-control-panel.md](../user/reference/config-control-panel.md).
 - Capability fragments hold rules for every harness that declares a capability.
 - Harness-specific fragments hold differences that should reach one harness only.
 - Root harness config files are conditional defaults for providers with a baseline. Claude and
@@ -102,7 +102,7 @@ The work happens in a new worktree, never on a new branch in the primary checkou
 checked out there for every other session. Before the first edit the agent runs
 `roborepo delivery worktree <branch>`, which refuses a branch already used locally or on the remote
 or a folder that exists, refreshes the remote, and creates the worktree from the remote default
-branch with no upstream; delivery authorizes that one worktree without asking
+branch with no upstream; delivery creates that one worktree without asking
 (`06-branch-safety.md`), and the command runs without approval. Starting from the remote default
 branch keeps unpublished local commits out of the pull request. The folder is the plan store's
 `<worktreeRoot>/<worktreeRepoName>`, else a worktree folder the user confirmed for cleanup, else

@@ -237,7 +237,7 @@ function baseEvent({ session_id, tool, chars, ts = "2026-01-01T00:00:00.000Z", d
     harness,
     event: "PostToolUse",
     session_id,
-    repo: { label: "repo" },
+    repo: { label: "repo-worktree", repository_id: "git:github.com/example/repo" },
     tool,
     tokens: { total, input: total - 20, output: 20, cache_creation: 0, cache_read: 0 },
     delta_tokens,

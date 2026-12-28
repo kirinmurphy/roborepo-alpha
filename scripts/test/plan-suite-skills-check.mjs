@@ -717,7 +717,6 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   includesAll("plan-close verdict table names --next", readPackageFile("plan-suite/skills/plan-close/references/verdict.md"), ["`--next plan-archive`"]);
 
   const shared = readPackageFile("plan-suite/skills/plan-write/references/completion-report.md");
-  const rules = normalize(fs.readFileSync(path.join(repoRoot, "globals/packages/response-output/rules.md"), "utf8"));
   // The report prints text only, so the instructions never ask for its JSON.
   assert.ok(!shared.includes("--json"), "shared completion report: the report command runs without --json");
   includesAll("shared completion report", shared, [
@@ -733,13 +732,16 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "gains a line under Terms",
     "## `next_action`",
   ]);
-  // Plan and no-plan reports count what needs the reader the same way.
+  // The plan report holds its whole shape: the always-loaded rules carry only an outline of it.
+  includesAll("shared completion report states its own shape", shared, [
+    "Skip empty sections, and open each one after the status line with a labelled rule",
+    "✅ it reached its goal; 🟡 it is done and waits only on the reader's decision; ⛔ it did not reach its goal",
+  ]);
   for (const sentence of [
     "Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>`, or ` · needs you: nothing`, to its end.",
     "Confirm or update lists its items as `Label: value`; they never block the next step and are not counted.",
   ]) {
-    assert.ok(rules.includes(sentence), `response-output rules state: ${sentence}`);
-    assert.ok(shared.includes(sentence), `the shared completion report states, in the rules' words: ${sentence}`);
+    assert.ok(shared.includes(sentence), `the shared completion report states: ${sentence}`);
   }
   for (const phrase of ["whether or not any general output rules are enabled", "self-contained wins", "A change visible in an interface comes with a screenshot"]) {
     assert.ok(!shared.includes(phrase), `shared completion report no longer says "${phrase}"`);
@@ -1005,9 +1007,28 @@ for (const [id, { risk }] of Object.entries(SKILLS)) {
   assert.equal(skillResource.invocation, "manual", `${id}: skill resource should be manually invoked`);
   assert.equal(skillResource.risk, risk, `${id} should be risk: ${risk}`);
 }
-assert.ok(byId.get(PLAN_SUITE_PACKAGE).resources.some((r) => r.type === "rules" && r.source === "rules.md"), `${PLAN_SUITE_PACKAGE} carries the Code Outlives Plans rule`);
-assert.match(fs.readFileSync(path.join(repoRoot, "globals/packages", PLAN_SUITE_PACKAGE, "rules.md"), "utf8"), /^## Code Outlives Plans$/m);
-assert.match(fs.readFileSync(path.join(repoRoot, "globals/packages", PLAN_SUITE_PACKAGE, "rules.md"), "utf8"), /^## Plan Records Stay Plan-Specific$/m);
+assert.ok(byId.get(PLAN_SUITE_PACKAGE).resources.some((r) => r.type === "rules" && r.source === "rules.md"), `${PLAN_SUITE_PACKAGE} carries its always-loaded rules`);
+// Rules only plan sessions need load with the plan skills, not in every session.
+{
+  const alwaysLoaded = fs.readFileSync(path.join(repoRoot, "globals/packages", PLAN_SUITE_PACKAGE, "rules.md"), "utf8");
+  for (const heading of ["Code Outlives Plans", "Plan Records Stay Plan-Specific", "Plans Change Through the CLI"]) {
+    assert.ok(!alwaysLoaded.includes(`## ${heading}`), `${heading} is not an always-loaded rule`);
+  }
+  const planSchema = readPackageFile("plan-suite/skills/plan-write/references/plan-schema.md");
+  includesAll("plan schema holds the plan-only rules", planSchema, [
+    "## Code outlives plans",
+    "never cite a plan file, plan id, phase, milestone, or plan decision",
+    "never add plan files to a code branch",
+    "Two cases stay in the plan",
+  ]);
+  for (const [name, text] of [
+    ["plan-execute", readSkill("plan-execute")],
+    ["plan-review", readSkill("plan-review")],
+    ["the Validator instructions", readPackageFile("plan-suite/skills/plan-execute/references/validation-loop.md")],
+  ]) {
+    assert.ok(text.includes("\"Code outlives plans\" in `/plan-write`'s"), `${name} points at Code outlives plans`);
+  }
+}
 
 // --- generated slash commands exist for every harness and point at the right SKILL.md ---
 const slashNames = new Set(loadSlashCommandPlan().commands.map((c) => c.name));
