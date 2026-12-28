@@ -1,6 +1,6 @@
 ---
 id: ai09i38b
-next_action: The Validation Loop ended at the 12-pass ceiling (last fixes at d13d5cde not revalidated); the handoff, CI watch, and the submit to review run next.
+next_action: Run /plan-review on PR 199 (draft, CI green at 6086a678). Its Validator covers the last fixes, which the 12-pass loop did not revalidate, and it decides the review-level note on trusting companion command names.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, vttxofoy]
@@ -411,6 +411,12 @@ None.
   only the intended ones. The loop ended at the hard ceiling of 12 passes, and these last fixes were
   not revalidated by a fresh pass. The snapshot check, the push and characterization checks, and
   the prose checks passed at d13d5cde.
+- Base merged at 3a3c5c0a: CI passed on Linux, macOS, and the Windows installer. The two delivery
+  tests the merge touched passed.
+- Pull request review comments at 3a3c5c0a: six were fixed in 6086a678 with snapshot rows. The
+  seventh, a quoted alias, already asked and was answered with a regression row. A three-way probe
+  over every review pass's cases changed only the intended ones. The guard checks passed, and CI
+  passed on all three jobs at 6086a678. No Validator pass covers these fixes; `/plan-review`'s does.
 - At 281dc4d1: `hook-policy-snapshot-check.mjs`, `protected-branch-push-check.mjs`, `safeguard-characterization-check.mjs` (58 cases), and the prose checks (5/5) passed.
 
 ## Documentation impact
