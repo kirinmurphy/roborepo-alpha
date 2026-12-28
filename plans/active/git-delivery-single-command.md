@@ -1,6 +1,6 @@
 ---
 id: vttxofoy
-next_action: Run /plan-execute on this plan to build `roborepo delivery next` and shorten the delivery rule; all six design decisions are settled.
+next_action: Implementation is committed on `git-delivery-single-command` and pull request 201 is open as a draft. Run /plan-execute to finish the validation loop and the handoff if they have not ended, then /plan-review.
 blocked_by: []
 depends_on: []
 related: [f0jwe76j, h7c3pz5k, w4n8tq2d, r7zlk6zh, dpgx0454]
@@ -530,46 +530,46 @@ user asked for starts its own count" becomes "passes `--reset-fixes`".
 
 ## Implementation plan
 
-- [ ] Write `nextAction(facts)` in `modules/delivery/next-action.mjs` with its action table for the
+- [x] Write `nextAction(facts)` in `modules/delivery/next-action.mjs` with its action table for the
       pushed stage, after a failing table-driven test in `scripts/test/delivery-next-check.mjs` with
       one case per CI-state row of the mapping marked Test, except the restart rows, which need a
       whole run.
-- [ ] In the CI record (`modules/delivery/ci-record.mjs`): record the first wait time per head and
+- [x] In the CI record (`modules/delivery/ci-record.mjs`): record the first wait time per head and
       read it for the 3-hour stop; keep a `--base-result` answer with its base commit; clear the
       fix counts for `--reset-fixes`. `ciReport` in `modules/delivery/ci-status.mjs` rewrites the
       whole record on each poll, so its write must keep the new fields.
-- [ ] Write `deliveryNext`, composing `openPullRequest`, `updatePullRequest`, `requestReviews`,
+- [x] Write `deliveryNext`, composing `openPullRequest`, `updatePullRequest`, `requestReviews`,
       `ciReport`, and the rerun; test it with the injected providers and clock that
       `scripts/test/delivery-ci-check.mjs` passes to `ciReport`, with a case for each mapping row
       that needs a whole run: `--body-file`, the review request, the excerpt label, the automatic
       restart, a second run at the same state, `--retry-run`,
       `--base-result`, `--reset-fixes`, and the no-remote refusal.
-- [ ] Add the stages before a pull request: the `start-worktree`, `edit-here`, `commit`, and `push`
+- [x] Add the stages before a pull request: the `start-worktree`, `edit-here`, `commit`, and `push`
       actions, each after its failing case, with `--remote` carried into every printed command.
-- [ ] Add the three working-tree steps to `deliveryNext`: the worktree for `--branch`, the base
+- [x] Add the three working-tree steps to `deliveryNext`: the worktree for `--branch`, the base
       merge on `conflicting`, and the fast-forward on `moved`. Each comes after its failing case in
       a throwaway repository, as `scripts/test/delivery-worktree-check.mjs` builds one, including
       a tree dirtied during the wait, a merge found in progress with and without unmerged paths, `--resolved` with a
       conflict marker left and with none, a second run with the same `--branch`, and a mismatch found before the wait.
-- [ ] Add `nextCommand` to `scripts/cli/delivery.mjs` with the sandbox preflight, the command
+- [x] Add `nextCommand` to `scripts/cli/delivery.mjs` with the sandbox preflight, the command
       definition, the usage line, and `--json` with its pinned value lists.
-- [ ] Add `next` to the `guarded-delivery` behavior in `manifests/inventory/agent-permissions.json`
+- [x] Add `next` to the `guarded-delivery` behavior in `manifests/inventory/agent-permissions.json`
       and name it in that behavior's description; render with
       `node scripts/build/render-agent-permissions.mjs` and regenerate the outputs under `generated/`.
-- [ ] Replace the two rule fragments with the target text; rewrite the delivery and CI sections of
+- [x] Replace the two rule fragments with the target text; rewrite the delivery and CI sections of
       `scripts/test/agent-workflow-rules-check.mjs` to pin the kept sentences, the word limits, and
       the absence of the state table, and add the pin for the Claude fragment's sentence on what a
       worktree prompt means.
-- [ ] Update `pr-followup` step 2 as described under Across harnesses, with its pins in
+- [x] Update `pr-followup` step 2 as described under Across harnesses, with its pins in
       `scripts/test/pr-followup-skill-check.mjs`.
-- [ ] Point the "Follow CI" cross-reference in `globals/system/rules/shared/06-branch-safety.md` and
+- [x] Point the "Follow CI" cross-reference in `globals/system/rules/shared/06-branch-safety.md` and
       the `pending` sentence of the follow-up note in `modules/delivery/follow-up.mjs` at the new
       command. Name `roborepo delivery next --branch` beside `roborepo delivery worktree` in
       `globals/system/rules/codex/90-codex-specific.md`, with its pin.
-- [ ] Register the new test in `scripts/test/check-groups.json`.
-- [ ] Add a case to `scripts/test/minimize-bash-output-check.mjs`: neither hook trims a
+- [x] Register the new test in `scripts/test/check-groups.json`.
+- [x] Add a case to `scripts/test/minimize-bash-output-check.mjs`: neither hook trims a
       `roborepo delivery next` call.
-- [ ] Update the docs listed under Documentation impact.
+- [x] Update the docs listed under Documentation impact.
 
 ## Validation
 
@@ -613,6 +613,59 @@ removal, and the two delivery sections of `generated/claude/CLAUDE.md` total at 
 | `docs/user/guides/harnesses/supported-harnesses.md` and `docs/internal/harness-provider-interface.md` | The `background-wake` rows name the new command |
 | `docs/internal/skills-and-commands.md`, the `pr-followup` entry | Waiting is `roborepo delivery next` |
 | `docs/internal/hooks-internals.md`, the follow-up claim | A running `delivery next` wait holds the pull request, as a `delivery ci --wait` does |
+
+## Decision Log
+
+Decisions made during implementation, 2026-12-28, without asking. Each had one clear answer.
+
+- **Untracked files count as uncommitted edits in every stage.** Alternative: only tracked files.
+  A new file is the commonest form of unfinished work, and `commit` must list it. Only the base
+  merge and the fast-forward look at tracked files alone, because Git itself refuses to overwrite
+  an untracked file.
+- **A detached HEAD is stage `primary`.** Alternative: a refusal. It has no branch to deliver, and
+  `start-worktree` is the one useful answer there.
+- **`pushed` means the upstream names the branch itself.** An upstream on another branch, as a
+  worktree started from `origin/main` can have, counts as not pushed, so the run never waits on
+  another branch's pull request.
+- **`--base-result` matches a check by its name or by `workflow / name`,** and is stored under the
+  full label with the merge-base commit. Alternative: the name only, which is ambiguous when two
+  workflows share a job name. A name with a space is shell-quoted in the printed command.
+- **The `--json` result has one field beyond the pinned table: `worktree`,** `null` or
+  `{ branch, path }`. A program driving `--branch` needs the path, and the text output already
+  prints it. No pinned name or value changed.
+- **`findPullRequests` now returns each pull request's `body`,** so a run can tell whether
+  `--body-file` differs without a second host call. Additive to the forge contract.
+- **A branch whose pull request already merged at the same head ends on `stop`, cause `closed`,**
+  not on a second pull request. Alternative: open a new one, which would duplicate landed work.
+- **The host's own message is printed as a note above the `next:` line, never inside it,** and a
+  check name in the line is quoted. The line reads as an instruction, so it holds only RoboRepo's
+  words.
+- **A CI result stands over edits made during the wait.** Before the wait, uncommitted edits end on
+  `commit`. After it, only a base merge or fast-forward needs a clean tree; a `fix` is reported
+  even if a file changed meanwhile.
+- **`ciState` is `base-failure` when the agent's `--base-result` answer makes it so,** although
+  `delivery ci` alone still reports `failed` there: `delivery ci` does not read stored answers,
+  which keeps it unchanged (Non-goals).
+- **The body update inside the run does not recheck the remote head** (`updatePullRequest` with
+  `checkHead: false`, used only here): the run has just confirmed the head itself, and the host can
+  lag a push by seconds. `roborepo delivery pr-body` keeps its check.
+- **In `pr-followup`, the row for an automatic run on a `review/` plan keeps `roborepo delivery ci
+  --wait`.** That run must change nothing, and `delivery next` could merge the base in locally.
+- **`plan-suite-skills-check.mjs` pinned the old rule's sentence "After opening a pull request, run
+  `roborepo delivery request-review`".** The request is now made inside the run that opens the pull
+  request, so the pin moved to the two sentences that replace it. Not in the plan's file list; the
+  check would fail otherwise.
+- **The denial text of the output-trimming hooks still names `roborepo delivery ci --wait`** for
+  `gh pr checks --watch`. Left as is: the plan does not list it, and that command still works.
+
+## Not tested
+
+- [ ] A Codex session runs `roborepo delivery next` through an approved escalation, and its sandbox
+      preflight stops a sandboxed run with the blocked message. Steps: in a Codex session in this
+      worktree, run `roborepo delivery next --json` once inside the sandbox and once with
+      `require_escalated`. Expected: the first prints the blocked message naming the escalated
+      rerun; the second prints a result object. Needs a person: it needs a signed-in Codex session,
+      an account an agent here cannot use.
 
 ## Risks
 
