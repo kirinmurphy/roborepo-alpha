@@ -1,0 +1,359 @@
+---
+id: ip6scchd
+next_action: Run /plan-promote on this plan, ideally once "Large Rule and Skill Changes Get a Before-and-After Verdict Without Anyone Marking Them" (d460ure3) has merged, because both change the same telemetry files
+blocked_by: []
+depends_on: []
+related: ["d460ure3"]
+reviewed_commit:
+worktree:
+---
+
+# Token Audit Ranks Problems by Cost
+
+## Summary
+
+`/telemetry-audit` tells you which habits waste the most tokens. Today it counts every token the same,
+but rereading earlier conversation costs 2.5% to 10% of what new text costs, and rereads are about 95%
+of the tokens captured. The audit can therefore recommend a fix that lowers the token count, raises the
+cost, and is then judged to have "worked".
+
+This plan makes the audit size problems, compare setups, and judge changes by what tokens cost. Token
+counts stay in the report beside the cost.
+
+It serves goal 5 in `docs/internal/project-goals.md`: a change can be judged by its measured effect.
+
+## Context
+
+Four kinds of token have different prices. The ratios below are relative to **fresh input**, new text sent
+without caching:
+
+| Kind | What it is | Price |
+| --- | --- | --- |
+| Fresh input | New text sent without caching | 1x |
+| Cache write | New text sent and stored for later calls | On Claude, 1.25x when stored for 5 minutes, 2x for 1 hour |
+| Cache read | Earlier conversation sent again: a reread | 0.025x to 0.1x |
+| Output | What the model writes | 5x to 8x |
+
+A **cost unit** in this plan is the price of one fresh input token on the same model. A session that sends
+1,000 fresh tokens and rereads 100,000 at 0.05x costs 6,000 cost units. Today it counts as 101,000 tokens.
+
+What prompted the work:
+
+- Three real fix rounds were replayed with helper agents. They used 30% more tokens and, estimated by
+  price, about 80% more cost.
+- A lower limit for automatic conversation compaction was modelled, not tested. It used 10% fewer tokens
+  but cost more at Claude Opus 5.5's prices. The audit would have counted it as a saving.
+
+### Effect on today's ranking
+
+Measured on 2026-12-28 over 175 captured sessions, pricing each capture by its own model:
+
+| Problem | Share of tokens, as reported | Share of cost, if Claude cached for 5 minutes | Share of cost, if Claude cached for 1 hour |
+| --- | --- | --- | --- |
+| Long sessions (`long_sessions`) | 50% | 11% | 19% |
+| Startup context (`startup_context`) | 19% | 10% | 10% |
+
+The order does not change, and both stay above the 1% floor that makes a problem "to do". The token column
+divides session totals by a slightly smaller report total. On one common total it reads 42% and 16%.
+
+## Goals
+
+- Problems are ranked, and pass or miss the 1% floor, by cost.
+- Setups are ranked by cost per tool call.
+- A change marked for `long_sessions` is judged by cost per tool call.
+- Token figures stay available, with their present meaning.
+- A model without a known price is named as unpriced. Its cost is never guessed.
+- A new model needs a data entry, not a code branch.
+
+## Non-goals
+
+- Dollar amounts.
+- A new problem kind for too much fresh context. Fresh input and cache writes are 41% to 50% of cost, so it
+  is possible later work.
+- Helper agents for fixes, or a different compaction limit.
+- Changing which captures count as spikes, loops, or large reads. Those rules keep using tokens.
+- Fetching prices automatically.
+
+## Current state
+
+| Area | Today | Where |
+| --- | --- | --- |
+| Problem size | `tokens_at_stake` in raw tokens; `share` of `composition.all.total`; sorted by size | `sizeActions` and the rule functions in `scripts/cli/telemetry-insights.mjs` |
+| Verdict for `long_sessions` | `tokens.per_tool_call`, raw tokens over tool calls. `telemetry mark --action-kind` stores the metric on the marker | `scripts/cli/telemetry-metrics.mjs`; `actionFields` in `scripts/cli/telemetry.mjs` |
+| Setup ranking | Raw tokens per tool call | `scripts/cli/telemetry-setups.mjs` |
+| Usage by kind | Each capture's own growth, split by kind (`delta_usage`), and its model (`session.model`) | `scripts/cli/telemetry-analysis/counters.mjs` |
+| Session rows | Token split per session. `model` is null when several were used | `rollupSessions` in `scripts/cli/telemetry-analysis/sessions.mjs` |
+| Cache lifetime | Claude's transcript separates 5-minute and 1-hour writes; capture stores only their sum, `cache_creation` | `addUsage` and `usageParts` in `scripts/harnesses/transcript-parse.mjs` |
+| Independent oracle check | Compares session counts, condition rates, cohorts, per-call regression, and loops. It compares no problem size and no metric verdict | `scripts/cli/telemetry-oracle-*.mjs` |
+
+Facts from the captured data that shape the design:
+
+- Five of 175 sessions used several models, but nearly every capture names one. Priced per capture, only
+  0.1% of tokens had no price.
+- Main Claude sessions write only the 1-hour cache and subagents only the 5-minute one: 26.2M against 7.2M
+  tokens in 120 recent transcripts.
+- Codex captures contain no cache writes. None had a prompt above 272,000 tokens, where OpenAI charges more.
+
+## Proposed design
+
+```mermaid
+flowchart LR
+  Transcript["Harness transcript"] -->|"gives usage by kind and cache lifetime"| Capture["Capture"]
+  Ratios["Price ratio table"] -->|"gives the model's ratios"| Pricing["Pricing module"]
+  Capture -->|"gives usage and model"| Pricing
+  Pricing -->|"adds up cost units"| Sessions["Session costs"]
+  Sessions -->|"size"| Ranking["Problem ranking"]
+  Sessions -->|"order"| Setups["Setup ranking"]
+  Sessions -->|"judge"| Verdict["Change verdicts"]
+```
+
+### 1. Record how long Claude caches a write
+
+Each capture's `tokens` gains two optional counts, `cache_creation_5m` and `cache_creation_1h`, read from
+`usage.cache_creation` in the transcript. The existing `cache_creation` stays the total.
+
+Any part of `cache_creation` that the two do not explain has an **unknown lifetime**. That one rule covers
+captures made before this ships, a session already running at the upgrade, and OpenCode, whose reader
+finds no lifetime in its database.
+
+### 2. A table of price ratios
+
+`manifests/platform/token-price-ratios.json` holds one entry per model. The numbers are data, so analysis
+code never names a harness or a model family:
+
+```json
+{
+  "claude-opus-5-6": {
+    "cache_write": { "5m": 1.25, "1h": 2 },
+    "cache_read": 0.05,
+    "output": 5,
+    "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "checked": "2026-12-28"
+  }
+}
+```
+
+| Rule | Detail |
+| --- | --- |
+| Matching | The exact model id, after removing a provider prefix (`openai/`), a bracketed suffix (`[1m]`), and an eight-digit date. No family or closest match |
+| First entries | Every current Claude model on Anthropic's page, and the GPT-5 and GPT-6 models on OpenAI's page that list a cached-input price |
+| Missing price | An entry may leave out `cache_write`, as some GPT-5 models list none. A cache write on that model is then unpriced |
+| History | Today's ratios price all captures, old and new, so a price change moves both sides of a comparison alike |
+| Keeping it current | The report gives a data-quality warning, `unpriced_model`, naming each model without an entry and its tokens, and the audit reads it out. Adding a model is one entry with its source and date. A check refuses an entry without them |
+
+Prices read on 2026-12-28:
+
+| Models | Cache write | Cache read | Output |
+| --- | --- | --- | --- |
+| Claude Opus and Sonnet 5.5, 5.6 | 1.25x (5 min), 2x (1 h) | 0.05x | 5x |
+| Claude Fable 5.1, 5.2 | 1.25x, 2x | 0.025x | 5x |
+| Claude Haiku 5.5; Opus, Sonnet and Fable 5 | 1.25x, 2x | 0.1x | 5x |
+| GPT-6.1 Sol, 6.2 Sol, 6.2 Astra, 6.3 Astra | 1.25x (30 min), 2.5x (12 h) | 0.05x | 5x |
+| GPT-6 Astra, Sol, Luna | 1.25x, 2.5x | 0.1x | 5x |
+| GPT-5.6 Sol, Terra, Luna | 1.25x, 2.5x | 0.1x | 6x |
+
+### 3. Price each capture, then add up
+
+A new module, `scripts/cli/telemetry-analysis/pricing.mjs`, owns the table lookup and the arithmetic. It
+prices each capture's growth with that capture's model, so a session with several models needs no single
+model.
+
+`rollupSessions` adds the results into a session cost that covers the same usage as `total_tokens`. Within
+each counter, which is one transcript's running total, it takes captures in time order. The first is priced
+on its full split and each later one on what it added.
+
+| Case | Treatment |
+| --- | --- |
+| The capture names no model | Use its counter's model when the counter names only one; otherwise unpriced |
+| The model has no entry | Unpriced |
+| Growth the four kinds do not explain (`unattributed`) | Unpriced |
+| A cache write with an unknown lifetime | Priced at the model's lowest write ratio, and counted as assumed |
+
+A session's cost is **complete** when nothing in it is unpriced or assumed. The two uses of cost treat
+incomplete sessions differently:
+
+| Use | Sessions counted | Why |
+| --- | --- | --- |
+| Problem sizes and shares | All, for the usage that has a price | A size is an estimate, and one priced session more makes it better |
+| Verdicts and setup ranking | Complete sessions only | Otherwise old Claude captures would be priced at 1.25x and new ones at 2x, and an unchanged habit would look worse after any marker |
+
+Unpriced usage is left out of both a problem's cost and the total it is divided by, so one share never mixes
+tokens and cost units. The report says how many tokens were left out.
+
+### 4. Size each problem in cost
+
+| Problem | Cost at stake |
+| --- | --- |
+| `long_sessions` | For each session above the median cost per tool call, the cost above it |
+| `startup_context` | Per session: startup tokens × (one write + a reread for each later call) |
+| `oversized_tool_output`, `repeated_commands`, `redundant_test_runs`, `repeated_failing_runs` | The cost of the captures counted today |
+| `document_reads` | The tokens estimated today, at the capture's price for new text |
+
+Shares divide by the sum of session costs. When no usage has a price, every problem reads `not_measured`,
+with the unpriced models as the reason.
+
+- **Startup context** uses the model of the session's first counter, and prices the write at that session's
+  own mix of fresh input and cache writes. The block is also written again when the cache expires or the
+  conversation is compacted, which this leaves out. Pricing each call from the rereads it reported gave
+  9.8% of cost against 9.6%, so the simpler rule is enough.
+- **The waste ledger** (`scripts/cli/telemetry-waste.mjs`) still counts a capture once, under the problem
+  with the most tokens. The cost follows that choice.
+
+### 5. What the report shows
+
+The JSON report promises that existing fields keep their meaning, so cost gets new fields:
+
+| Existing field, unchanged | New field beside it |
+| --- | --- |
+| `insights[].tokens_at_stake`, `share` | `cost_at_stake`, `cost_share` |
+| `insights[].sessions[].tokens` | `cost` |
+| `composition.all`, `composition.week` | `cost` by kind and in total, `unpriced_tokens`, `assumed_write_tokens` |
+| `setups.ranked[].tokens_per_tool_call` | `cost_per_tool_call`, `cost_sessions` (the complete sessions behind it) |
+
+Two rules do change, and the reference will say so: `insights` and `setups.ranked` are ordered by cost, and
+`status` applies the 1% floor to `cost_share`.
+
+A line in the text report would read:
+
+```text
+Compact or hand off before each step gets expensive: 11% of cost (~11M cost units; ~369M tokens)
+```
+
+### 6. Judge changes by cost
+
+A new metric, `cost.per_tool_call`, becomes the metric of `long_sessions`. `tokens.per_tool_call` stays
+registered with its present formula.
+
+| Marker | Result |
+| --- | --- |
+| New `long_sessions` marker | Judged by `cost.per_tool_call` |
+| Existing marker naming `tokens.per_tool_call` | Still judged by tokens, in `changes` |
+| Existing `long_sessions` marker | Same token verdict in `changes`, but it no longer sets that problem's status, because it measured something else |
+| `startup_context` marker | Unchanged. `context.startup` measures the size of one block, so a smaller block also costs less |
+
+The owner's machine has no marker of the second or third kind.
+
+The independent oracle does not learn prices, because it compares none of the figures that change. The
+pricing module gets its own checks with hand-worked numbers.
+
+### Limits
+
+- **One model being dearer than another does not show.** A cost unit is relative to each model's own input
+  price. The audit says so when it compares setups on different models.
+- **Prices are the published API prices.** Codex's credit prices, read only through a page summary, show the
+  same reread and output ratios for the models captured here, but charge nothing extra for cache writes. No
+  published rule was found for how cached tokens count toward a Claude subscription's limits.
+- **Surcharges are left out:** GPT prompts above 272,000 tokens, Claude Haiku 5.5 prompts above 100,000, and
+  fast mode.
+- **Claude comparisons start empty.** Claude setups have no cost figure, and verdicts on Claude sessions read
+  "can't judge", until 10 complete sessions exist where they are needed. OpenCode sessions with cache writes
+  never become complete.
+
+## Defaults the owner can change
+
+None of these blocks the work.
+
+| Choice | Default | Alternative |
+| --- | --- | --- |
+| What ranks problems | Cost | Show cost, but keep ranking by tokens |
+| Unit | Cost units, relative to fresh input | Dollars, which would show that one model is dearer |
+| Price basis | Published API prices | Codex plan credits for Codex sessions |
+
+## Implementation plan
+
+Two pull requests, in this order. The first is small and ships early, because verdicts need sessions
+recorded with it.
+
+### Step 1: record the cache lifetime
+
+- [ ] Write failing cases in `scripts/test/telemetry-correctness-check.mjs`: both lifetimes, a response
+      repeated across entries, and a cursor saved before the upgrade.
+- [ ] Carry the two counts through `addUsage`, `usageParts`, and the cursor in
+      `scripts/harnesses/transcript-parse.mjs`.
+- [ ] Validate the optional fields in `scripts/cli/telemetry-schemas/capture-schema-v3.mjs`. A record
+      without them stays valid.
+- [ ] Document the fields in `docs/user/reference/telemetry.md`.
+
+### Step 2: price, rank, and judge
+
+- [ ] Reread both price pages, then add `manifests/platform/token-price-ratios.json` and
+      `scripts/cli/telemetry-analysis/pricing.mjs`, with a new `scripts/test/telemetry-pricing-check.mjs`
+      listed in `scripts/test/check-groups.json`.
+- [ ] Carry the lifetimes through `splitDelta` in `scripts/cli/telemetry-analysis/counters.mjs`. Add cost,
+      unpriced, and assumed usage to `rollupSessions` and `tokenComposition`.
+- [ ] Carry cost beside tokens in the waste ledger, spike causes, and loops.
+- [ ] Size, sort, and set status by cost in `scripts/cli/telemetry-insights.mjs`, including its text lines
+      and the `--deep` summary.
+- [ ] Register `cost.per_tool_call`, counting only complete sessions, and make it the `long_sessions` metric.
+- [ ] Rank setups by cost per tool call. A setup with fewer than 10 complete sessions has no figure and comes
+      last.
+- [ ] Add the `unpriced_model` warning and the new report fields.
+- [ ] Update the `telemetry-audit` skill, its concepts reference, and the docs under Documentation impact.
+
+## Validation
+
+| Behavior | Check |
+| --- | --- |
+| Lifetimes are recorded once per response; an old cursor leaves the remainder unknown | `telemetry-correctness-check.mjs`, `telemetry-capture-v3-check.mjs` |
+| Old and new captures both validate | `telemetry-schemas-check.mjs` |
+| Costs match hand-worked numbers for each kind; an unknown model is unpriced; a prefix, suffix, or date still matches; an entry with no source or date is refused | `telemetry-pricing-check.mjs` |
+| A session with two models costs the sum of its parts, and under a filter its cost covers the same usage as its tokens | `telemetry-token-report-check.mjs` |
+| A problem with fewer tokens but more cost ranks first; with no priced usage every problem is `not_measured` | `telemetry-token-report-check.mjs` |
+| Fewer tokens at a higher cost gives "got worse"; an unchanged habit never does so because old captures lack a lifetime; a token marker is still judged by tokens | `telemetry-compare-check.mjs`, `telemetry-token-report-check.mjs` |
+| Setups are ordered by cost, and thin ones have no figure | `telemetry-setups-check.mjs` |
+| Existing report fields keep their values | `telemetry-token-report-check.mjs` |
+| The oracle still agrees | `telemetry-oracle-check.mjs` |
+
+Both steps run `node scripts/test/run-checks.mjs --filter telemetry`. Step 2 also runs
+`node scripts/test/orphan-test-check.mjs` and `bash scripts/doctor.sh --quiet`. CI runs the full gate.
+
+## Post-merge checks
+
+- [ ] A new Claude session records its cache lifetime. Run `roborepo telemetry export` after it. Expected:
+      its captures have `tokens.cache_creation_1h` above 0. Needs the merge: installed hooks run the merged
+      code only once `roborepo update` has applied it.
+- [ ] The audit ranks by cost on real data. Run `/telemetry-audit` and compare it with "Effect on today's
+      ranking". Expected: `long_sessions` first with a `cost_share` of roughly 11% to 19%, `startup_context`
+      second with roughly 10%, both `todo`, and `composition.all.unpriced_tokens` under 1% of all tokens.
+      Trace a larger difference to the sessions captured since 2026-12-28 before accepting it. Needs the
+      merge: it must run on the version `roborepo update` installs.
+
+This work records no change marker. It corrects the measurement and does not make long sessions cheaper.
+
+## Documentation impact
+
+| Doc | Update |
+| --- | --- |
+| `docs/user/reference/telemetry.md` | The two capture fields, new report fields, ordering and status rules, `cost.per_tool_call`, the metric count, and unpriced models |
+| `docs/user/guides/telemetry.md` | What a cost unit is, sizes and setups by cost, and the limit across models |
+| `docs/internal/telemetry-internals.md` | The pricing module, the sizing table, why comparisons use complete sessions only, and how to add a model |
+| `globals/packages/telemetry-audit/skills/telemetry-audit/SKILL.md` | Read the cost fields, show tokens beside them, report `unpriced_model`, and use `cost.per_tool_call` for manual changes about long sessions |
+| `globals/packages/telemetry-audit/skills/telemetry-audit/references/concepts.md` | Explain rereads by price. "One long session costs more than two that split the same task" is not always true, because a fresh session writes its context again |
+
+## Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| A ratio goes out of date with no warning, because the model still has an entry | Each entry shows its source and date. A wrong ratio affects both sides of a comparison alike |
+| [[d460ure3]], in review, edits the transcript reader, capture schema, marker comparison, setups, ranking, and the audit skill | No design dependency. Start after it merges to avoid conflicts; otherwise whichever lands second merges the other in |
+| Readers take cost units for dollars | The report explains the unit once, and shows shares before unit counts |
+
+The backlog plan for content fingerprints (`f0j4j8y2`) changes configuration snapshots only, so it does not
+overlap.
+
+## Alternatives considered
+
+| Alternative | Result |
+| --- | --- |
+| One set of ratios for every model (0.1x reread, 5x output) | Simpler, with no table. On today's data it puts long sessions at 21% to 26% of cost instead of 11% to 19%, because most usage here is on models that charge 0.05x or less |
+| Leave out the cache lifetime | Saves step 1, but long sessions stay uncertain between 11% and 19% |
+| Change `tokens.per_tool_call` itself | No new metric, but existing markers would silently change meaning |
+| Put cost into `tokens_at_stake` and `share` | Fewer fields, but it breaks the JSON report's promise that fields keep their meaning |
+
+## Decision Log
+
+- 2026-12-28: Rank by cost, in cost units, from API prices. The owner approved writing this plan after
+  cost ranking was recommended, but did not comment on these three defaults.
+- 2026-12-28: Price per capture instead of per session, which settles sessions with several models.
+- 2026-12-28: Compare only complete sessions, so that starting to record the cache lifetime cannot itself
+  look like a regression.
