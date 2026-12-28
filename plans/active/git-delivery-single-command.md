@@ -669,6 +669,17 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
   The bullet now says to conclude it with `--resolved`. Alternative: keep plan branches on
   `delivery ci --wait`, which would need the old state table copied into the skill. The second
   validator pass raised this as the owner's choice; the owner can overturn it.
+- **`pr-followup` waits with `roborepo delivery ci --wait` on a branch checked out in the primary
+  checkout,** and reports a failure or conflict there without fixing it. `delivery next` answers
+  `start-worktree` in the primary checkout by design, so the skill could no longer settle CI for
+  such a pull request. Alternative: let a pushed, unprotected feature branch in the primary
+  checkout go on to the pull request and CI rows, which changes the design's "only a new worktree
+  is offered there". The third validator pass raised this as the owner's choice; the owner can
+  overturn it.
+- **A host that cannot say whether the branch's pull request already merged refuses the run.**
+  Nothing is opened on an unknown answer.
+- **Listed paths are relative to the folder the command ran in,** as `roborepo delivery commit`
+  reads them.
 - **A checkout switched to another branch during a wait is a refusal,** before any read or Git
   write. The run delivers the branch it began on and writes to no other.
 - **A host conflict the local merge never shows answers `wait-again` on every run, with no count.**
@@ -716,10 +727,14 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
 - [x] The `pr-followup` bullet for plan branches names a command that refuses a merge in progress — decided and fixed (95711c2e), see Decision Log
 - [x] The follow-up note names `delivery next` for a plan in `review/` — fixed (95711c2e)
 - [x] The Codex hook approval has no `delivery next` case — fixed (95711c2e)
+- [x] `pr-followup` cannot settle CI for a branch checked out in the primary checkout — decided and fixed (5aeff213), see Decision Log
+- [x] A failed read of merged pull requests opens a second pull request — fixed (5aeff213)
+- [x] Paths listed from a subfolder do not work in the printed `delivery commit` — fixed (5aeff213)
 
 ### Verification
 - Validation pass 1 at 256f243d (fresh-context subagent): 2 blocking, 6 actionable, 1 note (two inexact rows in the CLI reference, corrected in c9027bc9)
 - Validation pass 2 at c9027bc9 (fresh-context subagent): 2 blocking, 4 actionable, 2 notes (the unbounded `wait-again`, kept, see Decision Log; two doc sentences, corrected in 95711c2e)
+- Validation pass 3 at 95711c2e (fresh-context subagent): 0 blocking, 3 actionable, 6 notes. Five notes corrected in 5aeff213 (an empty `--branch`, a dropped `--base-result`, two comments, the control-panel doc, the timeout overrun documented). One left: a pushed branch whose remote branch was deleted after its merge is told to `push` once before the run sees the merged pull request and stops
 - CI at c9027bc9: `check (macos-latest)` was cancelled by GitHub with "The job was not acquired by Runner of type hosted even after multiple attempts"; not a result for the change
 
 ## Risks
