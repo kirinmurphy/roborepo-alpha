@@ -1,11 +1,12 @@
 ---
 id: ai09i38b
-next_action: Run /plan-promote on this plan to confirm the design against the push guard on main, then /plan-execute to build it.
+next_action: Ready to build. Run /plan-execute; it starts with the decision-table cases in scripts/test/hook-policy-snapshot-check.mjs, and the four defer rows must fail on main first.
 blocked_by: []
 depends_on: []
-related: [w4n8tq2d]
+related: [w4n8tq2d, vttxofoy]
 reviewed_commit: f5e914e6bd1b5680256cc19a1cbd45520f7d9a59
 worktree:
+case_study: skip
 ---
 
 # Policy Guard Asks Only When a Call Runs `roborepo update`
@@ -93,6 +94,12 @@ Each branch exists for a real case. The newline and alias branches catch
 `alias r=roborepo` + newline + `r update`. The shell-text branch catches `bash -c`, `eval`, `xargs`,
 and a program from a variable. The kept body catches `cat > x.sh <<EOF … EOF; bash x.sh`.
 
+Interpreter inline code is the one case the shell-text branch does not count: `mayRunShellText` skips
+an interpreter whose code is in its arguments (`readsWordsAsCode`), and `launchedCommands` does not
+read inside it. So `python3 -c 'import os; os.system("roborepo update; cp a b")'`, `perl -e` with
+`system(…)`, and `node -e` with `execSync(…)` get the digest comparison alone today, with no
+shared-call ask. Verified at f5e914e6 with `decideShellRequest`.
+
 When `runsGuarded` is false, the digest comparison still runs on any call that names a guarded
 command. So a mention still asks while the permission files differ from the last update. This plan
 does not change that.
@@ -109,7 +116,12 @@ and "a run the CLI still dispatches … keeps both asks".
   - `cat > x.sh <<'EOF'` with `roborepo update` in the body, then `bash x.sh`;
   - `eval "roborepo update; cp a b"`, and `$(…)` or backticks that could produce the command;
   - an alias or function defined in the call and then run;
-  - `python3 -`, `node -`, or `perl -e` code that starts a subprocess and names `roborepo update`.
+  - a `python3 -` or `node -` heredoc script, or a written file an interpreter runs, that starts a
+    subprocess and names `roborepo update`;
+  - an interpreter running a file this call did not write (`python3 tool.py`), whose code the guard
+    cannot read.
+- Interpreter inline code (`-c`, `-e`, `--eval`) that starts a subprocess and names `roborepo update`
+  now gets the shared-call ask too. Today it gets the digest comparison alone (Current state).
 - A real `roborepo update` with a companion on a second line still gets the shared-call ask.
 
 ## Non-goals
@@ -133,7 +145,9 @@ branch above gains the condition it lacks.
 | A kept `cat`/`tee` body split as shell lines | Read as shell only when a shell, `source`, or a path runs the written file. When an interpreter runs it, the body is that interpreter's script, under the rule below |
 
 **Could start a process.** An interpreter's script is a heredoc body fed to it, its inline code
-(`-c`, `-e`, `--eval`), or a file the same call writes and it then runs. The script could start a
+(`-c`, `-e`, `--eval`), or a file the same call writes and it then runs, matched by the path word as
+written (`cat > $D/e.py` … `python3 $D/e.py`). A path that differs in text, such as a relative path
+after a `cd`, counts as a file the guard cannot read. The script could start a
 process when it holds a subprocess call: `subprocess`, `os.system`, `os.exec`, `os.spawn`, `popen`,
 `pty.spawn` for Python; `child_process`, `execSync`, `spawn` for Node; `system`, `exec`, backticks,
 `qx`, or `open` with a pipe for Perl and Ruby. A script that runs a file the guard cannot read, such
@@ -156,6 +170,9 @@ Decision table, with the permission files matching the last update:
 | `eval "roborepo update; cp a b"` | ask | ask |
 | `alias r=roborepo` newline `r update; cp a b` | ask | ask |
 | `python3 - <<'EOF'` `subprocess.run(["roborepo","update"])` `EOF` | ask | ask |
+| `cat > x.sh <<'EOF'` `roborepo update` `EOF` then `source x.sh` | ask | ask |
+| `python3 tool.py # roborepo update` | ask | ask |
+| `python3 -c 'import os; os.system("roborepo update; cp a b")'` | no ask | ask |
 | `roborepo update` newline `cp a b` | ask | ask, naming `cp a b` |
 
 The guard reads the call once, before it runs, so a subprocess word test over a script it can see is
@@ -165,27 +182,32 @@ names the command while the files differ.
 
 ## Implementation plan
 
-- [ ] Add the defer cases and ask cases from the decision table to
-      `scripts/test/hook-policy-snapshot-check.mjs`, beside the existing mention and run groups. Run it
-      and confirm the four defer cases fail on main.
+- [ ] Add every row of the decision table to `scripts/test/hook-policy-snapshot-check.mjs`, in the
+      merged-files block where `decision(command)` runs with the files matching: the four defer rows
+      beside "a mention of a guarded command needs no prompt", the ask rows beside "a call that runs a
+      guarded command is still checked". Assert the two-line row's reason names `cp a b`. Run it and
+      confirm the four defer rows, the inline-code row, and the `cp a b` reason fail on main.
 - [ ] In `classifyPolicyApply`, replace the newline branch of `runsGuarded` with a test for a line that
       defines an alias or function.
 - [ ] Give the policy check its own shell-text test: `mayRunShellText`'s shell readers, plus
-      interpreters only when their script could start a process. Leave `mayRunShellText` unchanged for
-      the push and delete checks that share it.
+      interpreters only when their script (heredoc body, inline code, or a file this call writes) could
+      start a process, and an interpreter running a file the call did not write. Leave
+      `mayRunShellText` unchanged for the push scan that also calls it (`scanPushes`).
 - [ ] Read a kept `cat`/`tee` body as shell in `launchedCommands` only when a shell, `source`, or a path
       runs the written file; otherwise treat it as the running interpreter's script.
 - [ ] Make `unsharedCompanion` name the command on another line rather than the newline, for a call
       that runs a guarded command.
-- [ ] Update the policy-check comment block above `POLICY_ENTRIES` to say when a call counts as running
-      a guarded command.
+- [ ] Update the comment above `runsGuarded` in `classifyPolicyApply`, which says a call that "spans
+      lines" may run the guarded command, to say when a call counts as running one.
+- [ ] Update the **Merged permission files** paragraph in `docs/internal/hooks-internals.md` to match.
 - [ ] Run `node scripts/test/hook-policy-snapshot-check.mjs`, `node scripts/test/protected-branch-push-check.mjs`,
       and `node scripts/test/safeguard-characterization-check.mjs`.
 
 ## Validation
 
 - `node scripts/test/hook-policy-snapshot-check.mjs` passes, with every row of the decision table as
-  an assertion, and the four defer rows failing before the change.
+  an assertion, and the four defer rows, the inline-code row, and the `cp a b` reason failing before
+  the change.
 - The existing groups in that check still pass unchanged: no ask case becomes a defer.
 - `node scripts/test/protected-branch-push-check.mjs` and
   `node scripts/test/safeguard-characterization-check.mjs` pass, showing the push and delete checks
@@ -205,11 +227,19 @@ names the command while the files differ.
 | --- | --- |
 | The subprocess word list misses a way to start a process, so a real update in an interpreter script shares a call unchecked | That script runs under the sandbox, which cannot write the state root; the digest comparison still asks while the files differ |
 | Narrowing the newline branch drops a multi-line case the alias test misses | The existing "keeps both asks" group runs unchanged; add any case review finds |
-| Changing how a kept body is read affects the push check | The change is limited to the policy check's reading; the push checks run in the validation set |
+| Changing how a kept body is read affects the push check | The change is in `launchedCommands`, which only the policy check calls; `withoutHeredocBodies` is not changed. The push checks run in the validation set |
+| Inline code that names `roborepo update` beside a subprocess call now asks where it did not | Only while it also holds a subprocess word; the measured prompts held none |
 
 ## Open questions
 
 None.
+
+## Related plans
+
+| Plan | Relationship |
+| --- | --- |
+| Guarded Delivery and Dev Commands (`w4n8tq2d`) | Landed dependency, in `review/`, merged at a2e089ba. This plan supersedes one rule of its 2026-12-21 Decision Log entry: a call that "spans lines" no longer counts as running a guarded command; a line that defines an alias or function still does. Its other rules stand. Its failed prompt-count check is handed to this plan's Post-merge checks; its own lifecycle is left to `/plan-close` there |
+| A Delivery Command Replaces the Hand-Run Delivery Rule (`vttxofoy`) | Related, no conflict. It counts the same 28 prompts and leaves the 13 shared-call prompts to the guard; this plan fixes the 7 of those that ran no guarded command. Neither touches the other's code |
 
 ## Decision Log
 
@@ -220,10 +250,15 @@ None.
   treat every interpreter script as data, which lets `python3 -` run `roborepo update` beside a
   companion with no ask; or keep asking on every interpreter script, which keeps three of the four
   measured shapes asking.
+- 2026-12-28 (promotion): Inline interpreter code (`-c`, `-e`, `--eval`) is judged by the same
+  subprocess word search, so it gains the shared-call ask it lacks today. The owner's rule keeps every
+  case of "interpreter code that starts a subprocess"; leaving inline code out would keep a real
+  `roborepo update; cp a b` in `python3 -c` unchecked. Alternative: keep inline code digest-only, as
+  today.
 
 ## Documentation impact
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/reference/claude-hooks.md`, `docs/user/reference/codex-hooks.md` | Where they describe the policy check's shared-call ask, say it fires only for a call that may run the guarded command |
-| `docs/internal/hooks-internals.md` | The `runsGuarded` rules and the subprocess test for interpreter scripts |
+| `docs/internal/hooks-internals.md` | The **Merged permission files** paragraph lists "it spans lines or defines an alias or function" among the reasons a call may run the guarded command: replace with the new `runsGuarded` rules and the subprocess test for interpreter scripts |
+| `docs/user/reference/claude-hooks.md`, `docs/user/reference/codex-hooks.md` | No change: neither describes the shared-call ask; `codex-hooks.md` describes only the digest refusal, which this plan keeps |
