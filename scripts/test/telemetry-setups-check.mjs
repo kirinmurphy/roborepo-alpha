@@ -167,6 +167,20 @@ function testOverlapsNearAMarker() {
   assert.deepEqual(alone.changes[0].nearby_span, { from: hour(0), to: hour(4) }, "with fewer than ten sessions a side, the span ends at the first and last");
 }
 
+// Sessions alternate between using the skill and not; the 10th that used it before the marker is 20 back.
+function testNearbySpanCountsOnlySessionsUsingTheSkill() {
+  const setup = snapshot(["p1"], []);
+  const events = sessions(0, 60, setup).map((row) => ({ ...row,
+    session: { ...row.session, skills_loaded: Number(row.session_id.split("-")[1]) % 2 ? [] : ["code-style"] } }));
+  const at = new Date(Date.parse(hour(30)) - 60_000).toISOString();
+  const report = analyzeTelemetry(events, { snapshots: [setup], markers: [marker("skill", at, { session_skill: "code-style" }), marker("everyone", at)] });
+  const [skill, everyone] = ["skill", "everyone"].map((id) => report.changes.find((change) => change.marker_id === id));
+  assert.deepEqual(skill.nearby_span, { from: hour(10), to: hour(48) });
+  assert.deepEqual(everyone.nearby_span, { from: hour(20), to: hour(39) });
+  assert.deepEqual([skill.session_skill, skill.unknown_skill_sessions], ["code-style", 0]);
+  assert.deepEqual([everyone.session_skill, everyone.unknown_skill_sessions], [null, 0]);
+}
+
 function testOverlapScope() {
   const setup = snapshot(["p1"], []);
   const events = [...sessions(0, 12, setup), ...sessions(12, 12, setup, { repositoryId: REPO_B })];
@@ -225,6 +239,7 @@ testProblemRates();
 testSetupChangesNameTheDifference();
 testChangeAcrossAnUnreadableSessionIsSeen();
 testOverlapsNearAMarker();
+testNearbySpanCountsOnlySessionsUsingTheSkill();
 testOverlapScope();
 testOwnSetupChangeIsNotAnOverlap();
 testVerdictsWithAndWithoutAnAction();

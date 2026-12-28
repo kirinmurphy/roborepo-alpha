@@ -55,11 +55,36 @@ function splitBoundary(sessions, marker) {
   return result;
 }
 
+// Keeps the sessions that used the marker's skill and counts those that cannot be told: no row names
+// it, and some transcript's newest row (every row, when several share that time) carries no list.
+function usersOfSkill(sessions, skill) {
+  if (skill == null) return { scoped: sessions, unknown: 0 };
+  const scoped = [];
+  let unknown = 0;
+  for (const session of sessions) {
+    if (session.rows.some((row) => Array.isArray(row.session?.skills_loaded) && row.session.skills_loaded.indexOf(skill) >= 0)) {
+      scoped.push(session);
+      continue;
+    }
+    const newest = new Map();
+    for (const row of session.rows) {
+      if (!row.counter) continue;
+      const time = Date.parse(row.ts), listed = Array.isArray(row.session?.skills_loaded), seen = newest.get(row.counter);
+      if (!Number.isFinite(time)) newest.set(row.counter, seen ?? { time: -Infinity, listed: false });
+      else if (!seen || time > seen.time) newest.set(row.counter, { time, listed });
+      else if (time === seen.time) seen.listed &&= listed;
+    }
+    if (!newest.size || [...newest.values()].some((row) => !row.listed)) unknown++;
+  }
+  return { scoped, unknown };
+}
+
 export function changeRows(sessions, snapshots, markers, affectedByKind) {
   const superseded = new Set(markers.map((marker) => marker.supersedes).filter(Boolean));
   return markers.filter((marker) => marker.type === "change" && !superseded.has(marker.marker_id)).map((marker) => {
     const scopeKnown = marker.repository_id || marker.scope === "all";
-    const scoped = scopeKnown ? sessions.filter((session) => !marker.repository_id || session.repository_id === marker.repository_id) : [];
+    const { scoped, unknown } = usersOfSkill(
+      scopeKnown ? sessions.filter((session) => !marker.repository_id || session.repository_id === marker.repository_id) : [], marker.session_skill);
     return { marker_id: marker.marker_id, comparisons: (marker.watching_kinds ?? []).map((eventKind) => {
       const split = splitBoundary(scoped, marker), affected = affectedByKind.get(eventKind) ?? new Set();
       const cohort = (items) => ({ observations: items.length, affected: items.filter((session) => affected.has(sessionKey(session))).length,
@@ -75,7 +100,7 @@ export function changeRows(sessions, snapshots, markers, affectedByKind) {
       const presentationState = state !== "comparison available" ? "collecting" : relativeDelta == null ? "collecting"
         : Math.abs(relativeDelta) < POLICY.display_band ? "neutral" : relativeDelta < 0 ? "fewer" : "more";
       return { event_kind: eventKind, before, after, ambiguous_boundary: split.ambiguous.length,
-        spanning_boundary: split.spanning.length, unknown_condition: 0, state, relative_delta: relativeDelta, presentation_state: presentationState };
+        spanning_boundary: split.spanning.length, unknown_condition: unknown, state, relative_delta: relativeDelta, presentation_state: presentationState };
     }).sort((a, b) => a.event_kind.localeCompare(b.event_kind)) };
   }).sort((a, b) => a.marker_id.localeCompare(b.marker_id));
 }
@@ -101,6 +126,7 @@ export function markerSupport(marker) {
     || !Number.isFinite(Date.parse(marker.effective_at ?? marker.ts))
     || (marker.repository_id != null && typeof marker.repository_id !== "string")
     || (marker.supersedes != null && typeof marker.supersedes !== "string")
+    || (marker.session_skill != null && (typeof marker.session_skill !== "string" || !marker.session_skill.trim()))
     || (marker.watching_kinds != null && !Array.isArray(marker.watching_kinds))) {
     return { issues: ["malformed_marker"], comparable: false };
   }

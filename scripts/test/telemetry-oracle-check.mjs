@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { marker, regressionTieCase, seededCase } from "./fixtures/telemetry-oracle-cases.mjs";
+import { marker, regressionTieCase, seededCase, skillUseCase } from "./fixtures/telemetry-oracle-cases.mjs";
 import { analyzeTelemetry } from "../cli/telemetry-analyze.mjs";
 import { conditionDemoEvidence } from "../cli/telemetry-conditions-demo.mjs";
 import { runTelemetryOracle } from "../cli/telemetry-oracle-run.mjs";
@@ -100,16 +100,24 @@ function main() {
     requireCoverage(expected.changes.some((change) => change.comparisons.some((row) => row.spanning_boundary > 0 && row.ambiguous_boundary > 0)), `seed ${seed} spanning and touching boundary exclusions`);
     requireCoverage(expected.regression.groups.length > 0, `seed ${seed} per-call regression`);
     summaries.push(runCase(`seed ${seed}`, testCase));
+
+    const skillCase = { ...skillUseCase(seed), seed }, [everyone, users] = ["seed", "skill"].map((prefix) =>
+      runTelemetryOracle(skillCase.events, skillCase).changes.find((change) => change.marker_id.startsWith(prefix)).comparisons[0]);
+    const compared = (row) => row.before.observations + row.after.observations + row.spanning_boundary + row.ambiguous_boundary;
+    requireCoverage(users.before.observations > 0 && users.after.observations > 0, `seed ${seed} sessions that used the skill on both sides`);
+    requireCoverage(users.unknown_condition > 0, `seed ${seed} unknown skill use`);
+    requireCoverage(compared(everyone) > compared(users) + users.unknown_condition, `seed ${seed} sessions that did not use the skill`);
+    summaries.push(runCase(`seed ${seed}, one skill's sessions`, skillCase));
   }
 
   const total = (field) => summaries.reduce((sum, row) => sum + row[field], 0);
   const totals = { cases: summaries.length, events: total("events"), conditions: total("condition_rows"),
     markers: total("marker_comparisons"), regressions: total("regression_groups") };
   console.log("telemetry oracle: PASS");
-  console.log(`  cases: ${totals.cases} (1 bundled demo, 2 fixed regressions, ${seeds.length} seeded spools)`);
+  console.log(`  cases: ${totals.cases} (1 bundled demo, 2 fixed regressions, ${seeds.length} seeded spools, each again with one skill's sessions)`);
   console.log(`  evidence: ${totals.events} raw events · ${totals.conditions} condition rows · ${totals.markers} marker comparisons · ${totals.regressions} regression groups`);
   console.log(`  seeds: ${seeds.join(", ")}`);
-  console.log("  exact checks: harness-scoped sessions, token coverage, operation deduplication, condition cohorts, boundary exclusions, evidence gating, per-call regression, loop isolation");
+  console.log("  exact checks: harness-scoped sessions, token coverage, operation deduplication, condition cohorts, boundary exclusions, skill-use selection, evidence gating, per-call regression, loop isolation");
   console.log("  failure evidence: seed, production/oracle disagreement, snapshots, markers, and minimized replayable JSONL");
   appendJobSummary(`✅ Passed\n\n${totals.cases} cases · ${totals.events} raw events · ${totals.conditions} condition rows · ${totals.markers} marker comparisons · ${totals.regressions} regression groups`);
 }
