@@ -224,3 +224,24 @@ needs a registry record for every repo, and the report also names repos that hav
 - Decision: approved
 - Reviewed implementation commit: ee2e0c4dd0a63c4dca092ca430b61c8b5dcc5656
 - Confirmed by: human
+
+## Completion summary
+
+The telemetry report now names every repo by its stored repo ID, so all worktrees of one repo share one
+row, and session, spike, loop, and read-warning lines use the same name. Work outside a Git repo is
+grouped as `no repo`. Different repos with the same name stay apart. Pull request 190 merged on
+2026-12-27 at the approved commit.
+
+## Verification
+
+- Absorbing commit: 2c197465f168b823edf0439eb01438e6d3c15072
+- Approved commit: ee2e0c4dd0a63c4dca092ca430b61c8b5dcc5656. Its file tree is identical to the absorbing
+  commit's, so the clean Validator passes recorded under Review cover the landed code.
+- CI at the absorbing commit: Linux and Windows passed. The macOS job never started there; it passed on
+  the same files at the approved commit.
+- 2026-12-27: `node scripts/test/run-checks.mjs --filter <telemetry suites>`, in four parts → 36/36 passed.
+- 2026-12-27: `node scripts/test/orphan-test-check.mjs` and `bash scripts/doctor.sh --quiet` → passed.
+- 2026-12-27: `docs/user/reference/telemetry.md` and `docs/internal/telemetry-internals.md` describe the
+  landed naming; in the report code only `telemetry-repository.mjs` still reads `repo.label`.
+- 2026-12-27: `roborepo telemetry report` from the installed version, on this machine's captures → one
+  `roborepo-alpha` row; `research-bots` and `research_bots` stay separate; one `no repo` row.
