@@ -54,8 +54,8 @@ function testAlwaysLoadedText() {
   assert.match(largeTextChanges(installed(fenced(1000)), installed(fenced(100)))[0].description, /changed: Core\./, "a heading in a code block starts no section");
 
   const block = (rules) => ({ rules: `<!-- BEGIN managed:x -->\n${rules}<!-- END managed:x -->\n\nThe user's own text.\n` });
-  const [added] = largeTextChanges(installed(block(section("Kept", 10))), installed(block(section("Kept", 10) + section("Last", 900))));
-  assert.match(added.description, /changed: Last\./, "the end of the block is not part of the last rule");
+  const [added] = largeTextChanges(installed(block(section("Kept", 10))), installed(block(`${section("Kept", 10)}\n${section("Last", 900)}`)));
+  assert.match(added.description, /changed: Last\./, "neither the end of the block nor the blank line between rules is part of a rule");
 
   const described = (count) => ({ skills: { a: [tokens(count), 10], b: ["same", 10] } });
   const [byDescription] = largeTextChanges(installed(described(900)), installed(described(100)));

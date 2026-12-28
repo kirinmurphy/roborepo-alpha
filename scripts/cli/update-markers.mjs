@@ -72,7 +72,9 @@ function alwaysLoadedChange(before, after) {
       ...compareParts("description", descriptions(before.skills, previous.skills), descriptions(after.skills, current.skills), { onlyShared: true }),
     ];
     const size = (side) => estimateTokens(parts.map((part) => part[side]).join("")).tokens;
-    const row = { harness: current.harness, from: size("from"), to: size("to"), changed: parts.filter((part) => part.from !== part.to) };
+    // The blank line after a section goes away when it becomes the last one; that is not an edit.
+    const changed = parts.filter((part) => part.from.trimEnd() !== part.to.trimEnd());
+    const row = { harness: current.harness, from: size("from"), to: size("to"), changed };
     return Math.abs(row.to - row.from) >= MINIMUM_TOKENS ? [row] : [];
   }).sort((a, b) => Math.abs(b.to - b.from) - Math.abs(a.to - a.from));
   if (!large.length) return null;
