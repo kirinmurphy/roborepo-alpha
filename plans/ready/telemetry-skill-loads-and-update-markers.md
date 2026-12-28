@@ -70,11 +70,21 @@ Each harness records a skill load in its transcript:
 | --- | --- | --- |
 | Claude | A `Skill` tool call with the name in `input.skill`, or a typed `/name` as a `<command-name>` tag | `scripts/harnesses/claude/paired-skill-gate.mjs` |
 | Codex | A tool call that names the skill's `SKILL.md`, or a message opening with `<skill><name>` when a person picks the skill | `scripts/harnesses/codex/paired-skill-gate.mjs` |
-| OpenCode | In its database, a `skill` tool part with the name in `state.input.id`; or, when a person picks the skill, a `session_message` row of type `skill` with the name in `skill` | Nothing yet |
+| OpenCode | In its database, one of the three records below | Nothing yet |
 
-The OpenCode tool part was read from a real 2.4.6 database. The picked-skill row was read from the 2.4.6
-program, not seen in a database. A RoboRepo slash command in OpenCode arrives as the command file's text,
-which tells the agent to load the skill, so its load appears as the tool part.
+OpenCode keeps a load in one of three places, depending on who started it:
+
+| Who loads the skill | Record | Skill's id |
+| --- | --- | --- |
+| The agent | A `session_part` row of type `tool`, named `skill` | `state.input.id` |
+| A person, with the `/skills` picker | The person's own `session_message` row of type `user`, in its `skills` list | `skills[].id` |
+| A program, through OpenCode's API | A `session_message` row of type `skill` | `skill` |
+
+All three were seen in OpenCode 2.4.6 databases: the first in a real one, the other two in a throwaway one
+filled through OpenCode's API. That the picker adds to the message's `skills` list was read from the
+program, not clicked. The id is the skill's folder name. The last two records also hold a `name`, which
+comes from the skill's frontmatter and can differ. A RoboRepo slash command in OpenCode arrives as the
+command file's text, which tells the agent to load the skill, so its load appears as the tool part.
 
 ## Proposed design
 
@@ -117,9 +127,10 @@ Rules for reading a load:
   count, because it cannot be told from a skill's source. The caller passes the two folders in, so the
   parser keeps its small import graph. The gate stays broader on purpose; telemetry must not count
   work on a skill's source in a repo.
-- **OpenCode:** both records in Current state, from the tables the reader already opens. A tool part
-  counts once its `state.status` is `completed`. When a completed `skill` part has no text in
-  `state.input.id`, the format has changed, so the reader returns `null`, never a list missing a load.
+- **OpenCode:** all three records in Current state, from the tables the reader already opens. Store the
+  id, never the `name` beside it, because RoboRepo knows a skill by its folder name. A tool part counts
+  once its `state.status` is `completed`. When any of these records has no text where its id belongs, the
+  format has changed, so the reader returns `null`, never a list missing a load.
 
 Names are stored as they are, including the user's own skills. Telemetry stays on the machine, session
 snapshots already store the names of installed skills, and a hash could not be shown in a report. A typed command that is not a skill, such as `/clear`, is stored
@@ -188,6 +199,12 @@ fails, the update prints a warning and still succeeds.
 
 A harness set up by the update itself has no rules file before it, so its whole file is not a change.
 
+An update can also add or remove a package, whose rules join or leave the same file. That is a package
+turned on or off, which session snapshots already date, so marking it too would record one event twice and
+make the verdict mixed. When RoboRepo's record of installed packages (`readAppliedPackageIds` in
+`scripts/cli/package-state.mjs`) differs before and after, only rule sections present on both sides are
+measured. Every rules source starts with a `##` heading, so a package's text is always whole sections.
+
 **How often this fires.** On main, skill changes past the threshold came to 5 or 6 commits in 30 days. The
 rules baseline, without package rules, passed 500 tokens once in 60 days.
 
@@ -195,6 +212,8 @@ rules baseline, without package rules, passed 500 tokens once in 60 days.
 
 - Text installed outside `roborepo update` is missed. `package enable` also rewrites the rules file, so
   a rule edit pulled just before it is already installed when the next update looks.
+- When an update also adds or removes a package, a core rule section added or removed by that same update is
+  missed, because the rules file does not say which package a section came from.
 - A rewrite that leaves the size about the same is missed, however much it changes. Mark it by hand.
 - Several markers from one update make each other's verdicts mixed, because their effects cannot be
   separated.
@@ -216,10 +235,11 @@ Each step ships as its own pull request, in this order.
       parser: each Claude and Codex form of load, two skills in one command, a source-repo `SKILL.md` that
       must not count, and a load carried across two reads.
 - [ ] Write failing cases in `scripts/test/opencode-provider-check.mjs`, which already builds an OpenCode
-      database: a completed skill part, a picked skill, a part still running, and a part with no name.
+      database: a completed skill part, a skill in a user message's `skills` list, a `skill` message row, a
+      skill whose name differs from its id, a part still running, and each record with no id.
 - [ ] Share the record-level patterns with the two paired-skill gates, and keep the names in the
       readers' running totals. A cursor saved without the list yields `null`.
-- [ ] Read both OpenCode records in `scripts/harnesses/opencode/transcripts.mjs`.
+- [ ] Read all three OpenCode records in `scripts/harnesses/opencode/transcripts.mjs`.
 - [ ] Store `session.skills_loaded` and validate it in
       `scripts/cli/telemetry-schemas/capture-schema-v3.mjs`; a record without it stays valid.
 - [ ] Update the docs for this step.
@@ -239,9 +259,9 @@ Each step ships as its own pull request, in this order.
 ### Step 3: record markers from `roborepo update`
 
 - [ ] Extend the before and after snapshot in `scripts/cli/update-report.mjs` with token estimates, using
-      `estimateTokens` from `scripts/cli/context-cost.mjs`.
+      `estimateTokens` from `scripts/cli/context-cost.mjs`, and with the installed package ids.
 - [ ] Decide what to mark in a pure function that takes both snapshots, so thresholds are tested
-      without an install. List its new check in the `ci` group of `scripts/test/check-groups.json`.
+      without an install, and it leaves out the rules of a package the update added or removed. List its new check in the `ci` group of `scripts/test/check-groups.json`.
 - [ ] Record through `createMarker`, print the ids, and turn a failure into a warning. Record before the
       step that can end the update early when an old skill link cannot be removed.
 - [ ] Make a superseding marker keep the superseded one's `effective_at`.
@@ -259,7 +279,7 @@ Each step ships as its own pull request, in this order.
 | Only sessions that used the skill are compared, also under a report filter; unknown ones are counted | `telemetry-conditions-check.mjs`, `telemetry-compare-check.mjs`, `telemetry-setups-check.mjs` |
 | The report and the oracle agree on a `session_skill` marker | `telemetry-oracle-check.mjs` |
 | `--sessions-using` stores the skill and is refused on other types; a superseding marker keeps the first one's time | `telemetry-marker-cli-check.mjs`, `telemetry-comparison-integrity-check.mjs` |
-| A large change marks; a small change, a no-op, a newly set up harness, a dry run and tracking turned off do not | A new check for the pure function, plus update cases in `scripts/test/test-cli.sh` |
+| A large change marks; a small change, a no-op, a newly set up harness, a package added or removed, a dry run and tracking turned off do not | A new check for the pure function, plus update cases in `scripts/test/test-cli.sh` |
 | A failure to record leaves the update successful | The same update cases |
 
 Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
@@ -306,7 +326,11 @@ Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
 - 2026-12-27: No always-loaded rule. It would cost tokens in every session and fire at edit time, before
   the change reaches sessions.
 - 2026-12-27: Read OpenCode loads in step 1 instead of reporting them as unknown. The installed 2.4.6
-  release and its database show where both forms keep the name. A changed format still reads as unknown.
+  release and its database show where each form keeps the id. A changed format still reads as unknown.
+- 2026-12-28: Read OpenCode's user messages too. A test in a throwaway session showed that a skill attached
+  to a prompt, which is what the `/skills` picker does, is kept there and not in a `skill` row.
+- 2026-12-28: Leave out the rules of a package the update adds or removes, instead of naming the package on
+  the marker. Naming it would avoid the mixed verdict but still mark a package being turned on or off.
 - 2026-12-27: Keep the first marker's time when one supersedes another. The reference doc defines
   superseding as correcting a marker, and a correction does not move the change it describes.
 - 2026-12-27: Count unknown sessions in the existing `unknown_condition` instead of a new field. It already
