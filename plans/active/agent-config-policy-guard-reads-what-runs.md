@@ -328,10 +328,10 @@ None.
 - [x] A parenthesized multi-line Python import of a process call was missed — fixed (bc0d6543)
 - [x] `awk -f` and `sed -f` program files the call did not write were judged by their file names — fixed (bc0d6543)
 - [x] A quoted `"s/"` in Perl opened a fake substitution; ragged comment wrapping — fixed (bc0d6543)
-- [x] Python's `pty.spawn` was not a process word — fixed (181edf87)
-- [x] awk's `||` and a `-F'|'` separator counted as pipes — fixed (181edf87)
-- [x] File operands (`tests/e2e/x.md`, `system.log`) were searched as code, so one-line mentions asked — only code option values and sed's or awk's first operand are searched (181edf87)
-- [x] Comment wrapping above the policy check — fixed (181edf87)
+- [x] Python's `pty.spawn` was not a process word — fixed (0ca715f7)
+- [x] awk's `||` and a `-F'|'` separator counted as pipes — fixed (0ca715f7)
+- [x] File operands (`tests/e2e/x.md`, `system.log`) were searched as code, so one-line mentions asked — only code option values and sed's or awk's first operand are searched (0ca715f7)
+- [x] Comment wrapping above the policy check — fixed (0ca715f7)
 
 ### Verification
 
@@ -374,9 +374,9 @@ None.
   fixed in bc0d6543 with tests (the file-name note, which errs toward asking, was left). The blocking
   findings earn pass 9. The snapshot check, the push and characterization checks, and the prose
   checks passed at bc0d6543.
-- Validator pass 9 at bc0d6543: 1 blocking, 2 actionable, 1 note, all `fix`, fixed in 181edf87
+- Validator pass 9 at bc0d6543: 1 blocking, 2 actionable, 1 note, all `fix`, fixed in 0ca715f7
   with tests. The blocking finding earns pass 10. The snapshot check, the push and characterization
-  checks, and the prose checks passed at 181edf87.
+  checks, and the prose checks passed at 0ca715f7.
 - At 281dc4d1: `hook-policy-snapshot-check.mjs`, `protected-branch-push-check.mjs`, `safeguard-characterization-check.mjs` (58 cases), and the prose checks (5/5) passed.
 
 ## Documentation impact
