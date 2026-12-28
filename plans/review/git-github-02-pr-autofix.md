@@ -1,6 +1,6 @@
 ---
 id: f0jwe76j
-next_action: "Build Phase 6, which hands the agent the follow-up after it has answered, in a new pull request. After it merges, rerun the automatic follow-up post-merge check in Claude, Codex, and OpenCode, then run /plan-close."
+next_action: "Merge pull request 202, which has the agent answer before it follows up. Then run `roborepo update`, trust the changed hooks in Codex, rerun the automatic follow-up post-merge check in Claude, Codex, and OpenCode, and run /plan-close."
 blocked_by: []
 depends_on: ["w7vls1yk", "cngtkkqx"]
 related: ["w4n8tq2d", "h7c3pz5k", "0ji5jg0", "developer-runtime-remote-branch-status", "i5mnkm7z", "cl5aiypu", "vzgsx5vz", "permva27"]
@@ -709,17 +709,17 @@ The note this phase delivers with the message is replaced in Phase 6.
 
 ### Phase 6: The note after the answer
 
-- [ ] Replace `prompt-context` with `turn-end-context` in the contract, the manifest schema, the three
+- [x] Replace `prompt-context` with `turn-end-context` in the contract, the manifest schema, the three
       `provider.json` files, and the adapters.
-- [ ] Give `roborepo delivery follow-up` its `--turn` option. Keep what the last message began in one file
+- [x] Give `roborepo delivery follow-up` its `--turn` option. Keep what the last message began in one file
       per session in the follow-up store. Reword the note.
-- [ ] Add the `Stop` entry to each of the package's hooks files, and update the package description and the
+- [x] Add the `Stop` entry to each of the package's hooks files, and update the package description and the
       Codex hook descriptions a person sees.
-- [ ] Make the OpenCode plugin tell `Stop` hooks about a parent session and running shells.
-- [ ] Allow one note per message, and keep wake-ups from changing the session's record.
-- [ ] Make the OpenCode plugin send a `Stop` hook's text with `session.synthetic`, and remove the note it
+- [x] Make the OpenCode plugin tell `Stop` hooks about a parent session and running shells.
+- [x] Allow one note per message, and keep wake-ups from changing the session's record.
+- [x] Make the OpenCode plugin send a `Stop` hook's text with `session.synthetic`, and remove the note it
       kept as a session instruction, with the code that took it back.
-- [ ] Update the `pr-followup` skill, the tests under Validation, and the docs under Documentation impact.
+- [x] Update the `pr-followup` skill, the tests under Validation, and the docs under Documentation impact.
 
 ## Validation
 
