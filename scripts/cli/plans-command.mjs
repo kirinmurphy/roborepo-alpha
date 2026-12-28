@@ -84,7 +84,7 @@ function stopIfSandboxBlocks(sub, args) {
   let block = null;
   if (sub === "init") {
     const hookApproved = !args.some((arg) => FOLDER_FLAGS.some((flag) => arg === flag || arg.startsWith(`${flag}=`)));
-    block = sandboxPreflight({ cwd, commandWords: ["plans", ...args], git: { worktrees: true }, remote: "origin", hookApproved });
+    block = sandboxPreflight({ cwd, commandWords: ["plans", ...args], git: { worktrees: true }, remote: "origin", push: true, hookApproved });
   } else if (sub === "sync-base") {
     block = sandboxPreflight({ cwd, commandWords: ["plans", ...args], git: { index: true } });
   } else if (STORE_WRITES.has(sub) || LIFECYCLE_MODEL.transition(sub)) {

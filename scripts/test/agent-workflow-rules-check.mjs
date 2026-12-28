@@ -6,7 +6,8 @@
 //   and delivers from a new worktree rather than a branch in the primary checkout, or from the
 //   session's own feature worktree when it already has one.
 // - Every harness is told to wait for CI, what to do with each result, and that Auto-fix does not
-//   replace the wait; only a harness that declares `background-wake` is told to wait in the background.
+//   replace the wait; only a harness that declares `background-wake` is told to wait in the background,
+//   with a shell time limit that outlasts the command's own `--timeout`.
 // - The plan suite's Plan or No Plan section renders only where that package is enabled.
 // - The always-on branch-safety fragment stays short and states the workflow worktree exception.
 // - The Claude rule enters a linked worktree with `EnterWorktree`, not `change_directory`, and knows
@@ -20,6 +21,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { harnessIdsWithCapability, harnessRuleDirs, renderHarnessRulesPreview, renderRulesPreview, renderSharedRulesPreview, ruleDirsFor } from "../cli/rules-render.mjs";
 import { listHarnessProviders } from "../harnesses/registry.mjs";
+import { DEFAULT_TIMEOUT_MS } from "../../modules/delivery/ci-status.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (relative) => fs.readFileSync(path.join(repoRoot, relative), "utf8");
@@ -90,6 +92,15 @@ for (const provider of listHarnessProviders()) {
   assert.equal(normalize(renderRulesPreview(provider.id, [])).includes(BACKGROUND_WAIT), wakes, `${provider.id} ${wakes ? "gets" : "does not get"} the background-wait rule`);
   assert.equal(renderHarnessRulesPreview(provider.manifest).sources.includes(WAKE_DIR), wakes, `${provider.id}'s rules preview names its sources`);
 }
+// Two limits apply to a background wait: the shell tool's `timeout` and the command's `--timeout`. The
+// rule names each, and the command's must end first, or the wait is killed before it reports a state.
+const wakeRule = normalize(read(`${WAKE_DIR}/50-wait-in-background.md`));
+const shellTimeoutMs = Number(wakeRule.match(/the shell tool's own `timeout` set to `(\d+)`/)?.[1]);
+const SHELL_TIMEOUT_MAX_MS = 2 * 60 * 60_000;
+const commandMinutes = DEFAULT_TIMEOUT_MS / 60_000;
+assert.ok(shellTimeoutMs > DEFAULT_TIMEOUT_MS && shellTimeoutMs <= SHELL_TIMEOUT_MAX_MS, "the background wait's shell timeout outlasts the command's default and stays within the shell tool's maximum");
+assert.ok(wakeRule.includes(`Leave the command's \`--timeout\` at its ${commandMinutes}-minute default`), "the background-wait rule states the command's real default");
+assert.ok(wakeRule.includes(`With less than ${commandMinutes} minutes of those 3 hours left, pass the seconds left as \`--timeout\``), "a repeated background wait ends at the 3-hour stop");
 for (const [capabilities, expected] of [
   [["rules", "background-wake"], [WAKE_DIR, "globals/system/rules/newcomer"]],
   [["rules"], ["globals/system/rules/newcomer"]],

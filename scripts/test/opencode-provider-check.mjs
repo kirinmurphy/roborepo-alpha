@@ -465,12 +465,27 @@ if (!sqlite) {
   assert.deepEqual([olderStats.model_calls, olderStats.context_tokens], [0, null], "and a message without input tokens is no reported call");
 
   assert.deepEqual(olderStats.skills_loaded, [], "with no skill call among them");
-  for (const data of ["{", "5", '{"content":"damaged"}', '{"content":[5]}']) {
+  for (const data of ["{", "5", '{"content":"damaged"}', '{"content":[5]}', '{"content":[[]]}', '{"content":[{}]}', '{"content":[{"name":"shell"}]}']) {
     const damaged = new sqlite.DatabaseSync(older);
     damaged.prepare("INSERT OR REPLACE INTO session_message VALUES ('m2', 'ses_1', 'assistant', ?)").run(data);
     damaged.close();
     assert.equal(parseOpencodeSession(older, { sessionId: "ses_1" }).stats.skills_loaded, null, `content that cannot be read may hold a load: ${data}`);
   }
+
+  // Without message ids, each message keeps the calls in its own content, so the order still holds.
+  const unnamed = path.join(tmp, "unnamed.db");
+  const n = new sqlite.DatabaseSync(unnamed);
+  n.exec(`CREATE TABLE session_v2 (id text PRIMARY KEY, model text, cost real, tokens_input integer, tokens_output integer,
+    tokens_reasoning integer, tokens_cache_read integer, tokens_cache_write integer);
+    CREATE TABLE session_message (renamed_id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, data text NOT NULL);
+    INSERT INTO session_v2 VALUES ('ses_1', null, 0, 1, 1, 0, 0, 0);`);
+  for (const [id, type, data] of [
+    ["a1", "assistant", { content: [{ type: "text", text: "x" }, skillPart("completed", { id: "early" })] }],
+    ["u1", "user", { skills: [{ id: "picked" }] }],
+    ["a2", "assistant", { content: [skillPart("completed", { id: "late" })] }],
+  ]) n.prepare("INSERT INTO session_message VALUES (?, 'ses_1', ?, ?)").run(id, type, JSON.stringify(data));
+  n.close();
+  assert.deepEqual(parseOpencodeSession(unnamed, { sessionId: "ses_1" }).stats.skills_loaded, ["early", "picked", "late"]);
 
   // A schema without a column the reader needs gives empty stats, never a throw.
   const drifted = path.join(tmp, "drifted.db");

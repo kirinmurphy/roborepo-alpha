@@ -19,26 +19,28 @@ const HOOK_WORD = /^(?:~\/)?[A-Za-z0-9_./:@%+=-]+$/;
 
 // Null when the command may go ahead; otherwise the block, for formatSandboxBlock or sandboxBlockJson.
 // `git` asks for the Git paths gitWritePaths names ({ worktrees, index }), `paths` adds others, and
-// `remote` names the remote the command contacts.
-export function sandboxPreflight({ cwd = process.cwd(), commandWords, git = null, paths = [], remote = null, hookApproved: callerApproved = true, env = process.env } = {}) {
+// `remote` names the remote the command fetches from; `push` says it also pushes there.
+export function sandboxPreflight({ cwd = process.cwd(), commandWords, git = null, paths = [], remote = null, push = false, hookApproved: callerApproved = true, env = process.env } = {}) {
   // The hook approves only plain words, so a command that needs quoting is never promised approval.
   const hookApproved = callerApproved && commandWords.every((word) => HOOK_WORD.test(word));
   // A command that contacts a remote fetches, which writes FETCH_HEAD in the checkout's Git folder.
   const gitPaths = git ? gitWritePaths(cwd, remote ? { ...git, index: true } : git) : null;
   const primary = gitPaths ? path.dirname(gitPaths.commonDir) : null;
   const harness = activeSandboxHarness(env);
-  const block = (kind, blocked) => {
+  const block = (kind, blocked, direction = null) => {
     const command = ["roborepo", ...commandWords].map(shellWord).join(" ");
     const advice = harness?.adapters.sandbox.advice({ kind, primary, commandWords: ["roborepo", ...commandWords], command, hookApproved, env })
       ?? genericAdvice(kind, command);
-    return { code: SANDBOX_BLOCKED, kind, harness: harness?.manifest.displayName ?? null, repo: primary ? { name: path.basename(primary), path: primary } : null, blocked, next: advice };
+    return { code: SANDBOX_BLOCKED, kind, harness: harness?.manifest.displayName ?? null, repo: primary ? { name: path.basename(primary), path: primary } : null, blocked, direction, next: advice };
   };
   // The remote first: an escalated rerun cannot fix an unreachable remote, so the agent is not sent
   // to escalate when the user has to act anyway.
   if (remote && harness && gitPaths) {
-    const remoteUrl = remoteAddress(cwd, remote);
-    const found = remoteUrl ? harness.adapters.sandbox.remoteBlock({ remoteUrl, env, secretsHidden: secretsHidden() }) : null;
-    if (found) return block(found.kind, []);
+    const hidden = secretsHidden();
+    for (const { remoteUrl, direction } of remoteAddresses(cwd, remote, { push })) {
+      const found = harness.adapters.sandbox.remoteBlock({ remoteUrl, env, secretsHidden: hidden });
+      if (found) return block(found.kind, [], direction);
+    }
   }
   const blocked = unwritablePaths([...(gitPaths?.paths ?? []), ...paths]);
   if (blocked.length) return block("write", blocked);
@@ -54,7 +56,7 @@ export function formatSandboxBlock(block) {
   const lines = [`Blocked by the ${block.harness ? `${block.harness} ` : ""}sandbox. Nothing was changed.`];
   if (block.repo) lines.push(`Repo:     ${block.repo.name} (${homeRelative(block.repo.path)})`);
   if (block.blocked.length) lines.push(`Blocked:  ${block.blocked.map((item) => homeRelative(relativeToRepo(item, block.repo?.path))).join(", ")}`);
-  else lines.push(`Blocked:  ${block.kind === "ssh" ? "the remote, which uses SSH" : "the network"}`);
+  else lines.push(`Blocked:  ${block.kind === "ssh" ? `the remote${block.direction === "push" ? "'s push address" : ""}, which uses SSH` : "the network"}`);
   lines.push(`Next:     ${block.next.actor === "agent" ? "Agent" : "User"}: ${block.next.text}`);
   return lines.join("\n");
 }
@@ -93,9 +95,16 @@ function secretsHidden() {
   }
 }
 
-function remoteAddress(cwd, remote) {
-  const result = runGitProcessSync(cwd, ["remote", "get-url", "--", remote]);
-  return result.ok ? result.stdout.trim() : null;
+// Every address the command contacts: the one Git fetches from (the first configured), then, with
+// `push`, each one it pushes to. `keepAgentGitConfig` matches the fetches and pushes themselves, so an
+// SSH remote that the agent identity routes over HTTPS is judged as HTTPS. Empty for an unknown
+// remote, which the command reports itself. Addresses can carry a token: never print one.
+function remoteAddresses(cwd, remote, { push }) {
+  const read = (direction, ...flags) => {
+    const result = runGitProcessSync(cwd, ["remote", "get-url", ...flags, "--", remote], { keepAgentGitConfig: true });
+    return result.ok ? result.stdout.split("\n").filter(Boolean).map((remoteUrl) => ({ remoteUrl, direction })) : [];
+  };
+  return [...read("fetch"), ...(push ? read("push", "--push", "--all") : [])];
 }
 
 function relativeToRepo(target, primary) {
