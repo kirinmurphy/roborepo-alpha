@@ -1,6 +1,6 @@
 ---
 id: ai09i38b
-next_action: Validator pass 11 runs at 970519e8 (pass 10 fixes); then the handoff, CI watch, and the submit to review.
+next_action: Validator pass 12 (the hard ceiling) runs at 9fee5c5d; then the handoff, CI watch, and the submit to review.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, vttxofoy]
@@ -334,6 +334,11 @@ None.
 - [x] Comment wrapping above the policy check — fixed (0ca715f7)
 - [x] Combined flags (`node -pe`) and module options ending in `e` (`perl -Mautodie`, `perl -Mre`, `ruby -rtime`) hid the inline code, so those calls lost the shared-call ask — fixed (970519e8)
 - [x] No snapshot rows covered combined flags or a value option before the code option — added (970519e8)
+- [x] Interpreter code the shell fills in (`python3 -c "$C"`, `<<< "$C"`, an unquoted-delimiter body holding `$C`) was searched as the variable name and lost the shared-call ask that main gives — now unread code (9fee5c5d)
+- [x] An inert program piped on to one the hook does not judge (`echo '…' | at now`, `| batch`, `| ssh host`) lost the shared-call ask — the pipeline is followed to its reader (9fee5c5d)
+- [x] A file a heredoc wrote was judged by that body even when a later `>>`, `sed -i`, or `cp` changed it — it counts as written only while no other command writes or names it (9fee5c5d)
+- [x] Python's bare `system (` in prose, an awk `/a|b/` pattern, and Perl's `open … || die` asked needlessly — fixed (9fee5c5d)
+- [x] The hooks doc paragraph had one overlong line — rewrapped (9fee5c5d)
 
 ### Verification
 
@@ -383,6 +388,10 @@ None.
   tests. It found no call that asks on main and only reaches the file comparison on the branch. The
   blocking finding earns pass 11. The snapshot check, the push and characterization checks, and the
   prose checks passed at 970519e8.
+- Validator pass 11 at 970519e8: 3 blocking, 0 actionable, 3 notes, all `fix`, fixed in 9fee5c5d
+  with tests. A three-way probe (main, 970519e8, 9fee5c5d) changed only the intended cases. The
+  blocking findings earn pass 12, the hard ceiling. The snapshot check, the push and
+  characterization checks, and the prose checks passed at 9fee5c5d.
 - At 281dc4d1: `hook-policy-snapshot-check.mjs`, `protected-branch-push-check.mjs`, `safeguard-characterization-check.mjs` (58 cases), and the prose checks (5/5) passed.
 
 ## Documentation impact
