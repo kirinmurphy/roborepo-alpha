@@ -132,9 +132,11 @@ function modelName(value) {
   }
 }
 
+// A stored record, or null when it is not readable as one.
 function parsed(text) {
   try {
-    return JSON.parse(text);
+    const value = JSON.parse(text);
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
   } catch {
     return null;
   }
@@ -161,10 +163,11 @@ function toolParts(db, sessionId, assistantMessages) {
       .filter((part) => part?.type === "tool")
       .map((part) => ({ messageId: id, part }))
       // Unreadable content may hold a tool call.
-      .concat(data === null ? [{ messageId: id, part: null }] : []));
+      .concat(data === null || (data.content != null && !Array.isArray(data.content)) ? [{ messageId: id, part: null }] : []));
   }
   try {
-    return db.prepare("SELECT message_id, data FROM session_part WHERE session_id = ? AND type = 'tool' ORDER BY rowid").all(sessionId)
+    // Every column, so a call still counts in a database that names its message id differently.
+    return db.prepare("SELECT * FROM session_part WHERE session_id = ? AND type = 'tool' ORDER BY rowid").all(sessionId)
       .map((row) => ({ messageId: row.message_id, part: parsed(row.data) }));
   } catch {
     return null;

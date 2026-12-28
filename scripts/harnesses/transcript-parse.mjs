@@ -109,7 +109,10 @@ export function transcriptStats(transcriptPath, { sessionId, collectorDir, skill
     try {
       entry = JSON.parse(line);
     } catch {
-      continue; // Skip partial/corrupt lines; a half-written tail must not break capture.
+      // A corrupt line must not break capture, but it may have held a skill load. A half-written tail
+      // never gets here: readAppendedLines holds it back.
+      counters.skillsLoaded = null;
+      continue;
     }
     recordSkillLoads(counters, loads(entry));
     const message = entry.message;
