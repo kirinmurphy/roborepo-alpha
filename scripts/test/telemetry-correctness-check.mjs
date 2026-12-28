@@ -32,6 +32,7 @@ try {
   testClaudeSkillLoads();
   testCodexSkillLoads();
   testSkillLoadsUnknownForSessionUnderWay();
+  testSkillLoadsUnknownAfterCorruptRecord();
   console.log("telemetry correctness checks passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -160,7 +161,7 @@ function testCodexSkillLoads() {
     codexCommand("cat ~/.codex/skills/../../repo/skills/source/SKILL.md ~/.codex/skills/a/../SKILL.md"),
     codexCommand("cat skills/relative/SKILL.md .codex/skills/project/SKILL.md"),
     codexCommand(`cat /backup${codexFolder}/copied/SKILL.md`),
-    codexCommand("cat ~/.codex/skills/other-file/SKILL.md.bak ~/.codex/skills/other-file/README.md"),
+    codexCommand("cat ~/.codex/skills/other-file/SKILL.md.bak ~/.codex/skills/other-file/SKILL.md~ ~/.codex/skills/other-file/README.md"),
     { type: "response_item", payload: { type: "message", role: "developer", content: [{ type: "input_text", text: "~/.codex/skills/listed/SKILL.md" }] } },
   ]), [], "a skill's source, a relative path, another file, and a listing are not loads");
 
@@ -181,6 +182,18 @@ function testSkillLoadsUnknownForSessionUnderWay() {
   fs.appendFileSync(transcript, JSON.stringify(claudeSkillCall("late")) + "\n");
   assert.equal(transcriptStats(transcript, options).skills_loaded, null);
   assert.equal(transcriptStats(transcript, options).skills_loaded, null, "and stays unknown on later reads");
+}
+
+// A record that cannot be read may have held a load, so the list is unknown from there on.
+function testSkillLoadsUnknownAfterCorruptRecord() {
+  const transcript = writeTranscript("corrupt-", [claudeSkillCall("early")]);
+  const options = { sessionId: "corrupt", collectorDir: path.dirname(transcript) };
+  fs.appendFileSync(transcript, '{"message":');
+  assert.deepEqual(transcriptStats(transcript, options).skills_loaded, ["early"], "a line still being written is not corrupt");
+  fs.appendFileSync(transcript, "\n");
+  assert.equal(transcriptStats(transcript, options).skills_loaded, null);
+  fs.appendFileSync(transcript, JSON.stringify(claudeSkillCall("late")) + "\n");
+  assert.equal(transcriptStats(transcript, options).skills_loaded, null, "and stays unknown");
 }
 
 function testClaudeTranscriptFailureText() {
