@@ -1,6 +1,6 @@
 ---
 id: ai09i38b
-next_action: Ready to build. Run /plan-execute; it starts with the decision-table cases in scripts/test/hook-policy-snapshot-check.mjs, and the four defer rows must fail on main first.
+next_action: Implemented and pushed on branch policy-guard-reads-what-runs; the Validation Loop runs next, then the CI watch and the submit to review.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, vttxofoy]
@@ -182,25 +182,25 @@ names the command while the files differ.
 
 ## Implementation plan
 
-- [ ] Add every row of the decision table to `scripts/test/hook-policy-snapshot-check.mjs`, in the
+- [x] Add every row of the decision table to `scripts/test/hook-policy-snapshot-check.mjs`, in the
       merged-files block where `decision(command)` runs with the files matching: the four defer rows
       beside "a mention of a guarded command needs no prompt", the ask rows beside "a call that runs a
       guarded command is still checked". Assert the two-line row's reason names `cp a b`. Run it and
       confirm the four defer rows, the inline-code row, and the `cp a b` reason fail on main.
-- [ ] In `classifyPolicyApply`, replace the newline branch of `runsGuarded` with a test for a line that
+- [x] In `classifyPolicyApply`, replace the newline branch of `runsGuarded` with a test for a line that
       defines an alias or function.
-- [ ] Give the policy check its own shell-text test: `mayRunShellText`'s shell readers, plus
+- [x] Give the policy check its own shell-text test: `mayRunShellText`'s shell readers, plus
       interpreters only when their script (heredoc body, inline code, or a file this call writes) could
       start a process, and an interpreter running a file the call did not write. Leave
       `mayRunShellText` unchanged for the push scan that also calls it (`scanPushes`).
-- [ ] Read a kept `cat`/`tee` body as shell in `launchedCommands` only when a shell, `source`, or a path
+- [x] Read a kept `cat`/`tee` body as shell in `launchedCommands` only when a shell, `source`, or a path
       runs the written file; otherwise treat it as the running interpreter's script.
-- [ ] Make `unsharedCompanion` name the command on another line rather than the newline, for a call
+- [x] Make `unsharedCompanion` name the command on another line rather than the newline, for a call
       that runs a guarded command.
-- [ ] Update the comment above `runsGuarded` in `classifyPolicyApply`, which says a call that "spans
+- [x] Update the comment above `runsGuarded` in `classifyPolicyApply`, which says a call that "spans
       lines" may run the guarded command, to say when a call counts as running one.
-- [ ] Update the **Merged permission files** paragraph in `docs/internal/hooks-internals.md` to match.
-- [ ] Run `node scripts/test/hook-policy-snapshot-check.mjs`, `node scripts/test/protected-branch-push-check.mjs`,
+- [x] Update the **Merged permission files** paragraph in `docs/internal/hooks-internals.md` to match.
+- [x] Run `node scripts/test/hook-policy-snapshot-check.mjs`, `node scripts/test/protected-branch-push-check.mjs`,
       and `node scripts/test/safeguard-characterization-check.mjs`.
 
 ## Validation
@@ -255,6 +255,36 @@ None.
   case of "interpreter code that starts a subprocess"; leaving inline code out would keep a real
   `roborepo update; cp a b` in `python3 -c` unchecked. Alternative: keep inline code digest-only, as
   today.
+- 2026-12-28 (execution): Each heredoc body is placed by its reader in a separate reading step,
+  `policyReading`, that the policy check alone uses, rather than by changing how `launchedCommands`
+  splits a kept body. It reads the call with every body dropped (`withoutHeredocBodies`' skeleton),
+  then adds back only the bodies a shell reads, and lists interpreter scripts apart. To pair a body
+  with its command, `withoutHeredocBodies` gained an optional list that collects each body; its
+  output for every existing caller is unchanged. Alternatives: teach `launchedCommands` which bodies
+  to skip, which spreads the reader rules into a function other walks share; or re-scan heredocs in a
+  second parser, which would duplicate the quote and comment tracking. When the bodies cannot be
+  paired with their commands (a body inside an expanded body, an unclosed heredoc), the call counts as
+  one that runs the guarded command, which is today's answer.
+- 2026-12-28 (execution): Perl `s/…/…/`, `tr///`, and `y///` text is read as a pattern, not code,
+  unless its `e` flag is set, before the subprocess word search. The measured `perl -0pi -e` edits
+  replace README text, which names commands in backticks, and a backtick is a Perl subprocess word;
+  without this they would keep asking. Alternative: drop backticks from Perl's list, which misses
+  a backtick-quoted `roborepo update; cp a b` in real Perl code.
+- 2026-12-28 (execution): An interpreter with no script this hook can read (a file no heredoc in the
+  call wrote, `-m module`, a pipe into its standard input, or `make`, `pwsh`, `busybox`) counts as
+  one that could start a process, as `python3 tool.py` does today.
+
+## Review
+
+### Verification
+
+- Before the change, on main at f5e914e6: the four defer rows, the three inline-code rows
+  (`python3 -c`, `perl -e`, `node -e`), and the `cp a b` reason failed against the new assertions
+  (soft run of `hook-policy-snapshot-check.mjs` with failures collected).
+- After the change at 81f53c30: `node scripts/test/hook-policy-snapshot-check.mjs` passed,
+  `node scripts/test/protected-branch-push-check.mjs` passed, and
+  `node scripts/test/safeguard-characterization-check.mjs` passed (58 cases on every recorded
+  harness). `node scripts/test/run-prose-checks.mjs` passed 5/5 for the doc change.
 
 ## Documentation impact
 
