@@ -1,6 +1,6 @@
 ---
 id: d460ure3
-next_action: Continue /plan-execute at step 3, which has roborepo update record markers for large rule and skill changes
+next_action: Continue /plan-execute by validating steps 2 and 3, then finish the handoff of all three pull requests
 blocked_by: []
 depends_on: []
 related: ["f0j4j8y2", "nt33p9jn", "57sy12d1"]
@@ -258,16 +258,16 @@ Each step ships as its own pull request, in this order.
 
 ### Step 3: record markers from `roborepo update`
 
-- [ ] Extend the before and after snapshot in `scripts/cli/update-report.mjs` with token estimates, using
+- [x] Extend the before and after snapshot in `scripts/cli/update-report.mjs` with token estimates, using
       `estimateTokens` from `scripts/cli/context-cost.mjs`, and with the installed package ids.
-- [ ] Decide what to mark in a pure function that takes both snapshots, so thresholds are tested
+- [x] Decide what to mark in a pure function that takes both snapshots, so thresholds are tested
       without an install, and it leaves out the rules of a package the update added or removed. List its new check in the `ci` group of `scripts/test/check-groups.json`.
-- [ ] Record through `createMarker`, print the ids, and turn a failure into a warning. Record before the
+- [x] Record through `createMarker`, print the ids, and turn a failure into a warning. Record before the
       step that can end the update early when an old skill link cannot be removed.
-- [ ] Make a superseding marker keep the superseded one's `effective_at`.
-- [ ] Tell `/telemetry-audit` to pass `--supersedes` when an update marker already covers the change it
+- [x] Make a superseding marker keep the superseded one's `effective_at`.
+- [x] Tell `/telemetry-audit` to pass `--supersedes` when an update marker already covers the change it
       is about to record.
-- [ ] Update the docs.
+- [x] Update the docs.
 
 ## Validation
 
@@ -314,6 +314,8 @@ Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
 
 ## Decision Log
 
+- 2026-12-28 (execution): When an update also turns a package on or off, compare only the rule sections and
+  skill descriptions on both sides. The user's own text around the managed block belongs to no rule section.
 - 2026-12-28 (execution): Stack the three pull requests, each on the branch of the step before it, in one
   worktree. Waiting for each merge would stall the plan, and separate branches from main would conflict in
   the docs all three steps edit. They merge in order; the last branch holds the whole change.
@@ -353,6 +355,8 @@ Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
 - [x] Step 1: damaged OpenCode records (a call whose message is missing, unreadable message content) returned
       a list instead of unknown or missed a load — fixed (b40a06a0)
 - [x] Step 1: an OpenCode table that cannot be queried returned an empty list instead of unknown — fixed (57056fee)
+- [x] Step 2: no test covered the metric comparison's use of every capture, or its own unknown count — added (2a4cd4ed)
+- [x] Step 2: no test covered the oracle refusing a malformed `session_skill` — added (2a4cd4ed)
 
 ### Verification
 
