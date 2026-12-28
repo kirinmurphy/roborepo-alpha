@@ -94,7 +94,9 @@ request.
 Its Follow CI section has the agent run `roborepo delivery ci --wait` after each push and says what to
 do for each state the command returns, so an agent never ends with CI unread. By default the agent
 waits inside its turn. The `background-wake` fragment replaces that with a background wait on a
-harness that wakes an idle session when the command ends, which today is Claude. Once CI is green, the
+harness that wakes an idle session when the command ends, which today is Claude. It sets the shell
+tool's own time limit to 2 hours, because that tool can otherwise stop a background command after 10
+minutes; the command's 90-minute `--timeout` then ends the wait first, with a state. Once CI is green, the
 agent finishes what the task has left; for work with no plan, that includes the pull request's review
 comments when the `pr-followup` package is on.
 
