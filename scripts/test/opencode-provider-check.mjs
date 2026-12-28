@@ -429,6 +429,7 @@ if (!sqlite) {
   assert.equal(skillsIn([["u1", "user", { skills: [{ name: "no-id" }] }]]), null, "so is a picked skill without one");
   assert.equal(skillsIn([["k1", "skill", { name: "no-id" }]]), null, "and a skill message without one");
   assert.deepEqual(skillsIn([], [["missing", skillPart("completed", { id: "by-agent" })]]), ["by-agent"], "a call whose message is gone still counts");
+  assert.equal(skillsIn([["u1", "user", 5]]), null, "a message that is no record is an unknown format");
 
   // A session_part table that cannot be read may hold a skill; the session's tokens are still known.
   const changed = path.join(tmp, "changed.db");
@@ -438,6 +439,14 @@ if (!sqlite) {
     CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, data text NOT NULL);
     CREATE TABLE session_part (renamed_id text NOT NULL, session_id text NOT NULL, type text NOT NULL, data text NOT NULL);
     INSERT INTO session_v2 VALUES ('ses_1', null, 0, 1, 1, 0, 0, 0);`);
+  for (const part of [{ type: "tool", name: "shell" }, skillPart("completed", { id: "by-agent" })]) c.prepare("INSERT INTO session_part VALUES ('a1', 'ses_1', 'tool', ?)").run(JSON.stringify(part));
+  const renamed = parseOpencodeSession(changed, { sessionId: "ses_1" }).stats;
+  assert.deepEqual([renamed.tool_calls, renamed.skills_loaded], [2, ["by-agent"]], "calls count without the column that names their message");
+  c.exec("ALTER TABLE session_message RENAME COLUMN id TO renamed_id");
+  c.prepare("INSERT INTO session_message VALUES ('a1', 'ses_1', 'assistant', ?)").run(JSON.stringify({ tokens: { input: 3 } }));
+  const renamedMessages = parseOpencodeSession(changed, { sessionId: "ses_1" }).stats;
+  assert.deepEqual([renamedMessages.tokens.total, renamedMessages.model_calls, renamedMessages.tool_calls, renamedMessages.skills_loaded], [2, 1, 2, ["by-agent"]]);
+  c.exec("ALTER TABLE session_part RENAME COLUMN session_id TO renamed_session");
   c.close();
   const unreadableParts = parseOpencodeSession(changed, { sessionId: "ses_1" }).stats;
   assert.deepEqual([unreadableParts.skills_loaded, unreadableParts.tokens.total], [null, 2]);
@@ -456,10 +465,12 @@ if (!sqlite) {
   assert.deepEqual([olderStats.model_calls, olderStats.context_tokens], [0, null], "and a message without input tokens is no reported call");
 
   assert.deepEqual(olderStats.skills_loaded, [], "with no skill call among them");
-  const damaged = new sqlite.DatabaseSync(older);
-  damaged.exec("INSERT INTO session_message VALUES ('m2', 'ses_1', 'assistant', '{')");
-  damaged.close();
-  assert.equal(parseOpencodeSession(older, { sessionId: "ses_1" }).stats.skills_loaded, null, "unreadable content may hold a load");
+  for (const data of ["{", "5", '{"content":"damaged"}', '{"content":[5]}']) {
+    const damaged = new sqlite.DatabaseSync(older);
+    damaged.prepare("INSERT OR REPLACE INTO session_message VALUES ('m2', 'ses_1', 'assistant', ?)").run(data);
+    damaged.close();
+    assert.equal(parseOpencodeSession(older, { sessionId: "ses_1" }).stats.skills_loaded, null, `content that cannot be read may hold a load: ${data}`);
+  }
 
   // A schema without a column the reader needs gives empty stats, never a throw.
   const drifted = path.join(tmp, "drifted.db");

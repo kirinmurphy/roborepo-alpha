@@ -106,7 +106,9 @@ export function parseOpencodeSession(dbPath, { sessionId, mcpServers = [] } = {}
     stats.tokens.total = stats.tokens.input + stats.tokens.output + stats.tokens.cache_creation + stats.tokens.cache_read;
     stats.model = modelName(session.model);
     stats.details = { ...stats.details, token_schema_seen: true, reasoning_output_tokens: reasoning, cost_usd: Number(session.cost) || 0 };
-    const messages = db.prepare("SELECT id, type, data FROM session_message WHERE session_id = ? AND type IN ('assistant', 'user', 'skill') ORDER BY rowid").all(sessionId)
+    // Every column, here and for the parts, so tokens and calls still count in a database that names
+    // its message ids differently.
+    const messages = db.prepare("SELECT * FROM session_message WHERE session_id = ? AND type IN ('assistant', 'user', 'skill') ORDER BY rowid").all(sessionId)
       .map((row) => ({ id: row.id, type: row.type, data: parsed(row.data) }))
     const assistantMessages = messages.filter((message) => message.type === "assistant")
     for (const message of assistantMessages) countAssistantMessage(stats, message.data)
@@ -132,9 +134,11 @@ function modelName(value) {
   }
 }
 
+// A stored record, or null when it is not readable as one.
 function parsed(text) {
   try {
-    return JSON.parse(text);
+    const value = JSON.parse(text);
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
   } catch {
     return null;
   }
@@ -158,13 +162,13 @@ function countAssistantMessage(stats, message) {
 function toolParts(db, sessionId, assistantMessages) {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'session_part'").get()) {
     return assistantMessages.flatMap(({ id, data }) => (Array.isArray(data?.content) ? data.content : [])
-      .filter((part) => part?.type === "tool")
+      .filter((part) => part?.type === "tool" || !part || typeof part !== "object")
       .map((part) => ({ messageId: id, part }))
       // Unreadable content may hold a tool call.
-      .concat(data === null ? [{ messageId: id, part: null }] : []));
+      .concat(data === null || (data.content != null && !Array.isArray(data.content)) ? [{ messageId: id, part: null }] : []));
   }
   try {
-    return db.prepare("SELECT message_id, data FROM session_part WHERE session_id = ? AND type = 'tool' ORDER BY rowid").all(sessionId)
+    return db.prepare("SELECT * FROM session_part WHERE session_id = ? AND type = 'tool' ORDER BY rowid").all(sessionId)
       .map((row) => ({ messageId: row.message_id, part: parsed(row.data) }));
   } catch {
     return null;
