@@ -344,3 +344,11 @@ Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
   means "left out because the evidence is missing", and the oracle check already compares it.
 - 2026-12-27: [[f0j4j8y2]] needs to know which sessions used a skill before it can judge a skill's
   revisions. `skills_loaded` supplies that for a session, not for a single invocation.
+
+## Review
+
+### Findings
+
+- [x] Step 1: a Codex read written with an escaped home variable was not seen — fixed (b40a06a0)
+- [x] Step 1: damaged OpenCode records (a call whose message is missing, unreadable message content) returned
+      a list instead of unknown or missed a load — fixed (b40a06a0)
