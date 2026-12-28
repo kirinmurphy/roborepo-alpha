@@ -1,6 +1,6 @@
 ---
 id: w4n8tq2d
-next_action: Merged in main at c6a9bece; /plan-close is waiting on two post-merge checks. Rerun /plan-close once the prompt count has three working days of data after 2026-12-23 and a later pull request that changes a permission file has merged.
+next_action: One post-merge check failed: the policy guard asks on heredoc edit scripts that only mention `roborepo update` (7 of 28 prompts from 2026-12-24 to 2026-12-28). Fix that in a new pull request, then rerun the prompt count over three working days and /plan-close.
 blocked_by: []
 depends_on: [1byrqfpb, f0jwe76j]
 related: [h7c3pz5k, qkbk9i19, kqgr1d65, developer-runtime-remote-branch-status]
@@ -309,9 +309,19 @@ The guard changes come first: they remove the most prompts and need nothing from
       working days. Expected: no prompts for variable deletes, heredoc bodies, discard previews, or
       permission files that match the merged default branch, against about 7 prompts a day in all
       before. Needs the merge: the installed hooks and rules come from the merged base.
-- [ ] Merge a pull request that changes a permission file, then run `roborepo delivery post-merge` in
+      Failed 2026-12-28 at f5e914e6: `node scripts/dev/count-permission-prompts.mjs --since 2026-12-24`
+      read 329 transcripts and counted 28 prompts in 16 sessions (7 on 12-24, 8 on 12-25, 13 on 12-27;
+      none on 12-26 or 12-28): push guard 13, delete guard 9, ask rule 4, other tools 2. No prompt came
+      from a delete through a variable (those 5 were refused instead), from `discard-preview`, or from
+      installing merged permission files. But 7 prompts came from heredoc or multi-line edit scripts
+      (`cat > edit.py <<'EOF'`, `python3 - <<'EOF'`, a two-line `perl -0pi`) whose text only mentions
+      `roborepo update`: the policy guard asked "`roborepo update` shares this shell call with a
+      substitution, heredoc, or second line", though no such call ran `roborepo update`. Three working
+      days averaged about 9 prompts each, against about 7 a day before. Needs a fix in a new pull request
+      so the shared-call ask fires only on calls that run `roborepo update`, then a new count.
+- [x] Merge a pull request that changes a permission file, then run `roborepo delivery post-merge` in
       a Claude session. Expected: no prompt. Needs the merge: the new guard must be installed before
-      another merge can exercise it.
+      another merge can exercise it. — Verified by agent 2026-12-28 at f5e914e6: pull requests 179, 186, 188, 190 and 194 changed permission files after this plan merged. Read from Claude transcripts: `roborepo delivery post-merge --branch wrap-up-never-started-ci` ran 2026-12-27 16:13 right after 188 merged, and `post-merge --plan aai90j9l` ran 21:46, a minute after 186 merged, each with no permission prompt; neither had a push guard ask. Every one of the 16 `post-merge` runs from 2026-12-25 to 2026-12-28 ran without a prompt
 - [x] After the merge and `roborepo update`, in a new Claude session in default mode, run
       `roborepo git worktrees discard-preview <a worktree> --scope all`, `roborepo web --detach` then
       `roborepo web stop`, `roborepo dev git-fixture probe`, and `roborepo delivery review-threads list`
