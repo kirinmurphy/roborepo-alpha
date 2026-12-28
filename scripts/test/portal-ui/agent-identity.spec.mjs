@@ -136,6 +136,9 @@ async function shot(target, name) {
 }
 
 test.describe("Agent GitHub account", () => {
+  // Home polls on a timer, so a handler can still be fetching when a test ends, which fails the run.
+  test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
   // Taller pages for the screenshots, so a card is not cut off at the fold.
   if (SHOTS) test.use({ viewport: { width: 1280, height: 1500 } });
   let fx;
