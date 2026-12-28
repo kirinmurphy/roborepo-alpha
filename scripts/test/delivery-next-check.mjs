@@ -120,6 +120,7 @@ assert.match(said({ stage: "not-pushed", ...dirty }).next, /If a listed path is 
 assert.doesNotMatch(said(dirty).next, /not yours/, "only before the first commit");
 // --remote and the other repeated options reach every printed command.
 const upstream = { remote: "upstream", remoteGiven: true, carry: " --remote upstream --timeout 600" };
+assert.equal(said({ stage: "not-pushed", outgoing: ["x"], branch: "feature/$TASK" }).commands[0], "git push -u origin 'feature/$TASK'", "a name a shell would change is quoted");
 assert.deepEqual(said({ ...upstream, stage: "not-pushed", outgoing: ["x"], pullRequest: null }).commands, ["git push -u upstream feat", "roborepo delivery next --body-file <file> --remote upstream --timeout 600"]);
 assert.deepEqual(said({ ...upstream, stage: "primary" }).commands, ["roborepo delivery next --branch <name> --remote upstream"]);
 assert.deepEqual(said({ ...upstream, request: { name: "feat", clash: null, path: "/w/feat" } }).commands, ["roborepo delivery next --remote upstream --timeout 600"], "the run in the new worktree keeps the remote");
@@ -527,6 +528,13 @@ try {
   outcome = await next(scene, [{ checks: ALL_GREEN }]);
   assert.deepEqual([shape(outcome), localHead(scene), outcome.head], [["pushed", "passed", "continue", null, 0], ahead, ahead], "remote ahead only, found before the wait: fast-forwarded");
   assert.match(outcome.text, /Fast-forwarded feature\/ci to origin\/feature\/ci at [0-9a-f]+\./);
+
+  // The remote's default branch is never written to, even where no local ref names it as one.
+  scene = newScene();
+  before = localHead(scene);
+  remoteCommit(scene);
+  await assert.rejects(next(scene, [{ checks: ALL_GREEN }], { defaultBranch: async () => "feature/ci" }), /is the default branch of origin, so nothing was changed/);
+  assert.equal(localHead(scene), before);
 
   scene = newScene();
   commitFiles(scene, { "a.txt": "one\n" });

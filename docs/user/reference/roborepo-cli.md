@@ -812,11 +812,12 @@ timeout that leaves that much room below the harness's command limit.
 | `stop` | Report and end. Its cause is one of `closed`, `cancelled`, `retry-spent`, `fixes-spent`, `ci-timeout`, `other-wait`, `host-refused` | 1 |
 
 A refusal (no remote, an unknown remote, a host that does not answer) also exits 1, with
-`Refused: <reason>` and no `next:` line.
+`Refused: <reason>` and no `next:` line. With `--json` a refusal prints
+`{ "ok": false, "status": "error", "reason": "<reason>" }` instead, with none of a result's other fields.
 
 A check that fails on four commits in a row ends on `stop` with cause `fixes-spent`; the count
 survives sessions, and `--reset-fixes` clears it when the user says to try again. A wait that has
-lasted three hours at one commit, counted from the last result CI gave there, ends on `stop` with cause `ci-timeout`. `--retry-run <run-id>`
+lasted three hours at one commit, counted from the first wait after the last result CI gave there, ends on `stop` with cause `ci-timeout`. `--retry-run <run-id>`
 restarts a failed first attempt the agent judges to be a runner or network error. `--remote`,
 `--base` and `--timeout` are carried into every `roborepo delivery next` command the run prints; the
 `--branch <name>` command carries `--remote` alone. `check-on-base` prints a check's bare name

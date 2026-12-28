@@ -9,7 +9,7 @@ import { harnessArg, readHookStdin } from "./hook-command-input.mjs";
 import { STATE_ROOT, appRoot } from "./roots.mjs";
 import { followUpNote, RECORD_UNWRITABLE, refreshAccountNames, renewClaim } from "../../modules/delivery/follow-up.mjs";
 import { ciExitCode, ciReport, formatCiReport } from "../../modules/delivery/ci-status.mjs";
-import { deliveryNext, deliveryNextExitCode, deliveryNextJson, formatDeliveryNext } from "../../modules/delivery/next-action.mjs";
+import { deliveryNext, deliveryNextExitCode, deliveryNextJson, formatDeliveryNext, shellWord } from "../../modules/delivery/next-action.mjs";
 import { requestReviews } from "../../modules/delivery/review-requests.mjs";
 import { formatReviewThreads, formatThreadWrite, reviewThreadsReport, writeReviewThread } from "../../modules/delivery/review-threads.mjs";
 import { formatPullRequestOpened, openPullRequest } from "../../modules/delivery/pr-open.mjs";
@@ -176,7 +176,7 @@ async function nextCommand(args) {
     // and shared Git folder a merge or fast-forward writes.
     const writes = options.branch ? { remote, git: { worktrees: true }, folder: true } : { remote, git: { common: true, index: true } };
     if (stoppedBySandbox("next", args, writes)) return;
-    const carried = ["remote", "base", "timeout"].filter((name) => options[name] !== undefined).map((name) => ` --${name} ${options[name]}`).join("");
+    const carried = ["remote", "base", "timeout"].filter((name) => options[name] !== undefined).map((name) => ` --${name} ${shellWord(options[name])}`).join("");
     const outcome = await deliveryNext(process.cwd(), {
       stateRoot: STATE_ROOT, remote: options.remote, base: options.base ?? null, branch: options.branch ?? null, title: options.title ?? null,
       body: options["body-file"] ? readBodyFile(options["body-file"]) : null,

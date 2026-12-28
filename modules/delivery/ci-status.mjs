@@ -111,7 +111,11 @@ export async function ciReport(cwd, { wait = false, all = false, timeoutMs = DEF
     else unknownSince = null;
     const heldBack = wait && unknownSince !== null && now - unknownSince < SETTLE_MS;
     const final = state !== "pending" && (signature === null || (agreed && !heldBack));
-    if (wait) writeCiRecord(stateRoot, repo, pr.number, { ...carriedFields(record, head, now), head, readAt: new Date(now).toISOString(), state: final ? state : "pending", checks: counts });
+    if (wait) {
+      // Another session can have answered a base result or reset the counts during the reads above.
+      const fresh = readCiRecord(stateRoot, repo, pr.number);
+      writeCiRecord(stateRoot, repo, pr.number, { ...carriedFields(fresh, head, now), head, readAt: new Date(now).toISOString(), state: final ? state : "pending", checks: countFailedHeads(fresh?.checks, head, checks) });
+    }
     if (final) return finish(state, judged, read.mergeable);
     // A single look reads again only to confirm, and only once.
     const readAgain = wait ? clock.now() < deadline : signature !== null && !confirming;

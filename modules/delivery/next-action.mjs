@@ -77,7 +77,7 @@ const SENTENCES = {
     + `${first ? ` If a listed path is not yours, this worktree holds other work: create a new one with \`${newWorktree(f)}\`.` : ""}`,
     "roborepo delivery commit --message-file <file> -- <paths>", again(f)),
   push: (f, { first }) => {
-    const push = `git push -u ${f.remote} ${f.branch}`;
+    const push = `git push -u ${shellWord(f.remote)} ${shellWord(f.branch)}`;
     const after = f.pullRequest ? again(f) : again(f, " --body-file <file>");
     return told(
       `Check the target and the outgoing commits above, then run \`${push}\` alone in its shell call. `
@@ -131,7 +131,7 @@ const SENTENCES = {
 
 const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 // One argument as a POSIX shell reads it, so a printed command can be copied as it is.
-const shellWord = (word) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${String(word).replaceAll("'", "'\\''")}'`);
+export const shellWord = (word) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${String(word).replaceAll("'", "'\\''")}'`);
 
 const act = (facts, action, cause = null, detail = {}) => ({ action, cause, ...SENTENCES[cause ? `${action}/${cause}` : action](facts, detail) });
 // A step the run performs itself before it reads again; never an agent's action.
@@ -285,7 +285,7 @@ const STEPS = {
   async "conclude-merge"(context, facts) {
     const { checkout, run } = context;
     const { unmerged } = facts.merge;
-    await requireSameBranch(context);
+    await requireFeatureBranch(context, facts);
     const marked = unmerged.filter((file) => CONFLICT_MARKER.test(readOrEmpty(path.join(checkout.top, file))));
     if (marked.length > 0) throw new Error(`Conflict markers remain in ${marked.join(", ")}. Finish resolving ${marked.length === 1 ? "it" : "them"}, then run the command with --resolved again`);
     // Git lists unmerged paths from the top of the checkout, so they are staged from there, wherever the command was run.
@@ -297,7 +297,7 @@ const STEPS = {
 
   async "fast-forward"(context, facts) {
     const { cwd, run } = context;
-    await requireSameBranch(context);
+    await requireFeatureBranch(context, facts);
     await gitWrite(cwd, ["merge", "--ff-only", "--quiet", `refs/remotes/${facts.remote}/${facts.branch}`], `The fast-forward to ${facts.remote}/${facts.branch} failed`);
     run.fastForwards += 1;
     run.report = null;
@@ -309,7 +309,7 @@ const STEPS = {
   async "base-merge"(context, facts) {
     const { cwd, checkout, fetch, run } = context;
     await fetch(cwd, facts.remote);
-    await requireSameBranch(context);
+    await requireFeatureBranch(context, facts);
     const before = await gitLine(cwd, ["rev-parse", "HEAD"]);
     const merged = await runGitProcess(cwd, ["merge", "--no-edit", `refs/remotes/${facts.remote}/${facts.base}`], { timeoutMs: GIT_NETWORK_TIMEOUT_MS, keepAgentGitConfig: true });
     // The branch already holds the base, so there is nothing to push and no reason to wait again:
@@ -383,7 +383,7 @@ const STEPS = {
       }
       let opened;
       try {
-        opened = await openPullRequest(cwd, { title: options.title ?? null, body: options.body ?? null, base: options.base ?? null, providers, fetch });
+        opened = await openPullRequest(cwd, { title: options.title ?? null, body: options.body ?? null, base: options.base ?? null, expect: { branch: target.branch, head: target.head }, providers, fetch });
       } catch (error) {
         if (!isHostRefusal(error)) throw error;
         refusedByHost(run, "open the pull request", error);
@@ -422,6 +422,7 @@ async function waitForCi(context, { all = false, pr = null, target = null } = {}
   const left = Math.min(deadline, startedAt + THREE_HOURS_MS) - clock.now();
   const report = await ciReport(cwd, { wait: true, all, timeoutMs: Math.max(context.waits.shortestWaitMs ?? SHORTEST_WAIT_MS, left), stateRoot, providers, reviewers, clock });
   const record = readCiRecord(stateRoot, target.repo, report.pullRequest.number);
+  if (!record && report.state === "pending") run.notes.push("The wait could not be recorded in RoboRepo's state folder, so the 3-hour limit at one commit is not counted across runs.");
   const base = await gitLine(cwd, ["merge-base", target.head, `refs/remotes/${target.remote}/${pr?.baseRefName ?? run.prBase}`]);
   run.prBase = pr?.baseRefName ?? run.prBase;
   run.baseCommit = base;
@@ -487,6 +488,16 @@ async function requireSameBranch({ cwd, checkout }) {
   const now = await gitLine(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
   if (now !== checkout.branch) {
     throw new Error(`This checkout was on ${checkout.branch} when the run began and is now ${now ? `on ${now}` : "detached"}, so nothing more was changed. Run the command again from the branch to deliver`);
+  }
+}
+
+// A clone can lack the local ref that names the remote's default branch, so before a Git write the
+// remote itself is asked: the default branch is never merged into or fast-forwarded here.
+async function requireFeatureBranch(context, facts) {
+  await requireSameBranch(context);
+  const { cwd, checkout, defaultBranch } = context;
+  if (await defaultBranch(cwd, facts.remote) === checkout.branch) {
+    throw new Error(`${checkout.branch} is the default branch of ${facts.remote}, so nothing was changed. Deliver from a feature branch`);
   }
 }
 

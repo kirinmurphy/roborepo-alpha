@@ -120,7 +120,7 @@ branch keeps unpublished local commits out of the pull request. The folder is th
 `~/.worktrees/<repo name>` (`modules/repositories/worktree-folder.mjs`), and entering a worktree
 there needs no prompt. A session already running in a linked worktree on a feature branch, such as
 one the app made for it, delivers from that worktree: there the command refuses a branch name the
-remote already has, and lists the commits ahead of the base and the uncommitted paths, so the agent
+remote already has when the branch has no upstream of its own, and lists the commits ahead of the base and the uncommitted paths, so the agent
 can see work that is not its own before it commits or pushes. The agent's own uncommitted edits
 already in the primary checkout move over through a stash of only their paths
 (`roborepo delivery move-edits`); a file that also holds someone else's edits is left for the user

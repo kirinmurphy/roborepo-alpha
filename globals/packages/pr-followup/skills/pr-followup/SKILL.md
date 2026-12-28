@@ -50,11 +50,12 @@ Do not start an automatic run in plan mode, or when the user has said to leave t
      merge already in progress.
    - When it ends on `stop` because three fixes have not worked, an automatic run reports that and
      ends. A run the user asked for passes `--reset-fixes`.
-   - On `wait-again`, run `roborepo delivery next` again: the wait has not ended, so neither has
-     this step.
+   - On `wait-again`, run the command its `next:` line prints, options included: the wait has
+     not ended, so neither has this step.
    - When it answers `start-worktree`, the branch is checked out in the primary checkout, where
      the command does nothing. Wait with `roborepo delivery ci --wait` instead, running it again
-     on `pending`; report a failure or conflict without fixing it there.
+     on `pending` and stopping to report after 3 hours at one commit; report a failure or conflict
+     without fixing it there.
    - Go on after `continue`, which covers `passed`, `base-failure`, and `no-checks`, and after
      those three states from `delivery ci`. In any other case, report what stopped it and end.
 3. **Read the feedback** with `roborepo delivery review-threads list --json`, and only with it. It
