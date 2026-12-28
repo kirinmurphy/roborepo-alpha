@@ -145,13 +145,23 @@ Anything else asks: a missing record, a different origin, a failed or truncated 
 command (a command it launches runs `roborepo` and holds the verb after it, skipping option words, as
 `runsWords` reads them; `roborepo` runs when it is the program, follows a launcher such as `find
 -exec`, `env`, or `npm exec`, or sits in a package runner's call; a verb word the shell fills in,
-such as `$(… echo update)` or `${X:-update}`, matches any verb; or it could run shell text per
-`mayRunShellText`; or it spans lines or defines an alias or function), two more rules apply:
+such as `$(… echo update)` or `${X:-update}`, matches any verb; or a line defines an alias or
+function; or a shell reader could run shell text, per `mayRunShellText` without its interpreter
+clause; or an interpreter's script could start a process), two more rules apply:
 `unsharedCompanion` lets `update` and `web` share a call only with a `cd`, an output redirect, and a
-`head`, `tail`, `cat`, or `grep` reading the output, and a call whose words hold a `$`, backtick,
-backslash, or glob outside single quotes asks, since the hook cannot read the options they become. A
-call that only names the command, such as `grep -rn "roborepo update" docs`, `echo roborepo update`, or
-`roborepo plans show x | grep update`, gets the file comparison alone.
+`head`, `tail`, `cat`, or `grep` reading the output, naming the companion it finds (a command on
+another line is named by its words), and a call whose words hold a `$`, backtick, backslash, or glob
+outside single quotes asks, since the hook cannot read the options they become. These rules read the
+call through `policyReading`, which places each heredoc body by its reader: a body fed to a shell, piped
+onward, or written to a file a shell, `source`, or a path runs is shell text; a body fed to an
+interpreter, or written to a file an interpreter runs (matched by the path word as written), is that
+interpreter's script; any other body is data. An interpreter's script (a heredoc body, `-c`/`-e`
+inline code, a here-string) could start a process when it holds a subprocess word (`subprocess`,
+`os.system`, `child_process`, `execSync`, Perl's `system`, backticks, or `qx`, with `s/…/…/` text
+read as a pattern unless its `e` flag is set); an interpreter running a file no heredoc in the call
+wrote, a module, or a pipe counts as one that could. A call that only names the command, such as
+`grep -rn "roborepo update" docs`, `echo roborepo update`, `roborepo plans show x | grep update`, an
+edit script whose text names it, or two `perl -pi -e 's/…/…/'` lines, gets the file comparison alone.
 
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
 spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is

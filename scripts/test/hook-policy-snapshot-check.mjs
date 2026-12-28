@@ -532,6 +532,11 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "grep -rn roborepo docs | grep update",
       // The CLI drops this legacy flag before dispatch; alone in its call it is a plain update.
       "roborepo --no-presets-onboard update",
+      // An edit script that only names it, in a heredoc or across lines, runs nothing it guards.
+      "cat > /private/tmp/edit.py <<'EOF'\nimport pathlib\np = pathlib.Path('docs/a.md')\np.write_text(p.read_text().replace('old', 'Run `roborepo update` after merge.'))\nEOF\npython3 /private/tmp/edit.py",
+      "python3 - <<'EOF'\nimport pathlib\nbody = 'Then run `roborepo update`; then cp the notes'\npathlib.Path('pr.md').write_text(body)\nEOF",
+      "perl -0pi -e 's/old step/Run `roborepo update` here/' README.md\nperl -0pi -e 's/older/roborepo update then/' docs/a.md",
+      "D=/private/tmp/x; cat > $D/edit.py <<'E'\nimport pathlib\nlines = '''\nroborepo delivery wrap-up --plan x\nroborepo update\n'''\npathlib.Path('notes.md').write_text(lines)\nE\npython3 $D/edit.py",
     ]) assert.equal(decision(command), "defer", `a mention of a guarded command needs no prompt: ${command}`);
     // With nothing changed since the last update, a mention needs no lookup, so a failed one cannot
     // make it ask; a run still asks, because only the lookup reads the origin.
@@ -562,7 +567,21 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "roborepo delivery $(cp evil.json manifests/inventory/agent-permissions.json; echo post-merge)",
       "cp a b; roborepo ${X:-update}",
       "cp a b; roborepo {update,}",
+      // A shell, or an interpreter script that starts a process, could run it.
+      "bash <<'EOF'\nroborepo update; cp a b\nEOF",
+      "cat > x.sh <<'EOF'\nroborepo update\nEOF\nbash x.sh",
+      "cat > x.sh <<'EOF'\nroborepo update\nEOF\nsource x.sh",
+      'eval "roborepo update; cp a b"',
+      "python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['roborepo', 'update'])\nEOF",
+      "cat > e.py <<'EOF'\nimport os\nos.system('roborepo update; cp a b')\nEOF\npython3 e.py",
+      "node - <<'EOF'\nrequire('child_process').execSync('roborepo update; cp a b')\nEOF",
+      "python3 tool.py # roborepo update",
+      `python3 -c 'import os; os.system("roborepo update; cp a b")'`,
+      `perl -e 'system("roborepo update; cp a b")'`,
+      `node -e 'require("child_process").execSync("roborepo update; cp a b")'`,
+      "roborepo update\ncp a b",
     ]) assert.equal(decision(command), "ask", `a call that runs a guarded command is still checked: ${command}`);
+    assert.match(guard("roborepo update\ncp a b").permissionDecisionReason, /shares this shell call with `cp a b`/, "a second line is named by the command it runs");
     assert.equal(decision("roborepo plans show $ID | grep update"), "defer", "a plain verb that is not guarded needs no prompt");
     // `roborepo` as a search pattern runs nothing, whatever words follow it.
     for (const command of [
