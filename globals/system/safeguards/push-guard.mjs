@@ -3666,8 +3666,9 @@ function scriptPath(word) {
 function codeMayStartProcess(reading) {
   if (reading.unread || reading.scripts.some(({ program, code }) => startsProcess(program, code))) return true
   return splitCommands(exposeNestedCommands(withoutComments(reading.shell))).map(commandParts).some((parts) => {
-    if (!readsInterpreterScript(parts.program)) return false
-    const inline = readsWordsAsCode(parts.args) ? parts.args.slice(1) : []
+    if (!readsInterpreterScript(parts.program) && !STREAM_EDITORS.has(parts.program)) return false
+    // Options are left out: `-e` is a flag here, not sed's `e` command.
+    const inline = readsWordsAsCode(parts.args) ? parts.args.slice(1).filter((arg) => !arg.startsWith('-')) : []
     if (inline.length || parts.hereStrings.length) return startsProcess(parts.program, [...inline, ...parts.hereStrings].join('\n'))
     if (parts.heredocs && readsScriptFromStdin(parts.args.slice(1))) return false
     const file = scriptOperand(parts)
@@ -3675,25 +3676,35 @@ function codeMayStartProcess(reading) {
   })
 }
 
+// Pattern readers whose inline code can start a process: sed's `e` command and `s///e` flag, awk's
+// `system()` and pipes. Kept apart from `isInterpreter`, which also decides what the push scan treats
+// as a script runner.
+const STREAM_EDITORS = new Set(['sed', 'gsed', 'mawk', 'nawk'])
+
 // Words that start a process in each interpreter's code. A word search, so it errs toward asking:
 // prose that names `os.system` counts. Perl's `s/…/…/` text is a pattern, not code, unless its `e`
 // flag runs the replacement, so it is read without them.
 const PROCESS_CALLS = {
-  python: /subprocess|\b(?:system|popen|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|eval)\s*\(|\.\s*(?:system|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|popen)\b|\bimport\b[^;\n]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bpopen\b|\brunpy\b|\bimportlib\b|__import__/,
+  python: /subprocess|\b(?:system|popen|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|eval)\s*\(|\.\s*(?:system|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|popen)\b|(?:^|;)\s*(?:from\s+[\w.]+\s+)?import\b[^;\n]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bpopen\b|\brunpy\b|\bimportlib\b|__import__/m,
   node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\./,
-  perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*\||popen|\bspawn\b|\bOpen3\b|\bfork\b/,
+  perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*\||popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
+  ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b/,
+  sed: /(?:^|[^A-Za-z])e(?![A-Za-z])/,
   awk: /\bsystem\b|\|/,
 }
-const PERL_SUBSTITUTION = /\b(?:s|tr|y)([^\w\s{}()[\]<>])(?:\\[\s\S]|(?!\1)[^\\])*\1(?:\\[\s\S]|(?!\1)[^\\])*\1([A-Za-z]*)/g
+const PERL_SUBSTITUTION = /(?<![$@%&*]|->)\b(?:s|tr|y)([^\w\s{}()[\]<>])(?:\\[\s\S]|(?!\1)[^\\])*\1(?:\\[\s\S]|(?!\1)[^\\])*\1([A-Za-z]*)/g
 // The same with paired brackets (`s{…}{…}`, `s(…)(…)`), without nesting.
-const PERL_BRACKETED_SUBSTITUTION = /\b(?:s|tr|y)\s*(?:\{[^{}]*\}\s*\{[^{}]*\}|\([^()]*\)\s*\([^()]*\)|\[[^[\]]*\]\s*\[[^[\]]*\]|<[^<>]*>\s*<[^<>]*>)([A-Za-z]*)/g
+const PERL_BRACKETED_SUBSTITUTION = /(?<![$@%&*]|->)\b(?:s|tr|y)\s*(?:\{[^{}]*\}\s*\{[^{}]*\}|\([^()]*\)\s*\([^()]*\)|\[[^[\]]*\]\s*\[[^[\]]*\]|<[^<>]*>\s*<[^<>]*>)([A-Za-z]*)/g
+// sed's \`s/…/…/\` and \`y/…/…/\`, which may follow an address (\`1s/…/\`, \`$s/…/\`).
+const SED_SUBSTITUTION = /(?<![A-Za-z_])(?:s|y)([^\w\s\\])(?:\\[\s\S]|(?!\1)[^\\])*\1(?:\\[\s\S]|(?!\1)[^\\])*\1([A-Za-z0-9]*)/g
 
 function startsProcess(program, code) {
-  const language = /^python/.test(program) ? 'python' : program === 'ruby' ? 'ruby' : /awk$/.test(program) ? 'awk' : program
-  const pattern = PROCESS_CALLS[language === 'ruby' ? 'perl' : language]
+  const language = /^python/.test(program) ? 'python' : /awk$/.test(program) ? 'awk' : /^g?sed$/.test(program) ? 'sed' : program
+  const pattern = PROCESS_CALLS[language]
   if (!pattern) return true // make, pwsh, busybox: code this hook does not read
   const read = language === 'perl' ? code.replace(PERL_SUBSTITUTION, (match, _, flags) => (flags.includes('e') ? match : ''))
-    .replace(PERL_BRACKETED_SUBSTITUTION, (match, flags) => (flags.includes('e') ? match : '')) : code
+    .replace(PERL_BRACKETED_SUBSTITUTION, (match, flags) => (flags.includes('e') ? match : ''))
+    : language === 'sed' ? code.replace(SED_SUBSTITUTION, (match, _, flags) => (flags.includes('e') ? match : '')) : code
   return pattern.test(read)
 }
 
@@ -3705,8 +3716,8 @@ function spansLines(text) {
 // hook does not judge: a launcher or remote runner (`uv run python -c '…'`, `npx tsx -e '…'`,
 // `find -exec sh -c '…'`, `ssh host '…'`, `git config alias.x '!…'`) could run them. Judged
 // programs are excluded: `roborepo` itself (`runsWords`), programs that run nothing (`echo`,
-// `grep`), pattern readers and interpreters with inline code (`perl -pi -e 's/…/…/'`, judged by
-// `codeMayStartProcess`), and data readers (`git commit -m`, `gh`). Only a call that spans lines counts
+// `grep`), pattern readers and interpreters with inline code (`perl -pi -e 's/…/…/'`, `sed -i`;
+// interpreters, sed, and awk are judged by `codeMayStartProcess`, and the search tools run nothing), and data readers (`git commit -m`, `gh`). Only a call that spans lines counts
 // this way; on one line these get the file comparison alone.
 function namedInUnjudgedArguments(text, guardedWords) {
   const named = new RegExp(guardedWords.map((word) => `\\b${word}\\b`).join('[\\s\\S]*'))
@@ -3715,12 +3726,12 @@ function namedInUnjudgedArguments(text, guardedWords) {
 }
 
 // Whether a line sets up a command that runs later under another name or at another time: an alias, a
-// function, a git alias (`alias.x`), a hashed command name (`hash -p <path> r`, zsh's `hash r=<path>`),
+// function, a git or gh alias (`alias.x`, `gh alias set`), a hashed command name (`hash -p <path> r`, zsh's `hash r=<path>`),
 // or a `trap` action,
 // which the shell runs after the lines that follow it. Quoted text is data here (a commit message
 // that says `trap`); a shell reader such as `eval` or `bash -c` counts on its own.
 function definesDeferredCommand(text) {
-  return /(?:^|[\s;&|(])(?:alias\s[^;&|\n]*=|function\s+[^\s;&|()]+|[A-Za-z_][\w.:-]*\s*\(\s*\)|hash\s+(?:-[A-Za-z]*p\s|[^\s=;&|-][^\s=;&|]*=)|trap\s+(?!-[lp]\b)\S|alias\.[\w-]+)/.test(withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, 'Q'))
+  return /(?:^|[\s;&|(])(?:alias\s[^;&|\n]*=|function\s+[^\s;&|()]+|[A-Za-z_][\w.:-]*\s*\(\s*\)|hash\s+(?:-[A-Za-z]*p\s|[^\s=;&|-][^\s=;&|]*=)|trap\s+(?!-[lp]\b)\S|alias\.[\w-]+|gh\s+alias\s+(?:set|import)\b)/.test(withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, 'Q'))
 }
 
 function classifyPolicyApply(text, command = text) {

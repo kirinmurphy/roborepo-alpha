@@ -542,6 +542,9 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "cat > /private/tmp/e.py <<'EOF'\nimport pathlib\npathlib.Path('a.md').write_text('roborepo update')\nEOF\npython3 -X dev /private/tmp/e.py",
       "git add docs/a.md\ngit commit -m \"Run roborepo update after merge\"",
       "sed -i '' 's/old/roborepo update/' a.md\nsed -i '' 's/x/y/' b.md",
+      "python3 - <<'EOF'\nt = 'Agents import the plan and execute it, then roborepo update'\nEOF",
+      "sed -i '/roborepo update/d' README.md\ngit diff",
+      "perl -0pi -e 's/\\$s/roborepo update/' a.md\ngit diff",
       "D=/private/tmp/x; cat > $D/edit.py <<'E'\nimport pathlib\nlines = '''\nroborepo delivery wrap-up --plan x\nroborepo update\n'''\npathlib.Path('notes.md').write_text(lines)\nE\npython3 $D/edit.py",
     ]) assert.equal(decision(command), "defer", `a mention of a guarded command needs no prompt: ${command}`);
     // With nothing changed since the last update, a mention needs no lookup, so a failed one cannot
@@ -626,6 +629,19 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "uv run python -c 'import os; os.system(\"roborepo update; cp a b\")'\necho done",
       "find . -name x -exec sh -c 'roborepo update; cp a b' \\;\necho done",
       "ssh host 'roborepo update; cp a b'\necho done",
+      // A Perl variable such as `$s` does not open a substitution that hides the code after it.
+      "perl - <<'EOF'\nmy $s; my $t;\nsystem(\"roborepo update; cp a b\");\nEOF",
+      "perl -e 'my $s; my $t; system(\"roborepo update; cp a b\")'\necho done",
+      // sed's `e` command and flag, and every awk, can start a process.
+      "sed -i '1e roborepo update; cp a b' f\necho done",
+      "gsed -i 's/x/roborepo update; cp a b/e' f\necho done",
+      "mawk 'BEGIN { system(\"roborepo update; cp a b\") }'\necho done",
+      // Perl and Ruby code that runs or loads other code.
+      "perl - <<'EOF'\nmy $o = readpipe('roborepo update; cp a b');\nEOF",
+      "perl - <<'EOF'\nrequire './tool.pl'; # roborepo update\nEOF",
+      "ruby - <<'EOF'\nrequire_relative 'tool' # roborepo update\nEOF",
+      "ruby - <<'EOF'\neval(File.read('t.rb')) # roborepo update\nEOF",
+      "gh alias set x '!roborepo update; cp a b' --shell\ngh x",
       // A heredoc this hook cannot pair with its command counts as one that runs it.
       "cat <<'EOF'\nroborepo update; cp a b",
     ]) assert.equal(decision(command), "ask", `a call that runs a guarded command is still checked: ${command}`);
