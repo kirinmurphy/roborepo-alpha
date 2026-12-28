@@ -14,7 +14,7 @@ import { runGitProcess } from "../repositories/git-exec.mjs";
 import { GIT_NETWORK_TIMEOUT_MS } from "../repositories/git-remote-operations.mjs";
 import { resolveWorktreeFolder } from "../repositories/worktree-folder.mjs";
 import { changeCiRecord, readCiRecord } from "./ci-record.mjs";
-import { DEFAULT_TIMEOUT_MS, ciReport, failureLabel, formatCiLogs, formatCiSummary } from "./ci-status.mjs";
+import { DEFAULT_TIMEOUT_MS, ciReport, failureLabel, formatCiLogs, formatCiSummary, systemClock } from "./ci-status.mjs";
 import { GIVE_UP_HEADS, isWaitLive } from "./follow-up.mjs";
 import {
   createDeliveryWorktree, currentPullRequest, fetchTrackingRefs, formatOtherWorktrees, formatWorktreeCreated, localDeliveryTarget,
@@ -219,7 +219,6 @@ function failedAction(facts) {
 
 // ---- the run ----
 
-const systemClock = { now: () => Date.now() };
 
 // Runs until the work needs the agent, and returns the result `formatDeliveryNext` and
 // `deliveryNextJson` print. Throws a refusal when it cannot name an action at all: no remote, a bad

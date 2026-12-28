@@ -26,7 +26,7 @@ const MAX_LOGS = 5;
 const EXIT_CODES = { passed: 0, pending: 2 };
 export const ciExitCode = (report) => EXIT_CODES[report.state] ?? 1;
 
-const systemClock = { now: () => Date.now(), sleep: (ms) => delay(ms) };
+export const systemClock = { now: () => Date.now(), sleep: (ms) => delay(ms) };
 
 // Returns the report for the state CI is in, or, with `wait`, for the first final state it reaches
 // before the timeout. Throws a refusal when there is no one pull request at a pushed commit to read,
