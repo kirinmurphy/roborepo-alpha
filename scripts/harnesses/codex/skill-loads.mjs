@@ -52,7 +52,9 @@ export function skillFileIn(folders) {
   // A path that only ends in one of the folders (/backup/Users/me/...) is another folder. An escaped
   // line break (`\n` in a script's source) can touch the path.
   const start = "(?:(?<![\\w.~}/\\\\-])|(?<=\\\\[nrt]))";
-  return new RegExp(`${start}(?:${spellings.join("|")})${quote}${separator}(?:[\\w.-]+${separator})*?([\\w.-]+)${separator}SKILL\\.md(?![\\w-]|\\.\\w)`, "g");
+  // `..` can lead out of the folder, so it is no part of a load's path.
+  const name = "(?!\\.\\.(?:[/\\\\]))[\\w.-]+";
+  return new RegExp(`${start}(?:${spellings.join("|")})${quote}${separator}(?:${name}${separator})*?(${name})${separator}SKILL\\.md(?![\\w-]|\\.\\w)`, "g");
 }
 
 function isToolCall(payload) {

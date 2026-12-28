@@ -430,6 +430,18 @@ if (!sqlite) {
   assert.equal(skillsIn([["k1", "skill", { name: "no-id" }]]), null, "and a skill message without one");
   assert.deepEqual(skillsIn([], [["missing", skillPart("completed", { id: "by-agent" })]]), ["by-agent"], "a call whose message is gone still counts");
 
+  // A session_part table that cannot be read may hold a skill; the session's tokens are still known.
+  const changed = path.join(tmp, "changed.db");
+  const c = new sqlite.DatabaseSync(changed);
+  c.exec(`CREATE TABLE session_v2 (id text PRIMARY KEY, model text, cost real, tokens_input integer, tokens_output integer,
+    tokens_reasoning integer, tokens_cache_read integer, tokens_cache_write integer);
+    CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, data text NOT NULL);
+    CREATE TABLE session_part (renamed_id text NOT NULL, session_id text NOT NULL, type text NOT NULL, data text NOT NULL);
+    INSERT INTO session_v2 VALUES ('ses_1', null, 0, 1, 1, 0, 0, 0);`);
+  c.close();
+  const unreadableParts = parseOpencodeSession(changed, { sessionId: "ses_1" }).stats;
+  assert.deepEqual([unreadableParts.skills_loaded, unreadableParts.tokens.total], [null, 2]);
+
   // A database without session_part counts tool parts the messages' content keeps.
   const older = path.join(tmp, "older.db");
   const o = new sqlite.DatabaseSync(older);
