@@ -735,6 +735,7 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
 - Validation pass 1 at 256f243d (fresh-context subagent): 2 blocking, 6 actionable, 1 note (two inexact rows in the CLI reference, corrected in c9027bc9)
 - Validation pass 2 at c9027bc9 (fresh-context subagent): 2 blocking, 4 actionable, 2 notes (the unbounded `wait-again`, kept, see Decision Log; two doc sentences, corrected in 95711c2e)
 - Validation pass 3 at 95711c2e (fresh-context subagent): 0 blocking, 3 actionable, 6 notes. Five notes corrected in 5aeff213 (an empty `--branch`, a dropped `--base-result`, two comments, the control-panel doc, the timeout overrun documented). One left: a pushed branch whose remote branch was deleted after its merge is told to `push` once before the run sees the merged pull request and stops
+- Validation pass 4 at 5aeff213 (fresh-context subagent): clean, 0 blocking, 0 actionable, 2 notes, both corrected in c2decd9e (the report's first line for a judged base failure; a test for a `--base-result` that is not kept). c2decd9e itself was not revalidated
 - CI at c9027bc9: `check (macos-latest)` was cancelled by GitHub with "The job was not acquired by Runner of type hosted even after multiple attempts"; not a result for the change
 
 ## Risks
