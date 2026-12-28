@@ -326,6 +326,22 @@ exit $code
   assertKept(scene);
   console.log("✓ A failed CI run for the merge commit is refused before anything is removed.");
 
+  // A newer push cancels a run that found nothing. The row says so instead of claiming a pass.
+  const ciRun = (id, conclusion, status = "completed") => ({ id, name: `run-${id}`, status, conclusion, url: `https://example.test/runs/${id}` });
+  for (const [index, [runs, expected]] of [
+    [[ciRun(20, "cancelled")], /^no CI failure for \w{12}; 1 run was cancelled$/],
+    [[ciRun(21, "cancelled"), ciRun(22, "cancelled"), ciRun(23, "skipped")], /^no CI failure for \w{12}; 2 runs were cancelled, 1 run was skipped$/],
+    [[ciRun(24, "success"), ciRun(25, "cancelled")], /^CI passed for \w{12}; 1 run was cancelled$/],
+    [[ciRun(26, "success"), ciRun(27, "skipped")], /^CI passed for \w{12}$/],
+    [[ciRun(28, null, "in_progress"), ciRun(29, "cancelled")], /^1 CI run still in progress for \w{12}, none failed; 1 run was cancelled$/],
+  ].entries()) {
+    scene = mergedScene(`ci-cancelled-${index}`);
+    report = await run(scene, { dryRun: true, runs });
+    assertSteps(report, { ci: "ok" });
+    assert.match(step(report, "ci").summary, expected);
+  }
+  console.log("✓ A cancelled CI run is accepted, and the row says it was cancelled rather than that CI passed.");
+
   // A run the host failed because a job never got a machine: no code ran, so the pull request's pass
   // on the same files stands in for it. Every other failed run is still refused.
   const starved = {
