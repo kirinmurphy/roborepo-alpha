@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: [w4n8tq2d, vttxofoy]
 reviewed_commit: f5e914e6bd1b5680256cc19a1cbd45520f7d9a59
-worktree:
+worktree: policy-guard-reads-what-runs
 case_study: skip
 ---
 
