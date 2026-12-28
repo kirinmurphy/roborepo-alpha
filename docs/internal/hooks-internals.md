@@ -172,8 +172,9 @@ cover process calls such as `subprocess`, `os.system`, a process call imported b
 `child_process`, `execSync`, Perl's `system`, backticks, and `qx`, and code loaded from elsewhere
 such as `exec(`, `runpy`, `importlib`, a relative `require('./…')`, Perl's `do './…'` and `eval`, and
 Ruby's `require_relative` and `load`. Perl's and sed's `s/…/…/` text (and Perl's `s{…}{…}`) is read
-as a pattern unless its `e` flag is set; a Perl variable such as `$s` starts no pattern. An interpreter running a file no
-heredoc in the call wrote, a module, or a pipe counts as one that could start a process. A plain
+as a pattern unless its `e` flag is set; a Perl variable such as `$s` starts no pattern. An
+interpreter running a file no heredoc in the call wrote, a module, or a pipe, and an `awk -f` or
+`sed -f` program file, counts as one that could start a process. Code glued to its option (`-e'…'`, `--eval=…`) is read too. A plain
 `import tool` of a local module holds no such word, so that script relies on the file comparison and
 the sandbox. When the rules above find no other companion, the shared-call ask names that unread
 code. A call that only names the command, such as `grep -rn "roborepo update" docs`,

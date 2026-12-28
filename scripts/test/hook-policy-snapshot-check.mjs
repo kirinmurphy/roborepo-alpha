@@ -544,6 +544,8 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "sed -i '' 's/old/roborepo update/' a.md\nsed -i '' 's/x/y/' b.md",
       "python3 - <<'EOF'\nt = 'Agents import the plan and execute it, then roborepo update'\nEOF",
       "sed -i '/roborepo update/d' README.md\ngit diff",
+      "sed -ne 's/old/roborepo update/p' a.md\ngit diff",
+      "sed -i -e 's/old/roborepo update/g' a.md\nsed -i -e 's/x/y/' b.md",
       "perl -0pi -e 's/\\$s/roborepo update/' a.md\ngit diff",
       "D=/private/tmp/x; cat > $D/edit.py <<'E'\nimport pathlib\nlines = '''\nroborepo delivery wrap-up --plan x\nroborepo update\n'''\npathlib.Path('notes.md').write_text(lines)\nE\npython3 $D/edit.py",
     ]) assert.equal(decision(command), "defer", `a mention of a guarded command needs no prompt: ${command}`);
@@ -642,6 +644,14 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "ruby - <<'EOF'\nrequire_relative 'tool' # roborepo update\nEOF",
       "ruby - <<'EOF'\neval(File.read('t.rb')) # roborepo update\nEOF",
       "gh alias set x '!roborepo update; cp a b' --shell\ngh x",
+      "sed -i 's/x/roborepo update/ge' a.md\ncp a b",
+      "ruby -e 'open(\"|roborepo update\")'\ncp a b",
+      // Code glued to its option, a program read from a file, and a parenthesized import.
+      "perl -e'system(\"roborepo update\")' f\ncp a b",
+      "sed --expression='1e roborepo update' f\ncp a b",
+      "awk -f prog.awk f # roborepo update\ncp a b",
+      "python3 - <<'EOF'\nfrom os import (\n    system as s,\n)\ns('roborepo update')\nEOF",
+      "perl -e 'print \"s/\"; system(\"roborepo update\"); print \"/x/\"'\ncp a b",
       // A heredoc this hook cannot pair with its command counts as one that runs it.
       "cat <<'EOF'\nroborepo update; cp a b",
     ]) assert.equal(decision(command), "ask", `a call that runs a guarded command is still checked: ${command}`);
