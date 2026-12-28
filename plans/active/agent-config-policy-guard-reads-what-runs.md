@@ -297,6 +297,8 @@ None.
 - [x] Perl `s{…}{…}` edits still asked, and the doc said the interpreter is always the named companion — fixed (1ed3a6d8)
 - [x] A heredoc fed to a program the hook does not know (`uv run python -`, `sqlite3`, `osascript`) lost the ask — fixed (9e0489e9)
 - [x] No tests for function definitions, `tee` writes, a redirect after the heredoc, or `. x.sh` — fixed (9e0489e9)
+- [x] A substitution in an unquoted-delimiter heredoc body was hidden by the body's single quotes (`'$(roborepo update)'`) — fixed (0a6fb11d)
+- [x] Bun and Deno words in the Node pattern were unreachable — removed (0a6fb11d)
 
 ### Verification
 
@@ -317,6 +319,9 @@ None.
   with its notes (Ruby no longer read with Perl's substitutions, Node's `spawn` word narrowed, a
   definition named as one, a shared helper for interpreter programs); the guard suites and prose
   checks passed at 9e0489e9.
+- Validator pass 4 at 9e0489e9: 1 blocking and 1 actionable finding, fixed in 0a6fb11d with its
+  naming notes (loop and test headers skipped in companion names; the unread-code check renamed);
+  the guard suites and prose checks passed at 0a6fb11d.
 - At 281dc4d1: `hook-policy-snapshot-check.mjs`, `protected-branch-push-check.mjs`, `safeguard-characterization-check.mjs` (58 cases), and the prose checks (5/5) passed.
 
 ## Documentation impact
