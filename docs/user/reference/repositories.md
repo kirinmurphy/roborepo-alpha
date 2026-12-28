@@ -476,8 +476,10 @@ never turns on automatic removal. Home neither proposes nor accepts a folder tha
 itself, such as the parent of a checkout whose worktrees sit beside it: keep worktrees in a folder
 of their own.
 When the plans worktree can't be read, is missing a lifecycle folder, or holds an active or review
-plan whose frontmatter names no worktree, automatic cleanup removes nothing, because it can't tell
-which worktrees active plans claim. The plans worktree itself is locked, never a cleanup candidate, and
+plan whose frontmatter names no worktree, automatic cleanup removes no worktree and clears no
+registration, because it can't tell which worktrees active plans claim. It still deletes unregistered
+folders that hold only empty folders, and `roborepo git worktrees cleanup --apply` still deletes landed
+branches that have no worktree. The plans worktree itself is locked, never a cleanup candidate, and
 never listed on Home. Proofs compare both local layers against one historical base commit,
 within 500 first-parent commits and a 30-second budget. Unsupported Git behavior or unavailable
 history keeps the worktree. No backup or snapshot is created.

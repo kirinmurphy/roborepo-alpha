@@ -316,9 +316,15 @@ async function readCi({ forge, commit, heads, cwd }) {
   };
   if (failed.length) return { status: "refused", summary: `CI failed for ${short(commit)}: ${failed.map((run) => `${run.name ?? run.id} (${run.conclusion}) ${run.url}`).join(", ")}`, evidence };
   if (!runs.length) return { status: "ok", summary: `no CI runs for ${short(commit)}`, evidence };
-  const passed = running.length ? `${running.length} CI run${running.length === 1 ? "" : "s"} still in progress for ${short(commit)}, none failed` : `CI passed for ${short(commit)}`;
+  const ended = (conclusion) => runs.filter((run) => run.status === "completed" && run.conclusion === conclusion).length;
+  // A failed run accepted above counts as a pass: its checks passed on the same files.
+  const nothingPassed = !neverStarted.length && ended("cancelled") + ended("skipped") === runs.length;
+  const wasEnded = (count, how) => count ? `${count} run${count === 1 ? " was" : "s were"} ${how}` : null;
+  const notRun = [wasEnded(ended("cancelled"), "cancelled"), nothingPassed ? wasEnded(ended("skipped"), "skipped") : null].filter(Boolean);
+  const passed = running.length ? `${running.length} CI run${running.length === 1 ? "" : "s"} still in progress for ${short(commit)}, none failed`
+    : `${nothingPassed ? "no CI failure" : "CI passed"} for ${short(commit)}`;
   const stoodIn = neverStarted.length ? `; ${neverStarted.join(", ")} never started there, and passed on the same files at ${short(head)}` : "";
-  return { status: "ok", summary: `${passed}${stoodIn}`, evidence };
+  return { status: "ok", summary: `${[passed, notRun.join(", ")].filter(Boolean).join("; ")}${stoodIn}`, evidence };
 }
 
 const MARKS = { ok: "✓", skipped: "–", refused: "✗", failed: "✗", "not-run": "·" };
