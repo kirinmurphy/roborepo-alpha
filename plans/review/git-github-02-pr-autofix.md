@@ -1,6 +1,6 @@
 ---
 id: f0jwe76j
-next_action: "Claude and OpenCode still follow up on the pull request before they answer the user, even with the reworded note. Change how the automatic follow-up starts in a new pull request, then rerun that post-merge check in both tools and run /plan-close."
+next_action: "Build Phase 6, which hands the agent the follow-up after it has answered, in a new pull request. After it merges, rerun the automatic follow-up post-merge check in Claude, Codex, and OpenCode, then run /plan-close."
 blocked_by: []
 depends_on: ["w7vls1yk", "cngtkkqx"]
 related: ["w4n8tq2d", "h7c3pz5k", "0ji5jg0", "developer-runtime-remote-branch-status", "i5mnkm7z", "cl5aiypu", "vzgsx5vz", "permva27"]
@@ -30,8 +30,8 @@ This plan builds four things that work the same on Claude, Codex, and OpenCode:
    task or plan command. Red, or a merge conflict: fix, push, and wait again.
 3. **A skill, `pr-followup`**, that takes over a pull request: it waits for CI, fixes failures, and
    handles review comments.
-4. **An automatic start.** When a message is sent in any session on a branch with an unfinished pull
-   request, a hook tells the agent to follow up on it. The user does not have to ask.
+4. **An automatic start.** When the agent finishes answering a message, in any session on a branch with
+   an unfinished pull request, a hook hands it the follow-up. The user does not have to ask.
 
 It also documents each vendor's own unattended auto-fix. A RoboRepo service that reacts with no
 session open stays deferred, with the conditions that would justify it.
@@ -74,7 +74,7 @@ session open stays deferred, with the conditions that would justify it.
   not into `/plan-review`. See Deferred.
 - A background poller, scheduler, or webhook listener in RoboRepo or its Runtime page.
 - Reacting while nobody is using a session. What happens after a session has finished is picked up at
-  the next message in any session on that branch, not before.
+  the end of the next answer in any session on that branch, not before.
 - Turning on vendor features for the user.
 - The other guarded delivery commands, such as replying to review threads and draft PR creation. They
   stay in "Guarded Delivery and Dev Commands" ([[w4n8tq2d]]).
@@ -441,27 +441,43 @@ the pull request: a new one, or an old one reopened later. A hook closes that ga
 
 ```mermaid
 flowchart TD
-    M[The user sends a message] -- runs --> C{Own open pull request, pushed and unfinished?}
+    M[The user sends a message] -- agent answers it --> E[The turn is about to end]
+    E -- hook runs --> B{Subagent, background work, or a note already given for this message?}
+    B -- yes --> Q
+    B -- no --> C{Own open pull request, pushed and unfinished?}
     C -- no --> Q[Silent]
     C -- yes --> R{Another session has it, or this one was already told?}
     R -- yes --> Q
-    R -- no --> H[Hook claims the pull request and adds a note]
-    H -- agent does the request first --> F[Agent runs pr-followup]
+    R -- no --> H[Hook claims the pull request and hands over a note]
+    H -- turn continues --> F[Agent runs pr-followup]
 ```
 
-The hook runs `roborepo delivery follow-up --harness <id>`, an internal command that reads the hook's
-input and prints a note or nothing. It speaks only when all of these hold, checked in this order so most
-messages cost no network call:
+**The note arrives after the answer, never with the message.** A note that arrived with the message and
+asked for the answer first was tried twice, and Claude and OpenCode followed up first both times (see
+Post-merge checks). An agent cannot start work it has not been told about, so the order no longer
+depends on the agent following an instruction.
 
-1. The message does not start with a plan command. Those run their own wait.
-2. The current branch is not protected, and its local commit is the one last pushed.
-3. The branch has one open pull request whose head is that commit. It is not from a fork, and its
+Two hooks run `roborepo delivery follow-up --harness <id> --turn <start|end>`, an internal command:
+
+| Hook | When | What it does |
+| --- | --- | --- |
+| `UserPromptSubmit`, `--turn start` | The user sends a message | Records, per session, whether the message starts with a plan command, since the end of a turn does not show the message, and allows one note for it. A plan command can change branch mid-turn, so this is a file of its own and not part of a branch's record. Reads no host and prints nothing |
+| `Stop`, `--turn end` | The agent is about to end its turn | Prints a note, which continues the turn, or nothing |
+
+A `Stop` hook speaks only when all of these hold, checked in this order so most turns cost no network call:
+
+1. The agent is done: the turn is not a subagent's, and no background command or subagent it started is
+   still running (see the table of harnesses for what each reports).
+2. The user's last message in the session did not start with a plan command, which runs its own wait, and
+   has not already led to a note.
+3. The current branch is not protected, and its local commit is the one last pushed.
+4. The branch has one open pull request whose head is that commit. It is not from a fork, and its
    author is the agent's GitHub account or the user's own.
-4. No other session has the pull request. A session has it for 30 minutes after its note, or after the
+5. No other session has the pull request. A session has it for 30 minutes after its note, or after the
    last read of any wait on it, whichever is later. A wait does not know its session, so it quiets every
    session, including its own, which already has the result.
-5. There is a reason to act, from the table below.
-6. This session has not had a note for the same head and reason. For comments, the newest trusted
+6. There is a reason to act, from the table below.
+7. This session has not had a note for the same head and reason. For comments, the newest trusted
    comment's id is part of the reason, so a later comment counts as new.
 
 | Reason | When, from a single read |
@@ -476,45 +492,75 @@ messages cost no network call:
 work. An automatic run also stops fixing a check once `delivery ci` reports it at `failedHeads` 4, so
 attempts add up across sessions. A run the user asked for starts its own count.
 
-**The hook takes the claim, not the agent.** The agent does the user's request before it follows up, so
-two sessions could both be told before either began. The hook therefore records its session id against
-the pull request before it prints the note. It creates or replaces the claim under a lock file, and a
+**A wake-up is not a message.** Claude also runs the message hook when a finished background command or
+another session wakes it: telemetry of the session that built this showed the hook run after each
+wake-up. The adapter reports such a prompt as `wake`, and the session's record stays as it was.
+It looks for the tags Claude puts in such prompts anywhere in the text, so a message that quotes one also
+counts as a wake-up. That can cost one note. Missing a real wake-up costs more: during `/plan-execute` it would clear the
+mark, and during a follow-up it would allow a second note.
+
+A missing plan-command mark, such as after a failed write, reads as an ordinary message: the hook may then
+speak after a plan command, and a live wait still refuses the claim.
+
+**The hook takes the claim, not the agent.** Two sessions can end their turns at the same moment, and
+both would be told. The hook therefore records its session id against the pull request before it
+prints the note. It creates or replaces the claim under a lock file, and a
 hook that cannot get the lock stays silent. A session that pushed also counts, through its wait.
 
-The user's request can take longer than the claim lasts. The note therefore carries a claim code that
+A session can be stopped after its note and resumed later. The note therefore carries a claim code that
 RoboRepo generates, and an automatic run starts with `roborepo delivery follow-up --claim <code>`. That
 renews the claim for 30 minutes, or exits 1 when another session holds it or a wait is live, and the run
-then ends with one line saying so.
+then ends with one line saying so. A wait writes its record only after its first read of the host. In
+Claude and OpenCode a wait started in the background counts as running work, so no note comes before that
+record exists. Codex waits inside the turn.
 
-The note gives the pull request's number, the reason, the number of threads, and the claim code. It says to finish the
-user's request first, then load `pr-followup`; not to start in plan mode, or when the user has said to
-leave the pull request alone. **It never carries comment text, check names, or anything else from the host,**
+The note gives the pull request's number, the reason, the number of threads, and the claim code. It says to
+load `pr-followup`; to repeat the answer, and any question it asked the user, at the top of the last
+message, because `claude -p` prints only that one; to run the wait again while it returns `pending`; to do
+this even when the app watches the pull request; and not to start in plan mode, or when the user has said
+to leave the pull request alone. On an open plan's branch it adds the limit for the folder the plan is in. **It never carries comment text, check names, or anything else from the host,**
 because a hook's note reads as an instruction.
 
 - **It finds the pull request from the branch,** not from the one the Claude app shows beside the
   session. Codex and OpenCode have no such link to read.
-- **It never holds up a message.** Every host read shares one 3-second limit. A timeout, an error, or a
-  missing sign-in means silence. An answer is reused for 60 seconds, including "no pull request".
+- **It never holds up a message.** The host is read once the answer is on screen. Every host read shares
+  one 3-second limit. A timeout, an error, or a missing sign-in means silence. An answer is reused for 60 seconds, including "no pull request".
 - **It reads the host as the agent's account,** through the environment the agent identity adapter
   supplies. Codex and OpenCode do not pass their agents' shell environment to hooks, so without this
   the hook would read as the user. With no agent account it reads as the user and skips `comments`.
 - **It learns both account names once a day,** through `readAccountIdentity`, and keeps only the names in
   the state folder. When they are missing or old, the hook starts that read in the background and stays
-  silent for this message.
-- **It starts at the next message, not by itself.** A hook can add to a turn but cannot start one.
+  silent for this turn.
+- **It does not cover a push in the same turn.** The branch is read as the turn ends, but the host often
+  shows no check, or still the old head, for some seconds after a push. The delivery rule's own wait covers
+  the session that pushed; the hook is for the sessions after it.
+- **It cannot loop.** One message from the user leads to at most one note, however many turns the
+  follow-up takes and whatever it changes. New comments on its own fixes wait for the next message.
+- **A dev server holds it off.** An agent that leaves any background command running is not told until that
+  command stops. Starting fixes while the agent's own tests run could break its work, and the hook cannot
+  tell the two apart.
+- **It starts after a message, not by itself.** A hook can extend a turn but cannot start one.
   Starting with no message needs a watcher (see Deferred).
 
-**Each harness declares it.** A new capability, `prompt-context`, means "a hook can read the user's
-message and add text the agent sees". Its adapter group `promptContext` has two methods:
-`readHookInput(text)` returns `{ prompt, sessionId, cwd }`, and `hookOutput({ context })` returns what the
-hook prints. The command goes through them and names no harness.
+**Each harness declares it.** A capability, `turn-end-context`, means "a hook can read the user's message
+when a turn starts, and give the agent more text when it ends". Its adapter group `turnEndContext` has two
+methods: `readHookInput(text)` returns `{ prompt, wake, sessionId, cwd, busy }` from either hook's input, with
+`busy` true when condition 1 fails, and `hookOutput({ context })` returns what the `Stop` hook prints. The
+command goes through them and names no harness.
 
-| Harness | What it needs |
-| --- | --- |
-| Claude | The adapter and a `UserPromptSubmit` entry in the package's hooks file |
-| Codex | The same. Codex documents the event; a live check confirms the note reaches the agent. Codex asks the user to trust a new hook, and the automatic start is silent until they do |
-| OpenCode | The same, and a change to RoboRepo's plugin, which today applies only a session title from this hook. It adds the note with the `putInstruction` call it already uses for repo instructions, under one key. At the next message it replaces the note with "no follow-up is due", because no call that removes an instruction is known |
-| A later harness | Declare the capability, add the adapter, and add a hooks file to the package. Without them it still has the delivery rule and the skill on request |
+| Harness | How it reports `busy` | What the `Stop` hook prints | How the turn continues |
+| --- | --- | --- | --- |
+| Claude | `agent_id`, `background_tasks` | `additionalContext`. Claude also accepts `decision: "block"`, but shows that text as a hook error | Claude keeps working with the text |
+| Codex | A subagent ends with a separate event, `SubagentStop`, which the package does not hook (read from the 0.175.0 binary, not observed). It reports no background commands, so a note can arrive while one runs | `decision: "block"` with the text as `reason`, its one documented form | Codex sends the reason as a new prompt in the same turn, without running the message hook. A changed hook is silent until the user trusts it again |
+| OpenCode | RoboRepo's plugin adds the same two fields: a session with a parent is a subagent, and the event lists running shells | `additionalContext`, read by the plugin | The plugin's `session.experimental.idle` handler sends the text with `session.synthetic`, as OpenCode's own goal feature does. That does not run the message hook |
+| A later harness | | | Declare the capability, add the adapter, and add a hooks file to the package. Without them it still has the delivery rule and the skill on request |
+
+All three were tried on 2026-12-28 in throwaway folders with a stand-in follow-up: Claude Code 2.1.309 and
+OpenCode 2.4.6 with their real models, Codex 0.175.0 against a fake local model. Each gave its answer
+first and then acted on the note, inside one non-interactive run.
+
+OpenCode labels the event experimental. When a release has no `session.synthetic` call, the plugin logs that
+the note was not delivered.
 
 ### Alternatives considered
 
@@ -526,9 +572,10 @@ hook prints. The command goes through them and names no harness.
 | Wait for "Guarded Delivery and Dev Commands" to add `delivery ci` | It holds a daily annoyance behind a larger plan. The owner chose to build it here |
 | Write the background or in-turn wait by hand in each harness's own rules file | Nothing would prompt whoever adds a harness to decide it, and no test could compare the text with what the harness does |
 | Start the follow-up from a session-start hook | It runs once, so it misses a failure or comment that arrives later, and a session opened before the push |
-| Start it from a hook that refuses to end a turn | It would hold a session open against the user's wishes, and it fires for work that has nothing to do with the pull request |
+| Send the note with the user's message and ask for the answer first | Built first, and reworded once. Claude and OpenCode still followed up before answering, for up to 53 minutes |
+| Let the hook refuse to end a turn until the pull request is finished | It would hold a session open against the user's wishes. The hook here speaks once per head and reason, and the user can interrupt |
 | Read the pull request the Claude app has attached | Only Claude desktop has one |
-| Put the automatic start in the base install | It adds a host read to messages on every pull request branch, and it acts unasked. People who rely on native auto-fix need a way to turn it off |
+| Put the automatic start in the base install | It adds a host read after answers on every pull request branch, and it acts unasked. People who rely on native auto-fix need a way to turn it off |
 | A `pr-followup` capability on each harness provider | Nothing would call it. Whether a native feature works depends on GitHub App installs and cloud plans that RoboRepo cannot see |
 | A RoboRepo watcher that starts sessions | It needs session launching, a fail-closed unattended mode on every harness, and locks. See Deferred |
 
@@ -644,7 +691,7 @@ rule enforced in code before any comment reaches a model.
       expanded text, as `session-title.mjs` does; move that helper to a file both use.
 - [x] Make `findPullRequests` return the author, with its contract test, and have the hook command read
       the host through the agent identity adapter's environment.
-- [x] Add `modules/delivery/follow-up.mjs` with the six conditions, the 60-second cache, the claim, its renewal and
+- [x] Add `modules/delivery/follow-up.mjs` with the conditions, the 60-second cache, the claim, its renewal and
       lock, and the record of notes given, all under the state folder, and `roborepo delivery follow-up` as an internal command.
       Records for a pull request not touched in 14 days are removed when a new one is written.
 - [x] Add `hooks-claude.json`, `hooks-codex.json`, and `hooks-opencode.json` to the package.
@@ -653,10 +700,26 @@ rule enforced in code before any comment reaches a model.
       instruction, and use it if so.
 - [x] Add `scripts/test/delivery-follow-up-check.mjs` and list it in `check-groups.json`.
 
+The note this phase delivers with the message is replaced in Phase 6.
+
 ### Phase 5: Documentation
 
 - [x] Check what OpenCode offers for pull requests, and recheck the vendor table's links.
 - [x] Write the updates under Documentation impact.
+
+### Phase 6: The note after the answer
+
+- [ ] Replace `prompt-context` with `turn-end-context` in the contract, the manifest schema, the three
+      `provider.json` files, and the adapters.
+- [ ] Give `roborepo delivery follow-up` its `--turn` option. Keep what the last message began in one file
+      per session in the follow-up store. Reword the note.
+- [ ] Add the `Stop` entry to each of the package's hooks files, and update the package description and the
+      Codex hook descriptions a person sees.
+- [ ] Make the OpenCode plugin tell `Stop` hooks about a parent session and running shells.
+- [ ] Allow one note per message, and keep wake-ups from changing the session's record.
+- [ ] Make the OpenCode plugin send a `Stop` hook's text with `session.synthetic`, and remove the note it
+      kept as a session instruction, with the code that took it back.
+- [ ] Update the `pr-followup` skill, the tests under Validation, and the docs under Documentation impact.
 
 ## Validation
 
@@ -685,25 +748,29 @@ rule enforced in code before any comment reaches a model.
 | Four failed reads, then a good one; and five failed reads | Carries on; ends with the host's message |
 | No pull request, or an unpushed commit | Refused, exit 1 |
 
-`scripts/test/delivery-follow-up-check.mjs` runs the hook command the same way, for each harness that
-declares `prompt-context` and for a synthetic one:
+`scripts/test/delivery-follow-up-check.mjs` runs both hook commands the same way, for each harness that
+declares `turn-end-context` and for a synthetic one:
 
 | Case | Expected |
 | --- | --- |
-| A first message on a branch whose CI is pending, failed, or conflicting | One note, with that reason |
-| A second message in that session | Silent |
+| A message is sent on a branch whose CI is pending, failed, or conflicting | Nothing printed, and no host call |
+| That turn ends | One note, with that reason |
+| The continued turn ends, or a later turn in that session | Silent |
+| After a note, the pull request changes and 45 minutes pass; a turn ends with no new message, or after a wake-up; then the user sends a message | Silent; silent; a note |
+| A wake-up during a plan command, then that turn ends | Silent |
+| A subagent's turn, or a turn with a background command running, ends | Silent, and no host call; a note once a turn ends without any of these |
 | CI passed, with no threads, or with only untrusted, resolved, or agent-answered ones | Silent |
 | CI passed, with one trusted unanswered thread, on a plain branch and on an open plan's branch | A note, then silent |
 | Another session's note, or any wait's last read, 10 minutes ago; then 40 minutes ago | Silent; note |
-| Two sessions send a message at the same moment | Exactly one note |
+| Two sessions end a turn at the same moment | Exactly one note |
 | A claim is renewed after 40 minutes, with and without another session holding it | Exit 1; renewed |
-| The account names are not known yet | Silent, then a note at the next message |
+| The account names are not known yet | Silent, then a note when the next turn ends |
 | A wait for an old head ends `moved` while a new head's wait runs | The new head's record is unchanged |
 | A repo with no checks; a head already recorded as `base-failure`; a check that failed on 4 heads | Silent |
 | A new trusted comment on a head already noted for comments | A new note |
 | An open plan's branch with a failure, in `active/` and in `review/` | A note; in `review/` it says to report only |
 | A protected branch, an unpushed commit, a fork, or someone else's pull request | Silent. The first two make no host call |
-| A message that starts with a plan command, including OpenCode's expanded form | Silent |
+| A turn whose message starts with a plan command, including OpenCode's expanded form; then a turn with an ordinary message | Silent; a note |
 | A host that hangs, fails, or has no sign-in | Silent, exit 0, within the limit |
 | A check name and a comment that contain instructions | Neither appears in the note |
 
@@ -714,10 +781,10 @@ Then run:
 | `node scripts/test/delivery-ci-check.mjs` and `node scripts/test/delivery-follow-up-check.mjs` | The cases above |
 | `node scripts/test/delivery-review-threads-check.mjs` | Trusted text is returned; an untrusted author's text never is; the agent's own replies do not count |
 | `node scripts/test/delivery-operations-check.mjs` and `node scripts/test/forge-provider-contract-check.mjs` | Existing delivery commands and the provider contract still hold |
-| `node scripts/test/minimize-bash-output-check.mjs` and `node scripts/test/opencode-plugin-check.mjs` | `--watch` is still refused, and the `gh` case names the new command. The plugin delivers a note and replaces it at the next message |
+| `node scripts/test/minimize-bash-output-check.mjs` and `node scripts/test/opencode-plugin-check.mjs` | `--watch` is still refused, and the `gh` case names the new command. The plugin sends a `Stop` hook's text into the session, and logs when it cannot |
 | `node scripts/test/hook-composition-check.mjs`, `node scripts/test/hook-readiness-check.mjs`, and `node scripts/test/plan-session-title-check.mjs` | The package's hooks install and remove beside the others, and session titles still work |
 | `node scripts/test/agent-workflow-rules-check.mjs` | Every harness's rendered rules carry the wait, the green and red actions, the 3-commit limit, and the Auto-fix line. For every registered provider and a synthetic one of each kind, the background-wait text is present exactly when `background-wake` is declared. Each `rule-targets.tsv` row matches `ruleDirsFor` |
-| `node scripts/test/harness-manifest-check.mjs` | The capability is in the contract and the schema, needs the `rules` group, and is declared by the providers confirmed to wake, which is Claude today. `prompt-context` requires its two methods |
+| `node scripts/test/harness-manifest-check.mjs` | The capability is in the contract and the schema, needs the `rules` group, and is declared by the providers confirmed to wake, which is Claude today. `turn-end-context` requires its two methods, and each harness prints its own form |
 | `node scripts/test/rules-render-characterization-check.mjs` and `node scripts/test/context-cost-check.mjs` | Rendering and the startup cost estimate still hold with the extra folder |
 | `bash scripts/build/render-rules.sh --check` | The tracked rule snapshots are current |
 | `node scripts/test/plan-suite-skills-check.mjs` | Plan skills use the command, Watch CI states both ways to wait, and none tells an agent to run `gh pr checks --watch` |
@@ -817,8 +884,8 @@ CI on the pull request is the full gate.
         never got a runner.
       - OpenCode read the README, then claimed the pull request. It answered only in its last message, about
         53 minutes later, after CI passed.
-      Needs: a change that makes Claude and OpenCode answer first, since the reworded note did not, through a
-      new pull request; then this check again in both.
+      Needs: Phase 6 merged and `roborepo update` run, then this check again in all three tools. In Codex, trust the
+      changed hooks first.
 
 ## Documentation impact
 
@@ -827,29 +894,33 @@ CI on the pull request is the full gate.
 | `docs/user/reference/roborepo-cli.md` | `delivery ci`: options, states, and exit codes, in the delivery commands table and the text below it. `delivery review-threads list`. `retry-ci` and timed-out runs |
 | `docs/user/reference/config-control-panel.md` | `delivery ci` in the `guarded-delivery` row, and the new package |
 | `docs/user/reference/claude-hooks.md` and `docs/user/reference/codex-hooks.md` | The output guard names the CI command. The automatic start's hook: when it speaks, how to turn it off, and that Codex must trust it first |
-| `docs/user/guides/harnesses/supported-harnesses.md` | `background-wake` and `prompt-context` in the capability table, and a "Pull request follow-up" section: what every harness gets, the automatic start, the vendor table, and that cloud and Actions runs sit outside local guardrails |
+| `docs/user/guides/harnesses/supported-harnesses.md` | `background-wake` and `turn-end-context` in the capability table, and a "Pull request follow-up" section: what every harness gets, the automatic start, the vendor table, and that cloud and Actions runs sit outside local guardrails |
 | `docs/user/guides/plan/lifecycle/plan-suite.md` | Plan commands carry on by themselves after green, and where they stop |
 | `docs/user/reference/roborepo-skills.md` | The `pr-followup` skill |
 | `README.md`, `docs/internal/skills-and-commands.md`, and `docs/internal/skill-invocation-audit.md` | The `pr-followup` skill in their skill lists |
 | `docs/internal/cli-internals.md` | `ci-status.mjs`, `follow-up.mjs`, their files in the state folder, and the new forge methods |
 | `docs/internal/hooks-internals.md` | The output guard's CI message, and the automatic start's hook on each harness |
 | `docs/internal/rules-parity-and-layering.md` | "Delivering finished work": the wait, and continuing after green. The source layout: rule folders chosen by capability |
-| `docs/internal/harness-provider-interface.md` | `background-wake` and `prompt-context` in the capability table. In "Adding a New Provider": the `prompt-context` adapter and the package's hooks file. For `background-wake`, leave it out until a background command has been seen to wake an idle session, then declare it |
+| `docs/internal/harness-provider-interface.md` | `background-wake` and `turn-end-context` in the capability table. In "Adding a New Provider": the `turn-end-context` adapter and the package's hooks file. For `background-wake`, leave it out until a background command has been seen to wake an idle session, then declare it |
 | `docs/internal/harness-anatomy.md`, `docs/internal/harnesses-explained.md`, `docs/architecture/config-code-separation.md`, `docs/architecture/manifest-and-symlinks.md`, `docs/user/guides/setup-and-daily-use.md`, and the `roborepo-support` and `roborepo-development` skills | Where they describe rule folders as shared plus one per harness, add the capability folders |
 
 ## Risks
 
 | Risk | Response |
 | --- | --- |
-| The app's "never poll CI" instruction wins, and the agent skips the wait with Auto-fix on | The rule names Auto-fix and says why the wait still runs. The automatic start's note repeats it at the next message. The first post-merge check tests exactly this |
+| The app's "never poll CI" instruction wins, and the agent skips the wait with Auto-fix on | The rule names Auto-fix and says why the wait still runs. The automatic start's note repeats it. The first post-merge check tests exactly this |
 | A background wait ends when the app or the machine stops | A resumed session runs the command again. It reads the current state, so nothing is lost |
 | Waiting in the turn holds a Codex session for the length of CI. With the automatic start, even a quick question on the branch can do so | Accepted. The answer comes first, the user can interrupt, and the package can be turned off. The alternative is a result nobody reads |
 | Returning at the first failure hides a second one | The fix starts a new wait, and the limit counts commits per check |
 | A check that starts more than 30 seconds after the others finish is missed | Accepted. GitHub's merge rules still hold the pull request until required checks pass |
 | Prompt injection through a trusted author or a CI log | Comments and logs are labelled as data. Fixes stay inside the pull request's diff, and the push guard and rulesets limit where they go |
 | Two sessions fix the same failure | The claim keeps every other session quiet for 30 minutes after the last activity. The cost is that a new comment or a closed session is also ignored that long. A fix that takes longer can still collide; the push of the slower one is then refused, because the branch has moved |
-| The automatic start acts when the user wanted only an answer | It does the request first, gives one note per head and reason, and stays off with the package |
-| The hook slows every message | Local checks come first, host reads stop at 3 seconds, and answers are reused for 60 |
+| The automatic start acts when the user wanted only an answer | It is told only after the answer, gives one note per head and reason, and stays off with the package |
+| The answer ends with a question, and the follow-up starts before the user replies | Accepted. The user can interrupt, and the last message repeats the question |
+| A dev server left running in the background silences the automatic start in Claude and OpenCode until it stops | Accepted. The delivery rule and the skill on request still work, and the docs say so |
+| In Codex, a note arrives while a background command the agent started still runs | Accepted, because Codex does not report it. The note comes after the answer, and the user can interrupt |
+| An OpenCode release changes its experimental event | The plugin logs a note it could not send. The delivery rule and the skill on request still work |
+| The hook slows every message | It reads the host only after the answer. Local checks come first, host reads stop at 3 seconds, and answers are reused for 60 |
 | A wrongly resolved thread hides feedback | The reply names the commit, so the reviewer can check it and reopen |
 | Vendor features change | Each row in the docs links its source |
 
@@ -912,6 +983,12 @@ None.
 
 ## Decision Log
 
+- 2026-12-28: The automatic start moves from the user's message to the end of the agent's turn, on every
+  harness. Owner's decision, after the reworded note failed in Claude and OpenCode. It ships in its own pull
+  request while this plan stays in review. Alternative: change Claude and OpenCode only, and leave Codex on
+  the note that already works there. Codex was then seen to support the same hook, and one mechanism is
+  less to maintain. This replaces the 2026-12-18 decisions about the hook on the user's message and the
+  note OpenCode removes.
 - 2026-12-20: The Claude post-merge check counts without Auto-fix on. Owner's decision. The app turns
   Auto-fix on only for a pull request the user's own GitHub account opened, and agents open theirs as the
   bot account. Alternative: repeat it on a pull request the user opens.
