@@ -60,7 +60,7 @@ missing or broken.
 | `session-title` | A prompt hook that titles the session after its plan stage (plan-suite) | ✅ | — | ✅ |
 | `session-title-rename` | The agent renames its own session to put a plan report's outcome mark on its title (plan-suite; Claude desktop app only) | ✅ | — | — |
 | `paired-skill-gate` | A shell hook that holds a plan-store write until the plan command's always-required skills are loaded (plan-suite) | ✅ | ✅ | — |
-| `background-wake` | An idle session resumes when a background command it started ends, so agents wait for CI in the background; elsewhere they wait in the turn | ✅ | — | — |
+| `background-wake` | An idle session resumes when a background command it started ends, so agents run `roborepo delivery next` in the background after a push; elsewhere they wait in the turn | ✅ | — | — |
 | `prompt-context` | A message hook that adds a note for the agent, such as a pull request that needs a follow-up (pr-followup) | ✅ | ✅ | ✅ |
 
 Only Codex reports rate-limit windows. OpenCode keeps no Claude-style transcript of loaded skills,
@@ -76,9 +76,10 @@ capability table above, not against another harness's check count.
 
 ## Pull Request Follow-up
 
-Every harness gets the same delivery rule: after a push, the agent runs `roborepo delivery ci --wait`,
-fixes what it can, and finishes the task once CI is green. Claude waits in the background and resumes
-when the result is in. Codex and OpenCode wait inside the turn.
+Every harness gets the same delivery rule: the agent runs `roborepo delivery next`, which opens the
+pull request and waits for CI, then does what its last line says: fix a failure, resolve a conflict,
+or finish the task once CI is green. Claude runs it in the background after a push and resumes when
+it ends. Codex and OpenCode wait inside the turn.
 
 The optional [PR Follow-up](../../reference/config-control-panel.md#pr-follow-up) package adds review
 comments, and an automatic start: when you message a session whose branch's pull request needs

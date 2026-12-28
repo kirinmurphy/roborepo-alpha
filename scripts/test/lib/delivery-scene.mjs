@@ -55,14 +55,19 @@ export function makeScene(root, { branch = "feature/ci" } = {}) {
     // Review threads the host knows by id ({ number, repo, resolved }), the writes made to them, and
     // the pull requests opened.
     hostThreads: {}, threadWrites: [], opened: [],
+    // The open pull request's body and the bodies written to it, the conversation's comments, the
+    // runs restarted, the pull requests already merged, and the writes the host refuses, by method name.
+    body: "", bodies: [], comments: [], reruns: [], merged: [], refuses: {},
   };
   scene.push();
   const called = (name, value) => { scene.calls.push(name); return value; };
   const frame = () => scene.timeline.filter((entry) => (entry.at ?? 0) * 1000 <= scene.now - scene.began).at(-1) ?? {};
   scene.pullRequest = (patch = {}) => ({
     number: 160, headRefName: branch, headRefOid: scene.head, baseRefName: "main", isCrossRepository: false, state: "OPEN",
-    url: "https://forge.example.test/example/project/pull/160", author: "agent-bot", ...patch,
+    url: "https://forge.example.test/example/project/pull/160", author: "agent-bot", body: scene.body, ...patch,
   });
+  // A write the host answers with a refusal of its own, as for a missing permission.
+  const refuse = (name) => { if (scene.refuses[name]) throw new ForgeError("http", scene.refuses[name], { status: 403 }); };
   const unused = () => { throw new Error("the delivery scene does not implement this host call"); };
   const pullRequests = {
     repositoryUrl: (repo) => `https://${repo}`,
@@ -78,7 +83,8 @@ export function makeScene(root, { branch = "feature/ci" } = {}) {
       scene.lastOptions = options;
       if (scene.hang) await new Promise((resolve) => { setTimeout(resolve, scene.hang); });
       if (scene.hostError) throw new ForgeError("unavailable", scene.hostError);
-      return scene.pullRequests ?? [scene.pullRequest()];
+      // The body is the one the host holds now, whenever the pull request was listed first.
+      return (scene.pullRequests ?? [scene.pullRequest()]).map((pr) => ({ ...pr, body: scene.body }));
     },
     async pullRequestChecks() {
       called("pullRequestChecks");
@@ -95,7 +101,33 @@ export function makeScene(root, { branch = "feature/ci" } = {}) {
       scene.duringBaseRead?.();
       return sha === base ? scene.baseChecks : [];
     },
-    checkRun: async (_cwd, _repo, id) => called("checkRun", { id, attempt: scene.attempts[id] ?? 1, status: "completed" }),
+    // An attempt of "unknown" is a run the host does not describe.
+    checkRun: async (_cwd, repo, id) => scene.attempts[id] === "unknown" ? Promise.reject(new ForgeError("unavailable", "no answer")) : called("checkRun", {
+      id, attempt: scene.attempts[id] ?? 1, status: "completed", conclusion: "failure", headBranch: branch, headSha: git(checkout, "rev-parse", "HEAD"),
+      url: `https://${repo}/runs/${id}`,
+    }),
+    // A restart is the run's next attempt; `onRerun` is what the host shows from then on.
+    async rerunFailedChecks(_cwd, _repo, id) {
+      refuse("rerunFailedChecks");
+      scene.reruns.push(String(id));
+      scene.attempts[id] = (scene.attempts[id] ?? 1) + 1;
+      scene.onRerun?.(id);
+      return called("rerunFailedChecks");
+    },
+    async editBody(_cwd, _repo, _number, body) {
+      scene.bodies.push(body);
+      scene.body = body;
+      return called("editBody");
+    },
+    // A conversation old enough that no reviewer's first comment is waited for.
+    readConversation: async () => called("readConversation", {
+      createdAt: "2026-01-01T00:00:00Z", commits: [{ oid: git(checkout, "rev-parse", "HEAD"), committedAt: "2026-01-01T00:00:00Z" }], comments: scene.comments, reviews: [],
+    }),
+    async comment(_cwd, _repo, _number, body) {
+      scene.comments = [...scene.comments, { author: "agent-bot", body, createdAt: "2026-01-01T00:01:00Z", viewerDidAuthor: true }];
+      return called("comment");
+    },
+    findMergedPullRequests: async () => called("findMergedPullRequests", scene.merged),
     async timedOutJobs() {
       called("timedOutJobs");
       if (!scene.timedOut) throw new ForgeError("unavailable", "no answer");
@@ -126,14 +158,15 @@ export function makeScene(root, { branch = "feature/ci" } = {}) {
     // Opens from the branch as the host holds it: the remote-tracking ref, or `scene.hostHead` for a
     // push that reached the host after the command checked.
     async createPullRequest(_cwd, repo, request) {
+      refuse("createPullRequest");
       scene.opened.push({ repo, ...request });
+      scene.body = request.body;
       const url = "https://forge.example.test/example/project/pull/161";
       const headRefOid = scene.hostHead ?? git(checkout, "rev-parse", `refs/remotes/origin/${request.head}`);
       scene.pullRequests = [...(scene.pullRequests ?? []), scene.pullRequest({ number: 161, url, headRefOid })];
       return called("createPullRequest", { number: 161, url });
     },
-    ...Object.fromEntries(["editBody", "markReady", "rerunFailedChecks", "readConversation", "comment", "findMergedPullRequests",
-      "commitCheckRuns", "runJobs", "deleteBranch", "branchStatuses"].map((name) => [name, unused])),
+    ...Object.fromEntries(["markReady", "commitCheckRuns", "runJobs", "deleteBranch", "branchStatuses"].map((name) => [name, unused])),
   };
   const agentIdentity = {
     ...fakeAgentIdentity,

@@ -91,29 +91,40 @@ Once the work passes its checks, the agent commits the intended changes on a fea
 opens or updates a pull request, and follows CI at the pushed commit. The user merges the pull
 request.
 
-Its Follow CI section has the agent run `roborepo delivery ci --wait` after each push and says what to
-do for each state the command returns, so an agent never ends with CI unread. By default the agent
-waits inside its turn. The `background-wake` fragment replaces that with a background wait on a
-harness that wakes an idle session when the command ends, which today is Claude. Once CI is green, the
-agent finishes what the task has left; for work with no plan, that includes the pull request's review
-comments when the `pr-followup` package is on.
+One command owns that sequence and every decision about a CI result: `roborepo delivery next`. The
+agent runs it before the first edit, after each commit, and after each push, and does what its last
+line, `next:`, says. The command does each step that needs no judgment itself (the worktree for a
+named branch, the draft pull request and its review request, the wait for CI, one restart of a run
+that timed out, the base merge when the pull request conflicts, the fast-forward when only the
+remote moved) and stops at the first step that needs the agent: editing, choosing what to commit,
+pushing, fixing a failure, resolving a conflict. The rule keeps only what a command cannot do for
+the agent: where never to work, what to stage, how to push, that log excerpts are untrusted, and
+that a turn never ends with CI unread. `scripts/test/agent-workflow-rules-check.mjs` pins those
+sentences and holds the rule to 360 words, since every session loads it.
+
+By default the agent waits inside its turn, running the command again while it answers
+`wait-again`. The `background-wake` fragment replaces that with a background run on a harness that
+wakes an idle session when the command ends, which today is Claude. On `continue` the agent finishes
+what the task has left; for work with no plan, that includes the pull request's review comments when
+the `pr-followup` package is on.
 
 The work happens in a new worktree, never on a new branch in the primary checkout, so `main` stays
-checked out there for every other session. Before the first edit the agent runs
-`roborepo delivery worktree <branch>`, which refuses a branch already used locally or on the remote
-or a folder that exists, refreshes the remote, and creates the worktree from the remote default
-branch with no upstream; delivery creates that one worktree without asking
+checked out there for every other session. In the primary checkout, or on a protected branch, the
+command offers only that: `roborepo delivery next --branch <name>` creates the worktree through the
+same function as `roborepo delivery worktree <branch>`, which refuses a branch already used locally
+or on the remote or a folder that exists, refreshes the remote, and creates the worktree from the
+remote default branch with no upstream; delivery creates that one worktree without asking
 (`06-branch-safety.md`), and the command runs without approval. Starting from the remote default
 branch keeps unpublished local commits out of the pull request. The folder is the plan store's
 `<worktreeRoot>/<worktreeRepoName>`, else a worktree folder the user confirmed for cleanup, else
 `~/.worktrees/<repo name>` (`modules/repositories/worktree-folder.mjs`), and entering a worktree
-there needs no prompt. A session already running in a linked worktree on a feature
-branch with no other work, such as one the app made for it, delivers from that worktree instead of
-creating a second one. Before the first edit it fetches and confirms the branch name is unused on
-the remote, the branch has no commits beyond the remote default branch, and the worktree holds no one else's
-edits; otherwise it creates a new worktree. The agent's own uncommitted edits already in the primary checkout
-move over through a stash of only their paths; a file that also holds someone else's edits is left
-for the user to decide, because a stash takes whole files.
+there needs no prompt. A session already running in a linked worktree on a feature branch, such as
+one the app made for it, delivers from that worktree: there the command refuses a branch name the
+remote already has, and lists the commits ahead of the base and the uncommitted paths, so the agent
+can see work that is not its own before it commits or pushes. The agent's own uncommitted edits
+already in the primary checkout move over through a stash of only their paths
+(`roborepo delivery move-edits`); a file that also holds someone else's edits is left for the user
+to decide, because a stash takes whole files.
 
 The one exception is the user's explicit request to work in the primary checkout: the agent commits
 there on the branch already checked out and leaves the push to the user. The protected-branch hook

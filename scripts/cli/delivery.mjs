@@ -1,4 +1,4 @@
-import { createDeliveryWorktree, fetchTrackingRefs, updatePullRequest } from "../../modules/delivery/operations.mjs";
+import { createDeliveryWorktree, fetchTrackingRefs, formatOtherWorktrees, formatWorktreeCreated, updatePullRequest } from "../../modules/delivery/operations.mjs";
 import { NEW_WORKTREE_SWEEP_MS, sweepOtherWorktrees } from "../../modules/delivery/other-worktrees.mjs";
 import { spawn } from "node:child_process";
 import path from "node:path";
@@ -9,6 +9,7 @@ import { harnessArg, readHookStdin } from "./hook-command-input.mjs";
 import { STATE_ROOT, appRoot } from "./roots.mjs";
 import { followUpNote, RECORD_UNWRITABLE, refreshAccountNames, renewClaim } from "../../modules/delivery/follow-up.mjs";
 import { ciExitCode, ciReport, formatCiReport } from "../../modules/delivery/ci-status.mjs";
+import { deliveryNext, deliveryNextExitCode, deliveryNextJson, formatDeliveryNext } from "../../modules/delivery/next-action.mjs";
 import { requestReviews } from "../../modules/delivery/review-requests.mjs";
 import { formatReviewThreads, formatThreadWrite, reviewThreadsReport, writeReviewThread } from "../../modules/delivery/review-threads.mjs";
 import { formatPullRequestOpened, openPullRequest } from "../../modules/delivery/pr-open.mjs";
@@ -141,6 +142,50 @@ async function ciCommand(args) {
     });
     console.log(json ? JSON.stringify(report, null, 2) : formatCiReport(report));
     process.exitCode = ciExitCode(report);
+  } catch (error) {
+    if (json) console.log(JSON.stringify({ ok: false, status: "error", reason: error.message }, null, 2));
+    else console.error(`Refused: ${error.message}`);
+    process.exitCode = 1;
+  }
+}
+
+const NEXT_USAGE = "Usage: roborepo delivery next [--remote <name>] [--base <branch>] [--branch <name>] [--title <title>] [--body-file <file>] [--timeout <seconds>] [--retry-run <run-id>] [--base-result <check>=<fails|passes>]... [--reset-fixes] [--resolved] [--json]";
+
+// Does every delivery step that needs no judgment, then prints one `next:` line, always last. Exits 0
+// once CI passed at the pushed commit, 2 when the command should be run again, and 1 for every other
+// next action and every refusal.
+async function nextCommand(args) {
+  const json = args.includes("--json");
+  try {
+    // The one option that repeats, once per check.
+    const baseResults = [];
+    const rest = [];
+    for (let index = 0; index < args.length; index += 1) {
+      if (args[index] !== "--base-result") { rest.push(args[index]); continue; }
+      const answer = /^(.+)=(fails|passes)$/.exec(args[index + 1] ?? "");
+      if (!answer) throw new Error(NEXT_USAGE);
+      baseResults.push({ check: answer[1], fails: answer[2] === "fails" });
+      index += 1;
+    }
+    const { options, positional } = parseOptions(rest, { values: ["remote", "base", "branch", "title", "body-file", "timeout", "retry-run"], flags: ["reset-fixes", "resolved", "json"] }, NEXT_USAGE);
+    const badNumber = (options.timeout !== undefined && !/^[1-9][0-9]{0,5}$/.test(options.timeout))
+      || (options["retry-run"] !== undefined && !(/^[1-9][0-9]*$/.test(options["retry-run"]) && Number.isSafeInteger(Number(options["retry-run"]))));
+    if (positional.length > 0 || badNumber || options.title?.trim() === "") throw new Error(NEXT_USAGE);
+    const remote = options.remote ?? "origin";
+    // With --branch the run writes what `delivery worktree` writes; otherwise a fetch, and the index
+    // and shared Git folder a merge or fast-forward writes.
+    const writes = options.branch ? { remote, git: { worktrees: true }, folder: true } : { remote, git: { common: true, index: true } };
+    if (stoppedBySandbox("next", args, writes)) return;
+    const carried = ["remote", "base", "timeout"].filter((name) => options[name] !== undefined).map((name) => ` --${name} ${options[name]}`).join("");
+    const outcome = await deliveryNext(process.cwd(), {
+      stateRoot: STATE_ROOT, remote: options.remote, base: options.base ?? null, branch: options.branch ?? null, title: options.title ?? null,
+      body: options["body-file"] ? readBodyFile(options["body-file"]) : null,
+      ...(options.timeout === undefined ? {} : { timeoutMs: Number(options.timeout) * 1000 }),
+      retryRun: options["retry-run"] ?? null, baseResults, resetFixes: Boolean(options["reset-fixes"]), resolved: Boolean(options.resolved), carry: carried,
+      sweep: ({ baseRef }) => sweepOtherWorktrees({ cwd: process.cwd(), stateRoot: STATE_ROOT, baseRef, budgetMs: NEW_WORKTREE_SWEEP_MS }),
+    });
+    console.log(json ? JSON.stringify(deliveryNextJson(outcome), null, 2) : formatDeliveryNext(outcome));
+    process.exitCode = deliveryNextExitCode(outcome);
   } catch (error) {
     if (json) console.log(JSON.stringify({ ok: false, status: "error", reason: error.message }, null, 2));
     else console.error(`Refused: ${error.message}`);
@@ -320,9 +365,9 @@ async function worktreeCommand(args) {
       sweep: ({ baseRef }) => sweepOtherWorktrees({ cwd: process.cwd(), stateRoot: STATE_ROOT, baseRef, budgetMs: NEW_WORKTREE_SWEEP_MS }),
     });
     const others = report.otherWorktrees;
-    if (!json && others) console.log(`${others.status === "ok" ? "✓" : "–"} Other worktrees: ${others.summary}`);
+    if (!json && others) console.log(formatOtherWorktrees(others));
     if (json) console.log(JSON.stringify(report, null, 2));
-    else if (report.ok) console.log(`Created worktree ${report.path}\nWorktree name: ${report.name}\nBranch: ${report.branch} from ${report.startPoint}, no upstream\nNext: open a new session in ${report.path} and edit there; a session rooted in another folder may not be allowed to write it.`);
+    else if (report.ok) console.log(`${formatWorktreeCreated(report)}\nNext: open a new session in ${report.path} and edit there; a session rooted in another folder may not be allowed to write it.`);
     else console.error(`Refused: ${report.reason}`);
     if (!report.ok) process.exitCode = 1;
   } catch (error) {
@@ -338,6 +383,7 @@ export async function deliveryCommand(argv) {
   if (operation === "post-merge") return postMergeCommand(argv.slice(1));
   if (operation === "wrap-up") return wrapUpCommand(argv.slice(1));
   if (operation === "ci") return ciCommand(argv.slice(1));
+  if (operation === "next") return nextCommand(argv.slice(1));
   if (operation === "review-threads") return reviewThreadsCommand(argv.slice(1));
   if (operation === "follow-up") return followUpCommand(argv.slice(1));
   if (operation === "worktree") return worktreeCommand(argv.slice(1));
@@ -352,7 +398,7 @@ export async function deliveryCommand(argv) {
       || (operation === "retry-ci" && /^[1-9][0-9]*$/.test(value || "") && Number.isSafeInteger(Number(value)))
       || (operation === "request-review" && value === undefined)
     );
-    if (!valid) throw new Error("Usage: roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json] | commit --message-file <file> [--json] -- <path>... | fetch <remote> | post-merge (--plan <id> | --branch <name>) [--remote <name>] [--base <branch>] [--json] | move-edits --to <worktree> [--json] -- <path>… | pr-body <body-file> | pr-open [--title <title>] [--body-file <file>] [--base <branch>] [--json] | pr-ready | retry-ci <run-id> | request-review | review-threads (list [--json] | reply <thread-id> --body-file <file> | resolve <thread-id>) | update-main [<remote>] [--base <branch>] [--json] | worktree <branch> [<remote>] [--json] | wrap-up [--branch <name> | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]");
+    if (!valid) throw new Error("Usage: roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json] | commit --message-file <file> [--json] -- <path>... | fetch <remote> | post-merge (--plan <id> | --branch <name>) [--remote <name>] [--base <branch>] [--json] | move-edits --to <worktree> [--json] -- <path>… | next [--remote <name>] [--base <branch>] [--branch <name>] [--title <title>] [--body-file <file>] [--timeout <seconds>] [--retry-run <run-id>] [--base-result <check>=<fails|passes>]... [--reset-fixes] [--resolved] [--json] | pr-body <body-file> | pr-open [--title <title>] [--body-file <file>] [--base <branch>] [--json] | pr-ready | retry-ci <run-id> | request-review | review-threads (list [--json] | reply <thread-id> --body-file <file> | resolve <thread-id>) | update-main [<remote>] [--base <branch>] [--json] | worktree <branch> [<remote>] [--json] | wrap-up [--branch <name> | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]");
     if (operation === "request-review") {
       // Every outcome, a rate limit or refusal included, exits 0: a review that could not start
       // does not make delivery fail.

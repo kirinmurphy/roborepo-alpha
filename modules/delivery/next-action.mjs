@@ -1,0 +1,683 @@
+// `roborepo delivery next`: one command for every stage of delivering finished work. A run reads where
+// the work stands, performs each step that needs no judgment, and ends on one next action for the
+// agent. `nextAction` is the decision, a pure function of the facts of one read; `deliveryNext` is the
+// run around it, which gathers those facts and performs the steps the decision asks for.
+//
+// It never pushes: the push guard reads pushes only as plain shell commands, so the push stays the
+// agent's. Its Git writes are a new worktree, a merge of the base into the feature branch, a
+// fast-forward to the remote branch, and, with `--resolved`, staging the unmerged paths and the merge
+// commit. It never resolves a conflict and never aborts a merge.
+import fs from "node:fs";
+import path from "node:path";
+import { ForgeError } from "../forge/index.mjs";
+import { runGitProcess } from "../repositories/git-exec.mjs";
+import { GIT_NETWORK_TIMEOUT_MS } from "../repositories/git-remote-operations.mjs";
+import { resolveWorktreeFolder } from "../repositories/worktree-folder.mjs";
+import { changeCiRecord, readCiRecord } from "./ci-record.mjs";
+import { DEFAULT_TIMEOUT_MS, ciReport, failureLabel, formatCiLogs, formatCiSummary } from "./ci-status.mjs";
+import { GIVE_UP_HEADS, isWaitLive } from "./follow-up.mjs";
+import {
+  createDeliveryWorktree, currentPullRequest, fetchTrackingRefs, formatOtherWorktrees, formatWorktreeCreated, localDeliveryTarget,
+  pullRequestsOf, remoteDefaultBranch, remoteRepository, updatePullRequest,
+} from "./operations.mjs";
+import { openPullRequest } from "./pr-open.mjs";
+import { isProtectedBranch } from "./protected-branches.mjs";
+import { PROVIDERS, requestReviews } from "./review-requests.mjs";
+
+// The `--json` value lists. Programs read them, so a value is added when a new case needs one and
+// never renamed or reused.
+export const STAGES = Object.freeze(["primary", "not-pushed", "pushed"]);
+export const ACTIONS = Object.freeze([
+  "start-worktree", "enter-worktree", "edit-here", "commit", "push", "wait-again", "fix", "check-on-base", "resolve-conflict", "sync-head",
+  "continue", "stop",
+]);
+export const CAUSES = Object.freeze({
+  continue: Object.freeze(["base-failure", "no-checks"]),
+  stop: Object.freeze(["closed", "cancelled", "fixes-spent", "retry-spent", "ci-timeout", "other-wait", "host-refused"]),
+  "start-worktree": Object.freeze(["name-in-use"]),
+});
+
+const THREE_HOURS_MS = 3 * 60 * 60_000;
+// The fix commits a check gets before the run stops: one fewer than the heads it then failed on.
+const MAX_FIXES = GIVE_UP_HEADS - 1;
+// How many paths or commits a list prints before it says how many more there are.
+const MAX_LISTED = 30;
+// Long enough for the two reads, a poll apart, that a pass or a conflict needs.
+const SHORTEST_WAIT_MS = 35_000;
+const CONFLICT_MARKER = /^(<{7}|>{7}) /m;
+
+// ---- the decision ----
+
+// What the agent is told for each action. Every sentence lives here, so changing what an agent reads
+// is a change to this table and its test, never to rule text. Each entry returns `{ next, commands }`:
+// the sentence, and the commands it names. Names that come from the host (checks) are quoted and
+// never complete a sentence on their own.
+const again = (f, extra = "") => `roborepo delivery next${extra}${f.carry ?? ""}`;
+const newWorktree = (f) => `roborepo delivery next --branch <name>${f.remoteGiven ? ` --remote ${f.remote}` : ""}`;
+const quoted = (checks) => checks.map((check) => JSON.stringify(failureLabel(check).slice(0, 120))).join(", ");
+const told = (next, ...commands) => ({ next, commands });
+
+const SENTENCES = {
+  "start-worktree": (f) => told(
+    `${{ protected: `This checkout is on the protected branch ${f.branch}. `, detached: "HEAD is detached here. " }[f.stageReason] ?? ""}`
+    + `Work is not delivered from this checkout. Pick a branch name and run \`${newWorktree(f)}\`: it creates the branch in a new worktree.`,
+    newWorktree(f)),
+  "start-worktree/name-in-use": (f, { where }) => told(
+    `Branch ${f.request?.name ?? f.branch} is already in use ${where}, so nothing was created. Run \`${newWorktree(f)}\` with another name.`,
+    newWorktree(f)),
+  "enter-worktree": (f) => told(
+    `Move this session into ${f.request.path} before the first edit, then run \`roborepo delivery next\` there. Where the harness cannot move a session, tell the user to open that folder as a new session.`,
+    "roborepo delivery next"),
+  "edit-here": (f) => told(
+    `This worktree holds no other work: ${f.branch} has no commit ahead of ${f.remote}/${f.base} and no edits. Make the change here, commit it, then run \`${again(f)}\` again.`,
+    again(f)),
+  commit: (f, { first, held }) => told(
+    `${held ? `The ${held} needs a tree with no uncommitted edits to tracked files, so nothing was changed. ` : ""}`
+    + `Commit only your own paths with \`roborepo delivery commit --message-file <file> -- <paths>\`, then run \`${again(f)}\` again.`
+    + `${first ? ` If a listed path is not yours, this worktree holds other work: create a new one with \`${newWorktree(f)}\`.` : ""}`,
+    "roborepo delivery commit --message-file <file> -- <paths>", again(f)),
+  push: (f, { first }) => {
+    const push = `git push -u ${f.remote} ${f.branch}`;
+    const after = f.pullRequest ? again(f) : again(f, " --body-file <file>");
+    return told(
+      `Check the target and the outgoing commits above, then run \`${push}\` alone in its shell call. `
+      + `${f.pullRequest ? `Then run \`${after}\` again.` : `Write a pull request body for a person in a file, then run \`${after}\`.`}`
+      + `${first ? ` If a listed commit is not this task's, create a new worktree with \`${newWorktree(f)}\` instead.` : ""}`,
+      push, after);
+  },
+  "wait-again": (f, { why }) => told(
+    `${{ moved: "The branch moved again during this run.", restart: "The restarted run has not shown as started yet.", pending: "CI has no result yet." }[why]} `
+    + `Run \`${again(f, f.retryRun ? ` --retry-run ${f.retryRun}` : "")}\` again, in the background where the harness wakes the session; do not end the turn with CI unread.`,
+    again(f, f.retryRun ? ` --retry-run ${f.retryRun}` : "")),
+  fix: (f, { checks }) => {
+    const retriable = checks.filter((check) => check.attempt === 1 && check.runId);
+    const retry = retriable.map((check) => again(f, ` --retry-run ${check.runId}`));
+    return told(
+      `Fix ${checks.length === 1 ? "this failure" : "these failures"}, commit, push, then run \`${again(f)}\` again. `
+      + `This is ${checks.map((check) => `fix ${Math.min(check.failedHeads ?? 1, MAX_FIXES)} of ${MAX_FIXES} for ${quoted([check])}`).join(", ")}.`
+      + `${retry.length ? ` If the log shows a runner or network error and no fault in the change, run \`${[...new Set(retry)].join("` or `")}\` instead.` : ""}`,
+      again(f), ...new Set(retry));
+  },
+  "check-on-base": (f, { checks }) => {
+    const answers = checks.map((check) => again(f, ` --base-result ${shellWord(`${failureLabel(check)}=fails`)}`));
+    return told(
+      `Nothing says whether ${quoted(checks)} ${checks.length === 1 ? "fails" : "fail"} on the base commit${f.baseCommit ? ` ${f.baseCommit.slice(0, 12)}` : ""}. `
+      + `Run ${checks.length === 1 ? "that check" : "each check"} locally on that commit, then run \`${answers.join("` and `")}\`, with \`=passes\` for a check that passes there.`,
+      ...answers);
+  },
+  "resolve-conflict": (f) => told(
+    `Resolve each unmerged path listed above in its file, then run \`${again(f, " --resolved")}\`: it stages those paths and concludes the merge. Report a conflict that needs a decision outside the change.`,
+    again(f, " --resolved")),
+  "sync-head": (f) => told(
+    `The local and remote branches have diverged: ${count(f.outgoing.length, "local commit")} the remote lacks, and ${count(f.remoteAhead, "remote commit")} the local branch lacks. `
+    + `Merge ${f.remote}/${f.branch} in, or ask the user, so they match; never rebase a pushed branch. Then run \`${again(f)}\` again.`,
+    again(f)),
+  continue: () => told("CI passed at the pushed commit. Finish what the task has left."),
+  "continue/base-failure": () => told("Not green: CI fails only where the base branch fails too. Report that, then finish what the task has left."),
+  "continue/no-checks": () => told("Not green: no CI check reported, so CI did not start. Report that, then finish what the task has left."),
+  "stop/closed": () => told("Stop: the pull request is merged or closed. Report how it ended."),
+  "stop/cancelled": (f, { checks }) => told(`Stop and report: ${quoted(checks)} was cancelled and nothing says it hit a time limit. Someone may have stopped it on purpose, so it is not restarted.`),
+  "stop/fixes-spent": (f, { checks }) => told(
+    `Stop and report: ${quoted(checks)} has failed on ${GIVE_UP_HEADS} commits in a row, so ${MAX_FIXES} fixes have not worked. Only when the user says to try again, run \`${again(f, " --reset-fixes")}\`.`,
+    again(f, " --reset-fixes")),
+  "stop/retry-spent": (f, { checks }) => told(`Stop and report: ${quoted(checks)} hit its time limit and its run was already restarted, or the host does not say which attempt it is. A run is restarted once.`),
+  "stop/ci-timeout": () => told("Stop and report: CI has been running for 3 hours at this commit and still has no result."),
+  "stop/other-wait": (f) => told(`Stop: ${f.remote}/${f.branch} has a newer commit and another session is waiting for CI there. Report that, and leave the pull request to that session.`),
+  "stop/host-refused": (f) => told(`Stop and report: the host refused to ${f.hostRefusal}. Its answer is printed above as data.`),
+};
+
+const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
+// One argument as a POSIX shell reads it, so a printed command can be copied as it is.
+const shellWord = (word) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${String(word).replaceAll("'", "'\\''")}'`);
+
+const act = (facts, action, cause = null, detail = {}) => ({ action, cause, ...SENTENCES[cause ? `${action}/${cause}` : action](facts, detail) });
+// A step the run performs itself before it reads again; never an agent's action.
+const step = (name, detail = {}) => ({ run: name, ...detail });
+
+// One read's facts to one action, or to a step for the run to perform. No I/O. The facts:
+//   remote, branch, base     names for the commands a sentence prints; `carry` and `remoteGiven` add the options to repeat
+//   stage                    one of STAGES; `stageReason` is "protected" or "detached" when that put it at "primary"
+//   request                  `--branch`: { name, clash (where the name is in use, or null), path (the worktree, once known) }
+//   merge                    a merge in progress: { unmerged: [paths], resolved (the flag) }
+//   nameClash                not pushed, and the remote has a branch of this name
+//   outgoing                 the commits the remote lacks, one line each; `remoteAhead` counts the reverse
+//   edits                    { changed, staged, tracked }: paths with unstaged edits, staged paths, and whether a tracked file is edited
+//   otherWait                another run's wait is live at the remote branch's head: the CI record names that commit and was
+//                            read within the window a wait counts as live. This run's own earlier wait names a commit the
+//                            local branch has, so it never counts
+//   fastForwards, moves      how often this run fast-forwarded, and saw the branch move during a wait
+//   pullRequest              the open pull request, once read
+//   ci                       the CI report after a wait, with `pendingMs` since the first wait at this head
+//   restarted, retryRun      the runs this run restarted, and the `--retry-run` still to act on
+//   restartUnconfirmed       a restart the host has not shown as started
+//   hostRefusal              what the host refused to do
+//   baseCommit               the commit `failsOnBase` is judged against
+export function nextAction(facts) {
+  const { request, merge, edits, ci } = facts;
+  const hasEdits = edits.changed.length > 0 || edits.staged.length > 0;
+  if (request) {
+    if (request.path) return act(facts, "enter-worktree");
+    if (request.clash) return act(facts, "start-worktree", "name-in-use", { where: request.clash });
+    return step("create-worktree");
+  }
+  if (facts.stage === "primary") return act(facts, "start-worktree");
+  if (merge) return merge.unmerged.length > 0 && !merge.resolved ? act(facts, "resolve-conflict") : step("conclude-merge");
+  if (facts.hostRefusal) return act(facts, "stop", "host-refused");
+
+  if (facts.stage === "not-pushed") {
+    if (facts.nameClash) return act(facts, "start-worktree", "name-in-use", { where: `on ${facts.remote}` });
+    if (facts.outgoing.length > 0) return act(facts, "push", null, { first: true });
+    return hasEdits ? act(facts, "commit", null, { first: true }) : act(facts, "edit-here");
+  }
+
+  if (facts.remoteAhead > 0) {
+    if (facts.otherWait) return act(facts, "stop", "other-wait");
+    if (facts.outgoing.length > 0) return act(facts, "sync-head");
+    if (facts.fastForwards > 0) return act(facts, "wait-again", null, { why: "moved" });
+    return edits.tracked ? act(facts, "commit", null, { held: "fast-forward" }) : step("fast-forward");
+  }
+  // Before the wait, unpushed commits and uncommitted edits come first. Once CI has answered, its
+  // result stands whatever was edited meanwhile; only a base merge still needs a clean tree.
+  if (!ci) {
+    if (facts.outgoing.length > 0) return act(facts, "push");
+    if (hasEdits) return act(facts, "commit");
+    if (facts.restartUnconfirmed) return act(facts, "wait-again", null, { why: "restart" });
+    return facts.moves >= 2 ? act(facts, "wait-again", null, { why: "moved" }) : step("deliver");
+  }
+
+  if (ci.state === "closed") return act(facts, "stop", "closed");
+  if (ci.state === "passed") return act(facts, "continue");
+  if (ci.state === "base-failure" || ci.state === "no-checks") return act(facts, "continue", ci.state);
+  if (ci.state === "pending") return ci.pendingMs >= THREE_HOURS_MS ? act(facts, "stop", "ci-timeout") : act(facts, "wait-again", null, { why: "pending" });
+  if (ci.state === "moved") return step("reread");
+  if (ci.state === "conflicting") return edits.tracked ? act(facts, "commit", null, { held: "base merge" }) : step("base-merge");
+  return failedAction(facts);
+}
+
+// CI failed. Checks that fail on the base too are left out; of the rest, the first of these that
+// applies: restart a run that timed out on its first attempt, stop, ask for the base result, fix.
+function failedAction(facts) {
+  const { ci, restarted = [] } = facts;
+  const open = ci.failing.filter((check) => check.failsOnBase !== true);
+  // Only an agent's own base result leaves a failed report with no failure of the branch's own.
+  if (open.length === 0) return ci.running.length > 0 ? step("wait-all") : act(facts, "continue", "base-failure");
+  const wasRestarted = (check) => restarted.includes(String(check.runId));
+  const restartable = open.find((check) => check.timedOut === true && check.attempt === 1 && check.runId && !wasRestarted(check));
+  if (restartable) return step("restart", { runId: String(restartable.runId) });
+  const stops = [
+    ["cancelled", (check) => check.conclusion === "cancelled" && check.timedOut !== true],
+    ["retry-spent", (check) => check.timedOut === true],
+    ["fixes-spent", (check) => (check.failedHeads ?? 0) >= GIVE_UP_HEADS],
+  ];
+  for (const [cause, applies] of stops) {
+    const checks = open.filter(applies);
+    if (checks.length > 0) return act(facts, "stop", cause, { checks });
+  }
+  const unknown = open.filter((check) => check.failsOnBase === null);
+  return unknown.length > 0 ? act(facts, "check-on-base", null, { checks: unknown }) : act(facts, "fix", null, { checks: open });
+}
+
+// ---- the run ----
+
+const systemClock = { now: () => Date.now() };
+
+// Runs until the work needs the agent, and returns the result `formatDeliveryNext` and
+// `deliveryNextJson` print. Throws a refusal when it cannot name an action at all: no remote, a bad
+// option, or an error from the commands it is built from. Options are the command's own (`remote`,
+// `base`, `branch`, `title`, `body`, `timeoutMs`, `retryRun`, `baseResults`, `resetFixes`, `resolved`),
+// `stateRoot`, `sweep` for a new worktree, and `carry`, the options every printed command repeats.
+// Tests pass `providers`, `reviewers`, `clock`, `fetch`, `defaultBranch`, and short `waits`.
+export async function deliveryNext(cwd, options = {}) {
+  const {
+    stateRoot, providers, reviewers = PROVIDERS, clock = systemClock, fetch = fetchTrackingRefs, defaultBranch = remoteDefaultBranch,
+    timeoutMs = DEFAULT_TIMEOUT_MS, waits = {},
+  } = options;
+  const remoteOption = options.remote ?? "origin";
+  const configured = (await gitLines(cwd, ["remote"]));
+  if (configured.length === 0) throw new Error("This repository has no remote, so there is no pull request to deliver through. Keep the work local, or add a remote first");
+  // A URL passed as the remote can carry a token, so only a plain name is printed back.
+  if (!configured.includes(remoteOption)) throw new Error(`Unknown configured remote: ${/^[A-Za-z0-9._-]+$/.test(remoteOption) ? remoteOption : "a non-name value (not printed)"}`);
+
+  const checkout = await readCheckout(cwd, remoteOption);
+  const deadline = clock.now() + timeoutMs;
+  const run = {
+    notes: [], reviewers: [], report: null, lastCiState: null, pullRequest: null, worktree: null, fastForwards: 0, moves: 0, restarted: [],
+    restartUnconfirmed: false, hostRefusal: null, retryRun: options.retryRun ?? null, resetFixes: Boolean(options.resetFixes),
+    baseResults: options.baseResults ?? [], baseCommit: null, fetched: false, request: null,
+  };
+  const context = { cwd, options, stateRoot, providers, reviewers, clock, fetch, defaultBranch, waits, deadline, checkout, run };
+
+  if (options.branch) run.request = await readWorktreeRequest(context, options.branch);
+  if (options.resolved && !checkout.merging) throw new Error("No merge is in progress here, so there is nothing for --resolved to conclude");
+
+  while (true) {
+    const facts = await readFacts(context);
+    const decision = nextAction(facts);
+    if (!decision.run) return result(context, { ...facts, head: await gitLine(cwd, ["rev-parse", "--verify", "--quiet", "HEAD"]) }, decision);
+    await STEPS[decision.run](context, facts, decision);
+  }
+}
+
+// Each step the decision can ask the run to perform. A step changes the world or the run's own notes,
+// and the next read picks up what it did.
+const STEPS = {
+  async "create-worktree"({ cwd, options, stateRoot, run }) {
+    const { remote = "origin", sweep = null, branch } = options;
+    const report = await createDeliveryWorktree(cwd, branch, { remote, stateRoot, sweep });
+    // Another session can take the name between the check and the call.
+    if (!report.ok && /already exists (locally|on )/.test(report.reason)) {
+      run.request = { name: branch, clash: /already exists locally/.test(report.reason) ? "locally" : `on ${remote}`, path: null };
+      return;
+    }
+    if (!report.ok) throw new Error(report.reason);
+    if (report.otherWorktrees) run.notes.push(formatOtherWorktrees(report.otherWorktrees));
+    run.notes.push(formatWorktreeCreated(report));
+    run.worktree = { path: report.path, name: report.name, branch: report.branch };
+    run.request = { name: branch, clash: null, path: report.path };
+  },
+
+  // Concludes a merge found in progress. With `--resolved` it first stages exactly the unmerged
+  // paths, on the agent's word that each is resolved, and refuses one that still holds a marker.
+  async "conclude-merge"({ cwd, checkout, run }, facts) {
+    const { unmerged } = facts.merge;
+    const marked = unmerged.filter((file) => CONFLICT_MARKER.test(readOrEmpty(path.join(checkout.top, file))));
+    if (marked.length > 0) throw new Error(`Conflict markers remain in ${marked.join(", ")}. Finish resolving ${marked.length === 1 ? "it" : "them"}, then run the command with --resolved again`);
+    if (unmerged.length > 0) await gitWrite(cwd, ["--literal-pathspecs", "add", "--", ...unmerged], "Staging the resolved paths failed");
+    await gitWrite(cwd, ["commit", "--quiet", "--no-edit"], "The merge commit failed");
+    checkout.merging = false;
+    run.notes.push(`Concluded the merge${unmerged.length > 0 ? ` after staging ${count(unmerged.length, "resolved path")}` : ""}.`);
+  },
+
+  async "fast-forward"({ cwd, run }, facts) {
+    await gitWrite(cwd, ["merge", "--ff-only", "--quiet", `refs/remotes/${facts.remote}/${facts.branch}`], `The fast-forward to ${facts.remote}/${facts.branch} failed`);
+    run.fastForwards += 1;
+    run.report = null;
+    run.notes.push(`Fast-forwarded ${facts.branch} to ${facts.remote}/${facts.branch} at ${(await gitLine(cwd, ["rev-parse", "--short", "HEAD"])) ?? "its head"}.`);
+  },
+
+  // Merges the base in. A conflict leaves the merge in progress for the next read to report; any
+  // other failure, such as an untracked file in the way, is a refusal with Git's message.
+  async "base-merge"({ cwd, checkout, fetch, run }, facts) {
+    await fetch(cwd, facts.remote);
+    const merged = await runGitProcess(cwd, ["merge", "--no-edit", `refs/remotes/${facts.remote}/${facts.base}`], { timeoutMs: GIT_NETWORK_TIMEOUT_MS, keepAgentGitConfig: true });
+    run.report = null;
+    if (merged.ok) {
+      run.notes.push(`Merged ${facts.remote}/${facts.base} into ${facts.branch} with no conflict.`);
+      return;
+    }
+    checkout.merging = await isMerging(cwd);
+    if (!checkout.merging || (await unmergedPaths(cwd)).length === 0) {
+      throw new Error(`The merge of ${facts.remote}/${facts.base} into ${facts.branch} failed: ${(merged.stderr || merged.error || "").trim()}`);
+    }
+    run.notes.push(`Started the merge of ${facts.remote}/${facts.base} into ${facts.branch}; it stopped on conflicts and is left in progress.`);
+  },
+
+  // The branch moved during a wait: drop the result and read where the two branches stand now.
+  async reread({ run }) {
+    run.moves += 1;
+    run.report = null;
+    run.fetched = false;
+  },
+
+  // Every check has to finish before a failure the base has too can be judged by the others.
+  async "wait-all"(context) {
+    await waitForCi(context, { all: true });
+  },
+
+  // Restarts a run's failed checks once every check of it has finished. A host that refuses the
+  // restart ends the run on `stop`; any other failure is a refusal.
+  async restart(context, facts, { runId }) {
+    const { cwd, providers, waits, run } = context;
+    if (facts.ci.running.length > 0) {
+      await waitForCi(context, { all: true });
+      if (run.report.state !== "failed" || !run.report.failing.some((check) => String(check.runId) === runId)) return;
+    }
+    run.restarted.push(runId);
+    run.retryRun = null;
+    let message;
+    try {
+      message = await updatePullRequest(cwd, "retry-ci", runId, { providers, ...waits });
+    } catch (error) {
+      if (!isHostRefusal(error)) throw error;
+      refusedByHost(run, `restart run ${runId}`, error);
+      return;
+    }
+    run.notes.push(`Restarted the failed checks of run ${runId}.`);
+    run.report = null;
+    run.restartUnconfirmed = !/ completed for /.test(message);
+  },
+
+  // The pull request step, then the wait for CI at the pushed commit.
+  async deliver(context, facts) {
+    const { cwd, options, stateRoot, providers, reviewers, fetch, waits, run } = context;
+    const target = await localDeliveryTarget(cwd, { providers });
+    const host = pullRequestsOf(target, { providers });
+    const open = await host.findPullRequests(cwd, target.repo, target.branch);
+    if (!Array.isArray(open)) throw new Error("The host's list of open pull requests could not be read");
+    if (open.length === 0) {
+      // A branch whose pull request already merged at this commit must not get a second one.
+      const merged = await host.findMergedPullRequests(cwd, target.repo, target.branch).catch(() => []);
+      if (merged.some((pr) => pr.headRefOid === target.head)) {
+        const landed = merged.find((pr) => pr.headRefOid === target.head);
+        run.report = { state: "closed", head: target.head, pullRequest: { number: landed.number, url: landed.url }, failing: [], running: [], passed: [], skipped: [] };
+        return;
+      }
+      let opened;
+      try {
+        opened = await openPullRequest(cwd, { title: options.title ?? null, body: options.body ?? null, base: options.base ?? null, providers, fetch });
+      } catch (error) {
+        if (!isHostRefusal(error)) throw error;
+        refusedByHost(run, "open the pull request", error);
+        return;
+      }
+      if (!opened.ok) throw new Error(opened.reason);
+      run.notes.push(`Opened draft pull request ${opened.url} from ${opened.branch} into ${opened.base}.`);
+      // A review that could not be asked for never fails delivery.
+      run.reviewers = await requestReviews(cwd, { providers: reviewers, hostProviders: providers, ...waits })
+        .catch((error) => [`Review request not made: ${cleanLine(error.message)}`]);
+    }
+    const { pr } = await currentPullRequest(cwd, { providers, checkHead: false });
+    run.pullRequest = { number: pr.number, url: pr.url };
+    if (open.length > 0 && typeof options.body === "string" && sameText(options.body, pr.body) === false) {
+      await updatePullRequest(cwd, "pr-body", options.body, { providers, checkHead: false });
+      run.notes.push("Updated the pull request body.");
+    }
+    if (run.resetFixes) {
+      changeCiRecord(stateRoot, target.repo, pr.number, (record) => ({ ...record, checks: {} }));
+      run.resetFixes = false;
+      run.notes.push("Cleared the count of failed fixes for this pull request.");
+    }
+    await waitForCi(context, { all: Boolean(run.retryRun), pr, target });
+    if (run.retryRun) await actOnRetryRequest(context, facts);
+  },
+};
+
+// Waits for CI within what is left of the run's time, and of the 3 hours one commit gets, then keeps
+// the report with the facts only the record and the base hold.
+async function waitForCi(context, { all = false, pr = null, target = null } = {}) {
+  const { cwd, stateRoot, providers, reviewers, clock, deadline, run } = context;
+  target ??= await localDeliveryTarget(cwd, { providers });
+  const number = pr?.number ?? run.pullRequest?.number;
+  const before = number ? readCiRecord(stateRoot, target.repo, number) : null;
+  const startedAt = before?.head === target.head && before.waitStartedAt ? Date.parse(before.waitStartedAt) : clock.now();
+  const left = Math.min(deadline, startedAt + THREE_HOURS_MS) - clock.now();
+  const report = await ciReport(cwd, { wait: true, all, timeoutMs: Math.max(SHORTEST_WAIT_MS, left), stateRoot, providers, reviewers, clock });
+  const record = readCiRecord(stateRoot, target.repo, report.pullRequest.number);
+  const base = await gitLine(cwd, ["merge-base", target.head, `refs/remotes/${target.remote}/${pr?.baseRefName ?? run.prBase}`]);
+  run.prBase = pr?.baseRefName ?? run.prBase;
+  run.baseCommit = base;
+  run.pullRequest = report.pullRequest;
+  run.lastCiState = report.state;
+  const answered = keepBaseResults(context, { report, record, target, base });
+  run.report = {
+    ...report,
+    failing: report.failing.map((check) => (check.failsOnBase === null && answered[failureLabel(check)]?.base === base ? { ...check, failsOnBase: answered[failureLabel(check)].fails } : check)),
+    pendingMs: record?.head === report.head && record.waitStartedAt ? clock.now() - Date.parse(record.waitStartedAt) : 0,
+  };
+}
+
+// Stores the `--base-result` answers this run was given, each with the base commit it was given
+// for, and returns every answer the record holds. An answer that names no failing check is refused.
+function keepBaseResults({ stateRoot, run }, { report, record, target, base }) {
+  const stored = { ...record?.baseResults };
+  if (run.baseResults.length === 0 || report.failing.length === 0) return stored;
+  if (!base) throw new Error("The commit this branch last shares with its base could not be found, so a --base-result cannot be kept");
+  for (const { check, fails } of run.baseResults) {
+    const named = report.failing.filter((failure) => failure.check === check || failureLabel(failure) === check);
+    if (named.length === 0) throw new Error(`No failing check is named ${JSON.stringify(check)}. The failing checks are: ${report.failing.map((failure) => JSON.stringify(failureLabel(failure))).join(", ")}`);
+    for (const failure of named) stored[failureLabel(failure)] = { fails, base };
+  }
+  run.baseResults = [];
+  changeCiRecord(stateRoot, target.repo, report.pullRequest.number, (current) => ({ ...current, baseResults: stored }));
+  return stored;
+}
+
+// `--retry-run`: the restart only the agent can call for. Refuses a run that is not failing here, and
+// one whose attempt is above 1 or unknown, so a run is restarted once however often it is asked for.
+async function actOnRetryRequest(context, facts) {
+  const { run } = context;
+  const { report } = run;
+  if (report.state === "pending") return;
+  const runId = String(run.retryRun);
+  // Any other result leaves nothing to restart: the next action comes from the state itself.
+  if (!["failed", "base-failure"].includes(report.state)) {
+    run.retryRun = null;
+    return;
+  }
+  const failure = report.failing.find((check) => String(check.runId) === runId);
+  if (!failure) throw new Error(`Run ${runId} is not a failed run of ${report.pullRequest.url} at ${report.head}, so it is not restarted`);
+  if (failure.attempt !== 1) throw new Error(`Run ${runId} is on attempt ${failure.attempt ?? "unknown"}; a run is restarted once, on its first attempt`);
+  await STEPS.restart(context, { ...facts, ci: report }, { runId });
+}
+
+const isHostRefusal = (error) => error instanceof ForgeError && error.kind !== "unavailable";
+
+function refusedByHost(run, what, error) {
+  run.hostRefusal = what;
+  run.notes.push(`The host's answer, as data: ${cleanLine(error.message)}`);
+}
+
+// ---- the facts ----
+
+// What does not change during a run except by the run's own steps: where it was started.
+async function readCheckout(cwd, remoteOption) {
+  const top = await gitLine(cwd, ["rev-parse", "--show-toplevel"]);
+  const gitDir = await gitLine(cwd, ["rev-parse", "--absolute-git-dir"]);
+  const commonDir = await gitLine(cwd, ["rev-parse", "--git-common-dir"]);
+  if (!top || !gitDir || !commonDir) throw new Error("This directory is not inside a Git checkout");
+  const branch = await gitLine(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+  const primary = path.resolve(cwd, commonDir) === gitDir;
+  const upstreamRemotes = branch ? await gitLines(cwd, ["config", "--get-all", `branch.${branch}.remote`]) : [];
+  const upstreamMerges = branch ? await gitLines(cwd, ["config", "--get-all", `branch.${branch}.merge`]) : [];
+  // Pushed means `git push -u` has set the upstream to the branch's own name on one remote.
+  const pushed = upstreamRemotes.length === 1 && upstreamMerges.join("\n") === `refs/heads/${branch}`;
+  const remote = pushed ? upstreamRemotes[0] : remoteOption;
+  const reason = !branch ? "detached" : await isProtectedBranch(cwd, branch, remote) ? "protected" : null;
+  return {
+    top: fs.realpathSync(top), gitDir, branch, remote, merging: await isMerging(cwd),
+    stage: primary || reason ? "primary" : pushed ? "pushed" : "not-pushed", stageReason: reason,
+  };
+}
+
+// `--branch`: where the name stands. A second run with the same name finds the worktree the first
+// one made: the branch with no upstream, no commit ahead of the remote default branch and no edits,
+// checked out in the repo's worktree folder.
+async function readWorktreeRequest({ cwd, options, stateRoot, fetch, defaultBranch, run }, name) {
+  const remote = options.remote ?? "origin";
+  const free = { name, clash: null, path: null };
+  // A name Git refuses or expands is left to the worktree step, which says why.
+  if ((await gitLine(cwd, ["check-ref-format", "--branch", name])) !== name) return free;
+  if (await gitLine(cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`])) {
+    const folder = resolveWorktreeFolder(cwd, { stateRoot })?.folder;
+    const expected = folder ? path.join(folder, name) : null;
+    const listed = (await gitLine(cwd, ["worktree", "list", "--porcelain"]) ?? "").split("\n\n")
+      .find((entry) => entry.split("\n").includes(`branch refs/heads/${name}`));
+    const at = listed ? /^worktree (.+)$/m.exec(listed)?.[1] : null;
+    const inFolder = at && expected && fs.existsSync(at) && fs.existsSync(expected) && fs.realpathSync(at) === fs.realpathSync(expected);
+    if (inFolder && (await gitLines(cwd, ["config", "--get-all", `branch.${name}.remote`])).length === 0) {
+      await fetch(cwd, remote);
+      const ahead = await gitLine(cwd, ["rev-list", "--count", `refs/remotes/${remote}/${await defaultBranch(cwd, remote)}..refs/heads/${name}`]);
+      if (ahead === "0" && (await readEdits(at)).none) {
+        const adminDir = await gitLine(at, ["rev-parse", "--absolute-git-dir"]);
+        run.worktree = { path: fs.realpathSync(at), name: adminDir ? path.basename(adminDir) : name, branch: name };
+        run.notes.push(`Worktree ${run.worktree.path}, made by an earlier run\nWorktree name: ${run.worktree.name}\nBranch: ${name}, no upstream`);
+        return { ...free, path: run.worktree.path };
+      }
+    }
+    return { ...free, clash: "locally" };
+  }
+  await fetch(cwd, remote);
+  if (await gitLine(cwd, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${name}`])) return { ...free, clash: `on ${remote}` };
+  return free;
+}
+
+async function readFacts(context) {
+  const { cwd, options, stateRoot, providers, clock, fetch, defaultBranch, checkout, run } = context;
+  const { branch, remote, stage } = checkout;
+  const facts = {
+    remote, branch, base: run.prBase ?? options.base ?? null, carry: options.carry ?? "", remoteGiven: Boolean(options.remote),
+    stage, stageReason: checkout.stageReason, request: run.request, merge: null, nameClash: false, outgoing: [], remoteAhead: 0,
+    edits: { changed: [], staged: [], tracked: false }, otherWait: false, fastForwards: run.fastForwards, moves: run.moves,
+    pullRequest: run.pullRequest, ci: run.report, restarted: run.restarted, retryRun: run.retryRun, restartUnconfirmed: run.restartUnconfirmed,
+    hostRefusal: run.hostRefusal, baseCommit: run.baseCommit, repository: null,
+  };
+  if (facts.request || stage === "primary") return facts;
+  if (checkout.merging) {
+    facts.merge = { unmerged: await unmergedPaths(cwd), resolved: Boolean(options.resolved) };
+    return facts;
+  }
+  if (!run.fetched) {
+    await fetch(cwd, remote);
+    run.fetched = true;
+  }
+  facts.edits = await readEdits(cwd);
+  facts.repository = await remoteRepository(cwd, remote, { providers });
+  const remoteBranch = `refs/remotes/${remote}/${branch}`;
+  const remoteHead = await gitLine(cwd, ["rev-parse", "--verify", "--quiet", `${remoteBranch}^{commit}`]);
+
+  if (stage === "not-pushed" || !remoteHead) {
+    facts.base ??= await defaultBranch(cwd, remote);
+    const baseRef = `refs/remotes/${remote}/${facts.base}`;
+    if (!(await gitLine(cwd, ["rev-parse", "--verify", "--quiet", `${baseRef}^{commit}`]))) throw new Error(`${remote} has no base branch ${facts.base}`);
+    facts.nameClash = stage === "not-pushed" && Boolean(remoteHead);
+    facts.outgoing = await commitLines(cwd, `${baseRef}..HEAD`);
+    return facts;
+  }
+  facts.outgoing = await commitLines(cwd, `${remoteBranch}..HEAD`);
+  facts.remoteAhead = Number(await gitLine(cwd, ["rev-list", "--count", `HEAD..${remoteBranch}`])) || 0;
+  if (facts.remoteAhead === 0 && facts.outgoing.length === 0) return facts;
+  // Only a branch that differs from its remote needs the host before the pull request step: to tell
+  // whether another run waits there, and whether the push that follows still needs a body.
+  const known = await openPullRequestOf({ cwd, providers });
+  facts.pullRequest ??= known && { number: known.number, url: known.url };
+  facts.otherWait = facts.remoteAhead > 0 && Boolean(known)
+    && readCiRecord(stateRoot, known.repo, known.number)?.head === remoteHead && isWaitLive(stateRoot, known.repo, known.number, clock.now());
+  if (facts.outgoing.length > 0) facts.base ??= known?.base ?? await defaultBranch(cwd, remote).catch(() => null);
+  return facts;
+}
+
+// The branch's one open pull request as `{ repo, number, url, base }`, or null when there is none or
+// the host cannot say: a read made only to word a sentence must not refuse the run.
+async function openPullRequestOf({ cwd, providers }) {
+  try {
+    const target = await localDeliveryTarget(cwd, { providers });
+    const open = await pullRequestsOf(target, { providers }).findPullRequests(cwd, target.repo, target.branch);
+    if (!Array.isArray(open) || open.length !== 1) return null;
+    return { repo: target.repo, number: open[0].number, url: open[0].url, base: open[0].baseRefName };
+  } catch {
+    return null;
+  }
+}
+
+// The checkout's uncommitted work: paths with unstaged edits (untracked files included), staged
+// paths, and whether any tracked file is edited, which is what a merge or fast-forward must not meet.
+async function readEdits(cwd) {
+  const status = await runGitProcess(cwd, ["status", "--porcelain", "-z"], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
+  if (!status.ok) throw new Error(status.stderr || status.error || "git status failed");
+  const changed = [];
+  const staged = [];
+  let tracked = false;
+  const fields = status.stdout.split("\0").filter(Boolean);
+  for (let index = 0; index < fields.length; index += 1) {
+    const [x, y] = fields[index];
+    const file = fields[index].slice(3);
+    // A rename or copy is followed by the path it came from.
+    if (x === "R" || x === "C") index += 1;
+    if (x !== "?") tracked = true;
+    if (x !== " " && x !== "?") staged.push(file);
+    if (y !== " ") changed.push(file);
+  }
+  return { changed, staged, tracked, none: fields.length === 0 };
+}
+
+// ---- the result ----
+
+function result({ checkout, run }, facts, decision) {
+  const lists = [];
+  const list = (title, items) => {
+    if (items.length === 0) return;
+    lists.push(`${title} (${items.length}):`, ...items.slice(0, MAX_LISTED).map((item) => `  ${cleanLine(item)}`));
+    if (items.length > MAX_LISTED) lists.push(`  and ${items.length - MAX_LISTED} more`);
+  };
+  if (decision.action === "push") {
+    lists.push(`Target: ${facts.repository ? `${facts.repository}, remote ${facts.remote}` : `remote ${facts.remote}`}, base ${facts.base ?? "the pull request's base"}`);
+    list("Outgoing commits", facts.outgoing);
+  }
+  if (decision.action === "commit") {
+    list("Changed paths", facts.edits.changed);
+    list("Already staged", facts.edits.staged);
+  }
+  if (decision.action === "resolve-conflict") list("Unmerged paths", facts.merge.unmerged);
+  if (decision.action === "sync-head") list("Local commits the remote lacks", facts.outgoing);
+  const report = run.report;
+  const baseJudged = decision.action === "continue" && decision.cause === "base-failure";
+  return {
+    ok: true, stage: checkout.stage, ciState: baseJudged ? "base-failure" : report?.state ?? run.lastCiState, action: decision.action, cause: decision.cause,
+    next: decision.next, commands: decision.commands, head: facts.head, pullRequest: report?.pullRequest ?? run.pullRequest,
+    reviewers: run.reviewers, worktree: run.worktree,
+    failing: (report?.failing ?? []).map(({ check, workflow, runId, attempt, failsOnBase, failedHeads }) => ({ check, workflow, runId, attempt, failsOnBase, failedHeads })),
+    text: { report, notes: run.notes, lists },
+  };
+}
+
+// The names a program may rely on; `text` is what `formatDeliveryNext` prints from.
+export function deliveryNextJson({ text, ...json }) {
+  return json;
+}
+
+// The CI report as `delivery ci` prints it, the reviewer lines, each failing check's log excerpt,
+// what the run did and what the agent has to judge, then the one `next:` line, always last.
+export function formatDeliveryNext(outcome) {
+  const { report, notes, lists } = outcome.text;
+  const lines = [];
+  if (report) lines.push(formatCiSummary(report, { pendingHint: false }));
+  lines.push(...outcome.reviewers);
+  if (report) lines.push(...formatCiLogs(report));
+  if (lines.length > 0 && notes.length + lists.length > 0) lines.push("");
+  lines.push(...notes, ...lists, "", `next: ${outcome.action} — ${outcome.next}`);
+  return lines.join("\n").replace(/^\n+/, "");
+}
+
+// 0 once CI passed at the pushed commit, 2 to run the command again, and 1 for every other action.
+export const deliveryNextExitCode = (outcome) => (outcome.action === "continue" && outcome.cause === null ? 0 : outcome.action === "wait-again" ? 2 : 1);
+
+// ---- Git ----
+
+async function gitLine(cwd, args) {
+  const found = await runGitProcess(cwd, args, { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
+  return found.ok ? found.stdout.trim() : null;
+}
+
+const gitLines = async (cwd, args) => ((await gitLine(cwd, args)) ?? "").split("\n").filter(Boolean);
+
+// A Git write the run chose; a failure is a refusal that carries Git's message.
+async function gitWrite(cwd, args, failure) {
+  const done = await runGitProcess(cwd, args, { timeoutMs: GIT_NETWORK_TIMEOUT_MS, keepAgentGitConfig: true });
+  if (!done.ok) throw new Error(`${failure}: ${(done.stderr || done.error || `exit ${done.code}`).trim()}`);
+}
+
+const isMerging = async (cwd) => Boolean(await gitLine(cwd, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]));
+
+async function unmergedPaths(cwd) {
+  const listed = await runGitProcess(cwd, ["diff", "--name-only", "--diff-filter=U", "-z"], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
+  return listed.ok ? listed.stdout.split("\0").filter(Boolean) : [];
+}
+
+// A range's commits, newest first, as `<short id> <subject>`. A merged-in branch's own commits stay
+// out, so a base merge is one line.
+const commitLines = (cwd, range) => gitLines(cwd, ["log", "--first-parent", "--format=%h %s", range]);
+
+function readOrEmpty(file) {
+  try { return fs.readFileSync(file, "utf8"); } catch { return ""; }
+}
+
+// Text from the host or from commit subjects, kept to one line without control characters.
+const cleanLine = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").slice(0, 500);
+
+// Whether two bodies say the same once line endings and outer blank space are set aside. Null when
+// the host gave no body to compare with.
+function sameText(wanted, current) {
+  if (typeof current !== "string") return null;
+  const plain = (text) => text.replace(/\r\n/g, "\n").trim();
+  return plain(wanted) === plain(current);
+}

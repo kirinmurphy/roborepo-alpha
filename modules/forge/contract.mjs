@@ -34,9 +34,9 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // protection-report.mjs; `manualSteps` (data) lists what a person sets up by hand.
   // Pull request calls take `repo` as `<host>/<owner>/<name>`. Pull requests and check runs keep
   // gh's field names as the shared shape: { number, headRefName, headRefOid, baseRefName,
-  // isCrossRepository, state ("OPEN"), url, author } and { id, headBranch, headSha, status, conclusion,
-  // url, attempt }, where `author` is the login that opened the pull request and `attempt` counts the
-  // run's attempts from 1.
+  // isCrossRepository, state ("OPEN"), url, author, body } and { id, headBranch, headSha, status,
+  // conclusion, url, attempt }, where `author` is the login that opened the pull request, `body` is
+  // its description as findPullRequests reads it, and `attempt` counts the run's attempts from 1.
   // readConversation(cwd, repo, number) -> { createdAt, commits: [{ oid, committedAt }], comments:
   // [{ author, body, createdAt, viewerDidAuthor }], reviews: [{ author, commit, submittedAt }] },
   // where `viewerDidAuthor` says the identity the call ran as wrote the comment and a review's

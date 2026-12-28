@@ -1076,9 +1076,14 @@
     {
       "id": "guarded-delivery",
       "label": "Guarded feature delivery",
-      "description": "Refresh a configured remote tracking namespace, commit named paths on the current feature branch, update the current feature PR body, mark it ready, read or wait for CI at its pushed head, rerun failed jobs there, list its review comments from trusted authors, claim its follow-up, post the fixed review request its automated reviewer answers, fast-forward the local base branch after a merge, create a new branch in a new worktree in the repo's worktree folder, or wrap up a merged pull request: prove it landed, then remove its worktree and branches. Creating a worktree and wrapping up also clean up the repo's other worktrees: they remove those whose work landed over a day ago, with their local branches, clear registrations whose folder is gone, and delete empty leftover folders. Each command validates its target.",
+      "description": "Take the next delivery step for the current feature branch and say what to do after it (that one command opens its draft pull request, requests its review, waits for CI, restarts a timed-out run once, merges its base in or fast-forwards it to its remote, and creates a named worktree), refresh a configured remote tracking namespace, commit named paths on the current feature branch, update the current feature PR body, mark it ready, read or wait for CI at its pushed head, rerun failed jobs there, list its review comments from trusted authors, claim its follow-up, post the fixed review request its automated reviewer answers, fast-forward the local base branch after a merge, create a new branch in a new worktree in the repo's worktree folder, or wrap up a merged pull request: prove it landed, then remove its worktree and branches. Creating a worktree and wrapping up also clean up the repo's other worktrees: they remove those whose work landed over a day ago, with their local branches, clear registrations whose folder is gone, and delete empty leftover folders. Each command validates its target.",
       "kind": "commands",
       "commands": [
+        [
+          "roborepo",
+          "delivery",
+          "next"
+        ],
         [
           "roborepo",
           "delivery",
