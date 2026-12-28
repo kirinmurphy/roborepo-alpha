@@ -1,6 +1,6 @@
 ---
 id: nt33p9jn
-next_action: Approved and merged in pull request 190; run /plan-close to confirm the merge and clean up.
+next_action:
 blocked_by: []
 depends_on: []
 related: []
