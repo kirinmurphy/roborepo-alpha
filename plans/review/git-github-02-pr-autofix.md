@@ -499,8 +499,8 @@ It looks for the tags Claude puts in such prompts anywhere in the text, so a mes
 counts as a wake-up. That can cost one note. Missing a real wake-up costs more: during `/plan-execute` it would clear the
 mark, and during a follow-up it would allow a second note.
 
-A missing plan-command mark, such as after a failed write, reads as an ordinary message: the hook may then
-speak after a plan command, and a live wait still refuses the claim.
+Without a record of the message, as when Codex trusts the `Stop` hook but not the message hook, the
+hook stays silent: the message may have been a plan command.
 
 **The hook takes the claim, not the agent.** Two sessions can end their turns at the same moment, and
 both would be told. The hook therefore records its session id against the pull request before it
@@ -758,6 +758,7 @@ declares `turn-end-context` and for a synthetic one:
 | The continued turn ends, or a later turn in that session | Silent |
 | After a note, the pull request changes and 45 minutes pass; a turn ends with no new message, or after a wake-up; then the user sends a message | Silent; silent; a note |
 | A wake-up during a plan command, then that turn ends | Silent |
+| A turn ends in a session whose message was never recorded | Silent, and no host call |
 | A subagent's turn, or a turn with a background command running, ends | Silent, and no host call; a note once a turn ends without any of these |
 | CI passed, with no threads, or with only untrusted, resolved, or agent-answered ones | Silent |
 | CI passed, with one trusted unanswered thread, on a plain branch and on an open plan's branch | A note, then silent |
