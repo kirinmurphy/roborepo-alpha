@@ -64,19 +64,20 @@ function readRecord(stateRoot, name) {
 const turnFile = (sessionId) => `turn-${digest(sessionId)}.json`;
 const writeTurn = (stateRoot, sessionId, turn) => writePullRequestFile(stateRoot, FOLLOW_UP_STORE_ID, turnFile(sessionId), turn);
 
+// Null without a record of the message, as when its hook did not run: the message may be a plan command.
 function readTurn(stateRoot, sessionId) {
   const { planCommand, told } = readRecord(stateRoot, turnFile(sessionId));
-  return { planCommand: planCommand === true, told: told === true };
+  return typeof planCommand === "boolean" && typeof told === "boolean" ? { planCommand, told } : null;
 }
 
 // Remembers whether the user's message runs a plan command, which does its own wait, and allows one
 // note for it. A turn the harness started itself (`wake`) still belongs to the message before it.
-// Writes only a change, so most messages touch no file.
+// Writes only a session's first message and a change, so most messages touch no file.
 export function recordTurnStart({ prompt, wake, sessionId, stateRoot }) {
   const planCommand = Boolean(leadingPlanCommand(prompt));
   if (!sessionId || (wake && !planCommand)) return;
   const last = readTurn(stateRoot, sessionId);
-  if (last.told || last.planCommand !== planCommand) writeTurn(stateRoot, sessionId, { planCommand, told: false });
+  if (!last || last.told || last.planCommand !== planCommand) writeTurn(stateRoot, sessionId, { planCommand, told: false });
 }
 
 // Reads, changes, and writes one record with no other process in between. `change` gets the record
@@ -108,7 +109,7 @@ export async function followUpNote({
 }) {
   if (!sessionId || busy) return null;
   const turn = readTurn(stateRoot, sessionId);
-  if (turn.planCommand || turn.told) return null;
+  if (!turn || turn.planCommand || turn.told) return null;
 
   const target = await localDeliveryTarget(cwd, { providers });
   if (await isProtectedBranch(cwd, target.branch, target.remote) || !(await isPushed(cwd, target))) return null;

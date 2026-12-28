@@ -79,8 +79,8 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 //   platform       the operating system, for checks
 //   home           the home folder
 //   runHook        (command, inputText, { cwd }) => Promise<stdout text>; a failure rejects
-//   putInstruction    OpenCode's call that sets one session instruction entry, or null where this
-//                  release has none
+//   putInstruction, removeInstruction   OpenCode's calls that set or take back one session
+//                  instruction entry, or null where this release has none
 //   continueSession   ({ sessionID, text }) adds a message the agent acts on before its session goes
 //                  idle, or null where this release has none
 //   log            (message) => void
@@ -512,6 +512,7 @@ export function createRoborepoPlugin(deps) {
     if (!sessions.has(sessionID)) {
       sessions.set(sessionID, { started: Date.now() })
       if (sessions.size > 500) sessions.delete(sessions.keys().next().value)
+      await removeOldNote(sessionID)
       await addRepoInstructions(sessionID, cwd)
       await runSidecar('SessionStart', { session_id: sessionID, cwd, source: 'startup' }, { matcher: 'startup', cwd })
     }
@@ -525,6 +526,16 @@ export function createRoborepoPlugin(deps) {
       } catch (error) {
         log(`roborepo: could not set the session title (${error?.message ?? error})`)
       }
+    }
+  }
+
+  // Earlier releases gave the follow-up note as a session instruction, which outlives a restart, so a
+  // resumed session could still be told to follow up before it answers.
+  async function removeOldNote(sessionID) {
+    try {
+      await deps.removeInstruction?.({ sessionID, key: 'roborepo-note' })
+    } catch (error) {
+      log(`roborepo: could not remove an old follow-up note (${error?.message ?? error})`)
     }
   }
 

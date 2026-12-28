@@ -289,6 +289,7 @@ each harness's `turn-end-context` adapter translates input and output.
 - **One note per message.** The session's record also says a note was given, until the user's next
   message, so a follow-up never starts another. Claude runs the message hook when a background task or
   another session wakes it too; the adapter reports those as `wake`, and they change nothing.
+  With no record, as when the message hook is not trusted in Codex, the hook stays silent.
 - **Only when the agent is done.** The adapter reports `busy` for a subagent's turn and a turn with
   background work still running, such as a CI wait. Codex reports no background work, so there a note can arrive while a
   background command runs. A claim during a live CI wait is refused.

@@ -136,6 +136,10 @@ try {
     assert.deepEqual(asked.calls, [], label("and the host is not asked"));
     assert.ok(await hook(asked, "end", { sessionId: "s1" }), label("the note comes when the turn ends"));
 
+    const unrecorded = await newScene({ checks: FAILED });
+    assert.equal(await hook(unrecorded, "end", { sessionId: "s1" }), null, label("silent when the message was not recorded"));
+    assert.deepEqual(unrecorded.calls, [], label("and the host is not asked"));
+
     // ---- a turn that ends before the agent is done ----
     for (const busy of harness.busyInputs) {
       const scene = await newScene({ checks: FAILED });
@@ -490,11 +494,13 @@ if [ "$1" = pr ]; then cat pulls.json; else echo page >> calls; sleep 1; cat pag
   const accounts = path.join(slowState, "delivery", "follow-up", `accounts-${createHash("sha256").update("github").digest("hex").slice(0, 24)}.json`);
   fs.mkdirSync(path.dirname(accounts), { recursive: true });
   fs.writeFileSync(accounts, JSON.stringify({ user: "owner", agent: null, signedIn: null, readAt: new Date().toISOString() }));
-  const startedAt = Date.now();
-  const late = spawnSync(process.execPath, [path.join(repoRoot, "scripts/cli/main.mjs"), "delivery", "follow-up", "--harness", "claude", "--turn", "end"], {
+  const turnHook = (turn) => spawnSync(process.execPath, [path.join(repoRoot, "scripts/cli/main.mjs"), "delivery", "follow-up", "--harness", "claude", "--turn", turn], {
     input: JSON.stringify({ prompt: "hi", session_id: "s1", cwd: slow.checkout }), encoding: "utf8", timeout: 60_000,
     env: { ...process.env, HOME: root, ROBOREPO_STATE_ROOT: slowState, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
   });
+  turnHook("start");
+  const startedAt = Date.now();
+  const late = turnHook("end");
   assert.deepEqual([late.status, late.stdout], [0, ""]);
   assert.ok(fs.existsSync(path.join(bin, "calls")), "the host was being read page by page");
   assert.ok(Date.now() - startedAt < 12_000, "the process ends with its limit, not with the host's last page");

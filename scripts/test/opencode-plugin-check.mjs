@@ -86,6 +86,7 @@ const minimizer = `node "${path.join(repoRoot, "globals/harnesses/codex/hooks/mi
 
 let putCalls = [];
 let continued = [];
+let removed = [];
 let titleUpdates = [];
 let sessionTitle;
 const rendered = JSON.parse(fs.readFileSync(path.join(repoRoot, "generated/opencode/opencode.json"), "utf8")).plugins[0].options;
@@ -103,6 +104,10 @@ function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safe
     getSession: async () => ({ location: { directory: cwd }, ...(parentID ? { parentID } : {}), ...(sessionTitle ? { title: sessionTitle } : {}) }),
     updateSession: async (input) => { titleUpdates.push(input); },
     putInstruction: async (input) => { putCalls.push(input); },
+    removeInstruction: async (input) => {
+      removed.push(input);
+      throw new Error("no such entry");
+    },
     continueSession: canContinue ? async (input) => { continued.push(input); } : null,
     runHook,
   }).hooks;
@@ -518,7 +523,10 @@ try {
     const state = ({ background_tasks, agent_id }) => [background_tasks, agent_id];
     const ending = plugin({ cwd: home, runHook: speaking });
     putCalls = [];
+    removed = [];
     await ending["session.prompt"]({ sessionID: "s3", prompt: { text: "hello" } });
+    await ending["session.prompt"]({ sessionID: "s3", prompt: { text: "again" } });
+    assert.deepEqual(removed, [{ sessionID: "s3", key: "roborepo-note" }], "an earlier release's note is removed once, and a failure does not stop the prompt");
     assert.deepEqual([continued, putCalls], [[], []], "nothing reaches the agent with the message");
     await ending["session.experimental.idle"]({ sessionID: "s3", background: [] });
     assert.deepEqual(continued, [{ sessionID: "s3", text: note }], "the text is sent once the turn ends");
