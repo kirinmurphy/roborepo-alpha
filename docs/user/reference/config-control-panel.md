@@ -347,8 +347,8 @@ The panel renders these sections:
   and `~/.codex/hooks.json` files.
 - **Code Conventions** — auto-loaded skills (no command). Same skill-link toggle.
 - **Chat-Time Output** — response output (how the agent words every response, in about ten
-  lines: a one-line result first, outcome before mechanism, short by default, no unexplained
-  internal names, plain evidence lines, and a short outline of the report that closes delivered
+  lines: a one-line result first, outcome before mechanism, short by default, background
+  restated so you need no memory of the session, plain evidence lines, and a short outline of the report that closes delivered
   work; plan commands take their full report shape from the plan suite's own reference) plus the inline chat-note behavior (impact awareness), each a
   `rules` package merged into every managed harness. Skill visibility also lives here: it is a
   hook that tells the agent which skill references it read, with no rule. The note behavior is

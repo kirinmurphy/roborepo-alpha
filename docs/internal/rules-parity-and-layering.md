@@ -104,7 +104,9 @@ sentences and holds the rule to 375 words, since every session loads it.
 
 By default the agent waits inside its turn, running the command again while it answers
 `wait-again`. The `background-wake` fragment replaces that with a background run on a harness that
-wakes an idle session when the command ends, which today is Claude. On `continue` the agent finishes
+wakes an idle session when the command ends, which today is Claude. It sets the shell tool's own
+time limit to 2 hours, because that tool can otherwise stop a background command after 10 minutes;
+the command's 90-minute default `--timeout` then ends the wait first, with a `next:` line. On `continue` the agent finishes
 what the task has left; for work with no plan, that includes the pull request's review comments when
 the `pr-followup` package is on.
 
