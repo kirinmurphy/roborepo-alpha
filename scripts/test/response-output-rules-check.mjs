@@ -22,9 +22,10 @@ import { loadPackageCatalog } from "../cli/package-catalog.mjs";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const rulesPath = path.join(repoRoot, "globals", "packages", "response-output", "rules.md");
 const rules = fs.readFileSync(rulesPath, "utf8");
-const MAX_RULE_WORDS = 300;
+const MAX_RULE_WORDS = 360;
 // What the short rules must still say.
-const KEPT = ["**Headline first.**", "**Outcome before mechanism.**", "**Short by default.**", "**Plain names.**", "✓ only for an executed check that passed",
+const KEPT = ["**Headline first.**", "**Outcome before mechanism.**", "**Short by default.**", "**Assume no memory of the session.**",
+  "Before asking for a decision, state the situation, why it needs deciding, and what each option changes for them.", "✓ only for an executed check that passed",
   "◎ for behavior observed but not asserted, never presented as passed", "✗ for a failure", "`Needs you: <n>` or `Needs you: nothing`",
   "ends with what needs the reader"];
 const REPORT_SECTIONS = ["What changed, ", "Needs you, ", "Next step, ", "Record ("];

@@ -34,7 +34,7 @@ export function codexBlockedAdvice({ kind, primary, commandWords, command, hookA
     return { actor: "user", text: "Codex's sandbox keeps the network off. For GitHub, turn on the GitHub agent identity (`roborepo git github setup`), which opens only GitHub's hosts. For another host, the Config panel's online switch works but opens every host to every Codex command." };
   }
   if (kind === "ssh") {
-    return { actor: "user", text: `This repo's remote uses SSH, and RoboRepo's credential rules hide ~/.ssh from Codex. Switch the remote to its HTTPS address, or run \`${command}\` in your own terminal.` };
+    return { actor: "user", text: `This repo's remote uses SSH, and RoboRepo's credential rules hide ~/.ssh from Codex. For GitHub, turn on the GitHub agent identity (\`roborepo git github setup\`), which sends agents' Git calls over HTTPS and leaves the remote as it is. Otherwise switch the remote to its HTTPS address, or run \`${command}\` in your own terminal.` };
   }
   if (approvalsOff(home)) {
     return { actor: "user", text: `Codex approvals are off (approval_policy = "never"), so no command can run outside the sandbox. Run \`${command}\` in your own terminal, or turn approvals on in Codex.` };
