@@ -273,6 +273,12 @@ None.
 - 2026-12-28 (execution): An interpreter with no script this hook can read (a file no heredoc in the
   call wrote, `-m module`, a pipe into its standard input, or `make`, `pwsh`, `busybox`) counts as
   one that could start a process, as `python3 tool.py` does today.
+- 2026-12-28 (execution): A plain `import tool` of a local module in an interpreter script is not
+  treated as code the hook cannot read, so such a script gets the file comparison alone, as other
+  data scripts do. Alternative: treat every import outside a small standard-library list as
+  unreadable, which would make the measured `import pathlib` edit scripts depend on that list and
+  ask whenever a script imports anything else. The sandbox, which cannot write the state root, and the
+  file comparison still guard it, as the Risks table's first row says.
 
 ## Review
 
@@ -284,6 +290,11 @@ None.
 - [x] Python's bare `system(` after `from os import system`, and `__import__`, were missing from the subprocess words — fixed (281dc4d1)
 - [x] The hooks-internals paragraph left out bodies fed to an unknown program and bodies the shell expands — fixed (281dc4d1)
 - [x] A companion on another line could be named as empty backticks (`X=1`) or as `true` — fixed (281dc4d1)
+- [x] A written file loaded by another script the call runs (`import b`) was dropped as data — fixed (1ed3a6d8)
+- [x] Heredoc scripts that load unread code (`exec(open(…))`, `runpy`, a relative `require('./…')`) lost the ask — fixed (1ed3a6d8)
+- [x] A process call imported under another name (`from os import system as s`) was missed — fixed (1ed3a6d8)
+- [x] A group or compound command's closing word was named as the companion (`}`, `fi`) — fixed (1ed3a6d8)
+- [x] Perl `s{…}{…}` edits still asked, and the doc said the interpreter is always the named companion — fixed (1ed3a6d8)
 
 ### Verification
 
@@ -296,6 +307,8 @@ None.
   harness). `node scripts/test/run-prose-checks.mjs` passed 5/5 for the doc change.
 - Validator pass 1 (fresh-context subagent) at 81f53c30: 3 blocking and 3 actionable findings, all fixed in 281dc4d1.
 - CI at 81f53c30: passed (check on ubuntu-latest and macos-latest, windows-installer).
+- Validator pass 2 at 281dc4d1: 2 blocking and 2 actionable findings, all fixed in 1ed3a6d8; the
+  guard suites and prose checks passed again at 1ed3a6d8.
 - At 281dc4d1: `hook-policy-snapshot-check.mjs`, `protected-branch-push-check.mjs`, `safeguard-characterization-check.mjs` (58 cases), and the prose checks (5/5) passed.
 
 ## Documentation impact
