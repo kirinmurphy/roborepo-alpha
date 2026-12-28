@@ -10,7 +10,8 @@
 //
 // A refusal in target, merge evidence, landing, or CI keeps the worktree, local branch, and remote
 // branch. A refused update-main is reported and the run continues. After the servers
-// step, a server still running keeps everything after it, and a cleanup guard keeps the worktree
+// step, another agent session in the worktree (never stopped, nor are the servers beside it) or a
+// server still running keeps everything after it, and a cleanup guard keeps the worktree
 // and local branch (the remote branch is gone by then, which is safe because landing is proven).
 // Work already done reports `skipped`, so a rerun is safe.
 //
@@ -22,6 +23,7 @@ import { runGitProcess } from "../repositories/git-exec.mjs";
 import { GIT_NETWORK_TIMEOUT_MS } from "../repositories/git-remote-operations.mjs";
 import { pendingBranchRetirements, removeLandedBranch } from "../repositories/worktree-removal.mjs";
 import { stopPlanServers } from "../plan-suite/stop-servers.mjs";
+import { describeSessions, freeSessions } from "../developer-runtime/agent-sessions.mjs";
 import { stopCheckoutServers } from "../developer-runtime/stop.mjs";
 import { scratchRoot } from "../retention/registry.mjs";
 import { cleanupWorktrees } from "../../scripts/cli/worktree-cleanup.mjs";
@@ -91,7 +93,8 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
   const { proven, mergedPullRequest, landing } = await proveMerge({ report, primary, forge, target, base, baseRef, tip });
   if (!proven) return report.finish();
 
-  // Dev servers running from the worktree. One that keeps running keeps everything after it.
+  // Dev servers running from the worktree. One that keeps running keeps everything after it, and so
+  // does another agent session working there.
   const servers = await stopServers({ d, target, plan, primary, dryRun });
   report.add("servers", servers.status, servers.summary, servers.evidence);
   if (servers.status === "refused") return report.finish();
@@ -124,18 +127,23 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
 }
 
 function serverResults(result) {
-  return (result.servers || []).map(({ pid, ports, result: outcome }) => ({ pid, ports, result: outcome }));
+  return (result.servers || []).map(({ pid, ports, result: outcome, error }) => ({ pid, ports, result: outcome, ...(error ? { error } : {}) }));
 }
 
 async function stopServers({ d, target, plan, primary, dryRun }) {
   if (!target.worktree || !fs.existsSync(target.worktree.path)) return { status: "skipped", summary: "no worktree, so no servers to stop", evidence: {} };
   const result = plan
-    ? await d.stopPlan({ cwd: primary, selector: target.record.plan.id, dryRun })
-    : await d.stop(target.worktree.path, { dryRun });
+    ? await d.stopPlan({ cwd: primary, selector: target.record.plan.id, dryRun, forRemoval: true })
+    : await d.stop(target.worktree.path, { dryRun, forRemoval: true });
   const servers = serverResults(result);
+  const sessions = (result.sessions || []).map(({ pid, ports, agent }) => ({ pid, ports, agent }));
+  if (sessions.length) {
+    const left = servers.length ? `; dev servers there were left running (pid ${servers.map((server) => server.pid).join(", ")})` : "";
+    return { status: "refused", summary: `kept worktree ${target.worktree.path}: ${describeSessions(sessions)}; ${freeSessions(sessions)}, then rerun${left}`, evidence: { servers, sessions } };
+  }
   if (!result.ok) {
     const left = servers.filter((server) => ["still-running", "failed"].includes(server.result));
-    return { status: "refused", summary: `${left.length === 1 ? "a server" : `${left.length} servers`} did not stop (pid ${left.map((server) => server.pid).join(", ")}); stop ${left.length === 1 ? "it" : "them"}, then rerun`, evidence: { servers } };
+    return { status: "refused", summary: `${left.length === 1 ? "a server" : `${left.length} servers`} did not stop (pid ${left.map((server) => `${server.pid}${server.error ? `: ${server.error}` : ""}`).join(", ")}); stop ${left.length === 1 ? "it" : "them"}, then rerun`, evidence: { servers } };
   }
   if (result.supported === false) return { status: "skipped", summary: `server discovery is not supported here: ${(result.warnings || []).join("; ")}`, evidence: { servers } };
   if (!servers.length) return { status: "skipped", summary: "no dev servers were running from the worktree", evidence: { servers } };

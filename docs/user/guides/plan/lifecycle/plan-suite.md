@@ -547,7 +547,8 @@ It never merges, never synchronizes base into the branch, and never pushes a cod
 
 Step 9 stops only processes listening on a port whose working directory is inside the plan's
 linked worktree. It never touches the main checkout, agent sessions, shells, or editors, and it
-sends `SIGTERM` only: a server that ignores it is reported, not killed, and keeps the worktree. You
+sends `SIGTERM` only: a server that ignores it is reported, not killed, and keeps the worktree. Another
+agent session listening from the worktree keeps it too, and then no server is stopped. You
 can stop them yourself with `roborepo plans stop-servers <plan>`; add `--dry-run` to list without
 stopping.
 

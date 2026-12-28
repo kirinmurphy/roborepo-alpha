@@ -3,6 +3,7 @@ import path from "node:path";
 import { assessWorktreePreservation } from "../../modules/repositories/worktree-preservation.mjs";
 import { inventoryWorktree, listWorktreeSnapshots, restoreWorktreeSnapshot } from "../../modules/repositories/worktree-snapshot.mjs";
 import { discoverInstances } from "../../modules/developer-runtime/discovery.mjs";
+import { describeSessions, identifyAgentSessions } from "../../modules/developer-runtime/agent-sessions.mjs";
 import { stopCheckoutServers } from "../../modules/developer-runtime/stop.mjs";
 import { callerProcessIds } from "../../modules/developer-runtime/process-ancestry.mjs";
 import { findProjectRoot, mainCheckoutPath, resolveGitDir } from "../../modules/repositories/identity.mjs";
@@ -19,7 +20,7 @@ import { withCleanupLock } from "../../modules/repositories/worktree-cleanup-loc
 import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
 import { checkoutRootsFor, loadRegistry, repositoryRecordFor } from "../../modules/repositories/registry.mjs";
 import { activeWorktreeNames, findPlanAbsorbingCommit, findPlanWorktree, needsWorktreeFolder, plansByWorktree, worktreeFolder } from "./worktree-policy.mjs";
-import { previewWorktreeDiscard, applyWorktreeDiscard, discardBlocker } from "../../modules/repositories/worktree-discard.mjs";
+import { previewWorktreeDiscard, applyWorktreeDiscard, discardBlocker, sessionsHold } from "../../modules/repositories/worktree-discard.mjs";
 import { legacyRecovery, restoreLegacyBackup, legacyRecoveryCount } from "../../modules/repositories/worktree-legacy-recovery.mjs";
 import { STATE_ROOT } from "./paths.mjs";
 import { shellQuote } from "../harnesses/shell-quote.mjs";
@@ -309,6 +310,16 @@ function checkoutServers(instances, checkoutPath, callers = new Set()) {
   return [...byPid.values()];
 }
 
+// The refusal for a discard preview while an agent session listens from the worktree, or null. A
+// preview lists what the discard would stop, and a session is never stopped.
+async function heldBySessions(servers, identify = identifyAgentSessions) {
+  const agents = await identify(servers.map((server) => server.pid));
+  const sessions = servers.filter((server) => agents.get(server.pid)).map((server) => ({ ...server, agent: agents.get(server.pid) }));
+  if (!sessions.length) return null;
+  const reason = sessionsHold(sessions);
+  return { action: "kept", eligible: false, reason, blockers: [reason] };
+}
+
 async function worktreeTip(mainPath, worktree) {
   const result = await runGitProcess(mainPath, ["rev-parse", worktree.branch ? `refs/heads/${worktree.branch}` : worktree.detachedCommit]);
   return result.ok ? result.stdout.trim() : null;
@@ -378,11 +389,13 @@ export async function worktreeCleanupCommand(args) {
 }
 
 // Portal and CLI use the same assessment and one-use authority.
-export async function previewRepositoryWorktree({ repositoryId, branch, stateRoot = STATE_ROOT, discover = discoverInstances }) {
+export async function previewRepositoryWorktree({ repositoryId, branch, stateRoot = STATE_ROOT, discover = discoverInstances, identify = identifyAgentSessions }) {
   const { main, worktree } = repositoryWorktree(repositoryId, branch, stateRoot);
   const found = await discover();
   if (!Array.isArray(found?.instances)) return { action: "kept", eligible: false, reason: "server discovery unavailable" };
   const servers = checkoutServers(found.instances, worktree.path);
+  const held = await heldBySessions(servers, identify);
+  if (held) return held;
   const result = await previewWorktreeDiscard({ mainPath: main, repositoryId, worktree, stateRoot, servers, activePlans: () => activeWorktreeNames(main) });
   if (result.target) { const { path: privatePath, repositoryPath, ...target } = result.target; result.target = target; }
   return result;
@@ -393,10 +406,12 @@ export async function removeRepositoryWorktree({ repositoryId, branch, receipt, 
   return applyWorktreeDiscard({ mainPath: main, repositoryId, worktree, receipt, stateRoot, stop, worktreeRoot: worktreeFolder(main, loadRegistry({ stateRoot }).repositories[repositoryId]), activePlans: () => activeWorktreeNames(main) });
 }
 
-// Home's Stop Server: SIGTERM the dev servers listening from one worktree, as /plan-close does.
+// Home's Stop Server: SIGTERM the dev servers listening from one worktree. An agent session there is
+// left alone and does not keep the servers running: stopping them is what the person asked for.
 export async function stopRepositoryWorktreeServers({ repositoryId, branch, stateRoot = STATE_ROOT, stop = stopCheckoutServers }) {
   const { worktree } = repositoryWorktree(repositoryId, branch, stateRoot);
   const result = await stop(worktree.path);
+  if (result.ok && result.sessions?.length && !result.servers.length) return { action: "kept", reason: `no dev server is running there; ${describeSessions(result.sessions)}, and RoboRepo never stops one` };
   return result.ok
     ? { action: "stopped", stopped: result.servers.filter((server) => server.result === "stopped").length, reason: null }
     : { action: "kept", reason: serversStillRunning(result) };
@@ -460,8 +475,9 @@ export async function worktreeDiscardPreviewCommand(args) {
   if (!options.plan && !options.scope) throw new Error("discard-preview requires --scope leftovers|all");
   const found = await discoverInstances();
   if (!Array.isArray(found?.instances)) throw new Error("server discovery unavailable");
-  const result = await previewWorktreeDiscard({
-    ...discardContext(main, worktree), servers: checkoutServers(found.instances, worktree.path, await callerProcessIds()),
+  const servers = checkoutServers(found.instances, worktree.path, await callerProcessIds());
+  const result = await heldBySessions(servers) ?? await previewWorktreeDiscard({
+    ...discardContext(main, worktree), servers,
     scope: options.plan ? "leftovers" : options.scope, base: options.base || (options.plan ? "refs/heads/main" : null), keepBranch: Boolean(options.keepBranch),
   });
   if (result.receipt) result.discardCommand = discardCommandFor(options, result.receipt);
