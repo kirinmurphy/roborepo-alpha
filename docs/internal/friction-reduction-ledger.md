@@ -125,3 +125,5 @@ Rows dated November 22 and later were read from GitHub and the plan store. The p
 rests on its title alone, and rows marked "no plan" from November 27 on rest on their commit
 messages. Earlier rows come from hand-over notes; the November 15 row's date and pull request were
 not re-checked.
+
+<!-- Test marker for the pull request follow-up check. Not for merging. -->
