@@ -280,6 +280,20 @@ None.
   ask whenever a script imports anything else. The sandbox, which cannot write the state root, and the
   file comparison still guard it, as the Risks table's first row says.
 
+- 2026-12-28 (execution): On a call that spans lines, the guarded words in the arguments of a
+  program whose code the guard does not judge (`uv run`, `npx`, `find -exec`, `ssh`, `docker`,
+  `osascript`, `php -r`, and the like) count as running the command, as every multi-line call did
+  before. Only programs this change judges are excluded: `roborepo` itself, programs that run
+  nothing (`echo`, `grep`), pattern readers and interpreters with inline code, and data readers
+  (`git commit -m`, `gh`). Alternatives: follow each launcher to the program it runs, which review
+  showed has no end (package runners, `find -exec`, remote shells, git aliases); or accept these as
+  digest-only, which a validator recommended since their one-line forms already are. The rule keeps
+  every ask the old newline rule gave for them, and the four measured shapes do not use such
+  programs. Their one-line forms keep the file comparison alone, as before.
+- 2026-12-28 (execution): An interpreter option that loads another file before a written script
+  (`node -r ./tool.js e.js`, `ruby -r./tool`, `perl -Mtool`) is treated like a plain `import tool`:
+  the script is judged by its own words, and the loaded file relies on the file comparison and the
+  sandbox.
 ## Review
 
 ### Findings
@@ -303,6 +317,7 @@ None.
 - [x] A hashed command name (`hash -p … r`, then `r update`) lost the ask — fixed (426a49a2)
 - [x] Python's import match ran past the import statement, so a `globals/system/` path asked — fixed (426a49a2)
 - [x] The doc's subprocess-word list read as complete — fixed (426a49a2)
+- [x] Multi-line calls whose launcher or remote runner holds the guarded words (`uv run python -c`, `npx tsx -e`, `find -exec sh -c`, `ssh host`, `osascript -e`) lost the ask with the newline rule; a git alias (`alias.x='!…'`) was not a definition — fixed (744238af)
 
 ### Verification
 
@@ -333,6 +348,11 @@ None.
 - Validator pass 5 at 0a6fb11d: 1 blocking and 3 actionable findings, fixed in 426a49a2 (with the
   `.execute(` and `-X dev` notes); the guard suites and prose checks passed at 426a49a2. Not taken:
   passing `withoutHeredocBodies` an options object, a style note on an existing signature.
+- CI at 426a49a2 was superseded by 744238af before it finished.
+- Validator pass 6 at 426a49a2: no blocking findings; 1 actionable `fix` and 1 `escalate` with the
+  same cause (calls on several lines that the old newline rule covered), both settled by one rule in
+  744238af (Decision Log), with its test and formatting notes. The snapshot check, the push and
+  characterization checks, and the prose checks passed at 744238af.
 - At 281dc4d1: `hook-policy-snapshot-check.mjs`, `protected-branch-push-check.mjs`, `safeguard-characterization-check.mjs` (58 cases), and the prose checks (5/5) passed.
 
 ## Documentation impact
