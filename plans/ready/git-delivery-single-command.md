@@ -1,6 +1,6 @@
 ---
 id: vttxofoy
-next_action: Run /plan-execute on this plan to build `roborepo delivery next` and shorten the delivery rule; all five design decisions are settled.
+next_action: Run /plan-execute on this plan to build `roborepo delivery next` and shorten the delivery rule; all six design decisions are settled.
 blocked_by: []
 depends_on: []
 related: [f0jwe76j, h7c3pz5k, w4n8tq2d, r7zlk6zh, dpgx0454]
@@ -18,9 +18,9 @@ sequence of commands by hand and then act on a ten-row table of CI states. The r
 one RoboRepo ships: 1,090 words, plus 106 more on harnesses that wait in the background.
 
 This plan adds one command, `roborepo delivery next`. An agent runs it before the first edit, after
-each commit, and after each push. Each run does every step that needs no judgment (checks the
-worktree, opens or updates the draft pull request, requests automated reviews, waits for CI, restarts
-a timed-out run) and ends with exactly one `next:` line that says what the agent does now.
+each commit, and after each push. Each run does every step that needs no judgment (creates or
+checks the worktree, opens or updates the draft pull request, requests automated reviews, waits for
+CI, restarts a timed-out run, merges the base branch in, fast-forwards to a newer remote commit) and ends with exactly one `next:` line that says what the agent does now.
 
 The rule then shrinks to the sentences only a model can act on, at most 360 words, and the
 background variant to at most 60. A table in this plan maps every row and instruction of today's
@@ -169,8 +169,10 @@ That is 136 refused calls. The counter does not say which task a call belonged t
 - Review comments. `pr-followup` still reads and answers them after CI passes.
 - The post-merge half of delivery (`update-main`, `post-merge`, `wrap-up`).
 - Merging a pull request, marking it ready, or turning on automatic merging.
-- Other rules. A separate effort trims them. This plan edits the two delivery fragments and the
-  one cross-reference to them in `06-branch-safety.md`.
+- Other rules. A separate effort trims them. This plan edits the two delivery fragments, the
+  one cross-reference to them in `06-branch-safety.md`, and the sentence in
+  `globals/system/rules/codex/90-codex-specific.md` that names `roborepo delivery worktree`, so it
+  names `roborepo delivery next --branch` too.
 
 ## Relationship to other plans
 
@@ -182,16 +184,16 @@ Checked against `main` at `f5e914e6` on 2026-12-28.
 | GitHub Integration Part 02: Agents Watch and Fix Their Own Pull Requests on Any Harness (`f0jwe76j`) | review | Landed dependency: `delivery ci`, the CI record, `request-review`, and `pr-followup` are on `main`. The plan stays in review because one post-merge check failed, and its fix will reword the follow-up note in `modules/delivery/follow-up.mjs`. This plan changes one sentence of that note, so whichever lands second merges the other's wording. Neither changes the other's scope |
 | Plan-Store Commands for Lighter Plan Skills (`h7c3pz5k`) | backlog | Depends on this plan. Its `plans handoff` calls `roborepo delivery next`, and it removes `plan-execute`'s Watch CI table (Decisions, 4). Nothing here waits on it |
 | One Command Carries a Plan From Backlog to Your Approval (`dpgx0454`) | backlog | Reads this command's `--json` result, and needs `action` to tell `wait-again` from `stop`. That is why the JSON value lists are a contract. Nothing here waits on it |
-| Start a delivery worktree from a named base branch (`r7zlk6zh`) | backlog | Not a dependency. `--base` here names the branch the pull request merges into. The `start-worktree` action prints `roborepo delivery worktree`, which starts from the remote default branch until that plan adds its own `--base`; passing the base through then is that plan's change |
+| Start a delivery worktree from a named base branch (`r7zlk6zh`) | backlog | Not a dependency. `--base` here names the branch the pull request merges into. With `--branch`, a run creates the worktree through the function behind `roborepo delivery worktree`, which starts from the remote default branch until that plan adds its own `--base`; passing the base through then is that plan's change |
 
 ## Proposed design
 
 ### The command
 
 ```text
-roborepo delivery next [--remote <name>] [--base <branch>] [--title <title>] [--body-file <file>]
-                       [--timeout <seconds>] [--retry-run <run-id>]
-                       [--base-result <check>=<fails|passes>] [--reset-fixes] [--json]
+roborepo delivery next [--remote <name>] [--base <branch>] [--branch <name>] [--title <title>]
+                       [--body-file <file>] [--timeout <seconds>] [--retry-run <run-id>]
+                       [--base-result <check>=<fails|passes>] [--reset-fixes] [--resolved] [--json]
 ```
 
 A run reads where the work stands, performs every step it can, and stops at the first point that
@@ -205,13 +207,19 @@ pull request merges into, to the remote's default branch. `--timeout` defaults t
 ```mermaid
 flowchart TD
   S[roborepo delivery next] --> W{Where is the work?}
-  W -->|primary checkout or protected branch| N1[next: create a worktree]
+  S -->|a branch name is given, at any stage| B[Create the worktree] --> N0[next: enter it]
+  W -->|primary checkout or protected branch| N1[next: name a branch]
   W -->|feature worktree, nothing to push| N2[next: edit here, commit, or why not]
   W -->|commits not on the remote| N3[next: push, with the outgoing commits listed]
   W -->|pushed| P[Open the draft pull request, or update its body<br/>Request reviews when it was just opened]
   P --> C[Wait for CI at the pushed commit]
   C --> T{CI state and facts}
   T -->|timed out, first attempt| R[Rerun the failed run] --> C
+  T -->|conflicting| M[Fetch, merge the base in] --> N5[next: push, or resolve the listed conflicts]
+  W -->|pushed, remote ahead only| F[Fast-forward to the remote commit] --> P
+  W -->|pushed, branches diverged or another wait live| N6[next: sync-head, or stop]
+  W -->|merge in progress| N7[next: resolve the listed conflicts, or conclude the merge and push]
+  T -->|moved, remote ahead only| F
   T -->|anything else| N4[next: one action from the table below]
 ```
 
@@ -255,7 +263,7 @@ Plan From Backlog to Your Approval" (`dpgx0454`) runs stages unattended and read
 | --- | --- |
 | `stage` | `primary` (the primary checkout, or a protected branch in any worktree), `not-pushed`, `pushed` |
 | `ciState` | `null` before a pull request exists; otherwise the CI state names `delivery ci` reports |
-| `action` | `start-worktree`, `edit-here`, `commit`, `push`, `wait-again`, `fix`, `check-on-base`, `resolve-conflict`, `sync-head`, `continue`, `stop` |
+| `action` | `start-worktree`, `enter-worktree`, `edit-here`, `commit`, `push`, `wait-again`, `fix`, `check-on-base`, `resolve-conflict`, `sync-head`, `continue`, `stop` |
 | `cause` | `null`, or one fixed word saying why: for `continue`, `base-failure` or `no-checks`; for `stop`, `closed`, `cancelled` (a cancelled check that did not time out, or that the host cannot say timed out), `fixes-spent`, `retry-spent`, `ci-timeout`, `other-wait`, `host-refused`; for `start-worktree`, `name-in-use` |
 | `ok` | `false` only for a refusal, which carries `status: "error"` and a free-text `reason`, as the other delivery commands do, and no `action`. A refusal covers everything that stops a run before it can name an action: no remote, a sandbox that blocks it, a bad option, a `--retry-run` the attempt rule rejects, or an error raised by the commands it is built from, such as a host read that keeps failing. A host that refuses a write the run itself chose (opening the pull request, or a restart, automatic or asked for with `--retry-run`) is `stop` with `host-refused` |
 
@@ -267,12 +275,13 @@ by the same test; their values are data or free text.
 | Exit code | Meaning |
 | --- | --- |
 | 0 | CI passed at the pushed commit: delivery needs nothing more from the agent |
-| 2 | Run the command again: CI has no result yet |
+| 2 | Run the command again: CI has no result yet at the current commit |
 | 1 | Every other next action, and every refusal |
 
 For each CI state these are the codes `delivery ci` exits with today (`ciExitCode`), so `base-failure`
-and `no-checks` exit 1 even though their action is `continue`. One case differs: the 3-hour `stop`
-exits 1 while CI is still `pending`, so a caller that reruns on 2 does not loop. The stages before a pull request
+and `no-checks` exit 1 even though their action is `continue`. Two cases differ. The 3-hour `stop`
+exits 1 while CI is still `pending`, so a caller that reruns on 2 does not loop. A `wait-again` after
+a second remote move exits 2 though the state is `moved`. The stages before a pull request
 exists also exit 1: the code says only whether delivery is finished and green.
 
 ### Next actions
@@ -280,32 +289,49 @@ exists also exit 1: the code says only whether delivery is finished and green.
 One row per action and condition. A run first places the work in one of three stages: on the
 primary checkout or a protected branch; **not pushed**, a feature branch with no upstream set; or **pushed**, one
 whose upstream `git push -u` has set. A pushed branch with nothing left to commit or push goes to the pull request and CI
-rows. Two cases can match more than one row, and each has a fixed order. In the not-pushed stage a name
-clash on the remote comes first. When several checks fail in different ways at once, the order is
-the one given after the table. "Code does" is what a run decides without the model; "Model does" is what the printed
+rows. Rows can overlap, so a run takes the first that applies, in the order given
+after the table. "Code does" is what a run decides without the model; "Model does" is what the printed
 sentence leaves to it.
 
 | Action | When | Code does | Model does |
 | --- | --- | --- | --- |
-| `start-worktree` | Primary checkout, or a protected branch | Prints `roborepo delivery worktree <branch> <remote>` with the remote filled in | Picks the branch name, moves the session into the worktree |
-| `start-worktree`, with the reason | Not pushed, and the remote already has a branch of this name | Fetches, names the clash | Creates the new worktree |
+| `start-worktree` | Primary checkout, or a protected branch, and no `--branch` | Prints `roborepo delivery next --branch <name>` with the remote filled in | Picks the branch name and runs it |
+| `enter-worktree` | `--branch <name>` was given, at any stage, and the name is free, or names the worktree an earlier run made | Creates the branch in a new worktree through `createDeliveryWorktree`, the function behind `roborepo delivery worktree`, prints what `roborepo delivery worktree` prints (the path, and how to open it as a new session), and does nothing else in that run | Moves the session into the worktree, or tells the user to open it where the harness cannot |
+| `start-worktree`, with the reason | Not pushed, and the remote already has a branch of this name; or `--branch` names a branch in use locally or on the remote | Fetches, names the clash, creates nothing | Runs it again with another `--branch` |
 | `edit-here` | Not pushed; no commits ahead of the remote default branch; no edits | Fetches and confirms both | Edits |
 | `commit` | Not pushed or pushed; uncommitted or staged edits and no commits the remote lacks | Lists the changed paths and, separately, the paths already staged, and prints `roborepo delivery commit --message-file <file> -- <paths>`. Before the first commit it adds: if any path is not yours, this worktree holds other work, so create a new one | Decides whether the edits are its own; commits only its own paths |
 | `push` | Commits the remote lacks | Prints the target repo, base, and outgoing commit subjects, `git push -u <remote> <branch>`, and the follow-up `roborepo delivery next --body-file <file>` when no pull request is open. Before the first push it adds: if a listed commit is not this task's, create a new worktree instead | Reads the list, writes a pull request body for a person, runs the push |
-| `wait-again` | CI `pending` at the timeout | Prints the rerun command | Runs it again, or starts it in the background |
+| `wait-again` | CI `pending` at the timeout; or the remote branch moved a second time in one run | Prints the rerun command | Runs it again, or starts it in the background |
 | `fix` | `failed`; the check passes on the base; `failedHeads` below 4 | Prints "fix N of 3", where N is `failedHeads`. Names `--retry-run` only when the run's `attempt` is known to be 1 | Fixes, commits, pushes; judges a runner or network error from the log |
 | `check-on-base` | `failed`; `failsOnBase` unknown | Names the check and the base commit | Runs the check locally on the base, then reruns with `--base-result <check>=fails` or `=passes` |
-| `resolve-conflict` | `conflicting` | Prints `roborepo delivery fetch <remote>` and `git merge <remote>/<base>` | Merges, resolves, pushes; reports a conflict that needs a decision outside the change |
-| `sync-head` | `moved`, and no other run's wait is live. The run reads the CI record when it first sees `moved`. Another run's wait is live when that record names a head other than the one this run waited at, with a read time inside the window `isWaitLive` in `modules/delivery/follow-up.mjs` uses. A record that names this run's own head, or none, gives `sync-head` | Says which side is ahead | Pushes or pulls so they match |
+| `push`, after a merge | `conflicting`, and the merge the run starts finishes with no conflict | Fetches, runs `git merge --no-edit <remote>/<base>`, and prints what the `push` row prints | Runs the push |
+| `resolve-conflict` | `conflicting`, and that merge stops on conflicts; or a merge is in progress with paths still unmerged and no `--resolved` | Fetches, starts the merge, leaves it in progress, lists the unmerged paths, and prints `roborepo delivery next --resolved` | Resolves each listed path in the file, then runs the printed command; reports a conflict that needs a decision outside the change |
+| `sync-head` | Pushed, the local and remote branches each have a commit the other lacks, and no other run's wait is live. This is read before the wait and again on `moved`. Another run's wait is live only when the remote branch has a commit the local one lacks and the CI record, read at that moment, names the remote branch's head with a read time inside the window `isWaitLive` in `modules/delivery/follow-up.mjs` uses. This run's own earlier wait names a commit the local branch already has, so it never counts | Says that the two have diverged, and by which commits | Merges or asks the user, so they match |
 | `continue` | `passed` | — | Finishes the task |
 | `continue`, not green | `base-failure`, or `no-checks` | Prints "not green" and the reason | Reports the exception, finishes the task |
-| `stop` | `closed`; a cancelled check that did not time out; `failedHeads` at 4; a timed-out run whose `attempt` is above 1 or unknown; a cancelled check the host cannot say timed out; 3 hours of `pending` at one commit; `moved` while another run's wait is live, as the `sync-head` row defines it; a host refusal | Prints the reason | Reports it and stops |
+| `stop` | `closed`; a cancelled check that did not time out; `failedHeads` at 4; a timed-out run whose `attempt` is above 1 or unknown; a cancelled check the host cannot say timed out; 3 hours of `pending` at one commit; a remote branch with a commit the local one lacks while another run's wait is live, as the `sync-head` row defines it; a host refusal | Prints the reason | Reports it and stops |
+
+A run checks in this order and stops at the first that gives an action:
+
+1. `--branch` given: the worktree step, and nothing else.
+2. Primary checkout or protected branch: `start-worktree`.
+3. A merge in progress: `resolve-conflict`, or conclude it and go on.
+4. Not pushed: a name clash on the remote, then `push` when there are commits ahead, then
+   `commit` when there are edits, then `edit-here`.
+5. Pushed, and the remote branch has a commit the local one lacks: `stop` when another run's wait
+   is live; `sync-head` when the branches have diverged; the fast-forward otherwise.
+6. Pushed: `push` when the local branch is ahead, then `commit` when there are edits.
+7. The pull request step, then the CI wait and its rows.
 
 When several checks fail at one commit, the run takes the first of these that applies and names
 every failing check in its report: restart a timed-out first attempt and read again; `stop`, when
 any check meets a stop condition; `check-on-base`, when any check's base result is unknown; `fix`.
 
-Four steps run inside the command, because nothing about them needs judgment:
+Seven steps run inside the command, because nothing about them needs judgment. The base merge
+and the fast-forward change the working tree. Just before either, the run checks the tree again, since
+a wait can last 90 minutes: with uncommitted edits to tracked files it makes no Git write and ends
+on `commit`. A Git failure other than a conflict, such as an untracked file in the way, is a refusal
+that carries Git's message.
 
 - **Pull request.** With no open pull request for the pushed branch, the run opens a draft, from
   `--title` and `--body-file` when given and from the commit subjects otherwise, then requests
@@ -317,6 +343,36 @@ Four steps run inside the command, because nothing about them needs judgment:
 - **`--retry-run <run-id>`.** The same restart, for the runner or network error only the model can
   recognize in a log. The run refuses when the workflow run's `attempt` is above 1 or unknown, so a restart
   happens once however often it is asked for.
+- **Worktree.** With `--branch <name>`, the run creates the worktree as `roborepo delivery worktree`
+  does, with the same refusals and the same folder, and ends on `enter-worktree`. It creates one
+  from any stage, since a worktree that holds other work is left the same way, and it does not
+  touch the checkout it runs in, so edits there do not stop it. It passes the other-worktrees
+  sweep the `delivery worktree` command passes. A name in use is `start-worktree` with
+  `name-in-use`, which the run finds by checking the name locally and on the remote itself before
+  the call, since `createDeliveryWorktree` gives its reasons only as text; any other refusal of `createDeliveryWorktree` (an invalid name, a folder that
+  exists) is a refusal with its reason. A second run with the same `--branch` finds the worktree
+  the first one made, a local branch of that name with no upstream, no commit ahead of the remote
+  default branch and no edits, checked out in the repo's worktree folder, and prints `enter-worktree` with its path again. Without `--branch` a run
+  never creates a branch. `stage` reports where the run was started.
+- **Base merge.** `conflicting` means the host found conflicts, so the merge usually stops on
+  them. The run still does the fixed part: it fetches, runs `git merge --no-edit <remote>/<base>`,
+  and either hands over a finished merge to push or lists the unmerged paths. A later run that
+  finds the merge in progress checks it before the `commit` row: with paths still unmerged and no `--resolved` it
+  prints `resolve-conflict` again. With `--resolved`, the agent's word that every listed path is
+  resolved, it refuses when no merge is in progress, refuses when an unmerged path still holds a conflict marker, and otherwise stages
+  exactly the unmerged paths. The agent never stages by hand, which Codex's rule forbids as a raw
+  `git add`. With no path unmerged it concludes the merge with `git commit --no-edit`, which
+  commits only what is staged, and goes on to `push`. `roborepo delivery commit` refuses
+  while a merge is in progress, so the `commit` row is never offered then. The run never
+  resolves a conflict and never aborts a merge.
+- **Fast-forward.** In the pushed stage the run fetches the branch and compares the two heads
+  itself, before the pull request step and again when a wait ends on `moved`. `delivery ci`
+  reports `moved` only for a change during a wait and refuses a mismatch found at the start, so
+  the run must not rely on that state alone. When the remote branch is ahead, the local branch
+  has nothing the remote lacks, and no other run's wait is live, it runs
+  `git merge --ff-only <remote>/<branch>` and goes on at the new commit. It does this once per
+  run; a second move in the same run ends on `wait-again`. A local branch that is ahead is the
+  `push` row. Branches that have diverged are `sync-head`.
 - **`--base-result`.** With `fails`, the run waits for every check to finish and judges by the other
   failures, giving `continue`, not green, with cause `base-failure`, when there are none. With `passes`, it
   gives `fix`. The flag repeats, once per check, and `check-on-base` names every check whose base
@@ -336,9 +392,9 @@ run keeps answering `wait-again` or `fix`.
 
 | Piece | Location | Role |
 | --- | --- | --- |
-| The decision | New `modules/delivery/next-action.mjs`, `nextAction(facts)` | A pure function from the facts of one read (checkout kind, commits ahead, CI report, counts, elapsed time) to one action. No I/O, so every row above is one table-driven test case |
-| The run | The same module, `deliveryNext(cwd, options)` | Orchestrates: gathers facts, calls `openPullRequest`, `updatePullRequest`, `requestReviews`, `ciReport`, the rerun, then `nextAction` |
-| The CLI | `scripts/cli/delivery.mjs`, `nextCommand` | Parses options, runs the sandbox preflight, prints, sets the exit code |
+| The decision | New `modules/delivery/next-action.mjs`, `nextAction(facts)` | A pure function from the facts of one read (checkout kind, how the local and remote branches relate, a merge in progress and its unmerged paths, CI report, counts, elapsed time) to one action. No I/O, so every row above is one table-driven test case |
+| The run | The same module, `deliveryNext(cwd, options)` | Orchestrates: gathers facts, calls `openPullRequest`, `updatePullRequest`, `requestReviews`, `ciReport`, the rerun, `createDeliveryWorktree`, the base merge and the fast-forward, then `nextAction` |
+| The CLI | `scripts/cli/delivery.mjs`, `nextCommand` | Parses options, runs the sandbox preflight (with `--branch`, the writes `worktreeCommand` declares; otherwise the index and common Git folder a merge writes, and the remote a fetch reads), prints, sets the exit code |
 | The definition | `manifests/platform/cli/command-definitions/delivery/next.command.json` | Usage and help |
 | Permissions | The `guarded-delivery` behavior in `manifests/inventory/agent-permissions.json`, which renders `Bash(roborepo delivery ci:*)` in `generated/claude/settings.json` and `roborepo delivery ci *` in `generated/opencode/opencode.json` | The command runs unprompted on Claude and OpenCode |
 | Codex approval | The same behavior, which `scripts/harnesses/codex/hook-approved-commands.mjs` lists for the approval hook `globals/harnesses/codex/hooks/permission-check.mjs`. | The command runs through an approved escalation on Codex |
@@ -418,14 +474,14 @@ means a case in the new `scripts/test/delivery-next-check.mjs`; "Pinned" means a
 | `failed` from infrastructure, later attempt: report | Timed out again: `stop`. Otherwise `fix` without the `--retry-run` offer, and `--retry-run` refuses | Test for both |
 | `failed`, cancelled and not timed out: report, no retry | `stop` | Test |
 | `base-failure`: report, continue, never call it green | `continue`, not green, exit 1 | Test |
-| `conflicting`: merge base in, resolve, push, wait again | `resolve-conflict` | Test |
+| `conflicting`: merge base in, resolve, push, wait again | The run fetches and merges: `push` when the merge is clean, `resolve-conflict` with the conflicted paths when not | Test for both |
 | `no-checks`: report CI did not start, never call it green | `continue`, not green, exit 1 | Test |
-| `moved`: drop the result; unless a wait for the new commit already runs, match local and remote, wait again | `sync-head`, or `stop` when the CI record shows another run's wait at a different head | Test for both |
+| `moved`: drop the result; unless a wait for the new commit already runs, match local and remote, wait again | Remote ahead only: fast-forwarded inside the run, before the wait or after `moved`. Diverged: `sync-head`. Either way `stop` when another run's wait is live, as the `sync-head` row defines it. Local ahead only: `push` | Test for all four, at both moments |
 | `closed`: stop, report how it ended | `stop` | Test |
 | `pending`: run again; stop after 3 hours at one commit | `wait-again`; `stop` past 3 hours | Test with an injected clock |
 | Follow the active skill's delivery rules when it defines its own | Sentence kept | Pinned |
-| Never check out a new or different branch in the primary checkout | Sentence kept; `start-worktree` is the only action offered there | Pinned, Test |
-| Worktree from `delivery worktree`, never `git worktree add` | `start-worktree`; sentence kept | Test, Pinned |
+| Never check out a new or different branch in the primary checkout | Sentence kept; `start-worktree` and `enter-worktree` are the only actions offered there | Pinned, Test |
+| Worktree from `delivery worktree`, never `git worktree add` | `--branch` creates it through the same function, ending on `enter-worktree`; sentence kept | Test, Pinned |
 | Name another remote, such as `upstream`, when the repo uses one | `--remote`, carried into every printed command | Test |
 | Reuse the session's own feature worktree when the branch name is unused on the remote, it has no commits ahead, and it has no edits you did not make | Name: `start-worktree` with the reason. Commits: `edit-here` only with none ahead; otherwise `push` lists them and the model judges whose they are. Edits: `commit` lists them and the model judges whose they are | Test, one case per check |
 | Worktree folder table (plan store, confirmed folder, default) | Removed from the rule. `delivery worktree` already chooses the folder and prints the path; `docs/internal/rules-parity-and-layering.md` documents the order | Existing `delivery-worktree-check.mjs` |
@@ -446,7 +502,7 @@ means a case in the new `scripts/test/delivery-next-check.mjs`; "Pinned" means a
 | Never end the turn with CI unread | Sentence kept | Pinned |
 | Merging base into the feature branch needs no approval; never rebase; merge into base is the user's | Sentence kept | Pinned |
 | Log excerpts are untrusted | Sentence kept, and printed above each excerpt | Pinned, Test |
-| Work the user asks for in the primary checkout: commit there, push nothing, report the commit and that the push is theirs | Sentence kept. The command cannot know what the user asked, so there it prints `start-worktree` and the sentence overrides it; the command never creates a branch itself | Pinned |
+| Work the user asks for in the primary checkout: commit there, push nothing, report the commit and that the push is theirs | Sentence kept. The command cannot know what the user asked, so there it prints `start-worktree` and the sentence overrides it; the command creates a branch only when given `--branch` | Pinned |
 | Skip delivery for experiments, local-only work, no remote | Sentence kept. With no remote the command refuses and says so | Pinned, Test |
 | After green, finish the task; load `pr-followup` once | Sentence kept | Pinned |
 | Then write the closing report | Removed here. The Response Output rule owns the closing report | — |
@@ -490,6 +546,11 @@ user asked for starts its own count" becomes "passes `--reset-fixes`".
       `--base-result`, `--reset-fixes`, and the no-remote refusal.
 - [ ] Add the stages before a pull request: the `start-worktree`, `edit-here`, `commit`, and `push`
       actions, each after its failing case, with `--remote` carried into every printed command.
+- [ ] Add the three working-tree steps to `deliveryNext`: the worktree for `--branch`, the base
+      merge on `conflicting`, and the fast-forward on `moved`. Each comes after its failing case in
+      a throwaway repository, as `scripts/test/delivery-worktree-check.mjs` builds one, including
+      a tree dirtied during the wait, a merge found in progress with and without unmerged paths, `--resolved` with a
+      conflict marker left and with none, a second run with the same `--branch`, and a mismatch found before the wait.
 - [ ] Add `nextCommand` to `scripts/cli/delivery.mjs` with the sandbox preflight, the command
       definition, the usage line, and `--json` with its pinned value lists.
 - [ ] Add `next` to the `guarded-delivery` behavior in `manifests/inventory/agent-permissions.json`
@@ -503,7 +564,8 @@ user asked for starts its own count" becomes "passes `--reset-fixes`".
       `scripts/test/pr-followup-skill-check.mjs`.
 - [ ] Point the "Follow CI" cross-reference in `globals/system/rules/shared/06-branch-safety.md` and
       the `pending` sentence of the follow-up note in `modules/delivery/follow-up.mjs` at the new
-      command.
+      command. Name `roborepo delivery next --branch` beside `roborepo delivery worktree` in
+      `globals/system/rules/codex/90-codex-specific.md`, with its pin.
 - [ ] Register the new test in `scripts/test/check-groups.json`.
 - [ ] Add a case to `scripts/test/minimize-bash-output-check.mjs`: neither hook trims a
       `roborepo delivery next` call.
@@ -516,7 +578,7 @@ user asked for starts its own count" becomes "passes `--reset-fixes`".
 | `node scripts/test/delivery-next-check.mjs` | Every Test row of the mapping: the action, the exit code, and that a second run at the same state writes nothing to the host. The `--json` field names and value lists match the table under What a run prints |
 | `node scripts/test/agent-workflow-rules-check.mjs` | Every Pinned sentence renders for each harness; the delivery rule is at most 360 words and the fragment at most 60; the fragment reaches only providers that declare `background-wake` |
 | `node scripts/test/pr-followup-skill-check.mjs`, `node scripts/test/delivery-follow-up-check.mjs` | The skill's step 2 and the follow-up note name the new command |
-| `node scripts/test/delivery-ci-check.mjs`, `node scripts/test/delivery-pr-open-check.mjs` | The commands the new one is built from behave as before |
+| `node scripts/test/delivery-ci-check.mjs`, `node scripts/test/delivery-pr-open-check.mjs`, `node scripts/test/delivery-worktree-check.mjs` | The commands the new one is built from behave as before |
 | `node scripts/test/minimize-bash-output-check.mjs` | The `next:` line survives both output-trimming hooks |
 | The repo's health check and generated-output checks | Allow rules and rendered rules are current for all three harnesses |
 | CI's full gate | The change touches shared code, permission rules, and generated outputs |
@@ -560,12 +622,13 @@ removal, and the two delivery sections of `generated/claude/CLAUDE.md` total at 
 | A wrong action reaches every harness at once | The decision is a pure function with a case per row; the rule shrinks only in the change that passes them |
 | The command writes to the host (pull request, review comment, rerun) from one call | Each write keeps the guard it has today: `pr-open` and `request-review` recheck that the branch and head are unchanged just before writing, `request-review` keeps its own once-per-head guard and runs only when the pull request is opened, and a run is restarted once |
 | An output-trimming hook cuts the `next:` line from a long log | The line is printed last, and a case in `scripts/test/minimize-bash-output-check.mjs` shows that neither `minimize-bash-output` hook (`globals/system/hooks/claude/`, `globals/harnesses/codex/hooks/`) trims the call |
+| An allow-listed command now changes the working tree, not only the host | Its Git writes are fixed: a new worktree, a merge of the base into the feature branch, a fast-forward, and, with `--resolved`, staging the unmerged paths and the merge commit. The merge and the fast-forward run only on a feature branch whose tracked files have no uncommitted edits, checked just before the write. The worktree step leaves the checkout it runs in untouched. The command never pushes, resolves a conflict, or aborts a merge |
 | Plan skills keep a second copy of the CI table | Decisions, 4: `h7c3pz5k` removes it, and its `plans handoff` calls `delivery next` |
 
 ## Decisions
 
 Each was a choice between real alternatives. On 2026-12-28 the owner chose option A for all five,
-which is what the design above describes. The other options stay here as the record of what was
+and the same day for the sixth, which is what the design above describes. The other options stay here as the record of what was
 turned down.
 
 1. **How much does the one command cover?**
@@ -608,3 +671,10 @@ turned down.
    | --- | --- | --- |
    | A. Keep the capability fragment, at most 60 words (chosen) | No new mechanism; the existing per-provider test still applies | The one harness-specific sentence stays in rule text |
    | B. The command takes `--harness <id>` and prints "run this in the background" for a provider that declares `background-wake` | No fragment at all | Every call must pass its harness id, and the command gains a dependency on the provider registry |
+
+6. **Which working-tree steps does the command run itself?** Added 2026-12-28, after promotion.
+
+   | Option | Gains | Costs |
+   | --- | --- | --- |
+   | A. Three: create the worktree for `--branch`, merge the base in on `conflicting`, fast-forward when only the remote moved (chosen) | One round trip less for each; the agent keeps only the judgment (the branch name, the conflict) | The command writes to the working tree, so the merge and the fast-forward need a clean-tree check and every step a test in a real repository |
+   | B. None: print the commands, as first designed | The command writes only to the host | The agent runs fixed commands by hand |
