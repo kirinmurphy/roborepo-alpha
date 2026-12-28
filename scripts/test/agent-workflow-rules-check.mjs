@@ -121,10 +121,12 @@ for (const clause of [
   "Ask before creating a branch or worktree too, unless Deliver Finished Work or a workflow the user invoked that creates its own worktree, such as `/plan-execute`, calls for it.",
   "move the session into it before the first edit",
   "never revert or stash them",
+  // The hook that refuses these moves cannot see one made inside a script or alias.
+  "Never move a checkout that has `main` or another protected branch checked out, and never check out a new branch in the primary checkout, even with approval or from a script.",
 ]) {
   assert.ok(branchSafety.includes(clause), `the shared branch-safety fragment states: "${clause}"`);
 }
-assert.ok(branchSafety.split(" ").length <= 120, "the branch-safety fragment stays a few lines");
+assert.ok(branchSafety.split(" ").length <= 140, "the branch-safety fragment stays a few lines");
 
 // ---- Claude worktree entry ----
 const claude = normalize(renderRulesPreview("claude", []));
