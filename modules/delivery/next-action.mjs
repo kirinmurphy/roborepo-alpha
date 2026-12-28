@@ -661,7 +661,8 @@ function result({ cwd, checkout, run }, facts, decision) {
     next: decision.next, commands: decision.commands, head: facts.head, pullRequest: report?.pullRequest ?? run.pullRequest ?? facts.pullRequest ?? null,
     reviewers: run.reviewers, worktree: run.worktree,
     failing: (report?.failing ?? []).map(({ check, workflow, runId, attempt, failsOnBase, failedHeads }) => ({ check, workflow, runId, attempt, failsOnBase, failedHeads })),
-    text: { report, notes: run.notes, lists },
+    // The summary line names the state the run judged, as `ciState` does.
+    text: { report: report && baseJudged ? { ...report, state: "base-failure" } : report, notes: run.notes, lists },
   };
 }
 

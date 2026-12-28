@@ -271,6 +271,7 @@ try {
   await assert.rejects(next(scene, [{ checks: RED }], { baseResults: [{ check: "windows", fails: true }] }), /No failing check is named "windows"\. The failing checks are: "CI \/ linux"/);
   outcome = await next(scene, [{ checks: RED }], { baseResults: [{ check: "linux", fails: true }] });
   assert.deepEqual(shape(outcome), ["pushed", "base-failure", "continue", "base-failure", 1], "it fails on the base too, and nothing else fails");
+  assert.match(outcome.text, /^base-failure: /, "the report's first line names the state the run judged");
   assert.match(outcome.next, /^Not green:/);
   assert.equal((await next(scene, [{ checks: RED }])).cause, "base-failure", "the answer is kept, so a later run does not ask again");
   scene.push();
@@ -494,6 +495,13 @@ try {
   await assert.rejects(next(scene, [{ mergeable: "conflicting", checks: ALL_GREEN }]), /is now on elsewhere, so nothing more was changed/);
   assert.ok(!merging(scene) && git(scene.checkout, "rev-parse", "elsewhere") === scene.head, "no base merge into the other branch");
   console.log("✓ A checkout switched to another branch during the wait gets no fast-forward and no merge.");
+
+  // ---- a base result given while nothing fails is not kept, and the run says so
+  scene = newScene();
+  outcome = await next(scene, [{ checks: ALL_GREEN }], { baseResults: [{ check: "linux", fails: true }] });
+  assert.deepEqual(shape(outcome), ["pushed", "passed", "continue", null, 0]);
+  assert.match(outcome.text, /No check is failing, so the --base-result answer was not kept\./);
+  assert.deepEqual(readCiRecord(scene.stateRoot, REPO, 160).baseResults, {});
 
   // ---- a host that cannot say whether the pull request merged: nothing is opened
   scene = newScene();
