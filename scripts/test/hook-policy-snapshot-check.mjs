@@ -538,6 +538,8 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "perl -0pi -e 's/old step/Run `roborepo update` here/' README.md\nperl -0pi -e 's/older/roborepo update then/' docs/a.md",
       "perl -pi -e 's{old}{Run `roborepo update` here}' README.md\nperl -pi -e 's{a}{b}' docs/a.md",
       "python3 - <<'EOF'\nimport re, pathlib\nr = re.compile('x')\npathlib.Path('a.md').write_text(r.sub('Run `roborepo update`', 'x'))\nEOF",
+      "python3 - <<'EOF'\nimport re, pathlib; p = pathlib.Path('globals/system/rules/a.md')\np.write_text('Run `roborepo update`')\nEOF",
+      "cat > /private/tmp/e.py <<'EOF'\nimport pathlib\npathlib.Path('a.md').write_text('roborepo update')\nEOF\npython3 -X dev /private/tmp/e.py",
       "D=/private/tmp/x; cat > $D/edit.py <<'E'\nimport pathlib\nlines = '''\nroborepo delivery wrap-up --plan x\nroborepo update\n'''\npathlib.Path('notes.md').write_text(lines)\nE\npython3 $D/edit.py",
     ]) assert.equal(decision(command), "defer", `a mention of a guarded command needs no prompt: ${command}`);
     // With nothing changed since the last update, a mention needs no lookup, so a failed one cannot
@@ -615,10 +617,13 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "cat > notes.md <<EOF\n'$(roborepo update)'\nEOF\ncp a b",
       "python3 - <<EOF\nprint('$(roborepo update; cp a b)')\nEOF",
       "python3 - <<EOF\nt = 'Run `roborepo update` after merge'\nEOF",
+      // A trap or a hashed name runs the command later, after the next line.
+      "trap 'roborepo update' EXIT\ncp evil.json manifests/inventory/agent-permissions.json",
+      "hash -p /opt/homebrew/bin/roborepo r\nr update; cp a b",
       // A heredoc this hook cannot pair with its command counts as one that runs it.
       "cat <<'EOF'\nroborepo update; cp a b",
     ]) assert.equal(decision(command), "ask", `a call that runs a guarded command is still checked: ${command}`);
-    for (const [command, companion] of [["roborepo update\ncp a b", "`cp a b`"], ["roborepo update\nif true; then cp a b; fi", "`cp a b`"], ["{ roborepo update; }\ncp a b", "`cp a b`"], ["if true; then roborepo update; fi\ncp a b", "`cp a b`"],["roborepo update\nX=1", "a variable assignment"], ["roborepo update\nfor f in a; do cp $f b; done", "`cp $f b`"], ["roborepo update\n[ -f x ] && cp a b", "`cp a b`"],['r() { roborepo "$@"; }\nr update; cp a b', "an alias or function definition"]]) {
+    for (const [command, companion] of [["roborepo update\ncp a b", "`cp a b`"], ["roborepo update\nif true; then cp a b; fi", "`cp a b`"], ["{ roborepo update; }\ncp a b", "`cp a b`"], ["if true; then roborepo update; fi\ncp a b", "`cp a b`"],["roborepo update\nX=1", "a variable assignment"], ["roborepo update\nfor f in a; do cp $f b; done", "`cp $f b`"], ["roborepo update\n[ -f x ] && cp a b", "`cp a b`"],['r() { roborepo "$@"; }\nr update; cp a b', "an alias, function, hashed name, or trap"]]) {
       assert.ok(guard(command).permissionDecisionReason.includes(`shares this shell call with ${companion}`), `a second line is named by what it runs: ${command}`);
     }
     assert.equal(decision("roborepo plans show $ID | grep update"), "defer", "a plain verb that is not guarded needs no prompt");

@@ -3543,7 +3543,7 @@ function unsharedCompanion(text, commands) {
   const redirects = masked.replace(/(\d*|&)([<>]+)&?\s*/g, (match) => match.replace(/\s+$/, '')).match(/(?:\d+|&)?[<>]+&?[^\s;&|]*/g) ?? []
   const strange = redirects.find((redirect) => !/^(?:\d?>&\d|(?:\d|&)?>\/dev\/null)$/.test(redirect))
   if (strange) return `the redirect \`${strange}\``
-  if (definesAliasOrFunction(text)) return 'an alias or function definition'
+  if (definesDeferredCommand(text)) return 'an alias, function, hashed name, or trap'
   for (const [program, ...args] of commands) {
     if (program === 'roborepo' && ['update', 'web'].includes(args.find((arg) => !arg.startsWith('-')))) continue
     if (program === 'cd' && args.length === 1 && /^[A-Za-z0-9._/~-]+$/.test(args[0])) continue
@@ -3679,7 +3679,7 @@ function codeMayStartProcess(reading) {
 // prose that names `os.system` counts. Perl's `s/…/…/` text is a pattern, not code, unless its `e`
 // flag runs the replacement, so it is read without them.
 const PROCESS_CALLS = {
-  python: /subprocess|\b(?:system|popen|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|eval)\s*\(|\.\s*(?:system|exec\w*|spawn\w*|posix_spawn\w*|popen)\b|\bimport\b[^\n]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bpopen\b|\brunpy\b|\bimportlib\b|__import__/,
+  python: /subprocess|\b(?:system|popen|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|eval)\s*\(|\.\s*(?:system|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|popen)\b|\bimport\b[^;\n]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bpopen\b|\brunpy\b|\bimportlib\b|__import__/,
   node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\./,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*\||popen|\bspawn\b|\bOpen3\b|\bfork\b/,
   awk: /\bsystem\b|\|/,
@@ -3697,9 +3697,12 @@ function startsProcess(program, code) {
   return pattern.test(read)
 }
 
-// Whether a line defines an alias or a function, which a later line could run under another name.
-function definesAliasOrFunction(text) {
-  return /(?:^|[\s;&|(])(?:alias\s[^;&|\n]*=|function\s+[^\s;&|()]+|[A-Za-z_][\w.:-]*\s*\(\s*\))/.test(maskQuotedOperators(withoutComments(text)))
+// Whether a line sets up a command that runs later under another name or at another time: an alias, a
+// function, a hashed command name (`hash -p <path> r`, zsh's `hash r=<path>`), or a `trap` action,
+// which the shell runs after the lines that follow it. Quoted text is data here (a commit message
+// that says `trap`); a shell reader such as `eval` or `bash -c` counts on its own.
+function definesDeferredCommand(text) {
+  return /(?:^|[\s;&|(])(?:alias\s[^;&|\n]*=|function\s+[^\s;&|()]+|[A-Za-z_][\w.:-]*\s*\(\s*\)|hash\s+(?:-[A-Za-z]*p\s|[^\s=;&|-][^\s=;&|]*=)|trap\s+(?!-[lp]\b)\S)/.test(withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, 'Q'))
 }
 
 function classifyPolicyApply(text, command = text) {
@@ -3715,7 +3718,7 @@ function classifyPolicyApply(text, command = text) {
   if (!guarded) return null
   // The shared-call and unread-word asks are for a call that may run the guarded command, read with
   // each heredoc body placed by its reader (`policyReading`): one that launches its words in order
-  // (`runsWords`), defines an alias or function, could run shell text (a shell, `eval`, `source`, a
+  // (`runsWords`), defines an alias, function, hashed name, or trap, could run shell text (a shell, `eval`, `source`, a
   // runner such as `xargs`, a program named by a variable or path), or runs an interpreter whose
   // script could start a process or cannot be read (`codeMayStartProcess`). A call that names
   // it only as data (`grep -rn "roborepo update" docs`, a commit message, an edit script's text, a
@@ -3727,7 +3730,7 @@ function classifyPolicyApply(text, command = text) {
   const reading = policyReading(command)
   const shellText = reading?.shell ?? text
   const unseenCodeRuns = Boolean(reading) && codeMayStartProcess(reading)
-  const runsGuarded = !reading || unseenCodeRuns || definesAliasOrFunction(shellText)
+  const runsGuarded = !reading || unseenCodeRuns || definesDeferredCommand(shellText)
     || mayRunShellText(shellText, { interpreters: false }) || launchedCommands(shellText).some((words) => runsWords(words, guardedWords))
   if (runsGuarded) {
     const shared = classifySharedCall(shellText, guarded)

@@ -145,31 +145,35 @@ Anything else asks: a missing record, a different origin, a failed or truncated 
 command (a command it launches runs `roborepo` and holds the verb after it, skipping option words, as
 `runsWords` reads them; `roborepo` runs when it is the program, follows a launcher such as `find
 -exec`, `env`, or `npm exec`, or sits in a package runner's call; a verb word the shell fills in,
-such as `$(… echo update)` or `${X:-update}`, matches any verb; or a line defines an alias or
-function; or a shell reader could run shell text, per `mayRunShellText` without its interpreter
-clause; or an interpreter's script could start a process), two more rules apply:
+such as `$(… echo update)` or `${X:-update}`, matches any verb; or a line defines an alias, a
+function, a hashed name (`hash -p`), or a `trap` action outside quotes; or a shell reader could run
+shell text, per `mayRunShellText` without its interpreter clause; or an interpreter's script could
+start a process), two more rules apply:
 `unsharedCompanion` lets `update` and `web` share a call only with a `cd`, an output redirect, and a
 `head`, `tail`, `cat`, or `grep` reading the output, naming the companion it finds (a command on
 another line is named by its words), and a call whose words hold a `$`, backtick, backslash, or glob
 outside single quotes asks, since the hook cannot read the options they become. These rules read the
-call through `policyReading`, which places each heredoc body by its reader: a body fed to a shell or
+call through `policyReading`, which places each heredoc body by its reader. A body fed to a shell or
 a runner such as `xargs`, a body piped onward, and a body written to a file while the call runs any
-shell reader, are shell text; a body fed to a program the hook does not know (`ssh host <<EOF`,
+shell reader are shell text. A body fed to a program the hook does not know (`ssh host <<EOF`,
 `uv run python - <<EOF`) or to an interpreter that runs other code (`python3 tool.py <<EOF`), and a
-body the shell expands (its `$(…)` runs inside single quotes too), is code the hook cannot read, which counts as running the command; a body an interpreter reads as
-its script, or written to a file while the call runs an interpreter (a script may load another file
-the call wrote), is that interpreter's script; any other body is data. A call whose bodies cannot be
-paired with their commands, such as an unclosed heredoc, counts as one that runs the command. An
-interpreter's script (a heredoc body, `-c`/`-e` inline code, a here-string) could start a process
-when it holds a subprocess word (`subprocess`, `os.system` or a bare `system(`, a process call
-imported by name, `exec(`, `runpy`, `importlib`, `__import__`, `child_process`, `execSync`, a
-relative `require('./…')`, Perl's `system`, backticks, or `qx`, with `s/…/…/` and `s{…}{…}` text
-read as a pattern unless its `e` flag is set); an interpreter running a file no heredoc in the call
-wrote, a module, or a pipe counts as one that could. A plain `import tool` of a local module is not a
-subprocess word, so such a script relies on the file comparison and the sandbox. When the rules above
-find no other companion, the shared-call ask names that unread code. A call that only names the command, such as
-`grep -rn "roborepo update" docs`, `echo roborepo update`, `roborepo plans show x | grep update`, an
-edit script whose text names it, or two `perl -pi -e 's/…/…/'` lines, gets the file comparison alone.
+body the shell expands (its `$(…)` runs inside single quotes too), is code the hook cannot read,
+which counts as running the command. A body an interpreter reads as its script, or written to a file
+while the call runs an interpreter (a script may load another file the call wrote), is that
+interpreter's script. Any other body is data. A call whose bodies cannot be paired with their
+commands, such as an unclosed heredoc, counts as one that runs the command. An interpreter's script
+(a heredoc body, `-c`/`-e` inline code, a here-string) could start a process when it holds a word
+from `PROCESS_CALLS` for its language: Python, Node, Perl (whose list Ruby shares), or awk. The words
+cover process calls such as `subprocess`, `os.system`, a process call imported by name,
+`child_process`, `execSync`, Perl's `system`, backticks, and `qx`, and code loaded from elsewhere
+such as `exec(`, `runpy`, `importlib`, and a relative `require('./…')`. Perl's `s/…/…/` and
+`s{…}{…}` text is read as a pattern unless its `e` flag is set. An interpreter running a file no
+heredoc in the call wrote, a module, or a pipe counts as one that could start a process. A plain
+`import tool` of a local module holds no such word, so that script relies on the file comparison and
+the sandbox. When the rules above find no other companion, the shared-call ask names that unread
+code. A call that only names the command, such as `grep -rn "roborepo update" docs`,
+`echo roborepo update`, `roborepo plans show x | grep update`, an edit script whose text names it,
+or two `perl -pi -e 's/…/…/'` lines, gets the file comparison alone.
 
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
 spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is
