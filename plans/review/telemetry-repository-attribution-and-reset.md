@@ -1,6 +1,6 @@
 ---
 id: nt33p9jn
-next_action: The review is complete and clean; approve the reviewed commit in /plan-review, then merge the pull request.
+next_action: Approved and merged in pull request 190; run /plan-close to confirm the merge and clean up.
 blocked_by: []
 depends_on: []
 related: []
@@ -212,6 +212,8 @@ needs a registry record for every repo, and the report also names repos that hav
 - 2026-12-27: Two fresh-context Validator passes were clean, at a2ad5095 and ee2e0c4d.
 - 2026-12-27: The new check also covers a stored repo ID that is not text; that case crashed the report
   before ee2e0c4d.
+- 2026-12-27: The user approved ee2e0c4d in the review session, just after merging pull request 190 at that
+  same commit: "oh crap i just merged, but i do approve".
 
 ### Result
 - Status: complete
