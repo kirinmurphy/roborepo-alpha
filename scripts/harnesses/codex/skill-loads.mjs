@@ -54,7 +54,7 @@ export function skillFileIn(folders) {
   const start = "(?:(?<![\\w.~}/\\\\-])|(?<=\\\\[nrt]))";
   // `..` can lead out of the folder, so it is no part of a load's path.
   const name = "(?!\\.\\.(?:[/\\\\]))[\\w.-]+";
-  return new RegExp(`${start}(?:${spellings.join("|")})${quote}${separator}(?:${name}${separator})*?(${name})${separator}SKILL\\.md(?![\\w~-]|\\.\\w)`, "g");
+  return new RegExp(`${start}(?:${spellings.join("|")})${quote}${separator}(?:${name}${separator})*?(${name})${separator}SKILL\\.md(?![\\w~+-]|\\.\\w)`, "g");
 }
 
 function isToolCall(payload) {

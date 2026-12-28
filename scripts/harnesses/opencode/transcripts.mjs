@@ -107,9 +107,9 @@ export function parseOpencodeSession(dbPath, { sessionId, mcpServers = [] } = {}
     stats.model = modelName(session.model);
     stats.details = { ...stats.details, token_schema_seen: true, reasoning_output_tokens: reasoning, cost_usd: Number(session.cost) || 0 };
     // Every column, here and for the parts, so tokens and calls still count in a database that names
-    // its message ids differently.
+    // its message ids differently. A message with no id gets a stand-in, so its own calls stay with it.
     const messages = db.prepare("SELECT * FROM session_message WHERE session_id = ? AND type IN ('assistant', 'user', 'skill') ORDER BY rowid").all(sessionId)
-      .map((row) => ({ id: row.id, type: row.type, data: parsed(row.data) }))
+      .map((row) => ({ id: row.id ?? Symbol(), type: row.type, data: parsed(row.data) }))
     const assistantMessages = messages.filter((message) => message.type === "assistant")
     for (const message of assistantMessages) countAssistantMessage(stats, message.data)
     const parts = toolParts(db, sessionId, assistantMessages)
@@ -162,8 +162,9 @@ function countAssistantMessage(stats, message) {
 function toolParts(db, sessionId, assistantMessages) {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'session_part'").get()) {
     return assistantMessages.flatMap(({ id, data }) => (Array.isArray(data?.content) ? data.content : [])
-      .filter((part) => part?.type === "tool" || !part || typeof part !== "object")
-      .map((part) => ({ messageId: id, part }))
+      .filter((part) => part?.type === "tool" || typeof part?.type !== "string")
+      // An item without a type is unreadable, whatever else it holds.
+      .map((part) => ({ messageId: id, part: part?.type === "tool" ? part : null }))
       // Unreadable content may hold a tool call.
       .concat(data === null || (data.content != null && !Array.isArray(data.content)) ? [{ messageId: id, part: null }] : []));
   }
