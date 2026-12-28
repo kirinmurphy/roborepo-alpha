@@ -442,6 +442,10 @@ if (!sqlite) {
   for (const part of [{ type: "tool", name: "shell" }, skillPart("completed", { id: "by-agent" })]) c.prepare("INSERT INTO session_part VALUES ('a1', 'ses_1', 'tool', ?)").run(JSON.stringify(part));
   const renamed = parseOpencodeSession(changed, { sessionId: "ses_1" }).stats;
   assert.deepEqual([renamed.tool_calls, renamed.skills_loaded], [2, ["by-agent"]], "calls count without the column that names their message");
+  c.exec("ALTER TABLE session_message RENAME COLUMN id TO renamed_id");
+  c.prepare("INSERT INTO session_message VALUES ('a1', 'ses_1', 'assistant', ?)").run(JSON.stringify({ tokens: { input: 3 } }));
+  const renamedMessages = parseOpencodeSession(changed, { sessionId: "ses_1" }).stats;
+  assert.deepEqual([renamedMessages.tokens.total, renamedMessages.model_calls, renamedMessages.tool_calls, renamedMessages.skills_loaded], [2, 1, 2, ["by-agent"]]);
   c.exec("ALTER TABLE session_part RENAME COLUMN session_id TO renamed_session");
   c.close();
   const unreadableParts = parseOpencodeSession(changed, { sessionId: "ses_1" }).stats;
@@ -461,7 +465,7 @@ if (!sqlite) {
   assert.deepEqual([olderStats.model_calls, olderStats.context_tokens], [0, null], "and a message without input tokens is no reported call");
 
   assert.deepEqual(olderStats.skills_loaded, [], "with no skill call among them");
-  for (const data of ["{", "5", '{"content":"damaged"}']) {
+  for (const data of ["{", "5", '{"content":"damaged"}', '{"content":[5]}']) {
     const damaged = new sqlite.DatabaseSync(older);
     damaged.prepare("INSERT OR REPLACE INTO session_message VALUES ('m2', 'ses_1', 'assistant', ?)").run(data);
     damaged.close();
