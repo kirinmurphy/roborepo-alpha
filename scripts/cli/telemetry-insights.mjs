@@ -303,7 +303,7 @@ function actionVerdict(item, change) {
 // `skill` is the one a marker limits its sessions to, when it names one.
 export function changeStatus(comparison, { displayBand = 0.2, skill = null } = {}) {
   const noSession = skill == null ? "no session is in this change's scope" : `no session is known to have used ${skill}`;
-  return comparison.metric ? metricStatus(comparison, displayBand, noSession) : problemStatus(comparison, displayBand, noSession);
+  return comparison.metric ? metricStatus(comparison, displayBand, noSession) : problemStatus(comparison, displayBand, noSession, skill);
 }
 
 function metricStatus(comparison, band, noSession) {
@@ -327,10 +327,10 @@ function metricStatus(comparison, band, noSession) {
 
 const EXPECTED_GOOD = { decrease: "lower", increase: "higher" };
 
-function problemStatus(comparison, band, noSession) {
+function problemStatus(comparison, band, noSession, skill) {
   const event = PROBLEM_NAMES[comparison.event_kind] ?? comparison.event_kind;
   const minimum = comparison.policy?.minimum_cohort ?? 10;
-  const detail = problemDetail(comparison);
+  const detail = problemDetail(comparison, skill);
   const { before, after } = comparison;
   if (comparison.state === "recorded" || !before || !after) return cantJudge(comparison.reason ? lowerFirst(comparison.reason) : noSession, detail);
   // "Can't compare fairly" with no session on either side means the scope is unknown. With sessions
@@ -375,14 +375,16 @@ function metricDetail(comparison, eligible) {
     `${sessions(eligible.before)} before, ${eligible.after} after`,
     spanning ? `${sessions(spanning)} running when the change was marked, left out` : "",
     ambiguous ? `${sessions(ambiguous)} at the change's moment, left out` : "",
-    comparison.unknown_condition ? `${sessions(comparison.unknown_condition)} with unknown skill use, left out` : "",
+    comparison.unknown_condition ? unknownSkillUse(comparison) : "",
     ...dominant,
     "association only",
   ].filter(Boolean).join(" · ");
 }
 
+const unknownSkillUse = (comparison) => `${sessions(comparison.unknown_condition)} with unknown skill use, left out`;
+
 // The counts on each side, the sessions left out, and sessions whose condition is unknown.
-function problemDetail(comparison) {
+function problemDetail(comparison, skill) {
   const { before, after } = comparison;
   const confident = comparison.relative_delta != null;
   const side = (cohort) => `${cohort.affected}/${cohort.observations} sessions${confident ? ` (${Math.round(cohort.rate * 100)}%)` : ""}`;
@@ -390,7 +392,7 @@ function problemDetail(comparison) {
     before && after ? `${side(before)} before → ${side(after)} after` : "",
     comparison.ambiguous_boundary ? `${comparison.ambiguous_boundary} ambiguous` : "",
     comparison.spanning_boundary ? `${comparison.spanning_boundary} spanning the change` : "",
-    comparison.unknown_condition ? `${comparison.unknown_condition} unknown condition` : "",
+    comparison.unknown_condition ? (skill ? unknownSkillUse(comparison) : `${comparison.unknown_condition} unknown condition`) : "",
     "association only",
   ].filter(Boolean).join(" · ");
 }

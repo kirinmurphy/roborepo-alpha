@@ -127,7 +127,8 @@ export function describeChanges(changes, sessions, setupChangeList, useOf) {
       scope: marker.scope,
       repository_id: marker.repository_id ?? null,
       session_skill: marker.session_skill ?? null,
-      // A metric is compared over every capture, so its own count can differ from a filtered report's.
+      // A metric is compared over every session with token captures, whatever the report's filter, so
+      // its own count can differ from the report's.
       unknown_skill_sessions: change.metric_comparison?.unknown_condition ?? compared.unknown,
       effective_at: markerTime(marker),
       nearby_span: span,

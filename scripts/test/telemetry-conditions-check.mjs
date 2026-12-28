@@ -60,4 +60,22 @@ const nobody = analyzeTelemetry(useEvents, { markers: [{ ...skillMarker, session
 assert.equal(nobody.comparisons[0].status.label, "Can't judge: no session is known to have used never");
 assert.equal(nobody.metric_comparison.status.label, "Can't judge: no session is known to have used never");
 assert.match(nobody.metric_comparison.status.detail, /with unknown skill use, left out/);
+assert.match(nobody.comparisons[0].status.detail, /sessions with unknown skill use, left out/);
+// A metric is measured on token captures, but who used the skill still comes from every capture.
+const namedWithoutTokens = [31, 32, 33].flatMap((id) => {
+  const at = (second) => `2026-09-03T0${id - 30}:00:0${second}Z`;
+  const capture = (step, extra) => event(id, { capture_id: `cap-${id}-${step}`, call_id: `call-${id}-${step}`, ts: at(step), counter: "a", ...extra });
+  return [
+    capture(0, { tokens: null, session: { model: "m", ...(id === 33 ? {} : { skills_loaded: ["s"] }) } }),
+    capture(1, { session: { model: "m", ...(id === 33 ? {} : { skills_loaded: [] }) } }),
+  ];
+});
+const tokenlessUnknown = event(34, { capture_id: "cap-34", ts: "2026-09-03T04:00:00Z", tokens: null, session: { model: "other" } });
+const metricMarker = { ...skillMarker, ts: "2026-09-03T01:30:00Z", effective_at: "2026-09-03T01:30:00Z", metric: "tokens.total" };
+for (const cohortFilter of [undefined, { models: ["other"] }]) {
+  const measured = analyzeTelemetry([...namedWithoutTokens, tokenlessUnknown], { markers: [metricMarker], ...(cohortFilter ? { cohortFilter } : {}) });
+  const comparison = measured.conditions.changes[0].metric_comparison;
+  assert.deepEqual([comparison.eligible.before, comparison.eligible.after, comparison.unknown_condition], [1, 1, 1]);
+  assert.equal(measured.changes[0].unknown_skill_sessions, 1, "the metric's own count, not the report's");
+}
 console.log("telemetry conditions: single pipeline, harness-keyed sessions, duplicate flows, filtered baselines, snapshot refresh, real report coverage passed");
