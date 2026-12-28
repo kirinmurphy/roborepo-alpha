@@ -2745,9 +2745,10 @@ function withoutHeredocBodies(text, skeleton = false, expanded = null, bodies = 
         if (closing === -1) break // no closing line: keep the rest as it is
         const body = text.slice(i, closing)
         // The shell runs `$(…)` and backticks in a body whose delimiter is unquoted, and fills in its
-        // variables (`$C`, `${C}`), so the text a reader gets is not the text written here.
+        // variables and parameters (`$C`, `${C}`, `$1`, `$@`), so the text a reader gets is not the text
+        // written here.
         const expands = !heredoc.literal && /\$\(|`/.test(body)
-        const fills = !heredoc.literal && /\$[A-Za-z_{]/.test(body)
+        const fills = !heredoc.literal && /\$[A-Za-z0-9_{@*#?!$-]/.test(body)
         bodies?.push({ program: heredoc.program, body, expands, fills, pipedOn: heredoc.pipedOn })
         if (expanded) {
           if (heredoc.kept) out += body
@@ -3623,7 +3624,7 @@ function policyReading(command) {
   // `cp`, `rsync`, `tar x`, or code (`node -e 'fs.copyFileSync(…)'`) could make the path name
   // other code. Commands after the run do not count, so `python3 e.py; rm e.py` keeps it.
   const leavesFilesAlone = (parts) => (fed.includes(parts) && readsHeredocAsData(parts.args))
-    || (!parts.writes.length && (INERT_PROGRAMS.has(parts.program) || FILE_QUIET_PROGRAMS.has(parts.program)))
+    || (!parts.writes.length && FILE_QUIET_PROGRAMS.has(parts.program))
   commands.forEach((parts, run) => {
     if (fed.includes(parts) || !readsInterpreterScript(parts.program)) return
     const file = scriptPath(scriptOperand(parts))
@@ -3633,8 +3634,9 @@ function policyReading(command) {
   })
   return { shell: shell.join('\n'), scripts, written, unread }
 }
-// Programs that change no file's content and not the directory, beside `INERT_PROGRAMS`.
-const FILE_QUIET_PROGRAMS = new Set(['chmod', 'mkdir', 'ls', 'pwd'])
+// Programs that change no file's content and not the directory, whatever their options. Not all of
+// `INERT_PROGRAMS`: `sort -o e.py` and `uniq tool.py e.py` write a file without a redirect.
+const FILE_QUIET_PROGRAMS = new Set(['echo', 'printf', 'cat', 'grep', 'egrep', 'fgrep', 'head', 'tail', 'wc', 'cut', 'tr', 'jq', 'true', 'false', ':', 'chmod', 'mkdir', 'ls', 'pwd'])
 
 // Whether `program` is an interpreter whose script this hook reads as that language, not as shell.
 function readsInterpreterScript(program) {
@@ -3701,10 +3703,12 @@ function codeMayStartProcess(reading) {
     const files = programFiles(parts)
     if (files.length) return !readsInterpreterScript(parts.program) || files.some((file) => !reading.written.has(scriptPath(file)))
     const inline = inlineCode(parts)
-    // Code the shell fills in is unread: an interpreter's at all, sed's or awk's when the whole
-    // program comes from the shell (`sed "$S"`; a `"s/x/$v/"` replacement is still a pattern).
-    const filled = readsInterpreterScript(parts.program) ? inline.filled || parts.filledHereString
-      : inline.filled && inline.some((code) => code.startsWith('$'))
+    // Code the shell fills in is unread: an interpreter's and awk's at all, sed's unless every
+    // expansion sits inside a substitution's pattern or replacement (`"s/x/$v/"`); `"1$S"` or a
+    // filled flag (`"s/a/b/$F"`) could become an `e` command.
+    const filled = languageOf(parts.program) === 'sed'
+      ? inline.filled && inline.some((code) => code.replace(SED_SUBSTITUTION, (_match, _, flags) => (flags.includes('e') ? ' e ' : '')).includes('$'))
+      : inline.filled || (readsInterpreterScript(parts.program) && parts.filledHereString)
     if (filled) return true
     if (inline.length || parts.hereStrings.length) return startsProcess(parts.program, [...inline, ...parts.hereStrings].join('\n'))
     if (parts.heredocs && readsScriptFromStdin(parts.args.slice(1))) return false
@@ -3787,7 +3791,7 @@ const STREAM_EDITORS = new Set(['sed', 'gsed', 'mawk', 'nawk'])
 // flag runs the replacement, so it is read without them.
 const PROCESS_CALLS = {
   python: /subprocess|\b(?:system|popen|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|eval)\(|\.\s*(?:system|exec[lv]?p?e?|spawn(?:[lv]p?e?)?|posix_spawnp?|popen)\b|(?:^|;)\s*(?:from\s+[\w.]+\s+)?import\b[^;\n]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bimport\s*\([^)]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bpopen\b|\brunpy\b|\bimportlib\b|__import__/m,
-  node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\.|\bprocess\s*\.\s*(?:binding|_linkedBinding|dlopen)\b/,
+  node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\.|\bprocess\s*\.\s*(?:binding|_linkedBinding|dlopen|execve)\b/,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*?(?<!\|)\|(?!\|)|popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
   ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b|\bopen\b[^;\n]*['"]\||\bIO\.\w+\s*\(?\s*['"]\|/,
   sed: /(?:^|[^A-Za-z])e(?![A-Za-z])/,
@@ -3807,12 +3811,34 @@ function startsProcess(program, code) {
   const language = languageOf(program)
   const pattern = PROCESS_CALLS[language]
   if (!pattern) return true // make, pwsh, busybox: code this hook does not read
-  const read = language === 'perl' ? code.replace(PERL_SUBSTITUTION, (match, _, flags) => (flags.includes('e') ? match : ''))
-    .replace(PERL_BRACKETED_SUBSTITUTION, (match, flags) => (flags.includes('e') ? match : ''))
+  // A Perl substitution stays code when its `e` flag runs the replacement, or when it interpolates
+  // code without one: `@{[ system(…) ]}`, `${\ …}`, `(?{ … })`. A backtick there is text: Perl runs it
+  // only under `e`.
+  const keepsPerlCode = (match, flags) => flags.includes('e') || /@\{|\$\{|\(\?\??\{/.test(match)
+  const read = language === 'perl' ? code.replace(PERL_SUBSTITUTION, (match, _, flags) => (keepsPerlCode(match, flags) ? match : ''))
+    .replace(PERL_BRACKETED_SUBSTITUTION, (match, flags) => (keepsPerlCode(match, flags) ? match : ''))
     : language === 'sed' ? code.replace(SED_SUBSTITUTION, (_match, _, flags) => (flags.includes('e') ? ' e ' : ''))
-      // An awk `/…/` pattern's `|` is an alternation, not a pipe.
-      : language === 'awk' ? code.replace(/\/(?:\\.|[^/\n])*\//g, '//') : code
+      : language === 'awk' ? awkWithoutLiterals(code) : code
   return pattern.test(read)
+}
+
+// awk code with each string emptied to `""` and each `/…/` pattern to `//`, so a pattern's `|` (an
+// alternation) and a string's text are not read as pipes, and a `/` inside a string does not open a
+// pattern. A `/` opens a pattern only where an operand starts (`(`, `,`, `~`, a line start, …);
+// elsewhere it divides.
+function awkWithoutLiterals(code) {
+  let out = ''
+  for (let i = 0; i < code.length; i += 1) {
+    const ch = code[i]
+    const previous = out.trimEnd().at(-1)
+    if (ch === '"' || (ch === '/' && (previous === undefined || '(,{};~!&|?:\n'.includes(previous)))) {
+      let end = i + 1
+      while (end < code.length && code[end] !== ch && code[end] !== '\n') end += code[end] === '\\' ? 2 : 1
+      out += ch + ch
+      i = end
+    } else out += ch
+  }
+  return out
 }
 
 function spansLines(text) {
