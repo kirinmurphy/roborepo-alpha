@@ -1,6 +1,6 @@
 ---
 id: ai09i38b
-next_action: Validator pass 12 (the hard ceiling) runs at 9fee5c5d; then the handoff, CI watch, and the submit to review.
+next_action: The Validation Loop ended at the 12-pass ceiling (last fixes at d13d5cde not revalidated); the handoff, CI watch, and the submit to review run next.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, vttxofoy]
@@ -293,6 +293,15 @@ None.
   (`node -r ./tool.js e.js`, `ruby -r./tool`, `perl -Mtool`) is treated like a plain `import tool`:
   the script is judged by its own words, and the loaded file relies on the file comparison and the
   sandbox.
+- 2026-12-28 (execution): A file a heredoc wrote is judged by that body only when every command
+  between the write and the run leaves files, the directory, and variables alone (`echo`, `grep`,
+  `cat`, `chmod`, `mkdir`, another heredoc write). Commands after the run do not count.
+  Alternatives: keep a list of programs that write folders (`rsync`, `unzip`, `tar x`, `cp -r`,
+  `git checkout`), which has no end, as each review pass showed for word lists; or accept such
+  rewrites as relying on the file comparison and the sandbox, which drops asks main gives. Trusting
+  only known-quiet commands closes every rewrite shape the review found. It also keeps the measured
+  scratch-script shape (write, run, then `rm`) deferring. A validator recommended it.
+
 ## Review
 
 ### Findings
@@ -339,6 +348,11 @@ None.
 - [x] A file a heredoc wrote was judged by that body even when a later `>>`, `sed -i`, or `cp` changed it — it counts as written only while no other command writes or names it (9fee5c5d)
 - [x] Python's bare `system (` in prose, an awk `/a|b/` pattern, and Perl's `open … || die` asked needlessly — fixed (9fee5c5d)
 - [x] The hooks doc paragraph had one overlong line — rewrapped (9fee5c5d)
+- [x] A heredoc-written file was trusted unless another command named the same path word, so a `cd`, a reassigned `$S`, code that copies a file, or a `mv` into a folder between write and run went unseen — only known-quiet commands may sit between (d13d5cde)
+- [x] `gawk -i`/`-l` and `sed -l` values were read as the program, and `gawk -E` program files were not counted — fixed (d13d5cde)
+- [x] Folder and tree writers (`rsync`, `unzip`, `tar x`, `cp -r`, `git checkout -- .`) between write and run (an `escalate` finding) — settled by the Decision Log entry above, fixed (d13d5cde)
+- [x] Node's `process.binding` was not a process word — added (d13d5cde)
+- [x] A scratch script run and then removed (`python3 e.py` then `rm e.py`) asked needlessly — commands after the run no longer count (d13d5cde)
 
 ### Verification
 
@@ -392,6 +406,11 @@ None.
   with tests. A three-way probe (main, 970519e8, 9fee5c5d) changed only the intended cases. The
   blocking findings earn pass 12, the hard ceiling. The snapshot check, the push and
   characterization checks, and the prose checks passed at 9fee5c5d.
+- Validator pass 12 at 9fee5c5d: 2 blocking, 1 actionable (`escalate`), 1 note, fixed in d13d5cde
+  with tests. A three-way probe (main, 9fee5c5d, d13d5cde) over every review pass's cases changed
+  only the intended ones. The loop ended at the hard ceiling of 12 passes, and these last fixes were
+  not revalidated by a fresh pass. The snapshot check, the push and characterization checks, and
+  the prose checks passed at d13d5cde.
 - At 281dc4d1: `hook-policy-snapshot-check.mjs`, `protected-branch-push-check.mjs`, `safeguard-characterization-check.mjs` (58 cases), and the prose checks (5/5) passed.
 
 ## Documentation impact
