@@ -322,6 +322,12 @@ None.
 - [x] A gh shell alias (`gh alias set … --shell`) defined and run in one call was not a definition — fixed (e80e7548)
 - [x] Perl (`readpipe`, `do './…'`, `require './…'`, `IPC::`, `eval`) and Ruby (`require_relative`, `load`, `eval`) code-loading words were missing — fixed (e80e7548)
 - [x] Python's `import … exec…` word matched prose inside a string — anchored to a statement (e80e7548)
+- [x] sed's `e` flag combined with others (`ge`, `Ie`) was not judged as starting a process — fixed (bc0d6543)
+- [x] Ruby's pipe opens (`open("|…")`, `IO.read("|…")`) were missing from its word list — fixed (bc0d6543)
+- [x] Code glued to its option (`perl -e'…' f`, `--eval=…`, `sed -e'1e …'`) was dropped with the option word — fixed (bc0d6543)
+- [x] A parenthesized multi-line Python import of a process call was missed — fixed (bc0d6543)
+- [x] `awk -f` and `sed -f` program files the call did not write were judged by their file names — fixed (bc0d6543)
+- [x] A quoted `"s/"` in Perl opened a fake substitution; ragged comment wrapping — fixed (bc0d6543)
 
 ### Verification
 
@@ -360,6 +366,10 @@ None.
 - Validator pass 7 at 744238af: 2 blocking, 2 actionable, 1 note, all `fix`, fixed in e80e7548 with
   tests. The snapshot check, the push and characterization checks, and the prose checks passed at
   e80e7548.
+- Validator pass 8 at e80e7548 (the soft limit): 4 blocking and 1 actionable `fix`, and 3 notes,
+  fixed in bc0d6543 with tests (the file-name note, which errs toward asking, was left). The blocking
+  findings earn pass 9. The snapshot check, the push and characterization checks, and the prose
+  checks passed at bc0d6543.
 - At 281dc4d1: `hook-policy-snapshot-check.mjs`, `protected-branch-push-check.mjs`, `safeguard-characterization-check.mjs` (58 cases), and the prose checks (5/5) passed.
 
 ## Documentation impact
