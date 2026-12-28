@@ -39,10 +39,11 @@ export function readCiRecord(stateRoot, repo, number) {
   return { ...record, waitStartedAt, checks: Object.fromEntries(checks), baseResults: Object.fromEntries(baseResults) };
 }
 
-// What a wait's rewrite of the record keeps from the one before it: when the first wait at `head`
-// began, which is now for a head no wait has seen, and the base results, which outlive a head.
+// What a wait's rewrite of the record keeps from the one before it: when the wait at `head` began,
+// and the base results, which outlive a head. The wait begins now for a head no wait has seen, and
+// again once CI gave a result there, so a run restarted hours later gets its own three hours.
 export function carriedFields(previous, head, now) {
-  const sameHead = previous?.head === head && previous.waitStartedAt;
+  const sameHead = previous?.head === head && previous.state === "pending" && previous.waitStartedAt;
   return { waitStartedAt: sameHead ? previous.waitStartedAt : new Date(now).toISOString(), baseResults: previous?.baseResults ?? {} };
 }
 

@@ -66,8 +66,8 @@ const SENTENCES = {
     `Branch ${f.request?.name ?? f.branch} is already in use ${where}, so nothing was created. Run \`${newWorktree(f)}\` with another name.`,
     newWorktree(f)),
   "enter-worktree": (f) => told(
-    `Move this session into ${f.request.path} before the first edit, then run \`roborepo delivery next\` there. Where the harness cannot move a session, tell the user to open that folder as a new session.`,
-    "roborepo delivery next"),
+    `Move this session into ${f.request.path} before the first edit, then run \`${again(f)}\` there. Where the harness cannot move a session, tell the user to open that folder as a new session.`,
+    again(f)),
   "edit-here": (f) => told(
     `This worktree holds no other work: ${f.branch} has no commit ahead of ${f.remote}/${f.base} and no edits. Make the change here, commit it, then run \`${again(f)}\` again.`,
     again(f)),
@@ -86,7 +86,7 @@ const SENTENCES = {
       push, after);
   },
   "wait-again": (f, { why }) => told(
-    `${{ moved: "The branch moved again during this run.", restart: "The restarted run has not shown as started yet.", pending: "CI has no result yet." }[why]} `
+    `${{ moved: "The branch moved again during this run.", restart: "The restarted run has not shown as started yet.", pending: "CI has no result yet.", unseen: `The host reports a conflict, but merging ${f.remote}/${f.base} here changed nothing, so its answer may be behind. If a second run says the same, report it and stop.` }[why]} `
     + `Run \`${again(f, f.retryRun ? ` --retry-run ${f.retryRun}` : "")}\` again, in the background where the harness wakes the session; do not end the turn with CI unread.`,
     again(f, f.retryRun ? ` --retry-run ${f.retryRun}` : "")),
   fix: (f, { checks }) => {
@@ -152,6 +152,7 @@ const step = (name, detail = {}) => ({ run: name, ...detail });
 //   restartUnconfirmed       a restart the host has not shown as started
 //   hostRefusal              what the host refused to do
 //   baseCommit               the commit `failsOnBase` is judged against
+//   mergeChangedNothing      this run merged the base in and the branch already held it
 export function nextAction(facts) {
   const { request, merge, edits, ci } = facts;
   const hasEdits = edits.changed.length > 0 || edits.staged.length > 0;
@@ -176,11 +177,12 @@ export function nextAction(facts) {
     if (facts.fastForwards > 0) return act(facts, "wait-again", null, { why: "moved" });
     return edits.tracked ? act(facts, "commit", null, { held: "fast-forward" }) : step("fast-forward");
   }
-  // Before the wait, unpushed commits and uncommitted edits come first. Once CI has answered, its
+  // Before the wait, unpushed commits and uncommitted edits to tracked files come first. Once CI has answered, its
   // result stands whatever was edited meanwhile; only a base merge still needs a clean tree.
   if (!ci) {
     if (facts.outgoing.length > 0) return act(facts, "push");
-    if (hasEdits) return act(facts, "commit");
+    // A file Git does not track is not part of the pushed work, and may not be the agent's to commit.
+    if (edits.tracked) return act(facts, "commit");
     if (facts.restartUnconfirmed) return act(facts, "wait-again", null, { why: "restart" });
     return facts.moves >= 2 ? act(facts, "wait-again", null, { why: "moved" }) : step("deliver");
   }
@@ -190,6 +192,7 @@ export function nextAction(facts) {
   if (ci.state === "base-failure" || ci.state === "no-checks") return act(facts, "continue", ci.state);
   if (ci.state === "pending") return ci.pendingMs >= THREE_HOURS_MS ? act(facts, "stop", "ci-timeout") : act(facts, "wait-again", null, { why: "pending" });
   if (ci.state === "moved") return step("reread");
+  if (ci.state === "conflicting" && facts.mergeChangedNothing) return act(facts, "wait-again", null, { why: "unseen" });
   if (ci.state === "conflicting") return edits.tracked ? act(facts, "commit", null, { held: "base merge" }) : step("base-merge");
   return failedAction(facts);
 }
@@ -218,7 +221,6 @@ function failedAction(facts) {
 }
 
 // ---- the run ----
-
 
 // Runs until the work needs the agent, and returns the result `formatDeliveryNext` and
 // `deliveryNextJson` print. Throws a refusal when it cannot name an action at all: no remote, a bad
@@ -277,12 +279,13 @@ const STEPS = {
 
   // Concludes a merge found in progress. With `--resolved` it first stages exactly the unmerged
   // paths, on the agent's word that each is resolved, and refuses one that still holds a marker.
-  async "conclude-merge"({ cwd, checkout, run }, facts) {
+  async "conclude-merge"({ checkout, run }, facts) {
     const { unmerged } = facts.merge;
     const marked = unmerged.filter((file) => CONFLICT_MARKER.test(readOrEmpty(path.join(checkout.top, file))));
     if (marked.length > 0) throw new Error(`Conflict markers remain in ${marked.join(", ")}. Finish resolving ${marked.length === 1 ? "it" : "them"}, then run the command with --resolved again`);
-    if (unmerged.length > 0) await gitWrite(cwd, ["--literal-pathspecs", "add", "--", ...unmerged], "Staging the resolved paths failed");
-    await gitWrite(cwd, ["commit", "--quiet", "--no-edit"], "The merge commit failed");
+    // Git lists unmerged paths from the top of the checkout, so they are staged from there, wherever the command was run.
+    if (unmerged.length > 0) await gitWrite(checkout.top, ["--literal-pathspecs", "add", "--", ...unmerged], "Staging the resolved paths failed");
+    await gitWrite(checkout.top, ["commit", "--quiet", "--no-edit"], "The merge commit failed");
     checkout.merging = false;
     run.notes.push(`Concluded the merge${unmerged.length > 0 ? ` after staging ${count(unmerged.length, "resolved path")}` : ""}.`);
   },
@@ -298,7 +301,14 @@ const STEPS = {
   // other failure, such as an untracked file in the way, is a refusal with Git's message.
   async "base-merge"({ cwd, checkout, fetch, run }, facts) {
     await fetch(cwd, facts.remote);
+    const before = await gitLine(cwd, ["rev-parse", "HEAD"]);
     const merged = await runGitProcess(cwd, ["merge", "--no-edit", `refs/remotes/${facts.remote}/${facts.base}`], { timeoutMs: GIT_NETWORK_TIMEOUT_MS, keepAgentGitConfig: true });
+    // The branch already holds the base, so there is nothing to push and no reason to wait again:
+    // the report stands, and the decision ends the run.
+    if (merged.ok && await gitLine(cwd, ["rev-parse", "HEAD"]) === before) {
+      run.mergeChangedNothing = true;
+      return;
+    }
     run.report = null;
     if (merged.ok) {
       run.notes.push(`Merged ${facts.remote}/${facts.base} into ${facts.branch} with no conflict.`);
@@ -398,9 +408,9 @@ async function waitForCi(context, { all = false, pr = null, target = null } = {}
   target ??= await localDeliveryTarget(cwd, { providers });
   const number = pr?.number ?? run.pullRequest?.number;
   const before = number ? readCiRecord(stateRoot, target.repo, number) : null;
-  const startedAt = before?.head === target.head && before.waitStartedAt ? Date.parse(before.waitStartedAt) : clock.now();
+  const startedAt = before?.head === target.head && before.state === "pending" && before.waitStartedAt ? Date.parse(before.waitStartedAt) : clock.now();
   const left = Math.min(deadline, startedAt + THREE_HOURS_MS) - clock.now();
-  const report = await ciReport(cwd, { wait: true, all, timeoutMs: Math.max(SHORTEST_WAIT_MS, left), stateRoot, providers, reviewers, clock });
+  const report = await ciReport(cwd, { wait: true, all, timeoutMs: Math.max(context.waits.shortestWaitMs ?? SHORTEST_WAIT_MS, left), stateRoot, providers, reviewers, clock });
   const record = readCiRecord(stateRoot, target.repo, report.pullRequest.number);
   const base = await gitLine(cwd, ["merge-base", target.head, `refs/remotes/${target.remote}/${pr?.baseRefName ?? run.prBase}`]);
   run.prBase = pr?.baseRefName ?? run.prBase;
@@ -516,9 +526,9 @@ async function readFacts(context) {
   const facts = {
     remote, branch, base: run.prBase ?? options.base ?? null, carry: options.carry ?? "", remoteGiven: Boolean(options.remote),
     stage, stageReason: checkout.stageReason, request: run.request, merge: null, nameClash: false, outgoing: [], remoteAhead: 0,
-    edits: { changed: [], staged: [], tracked: false }, otherWait: false, fastForwards: run.fastForwards, moves: run.moves,
+    edits: { changed: [], staged: [], untracked: [], tracked: false }, otherWait: false, fastForwards: run.fastForwards, moves: run.moves,
     pullRequest: run.pullRequest, ci: run.report, restarted: run.restarted, retryRun: run.retryRun, restartUnconfirmed: run.restartUnconfirmed,
-    hostRefusal: run.hostRefusal, baseCommit: run.baseCommit, repository: null,
+    hostRefusal: run.hostRefusal, baseCommit: run.baseCommit, mergeChangedNothing: Boolean(run.mergeChangedNothing), repository: null,
   };
   if (facts.request || stage === "primary") return facts;
   if (checkout.merging) {
@@ -569,12 +579,14 @@ async function openPullRequestOf({ cwd, providers }) {
 }
 
 // The checkout's uncommitted work: paths with unstaged edits (untracked files included), staged
-// paths, and whether any tracked file is edited, which is what a merge or fast-forward must not meet.
+// paths, untracked files alone, and whether any tracked file is edited, which is what a merge or
+// fast-forward must not meet and what holds a pushed branch back from its CI wait.
 async function readEdits(cwd) {
   const status = await runGitProcess(cwd, ["status", "--porcelain", "-z"], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
   if (!status.ok) throw new Error(status.stderr || status.error || "git status failed");
   const changed = [];
   const staged = [];
+  const untracked = [];
   let tracked = false;
   const fields = status.stdout.split("\0").filter(Boolean);
   for (let index = 0; index < fields.length; index += 1) {
@@ -582,11 +594,12 @@ async function readEdits(cwd) {
     const file = fields[index].slice(3);
     // A rename or copy is followed by the path it came from.
     if (x === "R" || x === "C") index += 1;
-    if (x !== "?") tracked = true;
+    if (x === "?") untracked.push(file);
+    else tracked = true;
     if (x !== " " && x !== "?") staged.push(file);
     if (y !== " ") changed.push(file);
   }
-  return { changed, staged, tracked, none: fields.length === 0 };
+  return { changed, staged, untracked, tracked, none: fields.length === 0 };
 }
 
 // ---- the result ----
@@ -606,13 +619,14 @@ function result({ checkout, run }, facts, decision) {
     list("Changed paths", facts.edits.changed);
     list("Already staged", facts.edits.staged);
   }
+  else if (checkout.stage === "pushed") list("Untracked paths, left out of the pushed work", facts.edits.untracked ?? []);
   if (decision.action === "resolve-conflict") list("Unmerged paths", facts.merge.unmerged);
   if (decision.action === "sync-head") list("Local commits the remote lacks", facts.outgoing);
   const report = run.report;
   const baseJudged = decision.action === "continue" && decision.cause === "base-failure";
   return {
     ok: true, stage: checkout.stage, ciState: baseJudged ? "base-failure" : report?.state ?? run.lastCiState, action: decision.action, cause: decision.cause,
-    next: decision.next, commands: decision.commands, head: facts.head, pullRequest: report?.pullRequest ?? run.pullRequest,
+    next: decision.next, commands: decision.commands, head: facts.head, pullRequest: report?.pullRequest ?? run.pullRequest ?? facts.pullRequest ?? null,
     reviewers: run.reviewers, worktree: run.worktree,
     failing: (report?.failing ?? []).map(({ check, workflow, runId, attempt, failsOnBase, failedHeads }) => ({ check, workflow, runId, attempt, failsOnBase, failedHeads })),
     text: { report, notes: run.notes, lists },

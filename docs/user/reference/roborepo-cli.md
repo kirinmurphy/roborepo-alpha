@@ -796,11 +796,11 @@ Git write over uncommitted edits to tracked files.
 | `next:` action | Meaning | Exit |
 | --- | --- | --- |
 | `continue` | CI passed at the pushed commit. Also printed, with exit 1, when the only failures are ones the base branch has too, or when no check started: neither is a pass | 0 or 1 |
-| `wait-again` | CI is still running, or the branch moved twice in one run: run the command again | 2 |
+| `wait-again` | CI is still running, the branch moved twice in one run, or the host reports a conflict that merging the base here does not show: run the command again | 2 |
 | `start-worktree` | Run it again with `--branch <name>` to create a worktree | 1 |
 | `enter-worktree` | The worktree exists: work from the folder it prints | 1 |
 | `edit-here` | This worktree is ready for the work | 1 |
-| `commit` | Uncommitted paths are listed: commit your own | 1 |
+| `commit` | Uncommitted paths are listed: commit your own. On a pushed branch only edits to tracked files and staged paths hold the run here; untracked files are listed and left alone | 1 |
 | `push` | The target repo, base, and outgoing commits are listed: push with a plain `git push -u` | 1 |
 | `fix` | A check failed: its log excerpt is printed above | 1 |
 | `check-on-base` | The host cannot say whether a failed check fails on the base branch too: run it there and answer with `--base-result <check>=<fails\|passes>` | 1 |
@@ -813,7 +813,7 @@ A refusal (no remote, an unknown remote, a host that does not answer) also exits
 
 A check that fails on four commits in a row ends on `stop` with cause `fixes-spent`; the count
 survives sessions, and `--reset-fixes` clears it when the user says to try again. A wait that has
-lasted three hours at one commit ends on `stop` with cause `ci-timeout`. `--retry-run <run-id>`
+lasted three hours at one commit, counted from the last result CI gave there, ends on `stop` with cause `ci-timeout`. `--retry-run <run-id>`
 restarts a failed first attempt the agent judges to be a runner or network error. `--remote` and
 `--base` are carried into every command the run prints.
 
@@ -830,8 +830,8 @@ restarts a failed first attempt the agent judges to be a runner or network error
 | `head` | The local commit |
 | `pullRequest` | `null`, or `{ number, url }` |
 | `reviewers` | One entry per automated reviewer asked in this run |
-| `failing` | The failed checks, as `delivery ci --json` lists them |
-| `worktree` | `null`, or `{ branch, path }` for a worktree the run created or found |
+| `failing` | The failed checks, each `{ check, workflow, runId, attempt, failsOnBase, failedHeads }` |
+| `worktree` | `null`, or `{ path, name, branch }` for a worktree the run created or found; `name` is its Git worktree name |
 
 GitHub operations require one matching HTTPS or SSH GitHub fetch and push repository on the
 current branch's configured upstream remote. Its upstream branch must match the current local

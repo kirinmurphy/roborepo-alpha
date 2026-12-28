@@ -118,6 +118,7 @@ assert.doesNotMatch(said(dirty).next, /not yours/, "only before the first commit
 const upstream = { remote: "upstream", remoteGiven: true, carry: " --remote upstream --timeout 600" };
 assert.deepEqual(said({ ...upstream, stage: "not-pushed", outgoing: ["x"], pullRequest: null }).commands, ["git push -u upstream feat", "roborepo delivery next --body-file <file> --remote upstream --timeout 600"]);
 assert.deepEqual(said({ ...upstream, stage: "primary" }).commands, ["roborepo delivery next --branch <name> --remote upstream"]);
+assert.deepEqual(said({ ...upstream, request: { name: "feat", clash: null, path: "/w/feat" } }).commands, ["roborepo delivery next --remote upstream --timeout 600"], "the run in the new worktree keeps the remote");
 assert.deepEqual(said({ ...upstream, ...ci("pending") }).commands, ["roborepo delivery next --remote upstream --timeout 600"]);
 assert.deepEqual(said({ ...ci("pending"), retryRun: "8812" }).commands, ["roborepo delivery next --retry-run 8812"], "a restart still asked for is asked for again");
 console.log(`✓ ${rows.length} rows of facts each give their one action or step, and each sentence names its commands.`);
@@ -148,7 +149,7 @@ const NO_WRITES = { opened: 0, bodies: 0, comments: 0, reruns: 0 };
 async function next(scene, timeline, options = {}) {
   scene.timeline = timeline;
   scene.begin();
-  const outcome = await deliveryNext(scene.checkout, {
+  const outcome = await deliveryNext(options.cwd ?? scene.checkout, {
     stateRoot: scene.stateRoot, providers: scene.providers, clock: scene.clock, reviewers: [testReviewer], waits: FAST,
     // The scene's remote-tracking refs already say what the host holds.
     fetch: async () => {}, defaultBranch: async () => "main", ...options,
@@ -425,6 +426,56 @@ try {
   assert.ok(!merging(scene));
   console.log("✓ On conflicting the run merges the base in: push when clean, resolve-conflict when not, and --resolved concludes it.");
 
+  // The host can go on saying conflicting after the branch holds the base. The run does not merge
+  // and wait in a circle: it ends, and says the host may be behind.
+  scene = newScene();
+  outcome = await next(scene, [{ mergeable: "conflicting", checks: ALL_GREEN }], { timeoutMs: 300_000 });
+  assert.deepEqual(shape(outcome), ["pushed", "conflicting", "wait-again", null, 2]);
+  assert.match(outcome.next, /^The host reports a conflict, but merging origin\/main here changed nothing, so its answer may be behind\./);
+  assert.doesNotMatch(outcome.text, /Merged origin\/main/, "nothing was merged, so nothing says so");
+  assert.ok(outcome.seconds <= 300, `the run ends within its timeout (${outcome.seconds}s)`);
+
+  // --resolved from a subfolder stages the unmerged path, not a file of the same name beside it.
+  scene = newScene();
+  fs.mkdirSync(path.join(scene.checkout, "sub"));
+  commitFiles(scene, { "a.txt": "feature\n", "sub/a.txt": "one\n" });
+  commitOnBase(scene, { "a.txt": "base\n" });
+  assert.equal((await next(scene, [{ mergeable: "conflicting", checks: ALL_GREEN }])).action, "resolve-conflict");
+  fs.writeFileSync(path.join(scene.checkout, "a.txt"), "both\n");
+  fs.writeFileSync(path.join(scene.checkout, "sub", "a.txt"), "an edit nobody chose to commit\n");
+  outcome = await next(scene, [], { resolved: true, cwd: path.join(scene.checkout, "sub") });
+  assert.deepEqual([outcome.action, merging(scene), git(scene.checkout, "status", "--porcelain")], ["push", false, "M sub/a.txt"]);
+  assert.deepEqual([git(scene.checkout, "show", "HEAD:a.txt"), git(scene.checkout, "show", "HEAD:sub/a.txt")], ["both", "one"]);
+  console.log("✓ A conflict the local merge does not show ends the run, and --resolved works from a subfolder.");
+
+  // ---- an untracked file is not part of the pushed work
+  scene = newScene();
+  fs.writeFileSync(path.join(scene.checkout, "pr-body.md"), "a body file written in the worktree\n");
+  outcome = await next(scene, [{ checks: ALL_GREEN }]);
+  assert.deepEqual(shape(outcome), ["pushed", "passed", "continue", null, 0], "it does not hold the run back from the pull request and CI");
+  assert.match(outcome.text, /Untracked paths, left out of the pushed work \(1\):\n {2}pr-body\.md\n/);
+  commitFiles(scene, { "a.txt": "one\n" });
+  fs.writeFileSync(path.join(scene.checkout, "a.txt"), "edited\n");
+  outcome = await next(scene, [{ checks: ALL_GREEN }]);
+  assert.deepEqual([outcome.action, outcome.ciState], ["commit", null], "an edit to a tracked file does");
+  assert.match(outcome.text, /Changed paths \(2\):/, "and the untracked file is listed with it");
+
+  // ---- the 3 hours count a wait, not the age of the commit
+  scene = newScene();
+  scene.baseChecks = BASE_PASSES;
+  assert.equal((await next(scene, [{ checks: RED }])).action, "fix");
+  scene.now += 4 * HOUR;
+  scene.onRerun = () => { scene.timeline = [{ checks: [running("linux")] }]; };
+  outcome = await next(scene, [{ checks: RED }], { retryRun: "71", timeoutMs: 300_000 });
+  assert.deepEqual([outcome.action, outcome.cause, scene.reruns], ["wait-again", null, ["71"]], "a run restarted 4 hours after it failed gets its own 3 hours");
+  Object.assign(scene, { attempts: {}, onRerun: null });
+
+  // ---- the command's own clock: every other run here is given the scene's
+  scene = newScene();
+  outcome = await next(scene, [{ checks: ALL_GREEN }], { clock: undefined, timeoutMs: 1, waits: { ...FAST, shortestWaitMs: 1 } });
+  assert.ok(["continue", "wait-again"].includes(outcome.action), `a wait on the system clock ends (${outcome.action})`);
+  console.log("✓ An untracked file does not hold a pushed branch back, a restart gets its own 3 hours, and the system clock can wait.");
+
   // ---- the local and remote branches differ
   scene = newScene();
   let ahead = remoteCommit(scene);
@@ -468,6 +519,7 @@ try {
   outcome = await next(scene, [{ checks: ALL_GREEN }]);
   assert.deepEqual(shape(outcome), ["pushed", null, "push", null, 1], "local ahead only");
   assert.deepEqual(outcome.commands, ["git push -u origin feature/ci", "roborepo delivery next"], "its pull request is open, so no body is asked for");
+  assert.deepEqual(outcome.pullRequest, { number: 160, url: `https://${REPO}/pull/160` }, "and the result names it");
   assert.deepEqual(writes(scene), NO_WRITES);
 
   // The same four, found when a wait ends on moved.
