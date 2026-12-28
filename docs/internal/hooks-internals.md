@@ -146,9 +146,12 @@ command (a command it launches runs `roborepo` and holds the verb after it, skip
 `runsWords` reads them; `roborepo` runs when it is the program, follows a launcher such as `find
 -exec`, `env`, or `npm exec`, or sits in a package runner's call; a verb word the shell fills in,
 such as `$(… echo update)` or `${X:-update}`, matches any verb; or a line defines an alias, a
-function, a hashed name (`hash -p`), or a `trap` action outside quotes; or a shell reader could run
-shell text, per `mayRunShellText` without its interpreter clause; or an interpreter's script could
-start a process), two more rules apply:
+function, a git alias (`alias.x`), a hashed name (`hash -p`), or a `trap` action outside quotes; or a
+shell reader could run shell text, per `mayRunShellText` without its interpreter clause; or an
+interpreter's script could start a process; or, on a call that spans lines, the words sit in the
+arguments of a program whose code the hook does not judge, such as `uv run python -c '…'`,
+`find -exec sh -c '…'`, or `ssh host '…'`, while `roborepo` itself, `echo` and `grep`, pattern
+readers, inline interpreter code, and `git commit -m` are judged), two more rules apply:
 `unsharedCompanion` lets `update` and `web` share a call only with a `cd`, an output redirect, and a
 `head`, `tail`, `cat`, or `grep` reading the output, naming the companion it finds (a command on
 another line is named by its words), and a call whose words hold a `$`, backtick, backslash, or glob

@@ -3697,12 +3697,30 @@ function startsProcess(program, code) {
   return pattern.test(read)
 }
 
+function spansLines(text) {
+  return /\n/.test(withoutComments(text).replace(/\\\n/g, '').trim())
+}
+
+// Whether a command holds the guarded words in its arguments while its program is one whose code this
+// hook does not judge: a launcher or remote runner (`uv run python -c '…'`, `npx tsx -e '…'`,
+// `find -exec sh -c '…'`, `ssh host '…'`, `git config alias.x '!…'`) could run them. Judged
+// programs are excluded: `roborepo` itself (`runsWords`), programs that run nothing (`echo`,
+// `grep`), pattern readers and interpreters with inline code (`perl -pi -e 's/…/…/'`, judged by
+// `codeMayStartProcess`), and data readers (`git commit -m`, `gh`). Only a call that spans lines counts
+// this way; on one line these get the file comparison alone.
+function namedInUnjudgedArguments(text, guardedWords) {
+  const named = new RegExp(guardedWords.map((word) => `\\b${word}\\b`).join('[\\s\\S]*'))
+  return launchedCommands(text).some((words) => named.test(words.slice(1).join(' '))
+    && !(words[0] === 'roborepo' || INERT_PROGRAMS.has(words[0]) || readsWordsAsCode(words) || readsHeredocAsData(words)))
+}
+
 // Whether a line sets up a command that runs later under another name or at another time: an alias, a
-// function, a hashed command name (`hash -p <path> r`, zsh's `hash r=<path>`), or a `trap` action,
+// function, a git alias (`alias.x`), a hashed command name (`hash -p <path> r`, zsh's `hash r=<path>`),
+// or a `trap` action,
 // which the shell runs after the lines that follow it. Quoted text is data here (a commit message
 // that says `trap`); a shell reader such as `eval` or `bash -c` counts on its own.
 function definesDeferredCommand(text) {
-  return /(?:^|[\s;&|(])(?:alias\s[^;&|\n]*=|function\s+[^\s;&|()]+|[A-Za-z_][\w.:-]*\s*\(\s*\)|hash\s+(?:-[A-Za-z]*p\s|[^\s=;&|-][^\s=;&|]*=)|trap\s+(?!-[lp]\b)\S)/.test(withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, 'Q'))
+  return /(?:^|[\s;&|(])(?:alias\s[^;&|\n]*=|function\s+[^\s;&|()]+|[A-Za-z_][\w.:-]*\s*\(\s*\)|hash\s+(?:-[A-Za-z]*p\s|[^\s=;&|-][^\s=;&|]*=)|trap\s+(?!-[lp]\b)\S|alias\.[\w-]+)/.test(withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, 'Q'))
 }
 
 function classifyPolicyApply(text, command = text) {
@@ -3732,6 +3750,7 @@ function classifyPolicyApply(text, command = text) {
   const unseenCodeRuns = Boolean(reading) && codeMayStartProcess(reading)
   const runsGuarded = !reading || unseenCodeRuns || definesDeferredCommand(shellText)
     || mayRunShellText(shellText, { interpreters: false }) || launchedCommands(shellText).some((words) => runsWords(words, guardedWords))
+    || (spansLines(shellText) && namedInUnjudgedArguments(shellText, guardedWords))
   if (runsGuarded) {
     const shared = classifySharedCall(shellText, guarded)
     if (shared) return shared
