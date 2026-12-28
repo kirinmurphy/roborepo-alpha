@@ -299,6 +299,10 @@ None.
 - [x] No tests for function definitions, `tee` writes, a redirect after the heredoc, or `. x.sh` — fixed (9e0489e9)
 - [x] A substitution in an unquoted-delimiter heredoc body was hidden by the body's single quotes (`'$(roborepo update)'`) — fixed (0a6fb11d)
 - [x] Bun and Deno words in the Node pattern were unreachable — removed (0a6fb11d)
+- [x] A `trap 'roborepo update' EXIT` with a companion on the next line lost the ask — fixed (426a49a2)
+- [x] A hashed command name (`hash -p … r`, then `r update`) lost the ask — fixed (426a49a2)
+- [x] Python's import match ran past the import statement, so a `globals/system/` path asked — fixed (426a49a2)
+- [x] The doc's subprocess-word list read as complete — fixed (426a49a2)
 
 ### Verification
 
@@ -322,6 +326,13 @@ None.
 - Validator pass 4 at 9e0489e9: 1 blocking and 1 actionable finding, fixed in 0a6fb11d with its
   naming notes (loop and test headers skipped in companion names; the unread-code check renamed);
   the guard suites and prose checks passed at 0a6fb11d.
+- CI at 0a6fb11d: `check (ubuntu-latest)` (the full local parity gate) and `windows-installer`
+  passed; `check (macos-latest)` was cancelled at 15 minutes, as it was at 9e0489e9 and on main's own
+  latest run at 0e94a20c (07:01:58 to 07:16:58). A cancellation that did not time out is reported,
+  not retried.
+- Validator pass 5 at 0a6fb11d: 1 blocking and 3 actionable findings, fixed in 426a49a2 (with the
+  `.execute(` and `-X dev` notes); the guard suites and prose checks passed at 426a49a2. Not taken:
+  passing `withoutHeredocBodies` an options object, a style note on an existing signature.
 - At 281dc4d1: `hook-policy-snapshot-check.mjs`, `protected-branch-push-check.mjs`, `safeguard-characterization-check.mjs` (58 cases), and the prose checks (5/5) passed.
 
 ## Documentation impact
