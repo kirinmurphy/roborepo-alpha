@@ -210,8 +210,8 @@ function ansiCEscape(text, i) {
 // sits outside single quotes (`'$x'` and `$'\x24x'` stay as written; `"$x"` and `$x` expand),
 // `redirects`: per word, whether bash reads it as a redirect: an unquoted `<` or `>` with nothing but
 // unquoted digits before it, or an unquoted `&>`/`&>>` (`2>`, `>out`, `&>out`; not `'<'` or `'2'>x`),
-// and `quoted`: per word, whether a
-// quote or an escape appeared in it. Bash reads `a>b` as the argument `a` and the redirect `>b`; the
+// `quoted`: per word, whether a
+// quote or an escape appeared in it, and `pipesOn`: whether a pipe (`|`, not `||`) ends the list. Bash reads `a>b` as the argument `a` and the redirect `>b`; the
 // splitter keeps `a>b` whole and unflagged, so the argument stays in place and a reader that sees
 // the `>` declines the word.
 // With `dropRedirects`, unquoted redirects and their targets are left out of the words, and a list
@@ -255,9 +255,9 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
     redirecting = false
     quotedSoFar = false
   }
-  const endCommand = () => {
+  const endCommand = (pipesOn = false) => {
     endWord()
-    if (words.length) commands.push(Object.assign(words, { expands, redirects, quoted }, dropRedirects ? { hereStrings } : {}))
+    if (words.length) commands.push(Object.assign(words, { expands, redirects, quoted, pipesOn }, dropRedirects ? { hereStrings } : {}))
     words = []
     expands = []
     redirects = []
@@ -321,7 +321,7 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
         redirecting = true
       }
     } else if (ch === ';' || ch === '&' || ch === '|' || ch === '\n') {
-      endCommand()
+      endCommand(ch === '|' && text[i + 1] !== '|')
     } else if (ch === ' ' || ch === '\t') {
       endWord()
     } else if (parens && (ch === '(' || ch === ')')) {
@@ -2744,9 +2744,11 @@ function withoutHeredocBodies(text, skeleton = false, expanded = null, bodies = 
         }
         if (closing === -1) break // no closing line: keep the rest as it is
         const body = text.slice(i, closing)
-        // The shell runs `$(…)` and backticks in a body whose delimiter is unquoted.
+        // The shell runs `$(…)` and backticks in a body whose delimiter is unquoted, and fills in its
+        // variables (`$C`, `${C}`), so the text a reader gets is not the text written here.
         const expands = !heredoc.literal && /\$\(|`/.test(body)
-        bodies?.push({ program: heredoc.program, body, expands, pipedOn: heredoc.pipedOn })
+        const fills = !heredoc.literal && /\$[A-Za-z_{]/.test(body)
+        bodies?.push({ program: heredoc.program, body, expands, fills, pipedOn: heredoc.pipedOn })
         if (expanded) {
           if (heredoc.kept) out += body
           if (expands) expanded.push(body)
@@ -3496,7 +3498,8 @@ function launchedCommands(text) {
     if (words[0] === SCOPE_OPEN || words[0] === SCOPE_CLOSE) return []
     const at = launchedProgram(words)
     const scripts = launchScripts([...words, ...words.hereStrings.map((script) => `<<<${script}`)], at)
-    return [[programName(words[at]), ...words.slice(at + 1)], ...scripts.flatMap(launchedCommands)]
+    const launched = Object.assign([programName(words[at]), ...words.slice(at + 1)], { pipesOn: words.pipesOn })
+    return [launched, ...scripts.flatMap(launchedCommands)]
   })
 }
 
@@ -3574,8 +3577,10 @@ function unsharedCompanion(text, commands) {
 // `uv run python -`), or to an interpreter that runs other code (`python3 tool.py <<'EOF'`), is code
 // it cannot read: it stays shell text, and `unread` is set. Any other body is data and is dropped. A
 // file is matched by its path word as written, so the body of `cat > $D/e.py` is the script
-// `python3 $D/e.py` runs, and `written` lists every file a heredoc wrote. A body the shell expands is
-// unread too. Null when the bodies cannot be paired with the commands that read them.
+// `python3 $D/e.py` runs, and `written` lists every file a heredoc wrote that no other command in
+// the call writes or names (`>> e.py`, `sed -i … e.py`, `cp x e.py`): such a file may not hold the
+// body when it runs. A body the shell expands, or an interpreter's script whose variables it fills
+// in, is unread too. Null when the bodies cannot be paired with the commands that read them.
 function policyReading(command) {
   const bodies = []
   const skeleton = withoutHeredocBodies(command, true, null, bodies)
@@ -3588,11 +3593,12 @@ function policyReading(command) {
   const scripts = []
   const written = new Set()
   let unread = false
-  bodies.forEach(({ body, expands, pipedOn }, k) => {
+  bodies.forEach(({ body, expands, fills, pipedOn }, k) => {
     const { args, program, writes } = fed[k]
     // An expanded body is already in the skeleton. The shell runs its `$(…)` and backticks whatever
     // quotes the body holds (`'$(roborepo update)'` runs it), so it is also code read wrongly as shell.
     if (expands) unread = true
+    if (fills && interpreters.length) unread = true
     const keepAsShell = () => !expands && shell.push(body)
     if (readsInterpreterScript(program)) {
       if (readsScriptFromStdin(args.slice(1))) scripts.push({ program, code: body })
@@ -3612,6 +3618,13 @@ function policyReading(command) {
       keepAsShell()
     }
   })
+  for (const parts of commands) {
+    if (fed.includes(parts)) continue
+    const runs = readsInterpreterScript(parts.program) ? scriptPath(scriptOperand(parts)) : undefined
+    for (const word of [...parts.writes, ...parts.args.slice(1)]) {
+      if (scriptPath(word) !== runs) written.delete(scriptPath(word))
+    }
+  }
   return { shell: shell.join('\n'), scripts, written, unread }
 }
 
@@ -3622,27 +3635,35 @@ function readsInterpreterScript(program) {
 
 // A simple command's launched words without redirects (`args`, program first), its program's name,
 // the files it writes with `>`, `>>`, or `tee`, how many heredocs it reads, and its here-strings.
+// `fills` says, per launched word, whether the shell fills it in (`"$C"`); `filledHereString`,
+// whether any here-string is filled in.
 function commandParts(words) {
   const args = []
+  const fills = []
   const writes = []
   const hereStrings = []
+  let filledHereString = false
   let heredocs = 0
   for (let i = 0; i < words.length; i += 1) {
     const redirect = words.redirects[i] && /^(\d+|&)?(<<<|<<-?|<>|>>|>\||>|<)(&?)([\s\S]*)$/.exec(words[i])
     if (!redirect) {
       args.push(words[i])
+      fills.push(Boolean(words.expands?.[i]))
       continue
     }
     const [, , operator, duplicates, glued] = redirect
     const value = glued || words[++i] || ''
-    if (operator === '<<<') hereStrings.push(value)
-    else if (operator.startsWith('<<')) heredocs += 1
+    if (operator === '<<<') {
+      hereStrings.push(value)
+      if (words.expands?.[i]) filledHereString = true
+    } else if (operator.startsWith('<<')) heredocs += 1
     else if (operator.startsWith('>') && !duplicates) writes.push(value)
   }
-  const launched = args.slice(programIndex(args))
+  const start = programIndex(args)
+  const launched = args.slice(start)
   const program = programName(launched[0])
   if (program === 'tee') writes.push(...launched.slice(1).filter((arg) => !arg.startsWith('-')))
-  return { args: launched, program, writes, heredocs, hereStrings }
+  return { args: launched, fills: fills.slice(start), program, writes, heredocs, hereStrings, filledHereString }
 }
 
 // The file a command's first operand names, if any: the script `python3 e.py` or `bash x.sh` runs.
@@ -3672,6 +3693,11 @@ function codeMayStartProcess(reading) {
     const files = programFiles(parts)
     if (files.length) return !readsInterpreterScript(parts.program) || files.some((file) => !reading.written.has(scriptPath(file)))
     const inline = inlineCode(parts)
+    // Code the shell fills in is unread: an interpreter's at all, sed's or awk's when the whole
+    // program comes from the shell (`sed "$S"`; a `"s/x/$v/"` replacement is still a pattern).
+    const filled = readsInterpreterScript(parts.program) ? inline.filled || parts.filledHereString
+      : inline.filled && inline.some((code) => code.startsWith('$'))
+    if (filled) return true
     if (inline.length || parts.hereStrings.length) return startsProcess(parts.program, [...inline, ...parts.hereStrings].join('\n'))
     if (parts.heredocs && readsScriptFromStdin(parts.args.slice(1))) return false
     const file = scriptOperand(parts)
@@ -3692,13 +3718,19 @@ function programFiles(parts) {
 // word, or, for sed and awk with no such option, the first operand. File operands and other options'
 // values (`awk -F'|'`, `sed -i ''`, `perl -Mautodie`) are not code: `docs/e.md` is not sed's `e`
 // command. A glued value of letters alone may be more combined flags (`node -pe`), so the next word
-// is read as code too.
+// is read as code too. The result's `filled` says whether the shell fills any of that code in
+// (`python3 -c "$C"`), which this hook cannot read.
 function inlineCode(parts) {
   const language = languageOf(parts.program)
   const option = CODE_OPTION[language]
   if (!option) return []
   const rest = parts.args.slice(1)
   const code = []
+  code.filled = false
+  const take = (k, text = rest[k]) => {
+    code.push(text)
+    if (parts.fills?.[k + 1]) code.filled = true
+  }
   let operand
   for (let i = 0; i < rest.length; i += 1) {
     const valueWords = OPTION_TAKES_VALUE[language]?.(rest[i], rest[i + 1]) ?? 0
@@ -3708,11 +3740,12 @@ function inlineCode(parts) {
     }
     const match = option.exec(rest[i])
     if (match) {
-      if (match[1]) code.push(match[1])
-      if (/^[A-Za-z]*$/.test(match[1]) && i + 1 < rest.length) code.push(rest[++i])
-    } else if (!rest[i].startsWith('-') && operand === undefined) operand = rest[i]
+      if (match[1]) take(i, match[1])
+      if (/^[A-Za-z]*$/.test(match[1]) && i + 1 < rest.length) take(++i)
+    } else if (!rest[i].startsWith('-') && operand === undefined) operand = i
   }
-  return code.length || !['sed', 'awk'].includes(language) ? code : operand === undefined ? [] : [operand]
+  if (!code.length && ['sed', 'awk'].includes(language) && operand !== undefined) take(operand)
+  return code
 }
 // Each language's code option, its glued value captured.
 const CODE_OPTION = {
@@ -3743,9 +3776,9 @@ const STREAM_EDITORS = new Set(['sed', 'gsed', 'mawk', 'nawk'])
 // prose that names `os.system` counts. Perl's `s/…/…/` text is a pattern, not code, unless its `e`
 // flag runs the replacement, so it is read without them.
 const PROCESS_CALLS = {
-  python: /subprocess|\b(?:system|popen|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|eval)\s*\(|\.\s*(?:system|exec[lv]?p?e?|spawn(?:[lv]p?e?)?|posix_spawnp?|popen)\b|(?:^|;)\s*(?:from\s+[\w.]+\s+)?import\b[^;\n]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bimport\s*\([^)]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bpopen\b|\brunpy\b|\bimportlib\b|__import__/m,
+  python: /subprocess|\b(?:system|popen|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|eval)\(|\.\s*(?:system|exec[lv]?p?e?|spawn(?:[lv]p?e?)?|posix_spawnp?|popen)\b|(?:^|;)\s*(?:from\s+[\w.]+\s+)?import\b[^;\n]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bimport\s*\([^)]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bpopen\b|\brunpy\b|\bimportlib\b|__import__/m,
   node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\./,
-  perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*\||popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
+  perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*?(?<!\|)\|(?!\|)|popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
   ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b|\bopen\b[^;\n]*['"]\||\bIO\.\w+\s*\(?\s*['"]\|/,
   sed: /(?:^|[^A-Za-z])e(?![A-Za-z])/,
   awk: /\bsystem\b|(?<!\|)\|(?!\|)/,
@@ -3766,7 +3799,9 @@ function startsProcess(program, code) {
   if (!pattern) return true // make, pwsh, busybox: code this hook does not read
   const read = language === 'perl' ? code.replace(PERL_SUBSTITUTION, (match, _, flags) => (flags.includes('e') ? match : ''))
     .replace(PERL_BRACKETED_SUBSTITUTION, (match, flags) => (flags.includes('e') ? match : ''))
-    : language === 'sed' ? code.replace(SED_SUBSTITUTION, (_match, _, flags) => (flags.includes('e') ? ' e ' : '')) : code
+    : language === 'sed' ? code.replace(SED_SUBSTITUTION, (_match, _, flags) => (flags.includes('e') ? ' e ' : ''))
+      // An awk `/…/` pattern's `|` is an alternation, not a pipe.
+      : language === 'awk' ? code.replace(/\/(?:\\.|[^/\n])*\//g, '//') : code
   return pattern.test(read)
 }
 
@@ -3780,12 +3815,23 @@ function spansLines(text) {
 // programs are excluded: `roborepo` itself (`runsWords`), programs that run nothing (`echo`,
 // `grep`), pattern readers and interpreters with inline code (`perl -pi -e 's/…/…/'`, `sed -i`;
 // `codeMayStartProcess` judges interpreters, sed, and awk, and the search tools run nothing), and
-// data readers (`git commit -m`, `gh`). Only a call that spans lines counts this way; on one line
-// these get the file comparison alone.
+// data readers (`git commit -m`, `gh`). A program that runs nothing still counts when its output is
+// piped on to one this hook does not judge (`echo '…' | at now`, `… | ssh host`). Only a call that
+// spans lines counts this way; on one line these get the file comparison alone.
 function namedInUnjudgedArguments(text, guardedWords) {
   const named = new RegExp(guardedWords.map((word) => `\\b${word}\\b`).join('[\\s\\S]*'))
-  return launchedCommands(text).some((words) => named.test(words.slice(1).join(' '))
-    && !(words[0] === 'roborepo' || INERT_PROGRAMS.has(words[0]) || readsWordsAsCode(words) || readsHeredocAsData(words)))
+  const commands = launchedCommands(text)
+  const unjudged = (words) => !(words[0] === 'roborepo' || INERT_PROGRAMS.has(words[0]) || readsWordsAsCode(words) || readsHeredocAsData(words))
+  // Follows the pipeline past programs that only pass text on (`grep`, `tee`) to the first that reads it.
+  const pipedToUnjudged = (k) => {
+    for (let j = k; commands[j]?.pipesOn && commands[j + 1]; j += 1) {
+      const reader = commands[j + 1]
+      if (!INERT_PROGRAMS.has(reader[0]) && reader[0] !== 'tee') return unjudged(reader)
+    }
+    return false
+  }
+  return commands.some((words, k) => named.test(words.slice(1).join(' '))
+    && (unjudged(words) || (INERT_PROGRAMS.has(words[0]) && pipedToUnjudged(k))))
 }
 
 // Whether a line sets up a command that runs later under another name or at another time: an alias,

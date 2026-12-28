@@ -138,49 +138,59 @@ post-merge`, and `roborepo web` (`POLICY_GUARDED_COMMANDS`; for `web` it reads `
 `web stop` and a mention do not count). On every such call whose record names a repository,
 `mergedPolicyProblem` runs `modules/forge/policy-evidence.mjs` from the hook snapshot to read
 `origin`; only when files under `POLICY_ENTRIES` differ from `applied-policy.json` does it also ask
-the forge's `defaultBranchFiles` for the default branch's file list. The call runs when every policy path on disk matches that list by Git blob id, the two sets of
-paths are equal, no file is a link on either side, and `origin` still names the recorded repository.
-Anything else asks: a missing record, a different origin, a failed or truncated answer. An
-`--accept-repo` update always asks and names both repositories. When the call may run the guarded
-command (a command it launches runs `roborepo` and holds the verb after it, skipping option words, as
-`runsWords` reads them; `roborepo` runs when it is the program, follows a launcher such as `find
--exec`, `env`, or `npm exec`, or sits in a package runner's call; a verb word the shell fills in,
-such as `$(… echo update)` or `${X:-update}`, matches any verb; or a line defines an alias, a
-function, a git or gh alias (`alias.x`, `gh alias set`), a hashed name (`hash -p`), or a `trap` action outside quotes; or a
+the forge's `defaultBranchFiles` for the default branch's file list. The call runs when every policy
+path on disk matches that list by Git blob id, the two sets of paths are equal, no file is a link on
+either side, and `origin` still names the recorded repository. Anything else asks: a missing record,
+a different origin, a failed or truncated answer. An `--accept-repo` update always asks and names
+both repositories. When the call may run the guarded command (a command it launches runs `roborepo`
+and holds the verb after it, skipping option words, as `runsWords` reads them; `roborepo` runs when
+it is the program, follows a launcher such as `find -exec`, `env`, or `npm exec`, or sits in a
+package runner's call; a verb word the shell fills in, such as `$(… echo update)` or
+`${X:-update}`, matches any verb; or a line defines an alias, a function, a git or gh alias
+(`alias.x`, `gh alias set`), a hashed name (`hash -p`), or a `trap` action outside quotes; or a
 shell reader could run shell text, per `mayRunShellText` without its interpreter clause; or an
 interpreter's script could start a process; or, on a call that spans lines, the words sit in the
 arguments of a program whose code the hook does not judge, such as `uv run python -c '…'`,
-`find -exec sh -c '…'`, or `ssh host '…'`, while `roborepo` itself, programs that run nothing
-(`echo`, `grep`), inline interpreter, sed, and awk code, and `git commit -m` are judged), two more rules apply:
-`unsharedCompanion` lets `update` and `web` share a call only with a `cd`, an output redirect, and a
-`head`, `tail`, `cat`, or `grep` reading the output, naming the companion it finds (a command on
-another line is named by its words), and a call whose words hold a `$`, backtick, backslash, or glob
-outside single quotes asks, since the hook cannot read the options they become. These rules read the
-call through `policyReading`, which places each heredoc body by its reader. A body fed to a shell or
-a runner such as `xargs`, a body piped onward, and a body written to a file while the call runs any
-shell reader are shell text. A body fed to a program the hook does not know (`ssh host <<EOF`,
-`uv run python - <<EOF`) or to an interpreter that runs other code (`python3 tool.py <<EOF`), and a
-body the shell expands (its `$(…)` runs inside single quotes too), is code the hook cannot read,
-which counts as running the command. A body an interpreter reads as its script, or written to a file
-while the call runs an interpreter (a script may load another file the call wrote), is that
-interpreter's script. Any other body is data. A call whose bodies cannot be paired with their
-commands, such as an unclosed heredoc, counts as one that runs the command. An interpreter's script
-(a heredoc body, `-c`/`-e` inline code, a here-string) could start a process when it holds a word
-from `PROCESS_CALLS` for its language: Python, Node, Perl, Ruby, awk (any of `awk`, `gawk`, `mawk`,
-`nawk`), or sed (its `e` command or `s///e` flag). The words
-cover process calls such as `subprocess`, `os.system`, a process call imported by name,
-`child_process`, `execSync`, Perl's `system`, backticks, and `qx`, and code loaded from elsewhere
-such as `exec(`, `runpy`, `importlib`, a relative `require('./…')`, Perl's `do './…'` and `eval`, and
-Ruby's `require_relative` and `load`. Perl's and sed's `s/…/…/` text (and Perl's `s{…}{…}`) is read
-as a pattern unless its `e` flag is set; a Perl variable such as `$s` starts no pattern. An
-interpreter running a file no heredoc in the call wrote, a module, or a pipe, and an `awk -f` or
-`sed -f` program file, counts as one that could start a process. Only code is searched: a code
-option's value, glued (`-e'…'`, `--eval=…`) or not, or sed's and awk's first operand, never a file
-operand (a file named `e` is not sed's `e` command) or another option's value such as `awk -F'|'`
-or `perl -Mre`. Combined flags such as `node -pe` read the next word as the code.
-A plain `import tool` of a local module holds no such word, so that script relies on the file comparison and
-the sandbox. When the rules above find no other companion, the shared-call ask names that unread
-code. A call that only names the command, such as `grep -rn "roborepo update" docs`,
+`find -exec sh -c '…'`, or `ssh host '…'`, or in those of a program that runs nothing whose output
+is piped on to one, such as `echo '…' | at now`, while `roborepo` itself, programs that run nothing
+(`echo`, `grep`), inline interpreter, sed, and awk code, and `git commit -m` are judged), two more
+rules apply: `unsharedCompanion` lets `update` and `web` share a call only with a `cd`, an output
+redirect, and a `head`, `tail`, `cat`, or `grep` reading the output, naming the companion it finds
+(a command on another line is named by its words), and a call whose words hold a `$`, backtick,
+backslash, or glob outside single quotes asks, since the hook cannot read the options they become.
+
+These rules read the call through `policyReading`, which places each heredoc body by its reader. A
+body fed to a shell or a runner such as `xargs`, a body piped onward, and a body written to a file
+while the call runs any shell reader are shell text. A body fed to a program the hook does not know
+(`ssh host <<EOF`, `uv run python - <<EOF`) or to an interpreter that runs other code
+(`python3 tool.py <<EOF`), a body the shell expands (its `$(…)` runs inside single quotes too), and,
+while the call runs an interpreter, a body with an unquoted delimiter whose variables the shell
+fills in (`$C`), is code the hook cannot read, which counts as running the command. A body an
+interpreter reads as its script, or written to a file while the call runs an interpreter (a script
+may load another file the call wrote), is that interpreter's script. Any other body is data. A
+file a heredoc wrote counts as written only while no other command in the call writes or names it
+(`>> e.py`, `sed -i … e.py`, `cp x e.py`), since it may no longer hold the body when it runs. A
+call whose bodies cannot be paired with their commands, such as an unclosed heredoc, counts as one
+that runs the command.
+
+An interpreter's script (a heredoc body, `-c`/`-e` inline code, a here-string) could start a
+process when it holds a word from `PROCESS_CALLS` for its language: Python, Node, Perl, Ruby, awk
+(any of `awk`, `gawk`, `mawk`, `nawk`), or sed (its `e` command or `s///e` flag). The words cover
+process calls such as `subprocess`, `os.system`, a process call imported by name, `child_process`,
+`execSync`, Perl's `system`, backticks, and `qx`, awk's `system` and pipes (not the `|` of a `/…/`
+pattern or `||`), and code loaded from elsewhere such as `exec(`, `runpy`, `importlib`, a relative
+`require('./…')`, Perl's `do './…'` and `eval`, and Ruby's `require_relative` and `load`. Perl's
+and sed's `s/…/…/` text (and Perl's `s{…}{…}`) is read as a pattern unless its `e` flag is set; a
+Perl variable such as `$s` starts no pattern. An interpreter running a file no heredoc in the call
+wrote, a module, or a pipe, an `awk -f` or `sed -f` program file, interpreter code or a here-string
+the shell fills in (`python3 -c "$C"`), and a sed or awk program that is all a variable
+(`sed "$S"`), count as code that could start a process. Only code is searched: a code option's
+value, glued (`-e'…'`, `--eval=…`) or not, or sed's and awk's first operand, never a file operand
+(a file named `e` is not sed's `e` command) or another option's value such as `awk -F'|'` or
+`perl -Mre`. Combined flags such as `node -pe` read the next word as the code. A plain
+`import tool` of a local module holds no such word, so that script relies on the file comparison
+and the sandbox. When the rules above find no other companion, the shared-call ask names that
+unread code. A call that only names the command, such as `grep -rn "roborepo update" docs`,
 `echo roborepo update`, `roborepo plans show x | grep update`, an edit script whose text names it,
 or two `perl -pi -e 's/…/…/'` lines, gets the file comparison alone.
 
