@@ -1,11 +1,12 @@
 ---
 id: vttxofoy
-next_action: Run /plan-promote on this plan. The owner chose option A for all five decisions on 2026-12-28, so nothing is left to answer first.
+next_action: Run /plan-execute on this plan to build `roborepo delivery next` and shorten the delivery rule; all five design decisions are settled.
 blocked_by: []
 depends_on: []
 related: [f0jwe76j, h7c3pz5k, w4n8tq2d, r7zlk6zh, dpgx0454]
-reviewed_commit: a97550819f40cf106cc3b2a2d8e0182a37841a7f
+reviewed_commit: f5e914e6bd1b5680256cc19a1cbd45520f7d9a59
 worktree:
+case_study: write
 ---
 
 # A Delivery Command Replaces the Hand-Run Delivery Rule
@@ -45,7 +46,7 @@ command, not instructions a model performs.
 
 ### What the rule asks a model to do today
 
-Read at commit `a9755081`. The delivery rule has the agent carry out this sequence, choosing each
+Read at commit `f5e914e6`. The delivery rule has the agent carry out this sequence, choosing each
 command and reading each result itself:
 
 ```mermaid
@@ -171,6 +172,18 @@ That is 136 refused calls. The counter does not say which task a call belonged t
 - Other rules. A separate effort trims them. This plan edits the two delivery fragments and the
   one cross-reference to them in `06-branch-safety.md`.
 
+## Relationship to other plans
+
+Checked against `main` at `f5e914e6` on 2026-12-28.
+
+| Plan | Lifecycle | How this plan sequences against it |
+| --- | --- | --- |
+| Guarded Delivery and Dev Commands (`w4n8tq2d`) | completed | Landed dependency. It built `delivery pr-open` and `delivery move-edits`, which this plan calls and names |
+| GitHub Integration Part 02: Agents Watch and Fix Their Own Pull Requests on Any Harness (`f0jwe76j`) | review | Landed dependency: `delivery ci`, the CI record, `request-review`, and `pr-followup` are on `main`. The plan stays in review because one post-merge check failed, and its fix will reword the follow-up note in `modules/delivery/follow-up.mjs`. This plan changes one sentence of that note, so whichever lands second merges the other's wording. Neither changes the other's scope |
+| Plan-Store Commands for Lighter Plan Skills (`h7c3pz5k`) | backlog | Depends on this plan. Its `plans handoff` calls `roborepo delivery next`, and it removes `plan-execute`'s Watch CI table (Decisions, 4). Nothing here waits on it |
+| One Command Carries a Plan From Backlog to Your Approval (`dpgx0454`) | backlog | Reads this command's `--json` result, and needs `action` to tell `wait-again` from `stop`. That is why the JSON value lists are a contract. Nothing here waits on it |
+| Start a delivery worktree from a named base branch (`r7zlk6zh`) | backlog | Not a dependency. `--base` here names the branch the pull request merges into. The `start-worktree` action prints `roborepo delivery worktree`, which starts from the remote default branch until that plan adds its own `--base`; passing the base through then is that plan's change |
+
 ## Proposed design
 
 ### The command
@@ -182,11 +195,12 @@ roborepo delivery next [--remote <name>] [--base <branch>] [--title <title>] [--
 ```
 
 A run reads where the work stands, performs every step it can, and stops at the first point that
-needs the agent. It is safe to run again at any time: a second run at the same state does no second
-write and prints the same next action. Every input is a flag or a file, so a call never needs a
+needs the agent. It is safe to run again at any time: a second run at the same state makes no second
+write to the host and prints the same next action. Every input is a flag or a file, so a call never needs a
 pipe, a heredoc, a substitution, or a second command chained to it, and every command it prints is
 one plain call. `--remote` defaults to `origin`, and `--base`, the branch the
-pull request merges into, to the remote's default branch.
+pull request merges into, to the remote's default branch. `--timeout` defaults to the 90 minutes
+`delivery ci --wait` uses.
 
 ```mermaid
 flowchart TD
@@ -239,14 +253,16 @@ Plan From Backlog to Your Approval" (`dpgx0454`) runs stages unattended and read
 
 | Field | Stable values |
 | --- | --- |
-| `stage` | `primary`, `not-pushed`, `pushed` |
+| `stage` | `primary` (the primary checkout, or a protected branch in any worktree), `not-pushed`, `pushed` |
 | `ciState` | `null` before a pull request exists; otherwise the CI state names `delivery ci` reports |
 | `action` | `start-worktree`, `edit-here`, `commit`, `push`, `wait-again`, `fix`, `check-on-base`, `resolve-conflict`, `sync-head`, `continue`, `stop` |
 | `cause` | `null`, or one fixed word saying why: for `continue`, `base-failure` or `no-checks`; for `stop`, `closed`, `cancelled` (a cancelled check that did not time out, or that the host cannot say timed out), `fixes-spent`, `retry-spent`, `ci-timeout`, `other-wait`, `host-refused`; for `start-worktree`, `name-in-use` |
-| `ok` | `false` only for a refusal, which carries `status: "error"` and a free-text `reason`, as the other delivery commands do, and no `action` |
+| `ok` | `false` only for a refusal, which carries `status: "error"` and a free-text `reason`, as the other delivery commands do, and no `action`. A refusal covers everything that stops a run before it can name an action: no remote, a sandbox that blocks it, a bad option, a `--retry-run` the attempt rule rejects, or an error raised by the commands it is built from, such as a host read that keeps failing. A host that refuses a write the run itself chose (opening the pull request, or a restart, automatic or asked for with `--retry-run`) is `stop` with `host-refused` |
 
 A value is added to these lists when a new case needs one, and never renamed or reused. A test pins
-the lists, so a rename fails before it ships.
+the lists, so a rename fails before it ships. The other names in the example (`next`, `commands`,
+`head`, `pullRequest`, `reviewers`, and `failing` with its keys) are part of the contract and pinned
+by the same test; their values are data or free text.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -280,10 +296,10 @@ sentence leaves to it.
 | `fix` | `failed`; the check passes on the base; `failedHeads` below 4 | Prints "fix N of 3", where N is `failedHeads`. Names `--retry-run` only when the run's `attempt` is known to be 1 | Fixes, commits, pushes; judges a runner or network error from the log |
 | `check-on-base` | `failed`; `failsOnBase` unknown | Names the check and the base commit | Runs the check locally on the base, then reruns with `--base-result <check>=fails` or `=passes` |
 | `resolve-conflict` | `conflicting` | Prints `roborepo delivery fetch <remote>` and `git merge <remote>/<base>` | Merges, resolves, pushes; reports a conflict that needs a decision outside the change |
-| `sync-head` | `moved`, and the CI record shows no live wait at the new commit | Says which side is ahead | Pushes or pulls so they match |
+| `sync-head` | `moved`, and no other run's wait is live. The run reads the CI record when it first sees `moved`. Another run's wait is live when that record names a head other than the one this run waited at, with a read time inside the window `isWaitLive` in `modules/delivery/follow-up.mjs` uses. A record that names this run's own head, or none, gives `sync-head` | Says which side is ahead | Pushes or pulls so they match |
 | `continue` | `passed` | — | Finishes the task |
 | `continue`, not green | `base-failure`, or `no-checks` | Prints "not green" and the reason | Reports the exception, finishes the task |
-| `stop` | `closed`; a cancelled check that did not time out; `failedHeads` at 4; a timed-out run whose `attempt` is above 1 or unknown; a cancelled check the host cannot say timed out; 3 hours of `pending` at one commit; `moved` while another wait follows the new commit; a host refusal | Prints the reason | Reports it and stops |
+| `stop` | `closed`; a cancelled check that did not time out; `failedHeads` at 4; a timed-out run whose `attempt` is above 1 or unknown; a cancelled check the host cannot say timed out; 3 hours of `pending` at one commit; `moved` while another run's wait is live, as the `sync-head` row defines it; a host refusal | Prints the reason | Reports it and stops |
 
 When several checks fail at one commit, the run takes the first of these that applies and names
 every failing check in its report: restart a timed-out first attempt and read again; `stop`, when
@@ -293,7 +309,8 @@ Four steps run inside the command, because nothing about them needs judgment:
 
 - **Pull request.** With no open pull request for the pushed branch, the run opens a draft, from
   `--title` and `--body-file` when given and from the commit subjects otherwise, then requests
-  automated reviews once. With one open, it updates the body only when `--body-file` is given.
+  automated reviews once. With one open, it updates the body only when `--body-file` is given and its text differs from the pull
+  request's current body.
 - **Timed-out run, first attempt.** Only when `timedOut` is true and `attempt` is 1; an unknown
   value never restarts anything. The run waits for every check of that workflow run to finish,
   reruns its failed checks once, and waits again.
@@ -301,13 +318,19 @@ Four steps run inside the command, because nothing about them needs judgment:
   recognize in a log. The run refuses when the workflow run's `attempt` is above 1 or unknown, so a restart
   happens once however often it is asked for.
 - **`--base-result`.** With `fails`, the run waits for every check to finish and judges by the other
-  failures, giving `continue`, not green, when there are none. With `passes`, it gives `fix`.
+  failures, giving `continue`, not green, with cause `base-failure`, when there are none. With `passes`, it
+  gives `fix`. The flag repeats, once per check, and `check-on-base` names every check whose base
+  result is unknown. The answer is kept in the CI record with the base commit it was
+  given for, and later runs use it until the base branch moves, so a `fix` round does not ask again.
 
 The fix count reuses a number the code already keeps. `failedHeads` 4 means three fix commits have
 not worked, the threshold `modules/delivery/follow-up.mjs` already uses (`GIVE_UP_HEADS`).
-`--reset-fixes` clears it for the current pull request; see Decisions, 3.
+`--reset-fixes` clears it for the current pull request; see Decisions, 3. The `stop` sentence for
+`fixes-spent` names the flag, to be passed only when the user says to try again.
 
-For the 3-hour stop, the CI record gains the time the first wait at a head began.
+For the 3-hour stop, the CI record gains the time the first wait at a head began. When the record
+cannot be written, neither count is kept: no 3-hour stop and no `fixes-spent` stop fires, and the
+run keeps answering `wait-again` or `fix`.
 
 ### Where the code goes
 
@@ -389,7 +412,7 @@ means a case in the new `scripts/test/delivery-next-check.mjs`; "Pinned" means a
 | --- | --- | --- |
 | `passed`: resume the waiting steps | `continue`, exit 0 | Test |
 | `failed`: fix, commit, push, wait again | `fix` | Test |
-| `failed`: stop after 3 fix commits for one check | `stop` at `failedHeads` 4. **Changed:** the count now survives sessions; see Decisions, 3 | Test |
+| `failed`: stop after 3 fix commits for one check | `stop` at `failedHeads` 4, whose sentence names `--reset-fixes` for when the user says to try again. **Changed:** the count now survives sessions; see Decisions, 3 | Test, for the stop and for the reset |
 | `failed`, `failsOnBase` unknown: run locally on base, then judge by other failures | `check-on-base`, then `--base-result` | Test, both answers |
 | `failed` from infrastructure, first attempt: wait for all checks, retry once | Timed out: restarted inside the run. Runner or network error: the `fix` sentence names `--retry-run`, which waits for all checks and restarts | Test for both |
 | `failed` from infrastructure, later attempt: report | Timed out again: `stop`. Otherwise `fix` without the `--retry-run` offer, and `--retry-run` refuses | Test for both |
@@ -397,7 +420,7 @@ means a case in the new `scripts/test/delivery-next-check.mjs`; "Pinned" means a
 | `base-failure`: report, continue, never call it green | `continue`, not green, exit 1 | Test |
 | `conflicting`: merge base in, resolve, push, wait again | `resolve-conflict` | Test |
 | `no-checks`: report CI did not start, never call it green | `continue`, not green, exit 1 | Test |
-| `moved`: drop the result; unless a wait for the new commit already runs, match local and remote, wait again | `sync-head`, or `stop` when the CI record shows a live wait | Test for both |
+| `moved`: drop the result; unless a wait for the new commit already runs, match local and remote, wait again | `sync-head`, or `stop` when the CI record shows another run's wait at a different head | Test for both |
 | `closed`: stop, report how it ended | `stop` | Test |
 | `pending`: run again; stop after 3 hours at one commit | `wait-again`; `stop` past 3 hours | Test with an injected clock |
 | Follow the active skill's delivery rules when it defines its own | Sentence kept | Pinned |
@@ -446,44 +469,55 @@ it reaches a harness through the `background-wake` capability exactly as it does
 `pr-followup` step 2 changes from "follow the delivery rule's Follow CI section" to "run
 `roborepo delivery next` and do what it says". Its bullets for plan branches and for which states
 let it go on stay. Its `pending` bullet names the new command. Its automatic-run stop at
-`failedHeads` 4 becomes the command's own `stop`, and under Decisions, 3, option A, "a run the
+`failedHeads` 4 becomes the command's own `stop`, and by Decisions, 3, "a run the
 user asked for starts its own count" becomes "passes `--reset-fixes`".
 
 ## Implementation plan
 
-- [ ] Write `nextAction(facts)` in `modules/delivery/next-action.mjs` with its action table, and a
-      failing table-driven test in `scripts/test/delivery-next-check.mjs` with one case per row of
-      the mapping marked Test.
-- [ ] Record the first wait time per head in the CI record (`modules/delivery/ci-record.mjs`) and
-      read it for the 3-hour stop.
+- [ ] Write `nextAction(facts)` in `modules/delivery/next-action.mjs` with its action table for the
+      pushed stage, after a failing table-driven test in `scripts/test/delivery-next-check.mjs` with
+      one case per CI-state row of the mapping marked Test, except the restart rows, which need a
+      whole run.
+- [ ] In the CI record (`modules/delivery/ci-record.mjs`): record the first wait time per head and
+      read it for the 3-hour stop; keep a `--base-result` answer with its base commit; clear the
+      fix counts for `--reset-fixes`. `ciReport` in `modules/delivery/ci-status.mjs` rewrites the
+      whole record on each poll, so its write must keep the new fields.
 - [ ] Write `deliveryNext`, composing `openPullRequest`, `updatePullRequest`, `requestReviews`,
       `ciReport`, and the rerun; test it with the injected providers and clock that
-      `scripts/test/delivery-ci-check.mjs` passes to `ciReport`.
+      `scripts/test/delivery-ci-check.mjs` passes to `ciReport`, with a case for each mapping row
+      that needs a whole run: `--body-file`, the review request, the excerpt label, the automatic
+      restart, a second run at the same state, `--retry-run`,
+      `--base-result`, `--reset-fixes`, and the no-remote refusal.
 - [ ] Add the stages before a pull request: the `start-worktree`, `edit-here`, `commit`, and `push`
-      actions.
+      actions, each after its failing case, with `--remote` carried into every printed command.
 - [ ] Add `nextCommand` to `scripts/cli/delivery.mjs` with the sandbox preflight, the command
       definition, the usage line, and `--json` with its pinned value lists.
-- [ ] Add `next` to the `guarded-delivery` behavior in `manifests/inventory/agent-permissions.json`; regenerate
-      the outputs under `generated/`.
+- [ ] Add `next` to the `guarded-delivery` behavior in `manifests/inventory/agent-permissions.json`
+      and name it in that behavior's description; render with
+      `node scripts/build/render-agent-permissions.mjs` and regenerate the outputs under `generated/`.
 - [ ] Replace the two rule fragments with the target text; rewrite the delivery and CI sections of
       `scripts/test/agent-workflow-rules-check.mjs` to pin the kept sentences, the word limits, and
-      the absence of the state table.
+      the absence of the state table, and add the pin for the Claude fragment's sentence on what a
+      worktree prompt means.
 - [ ] Update `pr-followup` step 2 as described under Across harnesses, with its pins in
       `scripts/test/pr-followup-skill-check.mjs`.
 - [ ] Point the "Follow CI" cross-reference in `globals/system/rules/shared/06-branch-safety.md` and
       the `pending` sentence of the follow-up note in `modules/delivery/follow-up.mjs` at the new
       command.
 - [ ] Register the new test in `scripts/test/check-groups.json`.
+- [ ] Add a case to `scripts/test/minimize-bash-output-check.mjs`: neither hook trims a
+      `roborepo delivery next` call.
 - [ ] Update the docs listed under Documentation impact.
 
 ## Validation
 
 | Check | Proves |
 | --- | --- |
-| `node scripts/test/delivery-next-check.mjs` | Every Test row of the mapping: the action, the exit code, and that a second run writes nothing. The `--json` field names and value lists match the table under What a run prints |
+| `node scripts/test/delivery-next-check.mjs` | Every Test row of the mapping: the action, the exit code, and that a second run at the same state writes nothing to the host. The `--json` field names and value lists match the table under What a run prints |
 | `node scripts/test/agent-workflow-rules-check.mjs` | Every Pinned sentence renders for each harness; the delivery rule is at most 360 words and the fragment at most 60; the fragment reaches only providers that declare `background-wake` |
 | `node scripts/test/pr-followup-skill-check.mjs`, `node scripts/test/delivery-follow-up-check.mjs` | The skill's step 2 and the follow-up note name the new command |
 | `node scripts/test/delivery-ci-check.mjs`, `node scripts/test/delivery-pr-open-check.mjs` | The commands the new one is built from behave as before |
+| `node scripts/test/minimize-bash-output-check.mjs` | The `next:` line survives both output-trimming hooks |
 | The repo's health check and generated-output checks | Allow rules and rendered rules are current for all three harnesses |
 | CI's full gate | The change touches shared code, permission rules, and generated outputs |
 
@@ -509,6 +543,8 @@ removal, and the two delivery sections of `generated/claude/CLAUDE.md` total at 
 | `docs/user/reference/roborepo-cli.md` | Add `delivery next` with its options, actions, and exit codes |
 | `docs/internal/cli-internals.md` | Add the decision function and where its sentences live |
 | `docs/user/guides/harnesses/supported-harnesses.md` and `docs/internal/harness-provider-interface.md` | The `background-wake` rows name the new command |
+| `docs/internal/skills-and-commands.md`, the `pr-followup` entry | Waiting is `roborepo delivery next` |
+| `docs/internal/hooks-internals.md`, the follow-up claim | A running `delivery next` wait holds the pull request, as a `delivery ci --wait` does |
 
 ## Risks
 
@@ -516,8 +552,8 @@ removal, and the two delivery sections of `generated/claude/CLAUDE.md` total at 
 | --- | --- |
 | An agent reads the report and skips the `next:` line | The line is last, starts with a fixed word, and the rule's one instruction is to do what it says. The existing `pending` line in `delivery ci` uses the same form |
 | A wrong action reaches every harness at once | The decision is a pure function with a case per row; the rule shrinks only in the change that passes them |
-| The command writes to the host (pull request, review comment, rerun) from one call | Each write keeps the guard it has today: `pr-open` and `request-review` recheck that the branch and head are unchanged just before writing, reviews are requested once per head, and a run is restarted once |
-| An output-trimming hook cuts the `next:` line from a long log | The line is printed last, and a test passes the output through `minimize-bash-output` |
+| The command writes to the host (pull request, review comment, rerun) from one call | Each write keeps the guard it has today: `pr-open` and `request-review` recheck that the branch and head are unchanged just before writing, `request-review` keeps its own once-per-head guard and runs only when the pull request is opened, and a run is restarted once |
+| An output-trimming hook cuts the `next:` line from a long log | The line is printed last, and a case in `scripts/test/minimize-bash-output-check.mjs` shows that neither `minimize-bash-output` hook (`globals/system/hooks/claude/`, `globals/harnesses/codex/hooks/`) trims the call |
 | Plan skills keep a second copy of the CI table | Decisions, 4: `h7c3pz5k` removes it, and its `plans handoff` calls `delivery next` |
 
 ## Decisions
