@@ -538,13 +538,9 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "python3 - <<'EOF'\nimport re, pathlib; p = pathlib.Path('globals/system/rules/a.md')\np.write_text('Run `roborepo update`')\nEOF",
       "git add docs/a.md\ngit commit -m \"Run roborepo update after merge\"",
       "python3 - <<'EOF'\nt = 'Agents import the plan and execute it, then roborepo update'\nEOF",
-      "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",
-      "awk '$1==\"roborepo\" || $2==\"update\" {print}' docs/x.md\nwc -l docs/x.md",
-      "awk '{print}' system.log # roborepo update\necho done",
       "awk '/roborepo (update|web)/' docs/x.md",
       "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('docs/x.md')\np.write_text(p.read_text().replace('old', 'Run `roborepo update` after the hook system (see below) changes.'))\nEOF",
       "echo 'roborepo update' | tee -a notes.md\ngit diff",
-      "awk '$1 ~ /roborepo|update/ { n++ } END { print n / 2 }' docs/x.md\necho done",
     ]) assert.equal(decision(command), "defer", `a mention of a guarded command needs no prompt: ${command}`);
     // With nothing changed since the last update, a mention needs no lookup, so a failed one cannot
     // make it ask; a run still asks, because only the lookup reads the origin.
@@ -628,7 +624,7 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "uv run python -c 'import os; os.system(\"roborepo update; cp a b\")'\necho done",
       "find . -name x -exec sh -c 'roborepo update; cp a b' \\;\necho done",
       "ssh host 'roborepo update; cp a b'\necho done",
-      // A Perl variable such as `$s` does not open a substitution that hides the code after it.
+      // Perl code on a call that spans lines counts, even when it looks like a substitution.
       "perl - <<'EOF'\nmy $s; my $t;\nsystem(\"roborepo update; cp a b\");\nEOF",
       "perl -e 'my $s; my $t; system(\"roborepo update; cp a b\")'\necho done",
       // sed's `e` command and flag, and every awk, can start a process.
@@ -702,14 +698,18 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "cat tool.py | python3 - 3<<'EOF'\nroborepo update\nEOF",
       "python3 - <<'EOF' | at now\nprint('roborepo update; cp a b')\nEOF",
       "perl -M'5;system(\"roborepo update; cp a b\")' - <<'EOF'\nprint 1\nEOF",
-      // A letter may delimit a sed substitution or address, so an `e` after one still counts.
+      // sed code on a call that spans lines counts, whatever delimits its commands.
       "printf 'roborepo update; cp a b\\n' > c.txt\nsed 'sxQxQxe' c.txt",
       "printf 'roborepo update; cp a b\\n' > c.txt\nsed -n '\\cxce' c.txt",
-      // A bracket expression holds a `/` without ending the address or substitution.
+      // The same with a bracket expression that holds a `/`.
       "sed -n '/[/]/e roborepo update; cp a b; echo /' f.txt\necho done",
       "sed 's/[/]/x/;1e roborepo update; cp a b; echo /' f.txt\necho done",
-      // Perl and sed code on a call that spans lines counts, whatever it holds: an edit line that is
-      // only a substitution asks too.
+      // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
+      // report line that is only a substitution or a pattern asks too.
+      "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",
+      "awk '$1==\"roborepo\" || $2==\"update\" {print}' docs/x.md\nwc -l docs/x.md",
+      "awk '{print}' system.log # roborepo update\necho done",
+      "awk '$1 ~ /roborepo|update/ { n++ } END { print n / 2 }' docs/x.md\necho done",
       "perl -0pi -e 's/old step/Run `roborepo update` here/' README.md\nperl -0pi -e 's/older/roborepo update then/' docs/a.md",
       "perl -pi -e 's{old}{Run `roborepo update` here}' README.md\nperl -pi -e 's{a}{b}' docs/a.md",
       "sed -i '' 's/old/roborepo update/' a.md\nsed -i '' 's/x/y/' b.md",

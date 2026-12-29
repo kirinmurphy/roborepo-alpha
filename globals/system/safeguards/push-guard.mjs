@@ -3681,10 +3681,11 @@ function commandParts(words) {
 // command or call may have changed or made impossible to write), a module, or its standard input
 // from a pipe.
 function codeMayStartProcess(reading) {
-  // Perl and sed code on a call that spans lines counts whatever it holds: each reading of a
-  // substitution as only a pattern had another way to hide code in it (`$\[…]`, `y/[/…/`, `\%…%`,
-  // `-M'5;…'`). On one line it is searched for process words like any interpreter's.
-  const anyCode = (program) => ['perl', 'sed'].includes(languageOf(program)) && reading.spansLines
+  // Perl, sed, and awk code on a call that spans lines counts whatever it holds: each reading of a
+  // substitution or pattern as only data had another way to hide code in it (`$\[…]`, `y/[/…/`,
+  // `\%…%`, `-M'5;…'`, awk's `/[/]"/`). On one line it is searched for process words like any
+  // interpreter's.
+  const anyCode = (program) => ['perl', 'sed', 'awk'].includes(languageOf(program)) && reading.spansLines
   if (reading.unread || reading.scripts.some(({ program, code }) => anyCode(program) || startsProcess(program, code))) return true
   return splitCommands(exposeNestedCommands(withoutComments(reading.shell))).map(commandParts).some((parts) => {
     if (!readsInterpreterScript(parts.program) && !STREAM_EDITORS.has(parts.program)) return false
@@ -3763,9 +3764,9 @@ const OPTION_TAKES_VALUE = {
   sed: (word, next) => ((word === '-i' && (next === '' || /^\./.test(next ?? ''))) || /^(?:-l|--line-length)$/.test(word) ? 2 : 0),
 }
 
-// Pattern readers whose inline code can start a process: sed (its `e` command and `s///e` flag; any
-// sed code counts), awk (`system()` and pipes). Kept apart from `isInterpreter`, which also decides what the push scan treats
-// as a script runner.
+// Pattern readers whose inline code can start a process: sed (its `e` command and `s///e` flag) and
+// awk (`system()` and pipes); on a call that spans lines any of their code counts. Kept apart from
+// `isInterpreter`, which also decides what the push scan treats as a script runner.
 const STREAM_EDITORS = new Set(['sed', 'gsed', 'mawk', 'nawk'])
 
 // Words that start a process in each interpreter's code. A word search, so it errs toward asking:
