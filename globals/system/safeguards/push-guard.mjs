@@ -3124,26 +3124,33 @@ function bodySubstitutions(body) {
 const BRACKET_EXPRESSION = /^[!^]?\]?[^\s\];|&<>]*\]/
 
 // Whether a word holds a brace list: an unquoted `{` that opens no parameter (`${…}`), with a comma
-// at its own level before its `}`, as the shell requires. A `{` left open counts when a comma follows
-// it, since the list may be cut short where a substitution ends the word (`{git,$(echo push)}`).
-// Interpreter code is full of braces that are no list: `get("a",{})`, `get(s,{}).get(i,{})`.
+// at its own level before a later `}`, as the shell requires. A `{` left open counts when a comma
+// follows it. Interpreter code is full of braces that are no list: `get("a",{})`, `get(s,{}).get(i,{})`.
 //
-// Matching needs every `}` to be structural. A backslash, a glob, or an expansion can make one
-// literal or make an item vanish (`{[}],git,push}` under nullglob, `{${x+"}"},git,push}` with x
-// unset), and the readers have already dropped the quotes that would tell, so a word holding any of
-// them counts a comma anywhere after a `{`.
-function holdsBraceList(word) {
-  if (/[\\*?[$`]/.test(word)) {
+// Bash reads a `}` that ends a pair with no comma as text and looks for a later one
+// (`{a},git,push}` is `a} git push`), while zsh ends the pair there, so either reading counts.
+//
+// Matching needs the whole word, with every `}` structural. A backslash, a glob, or an expansion can
+// make one literal or make an item vanish (`{[}],git,push}` under nullglob, `{${x+"}"},git,push}` with
+// x unset), and the readers have already dropped the quotes that would tell. A substitution cuts the
+// word short (`{a},git,$(echo push)}`); `cut` says so. Either way a comma anywhere after a `{` counts.
+function holdsBraceList(word, cut = false) {
+  if (cut || /[\\*?[$`]/.test(word)) {
     const open = word.search(/(?<!\$)\{/)
     return open !== -1 && word.indexOf(',', open) !== -1
   }
   const commas = [] // per unclosed `{`: whether a comma sits at its own level
+  let outerEnded = false // the outermost `{` met a `}` with no comma: only bash still reads on from it
   for (const ch of word) {
     if (ch === '{') commas.push(false)
-    else if (ch === '}' && commas.length && commas.pop()) return true
-    else if (ch === ',' && commas.length) commas[commas.length - 1] = true
+    else if (ch === '}' && commas.length) {
+      if (commas.at(-1)) return true
+      // An inner `{` needs no reading on of its own: the one around it sees every later comma too.
+      if (commas.length > 1) commas.pop()
+      else outerEnded = true
+    } else if (ch === ',' && commas.length) commas[commas.length - 1] = true
   }
-  return commas.includes(true)
+  return commas.includes(true, outerEnded ? 1 : 0)
 }
 
 // The words a word becomes where an `${IFS}` or a blank splits it. A word with neither stays whole,
@@ -3178,14 +3185,17 @@ function globbedGitPushRead(text, braces) {
   let word = ''
   let depth = 0
   let target = false // the next word is a redirect's target, not an argument
-  const endWord = () => {
-    if (word && !target) commands.at(-1).push(word.replaceAll(EMPTY_QUOTE, ''))
+  const cutWords = new Set() // words a substitution ends, so the rest of the word is not in them
+  const endWord = (cut = false) => {
+    const read = word.replaceAll(EMPTY_QUOTE, '')
+    if (cut) cutWords.add(read)
+    if (word && !target) commands.at(-1).push(read)
     if (word) target = false
     word = ''
     depth = 0
   }
-  const endCommand = () => {
-    endWord()
+  const endCommand = (cut = false) => {
+    endWord(cut)
     target = false
     commands.push([])
   }
@@ -3197,7 +3207,7 @@ function globbedGitPushRead(text, braces) {
       word = ''
       endCommand() // zsh's process substitution, `=(…)`
     } else if ((ch === '$' && plain[i + 1] === '(') || ch === '`') {
-      endCommand()
+      endCommand(true)
       if (ch === '$') i += 1
     } else if (ch === '$' && plain[i + 1] === '{') {
       const close = plain.indexOf('}', i)
@@ -3220,7 +3230,7 @@ function globbedGitPushRead(text, braces) {
       depth -= 1
       word += ch
     } else if (depth === 0 && (ch === '<' || ch === '>') && plain[i + 1] === '(') {
-      endCommand() // a process substitution, `<(…)` or `>(…)`
+      endCommand(true) // a process substitution, `<(…)` or `>(…)`
       i += 1
     } else if (depth === 0 && (ch === '<' || ch === '>')) {
       // A redirect (`>log`, `2>&1`, `<<EOF`): its descriptor digits and its target are not words.
@@ -3240,7 +3250,7 @@ function globbedGitPushRead(text, braces) {
     const split = []
     const fromIfs = new Set()
     for (const word of named) {
-      const parts = holdsBraceList(word) ? [word] : splitAtIfs(word)
+      const parts = holdsBraceList(word, cutWords.has(word)) ? [word] : splitAtIfs(word)
       for (const part of parts) {
         const at = split.push(part) - 1
         if (parts.length > 1 || word.includes(IFS_MARK)) fromIfs.add(at)
@@ -3254,7 +3264,7 @@ function globbedGitPushRead(text, braces) {
     // commands never start with one. The program and runners are found on IFS-split words
     // (`env${IFS}X=1 {git,push}`).
     const first = programIndex(split)
-    const list = split.find((word, g) => holdsBraceList(word)
+    const list = split.find((word, g) => holdsBraceList(word, cutWords.has(word))
       && (strict ? mayExpandTo(word, 'git', true) && (mayExpandTo(word, 'push', true) || [split[g + 1] ?? ''].some((next) => next === 'push' || mayExpandTo(next, 'push', true)))
         : braces === 'all' || mayFormGit(word))
       && (g === first || followsRunner(split, g)))

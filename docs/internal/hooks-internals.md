@@ -93,8 +93,9 @@ readers split a zsh glob group at its parenthesis and drop which part of a word 
   `=(…)`), function definitions, and case patterns. `${IFS}` splits a word, and a literal
   `git push` it splits out counts; an operator form such as `${IFS:0:0}` is read both as a split
   and as any text.
-- A brace list (a `{` with a comma after it; `${…}` is no list) as the program or behind a runner
-  is refused outright, whatever it holds: it can spell any command (`{git,push}`,
+- A brace list (a `{` with a comma at its own level before a later `}`, or left open; `${…}` is no
+  list, nor is `get("a",{})` in interpreter code) as the program or behind a runner is refused
+  outright, whatever it holds: it can spell any command (`{git,push}`,
   `{git,$(echo push)}`), and expanding it exactly leaves gaps (a word cap, a substitution, a
   parameter). An agent's ordinary commands never start with one; lists in arguments
   (`cp f{,.bak}`) are read as before. A zsh null glob

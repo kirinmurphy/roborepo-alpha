@@ -608,6 +608,11 @@ for (const command of [
   "{[}],git,push}",
   '{${x+"}"},git,push}',
   "{x*\\},git,push}",
+  // Bash reads the first `}` as text, since no comma comes before it, and expands to the later one.
+  "env -u {a},git,push} origin main",
+  "env -u {{}},git,push} origin main",
+  "env -u {a},git,$(echo push)} origin main",
+  "env -u {a},git,`echo push`} origin main",
   "{gi?,pus?,origin,feature}",
   "gi?${IFS}pus? origin main",
   "{g,}it push origin main",
