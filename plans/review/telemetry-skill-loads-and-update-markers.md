@@ -1,6 +1,6 @@
 ---
 id: d460ure3
-next_action: Merged; pick one skill with /skills in a new OpenCode session, then run /plan-close to check it was recorded and close the plan
+next_action: Merged and every post-merge check passed; once CI on main passes at 2872580f, run /plan-close to close the plan
 blocked_by: []
 depends_on: []
 related: ["f0j4j8y2", "nt33p9jn", "57sy12d1"]
@@ -289,14 +289,14 @@ Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
 
 ## Post-merge checks
 
-- [ ] A new Claude session that loads a skill, one that types `/name`, a new Codex session that reads
+- [x] A new Claude session that loads a skill, one that types `/name`, a new Codex session that reads
       a skill, and a new OpenCode session where a person picks a skill each store that name. Expected:
       `roborepo telemetry export` shows it in
       `session.skills_loaded`. Needs the merge: installed hooks run the merged code.
-      Passed so far (agent, 2026-12-28 at 2872580f0545, new sessions read back with `roborepo telemetry export`):
-      a Claude session that loaded `code-style` with the Skill tool, one that typed `/code-style`, and a Codex
-      session that read its `SKILL.md` each stored `["code-style"]`. Still waiting: a person picking a skill in
-      a new OpenCode session.
+      — Verified by agent 2026-12-28 at 2872580f0545: `roborepo telemetry export` after four new sessions → a
+      Claude session that loaded `code-style` with the Skill tool, one that typed `/code-style`, a Codex session
+      that read its `SKILL.md`, and an OpenCode 2.4.6 session where the user picked it with `/skills` each stored
+      `["code-style"]`.
 - [x] A second `roborepo update` with nothing to install records no marker. Expected: the report's recent
       markers are unchanged. Needs the merge: it must run against the installed release of this change.
       — Verified by agent 2026-12-28 at 2872580f0545: `roborepo update` a second time → `changed: none`, no
