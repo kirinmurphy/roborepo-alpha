@@ -343,6 +343,13 @@ None.
   Owner's decision, because every pass had found another launcher, package script, or environment
   prefix that the arguments-only rule missed. Alternative: keep that rule and name launchers and
   environment-prefixed editors as an accepted gap.
+- 2026-12-29 (plan-review, fifth): the judged programs shrink to the shapes agents were measured
+  using: `roborepo`, a few programs that run nothing (`cd`, `ls`, `echo`, `grep`, `head`, `tail`),
+  `rg` without `--pre`, `cat`, `tee`, `git add|commit|status|diff|log|show` with no git-wide option,
+  `gh pr|issue create|edit|comment|view`, and interpreters, sed, and awk. Owner's decision, after
+  three passes in a row each found a judged program with an option that runs code (`less
+  --lesskey-content`, `git -C x rebase --exec`, `git --exec-path`, `gh config set browser`).
+  Alternative: keep the wider list and patch each spelling.
 
 ## Review
 
@@ -422,6 +429,7 @@ None.
 - [x] `pipesOn`, set by `splitCommands` and `launchedCommands`, lost its only reader — fixed in review (removed)
 - [x] Program-running options were matched by one spelling only: `rg --hostname-bin`, `sort --co=`, `ag --pag=`, `git grep --open=`, and `git grep -nO` skipped the closed list — fixed in review (per-program option table with accepted abbreviations)
 - [x] `test -v` and `[ -v ]` evaluate a subscript as `[[` does, but stayed judged — fixed in review
+- [x] Judged programs kept options that run code: `less --lesskey-content`, a git-wide option's value read as the subcommand (`git -C status rebase --exec`), `git --exec-path`, and `gh config set browser` (the requirement was held after three blocking passes) — settled by the fifth 2026-12-29 decision: judged list shrunk to measured shapes
 
 ### Verification
 
