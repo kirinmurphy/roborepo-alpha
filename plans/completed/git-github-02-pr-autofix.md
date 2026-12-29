@@ -1,6 +1,6 @@
 ---
 id: f0jwe76j
-next_action: "Run /plan-close: every check has passed and the evidence is recorded."
+next_action:
 blocked_by: []
 depends_on: ["w7vls1yk", "cngtkkqx"]
 related: ["w4n8tq2d", "h7c3pz5k", "0ji5jg0", "developer-runtime-remote-branch-status", "i5mnkm7z", "cl5aiypu", "vzgsx5vz", "permva27"]
