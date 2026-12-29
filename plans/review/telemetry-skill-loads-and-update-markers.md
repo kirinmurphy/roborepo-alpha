@@ -1,6 +1,6 @@
 ---
 id: d460ure3
-next_action: Merged and every post-merge check passed; once CI on main passes at 2872580f, run /plan-close to close the plan
+next_action: Merged, checked and verified; run /plan-close to move the plan to completed and clean up its worktree
 blocked_by: []
 depends_on: []
 related: ["f0j4j8y2", "nt33p9jn", "57sy12d1"]
@@ -392,7 +392,6 @@ Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
   step 1's eec0f246. At step 2's af46f57b Linux and Windows passed; its macOS job was cancelled because
   GitHub had no runner to give it, and was retried once.
 - The user approved in the review conversation on 2026-12-29: "I approve d3cb1093".
-- Absorbing commit: 2872580f0545f25d7a3f1176bea01067d237b6b4
 
 ### Result
 - Status: complete
@@ -403,3 +402,27 @@ Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
 - Decision: approved
 - Reviewed implementation commit: d3cb1093220b4053eb3a5ca88e0f0628a6687a8f
 - Confirmed by: human
+
+## Completion summary
+
+Pull requests 196, 198 and 200 merged into main and landed at 2872580f. Telemetry now records which skills
+each Claude, Codex and OpenCode session loaded (`session.skills_loaded`). A change marker can compare only
+the sessions that used one skill (`roborepo telemetry mark --sessions-using <skill>`). `roborepo update`
+records a marker itself when it installs a large rule or skill change, and none when it installs nothing. A
+marker that supersedes another keeps the first one's time. Both post-merge checks passed.
+
+## Verification
+
+- Absorbing commit: 2872580f0545f25d7a3f1176bea01067d237b6b4
+- Approved commit: d3cb1093220b4053eb3a5ca88e0f0628a6687a8f. No authored commit came after it, and the landed
+  commit has the same file tree (935d1e9c), so what landed is exactly what was reviewed.
+- CI on main at 2872580f: Linux and the Windows installer passed. The macOS job was cancelled partway because
+  a newer push to main replaced the run; it had reported no failure. macOS passed on the same file tree at
+  d3cb1093 in pull request 200.
+- Focused tests at 2872580f: 41 of 41 suites passed (`scripts/test/run-checks.mjs` over every telemetry suite,
+  plus the update marker, OpenCode provider, harness manifest, plan skill gate and orphan test checks).
+- Implementation review of the landed change at close: no findings.
+- Docs checked against the landed code: `docs/user/reference/telemetry.md`, `docs/user/guides/telemetry.md`,
+  `docs/user/reference/roborepo-cli.md` and `docs/internal/telemetry-internals.md` describe it as it is.
+- Not seen live: `roborepo update` recording a marker for a real large change. Neither update at close
+  installed one, so that behavior rests on `update-markers-check` and the `test-cli.sh` update cases.
