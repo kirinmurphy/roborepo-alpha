@@ -212,8 +212,9 @@ What is different about OpenCode:
 - **Session titles** follow the plan stage on the first plan command in a session. Once OpenCode has
   titled a session itself, RoboRepo leaves that title alone.
 - **The Claude Agent route keeps the safeguards.** OpenCode gives Claude Code only OpenCode's own
-  tools, so every call passes through OpenCode's permissions and the plugin. A live `claude-agent`
-  session asked to push to `main` had the push refused.
+  tools, so those calls pass through OpenCode's permissions and the plugin. The exception is web
+  search, which uses Claude's built-in tool, outside OpenCode's permissions. In a live check, a
+  `claude-agent` session asked to push to `main` had the push refused.
 
 ### Secret files in OpenCode
 
