@@ -92,6 +92,8 @@ testStartupVerdictCountsMeasuredSessions();
 testCompositionPricesEachKind();
 testASessionWithTwoModelsCostsTheSumOfItsParts();
 testACaptureWithoutAModelUsesItsCounters();
+testAModelNamedOnlyByADroppedCaptureCounts();
+testOversizedOutputListsWhatEachSessionCost();
 testCostRanksAProblemWithFewerTokensFirst();
 testStartupCostsOneWriteAndARereadPerLaterCall();
 testDocumentReadsCostTheirCapturesNewTextPrice();
@@ -639,8 +641,12 @@ function testASessionWithTwoModelsCostsTheSumOfItsParts() {
 
   const filtered = analyzeTelemetry(events, { cohortFilter: { models: [CHEAP_REREADS] } });
   assert.equal(sessionOf(filtered, "switching").total_tokens, 103_300);
-  assert.equal(sessionOf(filtered, "switching").cost, 1000 + 4000 + 2500 + 1500, "the first kept capture is priced on its full split");
+  assert.equal(sessionOf(filtered, "switching").cost, session.cost, "usage from before the first kept capture keeps its own model's price");
   assert.equal(filtered.composition.all.cost.total, 3500, "while the composition counts its growth alone");
+
+  const unknownFirst = [step({ output: 100 }, UNPRICED), step({ output: 200 }, MODEL), step({ output: 300 }, MODEL)];
+  const known = sessionOf(analyzeTelemetry(unknownFirst, { cohortFilter: { models: [MODEL] } }), "switching");
+  assert.deepEqual([known.cost, known.unpriced_tokens, known.cost_state, known.cost_per_tool_call], [1000, 100, "unpriced", null]);
 }
 
 // Claude Code writes `<synthetic>` on its own notices, and early captures can name no model.
@@ -655,6 +661,28 @@ function testACaptureWithoutAModelUsesItsCounters() {
   assert.deepEqual(costs("by-one-model"), [400, 0]);
   assert.deepEqual(costs("by-two-models"), [300, 100], "two models leave the notice's 100 tokens unpriced");
   assert.deepEqual(costs("by-no-model"), [0, 50]);
+}
+
+// One row is kept per operation, the capture after the tool ran. When a notice has replaced the model
+// by then, the capture before it still says which one it was.
+function testAModelNamedOnlyByADroppedCaptureCounts() {
+  const pair = (event, model) => capture("s", { input: 100 }, { counter: "one", event, call_id: "call-1", session: { model } });
+  const report = analyzeTelemetry([pair("PreToolUse", MODEL), pair("PostToolUse", "<synthetic>")]);
+  assert.equal(report.capture_count, 1, "the pair is one row");
+  assert.deepEqual([sessionOf(report, "s").cost, sessionOf(report, "s").unpriced_tokens], [100, 0]);
+}
+
+function testOversizedOutputListsWhatEachSessionCost() {
+  const spike = (session, tokens) => capture(session, tokens, { counter: `${session}-${clock}`, tool: { name: "Bash", is_mcp: false }, last_result: { tool: "Bash", chars: 90_000 } });
+  const report = analyzeTelemetry([
+    ...Array.from({ length: 60 }, (_, index) => capture(`small-${index}`, { input: 10 })),
+    spike("mixed", { cache_read: 1_000_000 }), spike("mixed", { output: 900_000 }), spike("single", { input: 1_100_000 }),
+  ]);
+  const action = actionOf(report, "oversized_tool_output");
+  assert.deepEqual(action.sessions, [
+    { harness: "claude", session_id: "mixed", tokens: 1_900_000, cost: 50_000 + 4_500_000 }, { harness: "claude", session_id: "single", tokens: 1_100_000, cost: 1_100_000 },
+  ], "every spike counts, not only the one with the most tokens");
+  assert.equal(action.cost_at_stake, 5_650_000);
 }
 
 function testCostRanksAProblemWithFewerTokensFirst() {

@@ -221,8 +221,7 @@ function oversizedToolOutput(report, evidence) {
     ...base,
     tokens_at_stake: causes.reduce((sum, row) => sum + row.total_delta, 0),
     stake: causes.reduce((sum, row) => addStake(sum, row.stake), emptyStake()),
-    sessions: topSessions((report.spikes || []).filter((row) => OVERSIZED_RESULT_CAUSES.has(row.cause))
-      .map((row) => ({ ...row, tokens: row.delta_tokens }))),
+    sessions: topSessions(causes.flatMap((row) => row.sessions)),
     evidence: causes.length
       ? `${formatCount(spikes)} spike${spikes === 1 ? "" : "s"} followed a tool result measured as oversized (${causes.map((row) => `${row.cause} ×${row.spikes}`).join(", ")}).`
       : "No spike followed an oversized tool result.",

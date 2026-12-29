@@ -35,10 +35,12 @@ export function rollupCauses(spikeCaptures, repositoryNameOf) {
   for (const event of spikeCaptures) {
     const { cause, hint } = spikeCause(event);
     const delta = event.delta_tokens ?? 0;
-    const current = byCause.get(cause) ?? { cause, hint, spikes: 0, total_delta: 0, worst_delta: 0, worst_repo: null, stake: emptyStake() };
+    const current = byCause.get(cause) ?? { cause, hint, spikes: 0, total_delta: 0, worst_delta: 0, worst_repo: null, stake: emptyStake(), sessions: [] };
     current.spikes += 1;
     current.total_delta += delta;
-    addStake(current.stake, captureStake(event));
+    const stake = captureStake(event);
+    addStake(current.stake, stake);
+    current.sessions.push({ harness: event.harness ?? null, session_id: event.session_id, tokens: delta, cost: stake.cost });
     if (delta > current.worst_delta) {
       current.worst_delta = delta;
       current.worst_repo = repositoryNameOf(event);
@@ -76,7 +78,6 @@ export function spikeRow(event, repositoryNameOf) {
     event: event.event,
     tool: event.tool?.name ?? null,
     delta_tokens: event.delta_tokens || 0,
-    cost: captureStake(event).cost,
     total_tokens: event.tokens?.total ?? 0,
     // What the jump is made of: re-read context, new context and output, the model calls behind
     // it (null when the capture does not count them), and the tool result just before it.

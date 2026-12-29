@@ -139,12 +139,13 @@ function trackCounter(states, event) {
 }
 
 // The cost of the usage behind a counter's highest total: its captures in time order, the first
-// priced on its full split and each later one on what it added, each by its own model.
+// priced on its full split and each later one on what it added, each by its own model. The total also
+// holds the usage of captures a filter dropped before the last kept one, so those are priced too.
 function priceCounter({ captures }) {
   const priced = emptyPriced();
   const unpricedModels = new Set();
   let previous = null;
-  for (const event of captures.filter((capture) => capture.tokens?.total > 0).sort(spoolOrder)) {
+  for (const event of withEarlier(captures).filter((capture) => capture.tokens?.total > 0).sort(spoolOrder)) {
     if (previous && event.tokens.total <= previous.total) continue;
     const { usage, cacheWrites } = counterGrowth(event.tokens, previous);
     const added = priceUsage(usage, cacheWrites, pricedModel(event));
@@ -153,6 +154,14 @@ function priceCounter({ captures }) {
     previous = event.tokens;
   }
   return { priced, unpricedModels };
+}
+
+function withEarlier(captures) {
+  const all = new Set(captures);
+  for (const capture of captures) {
+    for (let earlier = capture.previous_in_counter; earlier && !all.has(earlier); earlier = earlier.previous_in_counter) all.add(earlier);
+  }
+  return [...all];
 }
 
 // A session's cost and how far it can be used. `complete`: nothing is unpriced or assumed.

@@ -172,8 +172,11 @@ export function compareAcrossMarker(allCaptures, marker, metricId, {
   const eligible = { before: counted(before), after: counted(after) };
   const { before: eqBefore, after: eqAfter, window_mode, window_value } = equalizeCohorts(before, after, { mode: equalize });
 
-  const beforeSessions = sessionIdsOf(eqBefore).size;
-  const afterSessions = sessionIdsOf(eqAfter).size;
+  // Trimming to equal durations can leave a session without the captures its cost needs. It is then not
+  // part of the figure, so it is not one of the sessions behind it.
+  const contributing = oneModel ? counted : (rows) => sessionIdsOf(rows).size;
+  const beforeSessions = contributing(eqBefore);
+  const afterSessions = contributing(eqAfter);
 
   const beforeValue = computeMetric(metricId, eqBefore, { markers });
   const afterValue = computeMetric(metricId, eqAfter, { markers });

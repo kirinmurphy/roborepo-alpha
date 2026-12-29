@@ -175,8 +175,8 @@ when the provider charges for it, the `source` page and the date `checked`. `val
 incomplete entry when the table loads. There is no family match: a new model starts unpriced.
 
 `rollupSessions` prices each counter's captures in time order, so a session cost covers the same usage as
-its `total_tokens`, also when a filter drops captures in between. `tokenComposition` prices each row's own
-growth, as it does for tokens. Each finding carries its cost as a **stake**: `{ cost, unpriced_tokens,
+its `total_tokens`. Captures a filter dropped are priced by their own models (`previous_in_counter`).
+`tokenComposition` prices each row's own growth, as it does for tokens. Each finding carries its cost as a **stake**: `{ cost, unpriced_tokens,
 unpriced_models }`.
 
 Comparisons use complete sessions only (`cost_state`). A Claude capture from before lifetimes were

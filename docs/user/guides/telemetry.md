@@ -56,8 +56,8 @@ costs 6,000 units. Token counts are shown beside them.
 - **They are not dollars.** Each model is measured against its own price, so the audit cannot say that one
   model is dearer than another.
 - **They follow published API prices,** which may not match how a subscription counts usage.
-- **Usage without a known price is left out and counted,** never guessed. Its model is named when the capture
-  says which one it was.
+- **Usage without a known price is left out and counted,** never guessed. Its model is named when it
+  is known.
 
 A problem's size is what you could save at most, not a promise. Two problems can count the same tokens, so
 do not add them up.

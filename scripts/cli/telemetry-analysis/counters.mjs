@@ -14,13 +14,14 @@ import { namedModel } from "./pricing.mjs";
 // context and output (`delta_parts`), how much of its cache writes was stored for each lifetime
 // (`delta_cache_writes`), and `delta_calls`, the model calls behind it when the capture counts
 // them. `priced_model` is the model to price the capture by: its own, or the only one its counter
-// names when it names none. Input rows are never modified: the spool store hands the same
+// names when it names none. `previous_in_counter` is the counter's row before it, still reachable once
+// a filter drops that row. Input rows are never modified: the spool store hands the same
 // objects to every report.
 //
 // `captures` is the evidence the rows were picked from. The rows hold one capture per operation, so
 // the capture that first saw a counter's usage, often the one before a tool ran, may not be a row.
 export function withCounterDeltas(rows, captures) {
-  const { startingTotals, labelOrder } = labelledEvidence(captures);
+  const { startingTotals, labelOrder, modelsNamed } = labelledEvidence(captures);
   const bySession = new Map();
   rows.forEach((row, index) => {
     if (!hasTokens(row)) return;
@@ -53,6 +54,7 @@ export function withCounterDeltas(rows, captures) {
       const cacheWrites = splitCacheWrites(row.tokens, counter.lastTokens, usage.cache_creation);
       const model = namedModel(row);
       if (model) counter.models.add(model);
+      if (row.counter != null) for (const named of modelsNamed.get(labelledKey(row)) ?? []) counter.models.add(named);
       const calls = row.session?.model_calls;
       // A counter's first capture has a call count to measure from only when its delta is its
       // whole total, that is, when the transcript starts here.
@@ -63,6 +65,8 @@ export function withCounterDeltas(rows, captures) {
       counter.lastTokens = row.tokens;
       if (Number.isFinite(calls)) counter.lastCalls = calls;
       result[index] = copyWithDelta(row, delta, slot, { usage, cacheWrites, calls: deltaCalls });
+      Object.defineProperty(result[index], "previous_in_counter", { value: counter.lastRow ?? null, enumerable: false });
+      counter.lastRow = result[index];
     });
     for (const index of indexes) {
       const row = result[index];
@@ -82,12 +86,14 @@ function totalBefore(capture) {
   return Number.isFinite(capture.delta_tokens) ? Math.max(0, capture.tokens.total - Math.max(0, capture.delta_tokens)) : 0;
 }
 
-// Per labelled counter, the total that stood before its earliest capture; and per session whose
-// every capture names its counter, those counters in order of earliest capture. A session with an
+// Per labelled counter, the total that stood before its earliest capture and the models its captures
+// name, which a capture that is not a row can be the only one to do; and per session whose every
+// capture names its counter, those counters in order of earliest capture. A session with an
 // unlabelled capture gets no order, so a label can still adopt the unlabelled counter it continues.
 // Only captures normalization accepts (schema 3) count as evidence.
 function labelledEvidence(captures) {
   const earliest = new Map();
+  const modelsNamed = new Map();
   const unlabelledSessions = new Set();
   for (const capture of captures) {
     if (capture?.schema !== 3 || !hasTokens(capture)) continue;
@@ -96,6 +102,8 @@ function labelledEvidence(captures) {
       continue;
     }
     const key = labelledKey(capture);
+    const model = namedModel(capture);
+    if (model) modelsNamed.set(key, (modelsNamed.get(key) ?? new Set()).add(model));
     if (!earliest.has(key) || spoolOrder(capture, earliest.get(key)) < 0) earliest.set(key, capture);
   }
   const startingTotals = new Map();
@@ -107,7 +115,7 @@ function labelledEvidence(captures) {
     if (!labelOrder.has(session)) labelOrder.set(session, []);
     labelOrder.get(session).push(capture.counter);
   }
-  return { startingTotals, labelOrder };
+  return { startingTotals, labelOrder, modelsNamed };
 }
 
 // Captures written before counters were labelled carry no `counter`, so their totals place them:

@@ -28,6 +28,7 @@ testAnEstimatedCostIsNotCompared();
 testCostSessionsAreChosenBeforeTrimming();
 testCostWithinSessionsUsingTheSkill();
 testAnExperimentsOwnMinimumChoosesTheModel();
+testSessionsTrimmedOutOfACostAreNotCounted();
 console.log("telemetry compare checks passed");
 
 function marker(overrides) {
@@ -262,6 +263,19 @@ function testAnExperimentsOwnMinimumChoosesTheModel() {
   assert.deepEqual(comparison.data_quality_issues, ["compared on claude-opus-5-5 only; 8 session(s) left out for an incomplete cost or another model"]);
   assert.equal(comparison.confidence, "emerging pattern", "a note about the model is no defect");
   assert.equal(costVerdict(captures).comparison.confidence, "insufficient evidence");
+}
+
+// Comparing equal lengths of time can cut a session down to captures that name no model. It then adds
+// nothing to the figure, so it must not count towards the sessions behind it.
+function testSessionsTrimmedOutOfACostAreNotCounted() {
+  const [named] = costed(CHEAPER_REREADS)("x", 0);
+  const at = (id, minute, model) => ({ ...named, ...event({ sessionId: id, minutesFromMarker: minute, tokensTotal: 101_000 }), counter: id, tokens: named.tokens, session: { ...named.session, model } });
+  const before = Array.from({ length: 10 }, (_, index) => [at(`b${index}`, -1000 + index, CHEAPER_REREADS), at(`b${index}`, -20 + index, "<synthetic>")]).flat();
+  const after = manySessions("a", 10, 10, costed(CHEAPER_REREADS));
+  const { comparison } = costVerdict([...before, at("last", -5, CHEAPER_REREADS), ...after], {}, { equalize: "equal-duration" });
+  assert.deepEqual(comparison.eligible, { before: 11, after: 10 });
+  assert.equal(comparison.before.sessions, 1);
+  assert.equal(comparison.confidence, "insufficient evidence");
 }
 
 function testUnknownMetricThrows() {
