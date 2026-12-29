@@ -187,8 +187,9 @@ function sessionCost(states) {
 }
 
 // The startup block is written once and re-read on every later model call. It is priced by the
-// first capture's model, at the session's average price for new text. Null when that is unknown. Later
-// calls on a cheaper or unpriced model can bring that above the session's own cost, which bounds it.
+// first capture's model, at the session's average price for new text. Null when that is unknown. The
+// session's own cost bounds it: a block an earlier session already cached was partly paid for as a reread,
+// and later calls can run on a cheaper or unpriced model.
 function startupCost(first, modelCalls, priced) {
   if (!(first?.startup > 0) || !(modelCalls > 0)) return { startup_model: null, startup_cost: null };
   const model = pricedModel(withEarlier(first.captures).sort(spoolOrder)[0]);
