@@ -143,7 +143,9 @@ the permission hook denies it.
 
 Codex's sandbox blocks GitHub by default, so Codex cannot push, and it hands pushes back to you.
 With the optional [GitHub Agent Identity](claude-hooks.md#acting-as-a-github-bot) package on, the
-sandbox opens network access for `github.com` and `api.github.com` only. Codex's sandbox denies
+sandbox opens network access for `github.com` and `api.github.com` only. Codex ends a running
+command that asks for any other host, so the package also sets `GH_TELEMETRY` to `false` in Codex's
+shells: otherwise `gh` occasionally sends a usage report to `cafe.github.com`. Codex's sandbox denies
 `*.pem` files, so `roborepo git github setup` copies the system CA bundle to
 `~/.roborepo/github-agent/ca-bundle.crt` and points Git at the copy; `roborepo doctor` warns when
 the copy goes stale after a system update. Codex then pushes feature branches as the bot without a prompt (the hooks still

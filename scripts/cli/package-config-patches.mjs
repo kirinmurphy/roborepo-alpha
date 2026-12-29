@@ -5,6 +5,9 @@
 //   set    the value at `path` is ours. Applied only when the key is absent, already equal, or
 //          recorded as ours; an unmanaged different value is left alone and reported. On removal
 //          the recorded prior value comes back (or the key goes, if roborepo introduced it).
+//          An equal value with no record goes too, as one written before records were kept. With
+//          `keepExisting`, it counts as the user's instead and stays: only for a setting that no
+//          release wrote without a record.
 //   union  the items in `value` belong in the list at `path`. Added when missing, and only those
 //          items are taken back out. With `delimiter`, the list is a delimited string ("path" means
 //          the OS path-list separator).
@@ -64,12 +67,15 @@ export function normalizeConfigPatches(patches, harness, label) {
     } else if (patch.delimiter !== undefined) {
       throw new Error(`${where} delimiter only applies to union`);
     }
+    if (patch.keepExisting !== undefined && (patch.op !== "set" || typeof patch.keepExisting !== "boolean")) {
+      throw new Error(`${where} keepExisting must be a boolean on a set`);
+    }
     try {
       edit.set("", patch.path, patch.op === "union" && patch.delimiter ? patch.value.join(",") : patch.value);
     } catch (err) {
       throw new Error(`${where}: ${err.message}`);
     }
-    return { op: patch.op, path: [...patch.path], value: patch.value, ...(patch.delimiter ? { delimiter: patch.delimiter } : {}) };
+    return { op: patch.op, path: [...patch.path], value: patch.value, ...(patch.delimiter ? { delimiter: patch.delimiter } : {}), ...(patch.keepExisting ? { keepExisting: true } : {}) };
   });
 }
 
@@ -126,6 +132,7 @@ function applySet(edit, text, harness, patch, log) {
     return text;
   }
   if (current.found && isDeepStrictEqual(current.value, patch.value)) {
+    if (patch.keepExisting && !readOwnedScalar(harness, patch.path)) recordOwnedScalar(harness, patch.path, current.value);
     log(`  ok: ${describe(harness, patch)} already set`);
     return text;
   }

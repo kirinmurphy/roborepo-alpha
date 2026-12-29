@@ -34,6 +34,14 @@ const providers = [githubProvider, fakeProvider];
 const FAKE_REPO = "git:forge.example.test/example/project";
 
 try {
+  // gh's usage reports go to a host Codex's sandbox refuses, which ends the RoboRepo command that ran gh.
+  const ghDir = path.join(root, "gh-env-bin");
+  fs.mkdirSync(ghDir);
+  fs.writeFileSync(path.join(ghDir, "gh"), "#!/bin/sh\nprintf %s \"$GH_TELEMETRY\"\n", { mode: 0o755 });
+  const { githubClient } = await import("../../modules/forge/providers/github/client.mjs");
+  const ghPath = `${ghDir}${path.delimiter}${process.env.PATH}`;
+  assert.equal(await githubClient.run(root, ["api", "user"], "", { env: { PATH: ghPath } }), "false", "every gh call turns gh's telemetry off");
+
   // Loading and validation.
   assert.deepEqual(listForgeProviders().map((provider) => provider.id), ["github"], "only GitHub ships");
   assert.equal(fakeProvider.id, "fake-forge");
@@ -55,6 +63,7 @@ try {
       new RegExp(`requires adapters\\.pullRequests\\.${method} to be a function`));
   }
   assert.match(validateForgeManifest({ ...fakeManifest, cli: undefined }).join("\n"), /cli must be an object/);
+  assert.match(validateForgeManifest({ ...fakeManifest, cli: { ...fakeManifest.cli, telemetryVariable: fakeManifest.cli.tokenVariables[0] } }).join("\n"), /telemetryVariable must be .* outside cli\.identityVariables/);
   assert.match(validateForgeManifest({ ...fakeManifest, capabilities: ["teleport"] }).join("\n"), /unknown capability: teleport/);
   assert.throws(() => defineForgeProvider({ manifest: { ...fakeManifest, hosts: [] }, adapters: {} }), /hosts must be a non-empty array/);
   console.log("✓ GitHub and the fake load; a missing method or a bad manifest is refused at load, named.");
