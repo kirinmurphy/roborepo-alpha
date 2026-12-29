@@ -30,7 +30,7 @@ async function checkGitHubRead() {
       "feature/open": [node(1, "OPEN", "PENDING")],
       "feature/draft": [node(2, "OPEN", "FAILURE", { isDraft: true })],
       "feature/merged": [node(3, "MERGED", "SUCCESS")],
-      "feature/closed": [node(4, "CLOSED", null)],
+      "feature/closed": [node(4, "CLOSED", null, { updatedAt: "2026-01-03T00:00:00Z", closedAt: "2026-01-02T00:00:00Z" })],
       "feature/reopened": [node(6, "CLOSED", "ERROR"), node(5, "OPEN", "EXPECTED")],
       "feature/fork": [node(7, "OPEN", "SUCCESS", { isCrossRepository: true })],
     };
@@ -56,6 +56,7 @@ process.stdout.write(JSON.stringify({ data: { repository } }));
       ["feature/closed", 4, "closed", null],
       ["feature/reopened", 5, "open", "pending"],
     ], "an open pull request wins over a newer closed one; a fork's and a missing one are left out");
+    assert.deepEqual([statuses.get("feature/closed").updatedAt, statuses.get("feature/closed").closedAt], ["2026-01-03T00:00:00Z", "2026-01-02T00:00:00Z"]);
     assert.equal(statuses.get("feature/open").checksUrl, "https://github.com/example/project/pull/1/checks");
 
     const calls = () => fs.readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line));

@@ -51,7 +51,8 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // branchStatuses(cwd, repo, branches, { env, timeoutMs }) -> a Map from each branch that has a pull
   // request to the one that describes it (the open one, else the newest): { number, title, url,
   // checksUrl, state: "draft" | "open" | "closed" | "merged", checks: "pending" | "success" |
-  // "failure" | null }, where null means no check has reported.
+  // "failure" | null, updatedAt, closedAt }, where null checks means none has reported; the times are
+  // ISO, and closedAt is null while the pull request is open.
   // findPullRequests(cwd, repo, branch, { env, timeoutMs }) reads as the account `env` signs in.
   // CI at one commit. pullRequestChecks(cwd, repo, number, { env, timeoutMs }) -> { state: "OPEN" |
   // "CLOSED" | "MERGED", head, base (branch name), mergeable: "mergeable" | "conflicting" | "unknown",

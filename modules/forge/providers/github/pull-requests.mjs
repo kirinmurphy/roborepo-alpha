@@ -64,7 +64,7 @@ async function deleteBranchAt(cwd, host, owner, name, branch, encoded, expectedO
   }
 }
 
-const PULL_REQUEST_STATUS_FIELDS = "number title url state isDraft isCrossRepository statusCheckRollup { state }";
+const PULL_REQUEST_STATUS_FIELDS = "number title url state isDraft isCrossRepository updatedAt closedAt statusCheckRollup { state }";
 const STATUS_BRANCHES_PER_QUERY = 50;
 const CHECK_STATES = { SUCCESS: "success", FAILURE: "failure", ERROR: "failure", PENDING: "pending", EXPECTED: "pending" };
 
@@ -89,6 +89,8 @@ function branchPullRequest(nodes) {
     checksUrl: `${found.url}/checks`,
     state: found.state === "OPEN" && found.isDraft ? "draft" : found.state.toLowerCase(),
     checks: CHECK_STATES[found.statusCheckRollup?.state] ?? null,
+    updatedAt: found.updatedAt ?? null,
+    closedAt: found.closedAt ?? null,
   };
 }
 
