@@ -196,6 +196,10 @@ export const codexProvider = defineHarnessProvider({
       remoteBlock: codexRemoteBlock,
       advice: codexBlockedAdvice,
     },
+    // Codex's own listeners include its sandbox's network proxy. The proxy refuses a request addressed
+    // to itself, and Codex then ends the command that is running, whoever sent the request (measured on
+    // Codex 0.175.0).
+    localPorts: { isPrivate: (program) => /^codex(-|$)/i.test(program) },
     projectInventory: codexProjectInventory,
     pairedSkillGate: codexPairedSkillGate({ locate }),
     // A person picks a skill in Codex as `$name`, which is `/name` everywhere else.

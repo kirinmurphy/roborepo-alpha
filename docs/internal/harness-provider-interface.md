@@ -173,6 +173,7 @@ them; a provider may omit one, and one it supplies must have every method.
 | `safeguards` | `describe(rows)` | The safeguard floor (below) |
 | `sandbox` | `commandEnvironment()`, `remoteBlock({ remoteUrl, env, secretsHidden })`, `advice({ kind, primary, commandWords, command, hookApproved, env })` | The guarded-command preflight, which stops a command the harness's sandbox would block and prints the provider's next step ([Guarded commands under a harness sandbox](#guarded-commands-under-a-harness-sandbox)) |
 | `hostService` | `install({ dryRun })`, `remove({ dryRun })`, `check()` | Settings a harness keeps in a background service, reached only through its own CLI (OpenCode's service environment). Bundle apply calls `install` with the `base` bundle; uninstall and withdraw call `remove` through `scripts/cli/harness-host-service.mjs`; `doctor --installed` prints `check()`'s findings, each `{ level: ok \| warn \| fail, message }` |
+| `localPorts` | `isPrivate(program)` | Runtime's scan, which lists a private program's process once and sends its ports no request. Codex's network proxy ends the running command when anything sends it one |
 
 `agentShell.envValue` reads one variable from the environment the harness gives its agents' shell
 commands, in the harness's own config layout (Claude: `env`; Codex:
