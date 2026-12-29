@@ -82,6 +82,7 @@ export function createMarker(fields, { cwd = process.cwd() } = {}) {
     finding_id: null,
     // Only set when the change was recorded from an action; older markers carry no such field.
     ...(fields.action_kind != null ? { action_kind: fields.action_kind } : {}),
+    ...(fields.session_skill != null ? { session_skill: fields.session_skill } : {}),
     type: fields.type,
     title: fields.title,
     description: fields.description ?? null,

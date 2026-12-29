@@ -23,6 +23,7 @@ try {
   testMarkerValidationErrors();
   testMarkerScope();
   testActionKind();
+  testSessionsUsing();
   testExperimentLifecycle();
   console.log("telemetry marker/experiment CLI checks passed");
 } finally {
@@ -115,6 +116,35 @@ function testActionKind() {
     const result = run(["telemetry", "mark", "--title", "x", ...args]);
     assert.equal(result.status, 2, args.join(" "));
     assert.match(result.stderr, message);
+  }
+}
+
+function testSessionsUsing() {
+  const args = ["telemetry", "mark", "--type", "change", "--title", "Shorter code-style skill", "--scope", "all", "--sessions-using", "code-style"];
+  const result = run(args);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /sessions using: code-style/);
+  const stored = JSON.parse(run(["telemetry", "export"]).stdout).markers.at(-1);
+  assert.equal(stored.session_skill, "code-style");
+  assert.deepEqual(stored.skills, [], "the skills a change is associated with are a separate list");
+  assert.ok(!("session_skill" in mark(["--type", "change", "--skill", "code-style"])), "--skill does not choose sessions");
+  // The text report prints markers only once something was captured.
+  const spoolDir = path.join(tmp, ".roborepo", "telemetry", "spool");
+  fs.mkdirSync(spoolDir, { recursive: true });
+  const capture = { schema: 3, harness: "claude", event: "PostToolUse", session_id: "s", capture_id: "cap_1", ts: "2026-01-01T00:00:00.000Z",
+    tool: { name: "Edit", is_mcp: false }, session: {}, tokens: { input: 10, output: 0, total: 10 } };
+  fs.writeFileSync(path.join(spoolDir, "claude.jsonl"), `${JSON.stringify(capture)}\n`);
+  assert.match(run(["telemetry", "report"]).stdout, /Shorter code-style skill.*\(sessions using: code-style\)/);
+
+  for (const [extra, message] of [
+    [["--type", "note", "--sessions-using", "code-style"], /--sessions-using is only valid on change markers/],
+    [["--type", "change", "--sessions-using"], /--sessions-using needs a skill name/],
+    [["--type", "change", "--sessions-using", ""], /--sessions-using needs a skill name/],
+    [["--type", "change", "--sessions-using", "--scope", "all"], /unknown argument: all/],
+  ]) {
+    const refused = run(["telemetry", "mark", "--title", "x", ...extra]);
+    assert.equal(refused.status, 2, extra.join(" "));
+    assert.match(refused.stderr, message);
   }
 }
 

@@ -16,11 +16,12 @@ Help the user create a meaningful `roborepo telemetry mark` or `roborepo telemet
 5. Suggest a `--metric` id and `--expect increase|decrease|no-change` only when a concrete, measurable expectation exists. Skip both when there isn't one.
 6. For a `change`, set what it applies to and which report action it answers:
    - `--scope all` when it applies in every repo, such as a global package, skill or rule; `--scope repo` when it applies only to the repo you run in. Without it, a marker made inside a repo counts only that repo's sessions.
+   - `--sessions-using <skill>` when the change is to one skill's text, so only sessions that loaded it are compared. `--skill` only associates; it does not choose sessions.
    - `--action-kind <kind>` when it is a try at an action from `roborepo telemetry report` (`kind` in `--format json`), so the report can show the action as tried and judge it. The action brings its own metric, so leave out `--metric`.
 7. Invoke the CLI:
 
 ```bash
-roborepo telemetry mark --type change --title "..." [--scope all|repo] [--action-kind <kind>] [--package <id>]... [--skill <id>]... [--metric <id>] [--expect increase|decrease|no-change] [--description "..."]
+roborepo telemetry mark --type change --title "..." [--scope all|repo] [--sessions-using <skill>] [--action-kind <kind>] [--package <id>]... [--skill <id>]... [--metric <id>] [--expect increase|decrease|no-change] [--description "..."]
 ```
 
 For experiments:

@@ -66,7 +66,8 @@ roborepo telemetry mark --type change --action-kind long_sessions --scope all \
 
 Record it when the change takes effect. For a change to RoboRepo's own rules, skills or hooks, that is
 after the merge and `roborepo update`, not when you edit the file. The verdict compares the sessions
-before that moment with the ones after it. See [Markers](../reference/telemetry.md#markers) for every
+before that moment with the ones after it. For a change to one skill, add `--sessions-using <skill>`, so
+only sessions that loaded it are compared. See [Markers](../reference/telemetry.md#markers) for every
 option.
 
 ## Read a verdict

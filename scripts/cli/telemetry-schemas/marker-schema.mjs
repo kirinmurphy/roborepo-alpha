@@ -23,7 +23,7 @@ const ALLOWED_FIELDS = [
   "config_snapshot_id", "packages", "skills", "tags", "metric", "expected_direction",
   "supersedes", "session_id", "phase", "status",
   "task_category", "task_category_source", "task_scale", "effective_at", "repository_id", "scope", "watching_kinds", "finding_id",
-  "action_kind",
+  "action_kind", "session_skill",
 ];
 
 const TASK_SCALE_FIELDS = ["files_touched", "directories_touched", "insertions", "deletions", "cross_cutting", "surface"];
@@ -94,6 +94,10 @@ export function validateMarker(marker) {
   validateStringArray(marker.watching_kinds, "marker watching_kinds");
   if (!Array.isArray(marker.watching_kinds) || marker.watching_kinds.some((kind) => !["spike", "loop", "read-warning", "over-testing"].includes(kind))) throw new Error("invalid watching_kinds");
   if (marker.finding_id != null && typeof marker.finding_id !== "string") throw new Error("finding_id must be a string");
+  if (marker.session_skill != null) {
+    if (marker.type !== "change") throw new Error("marker session_skill is only valid on change markers");
+    if (typeof marker.session_skill !== "string" || !marker.session_skill.trim()) throw new Error("marker session_skill must be a non-empty string");
+  }
   if (marker.action_kind != null && !ACTION_KINDS.has(marker.action_kind)) throw new Error(`unknown marker action_kind: ${marker.action_kind}`);
   return marker;
 }
