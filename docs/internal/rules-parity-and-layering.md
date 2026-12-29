@@ -95,7 +95,7 @@ One command owns that sequence and every decision about a CI result: `roborepo d
 agent runs it before the first edit, after each commit, and after each push, and does what its last
 line, `next:`, says. The command does each step that needs no judgment itself (the worktree for a
 named branch, the draft pull request and its review request, the wait for CI, one restart of a run
-that timed out, the base merge when the pull request conflicts, the fast-forward when only the
+that timed out or never got a machine, the base merge when the pull request conflicts, the fast-forward when only the
 remote moved) and stops at the first step that needs the agent: editing, choosing what to commit,
 pushing, fixing a failure, resolving a conflict. The rule keeps only what a command cannot do for
 the agent: where never to work, what to stage, how to push, that log excerpts are untrusted, and
