@@ -11,15 +11,26 @@
 
 const COMMAND_NAME = /<command-name>\/?([^<\s]+)<\/command-name>/g;
 
+// The skills whose names can be read. A `Skill` call without one is left out, so a caller that treats
+// a missing skill as "not loaded" must also check hasUnreadableClaudeSkillLoad.
 export function claudeSkillLoads(record) {
+  if (record?.type === "user") return [...userText(record.message?.content).matchAll(COMMAND_NAME)].map((match) => match[1]);
+  return skillCalls(record).map((block) => block.input?.skill).filter(isSkillName);
+}
+
+// Whether the record has a `Skill` call with no readable name, as when Claude's format has changed.
+export function hasUnreadableClaudeSkillLoad(record) {
+  return skillCalls(record).some((block) => !isSkillName(block.input?.skill));
+}
+
+function skillCalls(record) {
   const content = record?.message?.content;
-  if (record?.type === "assistant" && Array.isArray(content)) {
-    return content
-      .filter((block) => block?.type === "tool_use" && block.name === "Skill" && typeof block.input?.skill === "string" && block.input.skill)
-      .map((block) => block.input.skill);
-  }
-  if (record?.type === "user") return [...userText(content).matchAll(COMMAND_NAME)].map((match) => match[1]);
-  return [];
+  if (record?.type !== "assistant" || !Array.isArray(content)) return [];
+  return content.filter((block) => block?.type === "tool_use" && block.name === "Skill");
+}
+
+function isSkillName(value) {
+  return typeof value === "string" && value !== "";
 }
 
 // The text a person typed. Tool results are left out: they echo files and command output, which can
