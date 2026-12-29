@@ -1,6 +1,6 @@
 ---
 id: ip6scchd
-next_action: Both parts are built and in two draft pull requests (208 records the cache lifetime, the second ranks by cost); run /plan-execute to finish the independent review of the code and move the plan to review
+next_action: Built and independently reviewed, in two draft pull requests (208, then 209); run /plan-review to check the work and approve it
 blocked_by: []
 depends_on: []
 related: ["d460ure3", "57sy12d1"]
@@ -492,6 +492,9 @@ snapshots only, so it does not overlap.
 - [x] A post-merge check covered figures that can be checked before the merge — ran it, and narrowed the entry
 
 ### Verification
+- Validation: clean on pass 2 at a0f38605 (fresh-context subagent). Its note about usage with no model name was then
+  fixed in the audit skill and the guide, text only. Its note that a dated or prefixed model id counts as another
+  model in comparisons was left: no captured id has such a form, and it can only delay a verdict.
 - Ranking on real data, from this branch at a0f38605 (`node scripts/cli/main.mjs telemetry report --format json`): `insights`
   in descending `cost_at_stake`; `long_sessions` to do at 18.8% of cost; `startup_context` to do at 10.4%;
   0.14% of tokens have no known price.
