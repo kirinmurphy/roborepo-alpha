@@ -186,7 +186,7 @@ model.
 
 `rollupSessions` adds the results into a session cost that covers the same usage as `total_tokens`. Within
 each counter it takes captures in time order. The first is priced on its full split and each later one on
-what it added.
+what it added. Captures a filter dropped are included, each at its own model's price.
 
 | Case | Treatment |
 | --- | --- |
@@ -483,6 +483,9 @@ snapshots only, so it does not overlap.
   excess tokens count as unpriced. Splitting them by its unpriced share would suggest a precision the data lacks.
 - 2026-12-29 (implementation): When most of the tokens behind `long_sessions` have no price, its evidence and sessions
   are by tokens, most tokens first, so they describe the same sessions as the size kept beside "not measured".
+- 2026-12-29 (implementation): Under a filter, usage from captures the filter dropped is priced by those captures' own
+  models. Pricing the first kept capture on its full split, as the design described, gave earlier usage the wrong model's
+  price and could hide usage that has none. The session cost still covers the same usage as its tokens.
 
 ## Review
 
