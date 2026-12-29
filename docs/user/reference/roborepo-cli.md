@@ -598,6 +598,7 @@ main after it merges.
 
 | Command | Operation |
 | --- | --- |
+| `roborepo delivery next [--remote <name>] [--base <branch>] [--branch <name>] [--title <title>] [--body-file <file>] [--timeout <seconds>] [--retry-run <run-id>] [--base-result <check>=<fails\|passes>]... [--reset-fixes] [--resolved] [--json]` | Do every delivery step that needs no judgment, then print the one next action as the last line, `next:`. See [The next delivery step](#the-next-delivery-step) |
 | `roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json]` | Report what CI says about the current branch's open PR at the local commit, or with `--wait` wait until it has a result |
 | `roborepo delivery commit --message-file <file> [--json] -- <path>...` | Commit exactly the named paths on the current feature branch (a named folder commits every non-ignored file under it, new files included, each checked like a named file), with the message read from a file in a temp directory or the scratch folder. Other staged changes stay staged and out of the commit. Refuses a protected branch (`main`, `master`, the remote's default branch, `ROBOREPO_PROTECTED_BRANCHES`, the plans branch), a detached HEAD, a merge or rebase in progress, a path outside the checkout or in `.git`, a credential file, and a file with a Git filter set in the repo's own config, which RoboRepo turns off. The repo's commit hooks do not run; the report lists each one with the `git hook run` command to run it |
 | `roborepo delivery fetch <remote>` | Refresh heads under `refs/remotes/<remote>/` using a configured remote name |
@@ -753,8 +754,10 @@ not stop the ones after it, but the session is then not safe to archive. A missi
 nothing; an invalid one is reported and runs nothing. Commands run on every `post-merge`, so list only
 commands that are safe to repeat.
 
-A normal workflow pushes the feature branch with its upstream (`git push -u origin <branch>`), opens
-the draft PR with `pr-open`, writes the finished PR description to a file, and updates the PR. The body file must
+A normal workflow runs `roborepo delivery next` and does what it says. The commands it is built
+from stay available on their own: push the feature branch with its upstream
+(`git push -u origin <branch>`), open the draft PR with `pr-open`, write the finished PR description
+to a file, and update the PR. The body file must
 resolve, after symlinks, to a regular file under a fixed system temp location (`/tmp`,
 `/var/tmp`, macOS `/var/folders`, or a Windows per-user `AppData\Local\Temp`) or under the
 scratch folder (`~/.roborepo/scratch/`), and the `read-secrets` credential denylist must not
@@ -770,6 +773,73 @@ roborepo delivery ci --wait
 roborepo delivery pr-body /tmp/pr-body.md
 roborepo delivery pr-ready
 ```
+
+#### The next delivery step
+
+`roborepo delivery next` is the one command an agent runs to deliver finished work: before the first
+edit, after each commit, and after each push. Each run reads where the branch stands, does the steps
+that need no judgment, and ends on one line that says what to do next. A second run at the same
+state changes nothing.
+
+| Where the branch stands | What the run does itself |
+| --- | --- |
+| Primary checkout, protected branch, or detached HEAD | Nothing, unless `--branch <name>` is given: then it creates that branch in a new worktree, as `delivery worktree` does |
+| Feature branch, not pushed | Nothing: it lists the uncommitted paths, or the target repo, base, and outgoing commits |
+| Pushed, no pull request | Opens the draft pull request (`--title`, `--body-file`, `--base`) and asks its automated reviewers for a review |
+| Pushed, pull request open | Updates the body when `--body-file` differs, then waits for CI, up to 90 minutes or `--timeout` seconds |
+| CI failed because a first attempt ran out of time, or the host had no machine for it | Waits for every check, restarts that run once, and waits again. When someone also cancelled the whole run, nothing is restarted and it ends on `stop` with cause `retry-spent` |
+| The pull request conflicts with its base | Fetches and merges the base in. A merge with conflicts is left in progress |
+| Only the remote branch has new commits | Fast-forwards the local branch, once per run, then waits at the new commit |
+
+It never pushes, never rebases, never merges into the base, and never aborts a merge. It makes no
+Git write over uncommitted edits to tracked files, and none once the checkout is on another branch
+than the one the run began on. The paths it lists are relative to the folder it ran in. A run that
+restarts a check near its `--timeout` can end up to about a minute and a half after it, so pass a
+timeout that leaves that much room below the harness's command limit.
+
+| `next:` action | Meaning | Exit |
+| --- | --- | --- |
+| `continue` | CI passed at the pushed commit. Also printed, with exit 1, when the only failures are ones the base branch has too, or when no check started: neither is a pass | 0 or 1 |
+| `wait-again` | CI is still running, the branch moved twice in one run, a restarted run has not shown as started yet, or the host reports a conflict that merging the base here does not show: run the command again | 2 |
+| `start-worktree` | Run it again with `--branch <name>` to create a worktree | 1 |
+| `enter-worktree` | The worktree exists: work from the folder it prints | 1 |
+| `edit-here` | This worktree is ready for the work | 1 |
+| `commit` | Uncommitted paths are listed: commit your own. On a pushed branch only edits to tracked files and staged paths hold the run here; untracked files are listed and left alone | 1 |
+| `push` | The target repo, base, and outgoing commits are listed: push with a plain `git push -u` | 1 |
+| `fix` | A check failed: its log excerpt is printed above | 1 |
+| `check-on-base` | The host cannot say whether a failed check fails on the base branch too: run it there and answer with `--base-result <check>=<fails\|passes>` | 1 |
+| `resolve-conflict` | The base merge stopped on the listed paths: resolve them, then run with `--resolved`, which stages those paths and concludes the merge | 1 |
+| `sync-head` | The local and remote branches each have commits the other lacks | 1 |
+| `stop` | Report and end. Its cause is one of `closed`, `cancelled`, `retry-spent`, `fixes-spent`, `ci-timeout`, `other-wait`, `host-refused` | 1 |
+
+A refusal (no remote, an unknown remote, a host that does not answer) also exits 1, with
+`Refused: <reason>` and no `next:` line. With `--json` a refusal prints
+`{ "ok": false, "status": "error", "reason": "<reason>" }` instead, with none of a result's other fields.
+
+A check that fails on four commits in a row ends on `stop` with cause `fixes-spent`; the count
+survives sessions, and `--reset-fixes` clears it when the user says to try again. A wait that has
+lasted three hours at one commit, counted from the first wait after the last result CI gave there, ends on `stop` with cause `ci-timeout`. `--retry-run <run-id>`
+restarts a failed first attempt the agent judges to be a runner or network error. `--remote`,
+`--base` and `--timeout` are carried into every `roborepo delivery next` command the run prints; the
+`--branch <name>` command carries `--remote` alone. `check-on-base` prints a check's bare name
+where that names one failing check and needs no quoting, and its `workflow / name` label, quoted,
+otherwise; a quoted command is one Codex asks the user to approve.
+
+`--json` prints one object in place of the text. Programs may rely on these names and values:
+
+| Field | Value |
+| --- | --- |
+| `stage` | `primary`, `not-pushed`, or `pushed` |
+| `ciState` | `null` when CI was not read, else `passed`, `failed`, `base-failure`, `conflicting`, `no-checks`, `pending`, `moved`, or `closed` |
+| `action` | An action from the table above |
+| `cause` | `null`, a `stop` cause, `base-failure` or `no-checks` on a `continue` that is not a pass, or `name-in-use` on `start-worktree` |
+| `next` | The sentence the `next:` line prints |
+| `commands` | The commands that sentence names, in order |
+| `head` | The local commit |
+| `pullRequest` | `null`, or `{ number, url }` |
+| `reviewers` | One entry per automated reviewer asked in this run |
+| `failing` | The failed checks, each `{ check, workflow, runId, attempt, failsOnBase, failedHeads }` |
+| `worktree` | `null`, or `{ path, name, branch }` for a worktree the run created or found; `name` is its Git worktree name |
 
 GitHub operations require one matching HTTPS or SSH GitHub fetch and push repository on the
 current branch's configured upstream remote. Its upstream branch must match the current local

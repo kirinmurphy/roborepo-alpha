@@ -62,10 +62,11 @@ export async function reviewBadges(cwd, { providers = PROVIDERS } = {}) {
 }
 
 // Returns one line per provider that applies; an empty list means no reviewer is installed.
-// The CLI passes no options; tests pass their own providers and short waits.
-export async function requestReviews(cwd, { providers = PROVIDERS, commentWaitMs = 20_000, replyWaitMs = 60_000, pollMs = 2_000 } = {}) {
-  const { pr, target } = await currentPullRequest(cwd);
-  const host = pullRequestsOf(target);
+// The CLI passes no options; tests pass their own providers, short waits, and `hostProviders`, the
+// forge registry's test seam.
+export async function requestReviews(cwd, { providers = PROVIDERS, commentWaitMs = 20_000, replyWaitMs = 60_000, pollMs = 2_000, hostProviders } = {}) {
+  const { pr, target } = await currentPullRequest(cwd, { providers: hostProviders });
+  const host = pullRequestsOf(target, { providers: hostProviders });
   const read = () => host.readConversation(cwd, target.repo, pr.number);
   let conversation = await read();
   const committedAt = headCommittedAt(conversation, target.head);
@@ -85,7 +86,7 @@ export async function requestReviews(cwd, { providers = PROVIDERS, commentWaitMs
     // answers this run, and until it shows the outcome is pending.
     const earlierAt = assessment.state === "retry" ? Date.parse(assessment.requestedAt) : -Infinity;
     if (!already) {
-      await requireUnchangedTarget(cwd, target);
+      await requireUnchangedTarget(cwd, target, { providers: hostProviders });
       await host.comment(cwd, target.repo, pr.number, provider.requestText);
       conversation = await read();
     }

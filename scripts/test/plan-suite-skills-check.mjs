@@ -485,10 +485,13 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   assert.ok(step6.indexOf("**Request a review before approval.**") < step6.indexOf("Require CI green at that commit"), "plan-review requests the review before confirming CI");
   assert.ok(step6.indexOf("**Request a review before approval.**") < step6.indexOf("Then ask the human directly for approval"), "plan-review requests the review before asking for approval");
   assert.ok(!/coderabbit/i.test(review), "plan-review names no reviewer");
-  // Work delivered without a plan asks for its review the moment the pull request opens.
+  // Work delivered without a plan asks for its review the moment the pull request opens: the
+  // delivery command makes the request in the run that opens it (delivery-next-check.mjs), and the
+  // rule has the agent report the line it prints.
   const deliveryRule = normalize(fs.readFileSync(path.join(repoRoot, "globals/system/rules/shared/09-deliver-finished-work.md"), "utf8"));
   includesAll("delivery rule review request", deliveryRule, [
-    "After opening a pull request, run `roborepo delivery request-review`",
+    "Run `roborepo delivery next` before the first edit, after each commit, and after each push",
+    "Report the reviewer and CI lines it prints.",
   ]);
   assert.ok(!/coderabbit/i.test(deliveryRule), "the delivery rule names no reviewer");
   // Searched from `## Workflow` on: the Paired Skills table quotes step 5's heading as an anchor.

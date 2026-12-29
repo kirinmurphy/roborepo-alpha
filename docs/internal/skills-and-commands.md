@@ -91,8 +91,8 @@ Examples:
   `manifests/platform/plan-lifecycle.json`.
 - `pr-followup`: implicit, no slash command. A person asks for it in their own words, the delivery
   rule loads it once CI is green, or the package's end-of-turn hook asks for it
-  (`roborepo delivery follow-up`). It holds only judgment about failures and comments: waiting is
-  `roborepo delivery ci --wait`, and the trust rule for comments is in
+  (`roborepo delivery follow-up`). It holds only judgment about failures and comments: waiting and
+  what to do with each CI result are `roborepo delivery next`, and the trust rule for comments is in
   `roborepo delivery review-threads list`.
 - `tighten`: explicit-only review/fix workflow behind `/tighten`.
 

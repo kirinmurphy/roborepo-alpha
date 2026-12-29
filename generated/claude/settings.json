@@ -79,6 +79,7 @@
       "Bash(roborepo package dev validate:*)",
       "Bash(roborepo dev fixture status:*)",
       "Bash(roborepo dev status:*)",
+      "Bash(roborepo delivery next:*)",
       "Bash(roborepo delivery fetch:*)",
       "Bash(roborepo delivery commit:*)",
       "Bash(roborepo delivery move-edits:*)",

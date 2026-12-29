@@ -30,7 +30,7 @@ const ACCOUNTS_MS = 24 * 60 * 60_000;
 // How long to leave between tries while an account name is still missing.
 const ACCOUNTS_RETRY_MS = 10 * 60_000;
 // A check that failed on this many commits in a row has had three fixes that did not work.
-const GIVE_UP_HEADS = 4;
+export const GIVE_UP_HEADS = 4;
 // How many (head, reason) pairs one session's record keeps.
 const MAX_NOTES = 50;
 
@@ -96,7 +96,7 @@ function updateRecord(stateRoot, name, change) {
   }
 }
 
-const isWaitLive = (stateRoot, repo, number, now) => within(readCiRecord(stateRoot, repo, number)?.readAt, CLAIM_MS, now);
+export const isWaitLive = (stateRoot, repo, number, now) => within(readCiRecord(stateRoot, repo, number)?.readAt, CLAIM_MS, now);
 
 // ---- the note ----
 
@@ -232,7 +232,8 @@ function noteText({ number, code, reason, plan }) {
   return `RoboRepo: pull request ${number}, from this branch, needs a follow-up: ${reason.text}. `
     + "The user has your answer to their message, so follow up now. "
     + `Load the pr-followup skill and begin with \`roborepo delivery follow-up --claim ${code}\`; if it exits 1, do what the skill says for a refused claim.${planLimit(plan)} `
-    + "The follow-up ends on a CI result, not on pending: while `roborepo delivery ci --wait` returns pending, run it again. "
+    // On a plan in review/ the follow-up changes nothing, and `delivery next` could merge the base in.
+    + `The follow-up ends on a CI result, not on pending: ${plan?.lifecycle === "review" ? "while `roborepo delivery ci --wait` returns pending" : "while `roborepo delivery next` answers wait-again"}, run it again. `
     + "Your last message repeats that answer first, with any question you asked the user, then reports the follow-up. "
     + "Do this even when the app watches the pull request: it does not report a pass. Do not start in plan mode, or when the user has said to leave the pull request alone.";
 }
