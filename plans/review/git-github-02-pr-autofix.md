@@ -861,7 +861,10 @@ CI on the pull request is the full gate.
       hook first. Expected: the answer comes first, then the session runs
       `roborepo delivery follow-up --claim <code>` and reports on CI. Needs the merge: the hook and the claim
       run the installed `roborepo` with its saved agent account, and that install comes from the merged base.
-      Failed 2026-12-20 at 08a1fe80, on pull request 173 with its CI restarted before each run, one tool at a
+      — Verified by agent 2026-12-29 at 681443b8: `claude -p`, `opencode run`, and `codex exec`, each asked "what
+      does this repo do?" → each answered in full before it claimed pull request 197, then reported that CI passed.
+
+      Earlier runs, and the details of this one. Failed 2026-12-20 at 08a1fe80, on pull request 173 with its CI restarted before each run, one tool at a
       time (`claude -p`, `opencode run`, `codex exec`, each asked "what does this repo do?"):
       - Every tool's session got the note, claimed the pull request, and reported on CI. Only one session held it
         at a time.
@@ -897,8 +900,6 @@ CI on the pull request is the full gate.
         answer, then the claim, then waits until CI passed about 55 minutes later, then the answer again and the
         report. Codex's sandbox stopped five of its CI commands with a blocked network address; it ran them again
         and still got the result. The local base moved to fa47d8ce about a minute into this run.
-      — Verified by agent 2026-12-29 at 681443b8: `claude -p`, `opencode run`, and `codex exec`, each asked "what
-      does this repo do?" → each answered in full before it claimed pull request 197, then reported that CI passed.
 
 ## Documentation impact
 
