@@ -730,6 +730,9 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
 - [x] `pr-followup` cannot settle CI for a branch checked out in the primary checkout — decided and fixed (5aeff213), see Decision Log
 - [x] A failed read of merged pull requests opens a second pull request — fixed (5aeff213)
 - [x] Paths listed from a subfolder do not work in the printed `delivery commit` — fixed (5aeff213)
+- [ ] The word limits are not met: the delivery rule is 372 words (goal 360), the background fragment 107 (goal 60), 479 together (acceptance 420), and `scripts/test/agent-workflow-rules-check.mjs` holds 375 and 110 — escalated to the human
+- [ ] The `cause` table and the `stop` row describe `cancelled` and `retry-spent` without the no-machine case the code handles, and no decision records it (`modules/delivery/next-action.mjs`, `failedAction`)
+- [ ] Three descriptions say the command restarts only a timed-out run; it also restarts a first attempt that never got a machine (`next.command.json`, the `guarded-delivery` description in `agent-permissions.json`, `docs/internal/rules-parity-and-layering.md`)
 
 ### Verification
 - Validation pass 1 at 256f243d (fresh-context subagent): 2 blocking, 6 actionable, 1 note (two inexact rows in the CLI reference, corrected in c9027bc9)
@@ -737,6 +740,10 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
 - Validation pass 3 at 95711c2e (fresh-context subagent): 0 blocking, 3 actionable, 6 notes. Five notes corrected in 5aeff213 (an empty `--branch`, a dropped `--base-result`, two comments, the control-panel doc, the timeout overrun documented). One left: a pushed branch whose remote branch was deleted after its merge is told to `push` once before the run sees the merged pull request and stops
 - Validation pass 4 at 5aeff213 (fresh-context subagent): clean, 0 blocking, 0 actionable, 2 notes, both corrected in c2decd9e (the report's first line for a judged base failure; a test for a `--base-result` that is not kept). c2decd9e itself was not revalidated
 - CI at c9027bc9: `check (macos-latest)` was cancelled by GitHub with "The job was not acquired by Runner of type hosted even after multiple attempts"; not a result for the change
+- Review at e53731fa, base 681443b8 (already merged in; `roborepo plans sync-base` changed nothing)
+- CI at e53731fa: `check (ubuntu-latest)`, `check (macos-latest)`, and `windows-installer` passed
+- At e53731fa, all passed: `node scripts/test/delivery-next-check.mjs`, `agent-workflow-rules-check.mjs`, `pr-followup-skill-check.mjs`, `delivery-follow-up-check.mjs`, `delivery-ci-check.mjs`, `delivery-pr-open-check.mjs`, `delivery-worktree-check.mjs`, `minimize-bash-output-check.mjs`, `codex-guarded-approval-check.mjs`, `sandbox-preflight-check.mjs`, `plan-suite-skills-check.mjs`
+- Review pass 1 at e53731fa (fresh-context subagent): 1 blocking (escalate), 2 actionable, 4 notes
 
 ## Risks
 
