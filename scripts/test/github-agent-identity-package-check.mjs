@@ -170,6 +170,17 @@ try {
   assert.match(codexOff, /\[permissions\.managed-workspace\.network\]\nenabled = false/);
   assert.doesNotMatch(codexOff, /cert\.pem/);
 
+  // A user who had already turned gh's usage reports off keeps that after enable, update, and disable.
+  const codexFile = path.join(home, ".codex", "config.toml");
+  fs.writeFileSync(codexFile, codexOff.replace(/^(\[shell_environment_policy\.set\])$/m, '$1\nGH_TELEMETRY = "false"'));
+  assert.match(codexConfig(), /^GH_TELEMETRY = "false"$/m, "the fixture sets the user's own opt-out");
+  for (const action of ["enable", "enable", "disable"]) {
+    const result = run("package", action, ID);
+    assert.equal(result.status, 0, `${action} with the user's opt-out failed\n${result.stdout}\n${result.stderr}`);
+    assert.match(codexConfig(), /^GH_TELEMETRY = "false"$/m, `${action} keeps the user's own GH_TELEMETRY`);
+  }
+  assert.doesNotMatch(codexConfig(), /GH_TOKEN|GITHUB_TOKEN/, "and still clears the package's own settings");
+
   // The package gitconfig clears inherited credential helpers for github.com only, so the bot's gh
   // helper answers there and another host keeps the user's helper. A stub `gh` stands in for the bot.
   const creds = path.join(home, "creds");

@@ -232,6 +232,8 @@ const setStatus = component("claude", [{ op: "set", path: ["statusLine"], value:
   assert.throws(() => normalizeConfigPatches([{ op: "set", path: ["a"] }], "claude", label), /set needs a value/);
   assert.throws(() => normalizeConfigPatches([{ op: "union", path: ["a"], value: [1] }], "claude", label), /non-empty array of strings/);
   assert.throws(() => normalizeConfigPatches([{ op: "set", path: ["a"], value: 1, delimiter: "," }], "claude", label), /delimiter only applies to union/);
+  assert.throws(() => normalizeConfigPatches([{ op: "set", path: ["a"], value: 1, keepExisting: "yes" }], "claude", label), /keepExisting must be a boolean on a set/);
+  assert.throws(() => normalizeConfigPatches([{ op: "union", path: ["a"], value: ["b"], keepExisting: true }], "claude", label), /keepExisting must be a boolean on a set/);
   assert.throws(() => normalizeConfigPatches([{ op: "set", path: ["a"], value: null }], "codex", label), /TOML cannot hold null/);
   assert.throws(() => normalizeConfigPatches([{ op: "set", path: ["a"], value: 1 }], "no-such-harness", label));
 }
