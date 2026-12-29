@@ -766,11 +766,14 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
 - Review pass 2 at 35b51da6 (fresh-context subagent): clean, 0 blocking, 0 actionable, 2 notes, both left (the new test asserts one check, not a mixed pair; the already-restarted test is written in two places)
 - At 35b51da6, all passed: `node scripts/test/delivery-next-check.mjs`, `agent-workflow-rules-check.mjs`, `codex-guarded-approval-check.mjs`, `agent-permission-defaults-check.mjs`, `cli-command-catalog-check.mjs`, `run-prose-checks.mjs`
 - CI at 35b51da6: `check (ubuntu-latest)`, `check (macos-latest)`, and `windows-installer` passed
+- Base moved to fa47d8ce1d27a49397afac6dce263f5388601a39; `roborepo plans sync-base` merged it cleanly as 4bb54f9c027151195b6a438e40b0ac612419246e, with no path in common with this plan's changes
+- At 4bb54f9c027151195b6a438e40b0ac612419246e, all passed: `node scripts/test/delivery-next-check.mjs`, `agent-workflow-rules-check.mjs`, `pr-followup-skill-check.mjs`, `delivery-follow-up-check.mjs`, `delivery-ci-check.mjs`, `delivery-pr-open-check.mjs`, `delivery-worktree-check.mjs`, `minimize-bash-output-check.mjs`, `codex-guarded-approval-check.mjs`, `sandbox-preflight-check.mjs`, `plan-suite-skills-check.mjs`, `cli-command-catalog-check.mjs`, `agent-permission-defaults-check.mjs`
+- CI at 4bb54f9c027151195b6a438e40b0ac612419246e: `check (ubuntu-latest)`, `check (macos-latest)`, and `windows-installer` passed. The first attempt's macOS job never got a machine from GitHub; its run was restarted once and passed
 
 ### Result
 - Status: complete
-- Reviewed implementation commit: 35b51da632baf67d9fe3a055f80e96cd441af2f7
-- Base commit: 681443b8cd0ec5b810ca7fb851bfd3093f0d7a1b
+- Reviewed implementation commit: 4bb54f9c027151195b6a438e40b0ac612419246e
+- Base commit: fa47d8ce1d27a49397afac6dce263f5388601a39
 
 ## Risks
 
