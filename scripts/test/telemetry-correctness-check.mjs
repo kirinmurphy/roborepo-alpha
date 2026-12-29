@@ -33,6 +33,7 @@ try {
   testCodexSkillLoads();
   testSkillLoadsUnknownForSessionUnderWay();
   testSkillLoadsUnknownAfterCorruptRecord();
+  testSkillLoadsUnknownWhenClaudeNameUnreadable();
   console.log("telemetry correctness checks passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -194,6 +195,22 @@ function testSkillLoadsUnknownAfterCorruptRecord() {
   assert.equal(transcriptStats(transcript, options).skills_loaded, null);
   fs.appendFileSync(transcript, JSON.stringify(claudeSkillCall("late")) + "\n");
   assert.equal(transcriptStats(transcript, options).skills_loaded, null, "and stays unknown");
+}
+
+// A Skill call with no readable name still loaded something, so a list without it would read as "not loaded".
+function testSkillLoadsUnknownWhenClaudeNameUnreadable() {
+  for (const input of [undefined, null, {}, { name: "renamed-field" }, { skill: "" }, { skill: 7 }, { skill: { id: "nested" } }]) {
+    const label = `a Skill call with input ${JSON.stringify(input)}`;
+    const transcript = writeTranscript("unreadable-", [claudeSkillCall("early")]);
+    const options = { sessionId: "unreadable", collectorDir: path.dirname(transcript) };
+    assert.deepEqual(transcriptStats(transcript, options).skills_loaded, ["early"]);
+    const record = claudeSkillCall("same-record");
+    record.message.content.push({ type: "tool_use", id: "tu_unreadable", name: "Skill", input });
+    fs.appendFileSync(transcript, JSON.stringify(record) + "\n");
+    assert.equal(transcriptStats(transcript, options).skills_loaded, null, `${label} is unknown, whatever else was readable`);
+    fs.appendFileSync(transcript, JSON.stringify(claudeSkillCall("late")) + "\n");
+    assert.equal(transcriptStats(transcript, options).skills_loaded, null, `${label} stays unknown`);
+  }
 }
 
 function testClaudeTranscriptFailureText() {

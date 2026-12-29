@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { readAppendedLines } from "../cli/jsonl-tail.mjs";
-import { claudeSkillLoads } from "./claude/skill-loads.mjs";
+import { claudeSkillLoads, hasUnreadableClaudeSkillLoad } from "./claude/skill-loads.mjs";
 import { codexSkillLoads, namesSkillFile, skillFileIn } from "./codex/skill-loads.mjs";
 
 // Reads a harness transcript (JSONL) and derives the session-level context that explains token
@@ -227,11 +227,12 @@ function hydrateCounters(cursor) {
   };
 }
 
-// Reads the skills a record loads, in either harness's shape; null when it reads a SKILL.md and the
-// installed skills' folders are unknown.
+// Reads the skills a record loads, in either harness's shape; null when a Claude skill call has no
+// readable name, or a Codex call reads a SKILL.md and the installed skills' folders are unknown.
 function skillLoadReader(skillFolders) {
   let skillFile;
   return (entry) => {
+    if (hasUnreadableClaudeSkillLoad(entry)) return null;
     if (!namesSkillFile(entry)) return [...claudeSkillLoads(entry), ...codexSkillLoads(entry)];
     if (skillFile === undefined) {
       const folders = skillFolders();
