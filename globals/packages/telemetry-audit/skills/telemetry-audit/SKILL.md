@@ -55,6 +55,9 @@ cost, naming its `harness` and `events`, so the user knows which figures are inc
 | `unsupported_usage_schema` | Some token records were in a format RoboRepo cannot read, so this harness's figures may be too low |
 | `unpriced_model` | No price is known for `model`, so its `tokens` are left out of every cost. With more than three, name the three largest and count the rest |
 
+When `composition.all.unpriced_tokens` is above 0, also give it as a share of `composition.all.total`: tokens
+left out of cost. It counts usage whose capture names no model too, which no warning can name.
+
 For any other type, give its `hint`, except `rate_limit_unavailable`: it changes no figure in this
 report, so leave it out. With no such entry, say nothing about data gaps.
 
