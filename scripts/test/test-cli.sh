@@ -1295,19 +1295,19 @@ assert "lifecycle: update records no marker while token tracking is off" test "$
 mkdir -p "${update_home}/.roborepo/telemetry"
 printf '{"enabled":true}\n' > "${update_home}/.roborepo/telemetry/state.json"
 pad_installed_text "${stale_cache}/SKILL.md"
-run_marked_update "${update_out}.dry" --dry-run || true
+assert "lifecycle: update --dry-run with token tracking on succeeds" run_marked_update "${update_out}.dry" --dry-run
 assert "lifecycle: update --dry-run records no marker" test "$(marker_count)" = 0
-run_marked_update "${update_out}.marked" || true
+assert "lifecycle: update with token tracking on succeeds" run_marked_update "${update_out}.marked"
 # Tracking brings its own packages with it, so this update also changes which rule sections belong.
 assert "lifecycle: update marks the skill it changed, and not the packages it turned on" \
   node -e "const rows=require('fs').readFileSync(process.argv[1],'utf8').trim().split('\n').map(JSON.parse);const out=require('fs').readFileSync(process.argv[2],'utf8');const [r]=rows;process.exit(rows.length===1&&r.session_skill==='case-study'&&r.scope==='all'&&r.sha===process.argv[3]&&out.includes(r.marker_id)?0:1)" \
   "${update_markers}" "${update_out}.marked" "$(git -C "${repo_root}" rev-parse --short HEAD)"
 # Only the managed block is RoboRepo's to put back; text outside it is the user's own.
 node -e "const fs=require('fs');const [,f]=process.argv;const text=fs.readFileSync(f,'utf8');const end=text.indexOf('<!-- END managed:');if(end<0)process.exit(1);fs.writeFileSync(f,text.slice(0,end)+'## Padding\n'+'x'.repeat(12000)+'\n'+text.slice(end))" "${update_home}/.claude/CLAUDE.md"
-run_marked_update "${update_out}.rules" || true
+assert "lifecycle: update that puts back the installed rules succeeds" run_marked_update "${update_out}.rules"
 assert "lifecycle: update marks a large change to the installed rules" \
   node -e "const rows=require('fs').readFileSync(process.argv[1],'utf8').trim().split('\n').map(JSON.parse);const r=rows[1];process.exit(rows.length===2&&/^Always-loaded text /.test(r.title)&&/Rule sections changed: Padding\./.test(r.description)&&!r.session_skill?0:1)" "${update_markers}"
-run_marked_update "${update_out}.noop" || true
+assert "lifecycle: update that installs nothing succeeds" run_marked_update "${update_out}.noop"
 assert "lifecycle: an update that installs nothing records no marker" test "$(marker_count)" = 2
 pad_installed_text "${stale_cache}/SKILL.md"
 mv "${update_home}/.roborepo/telemetry/events" "${update_home}/.roborepo/telemetry/events-aside"

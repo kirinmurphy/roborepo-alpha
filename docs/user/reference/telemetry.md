@@ -109,7 +109,7 @@ roborepo telemetry mark --type change --title "Prevent full-suite debugging loop
 `--type` and `--title` are required. Repeatable/optional flags: `--package`, `--skill`, `--tag`,
 `--scope all|repo`, `--sessions-using` (change markers only), `--action-kind` or `--metric`, `--expect increase|decrease|no-change`, `--description`, `--session`, `--phase` (phase
 markers only), `--status` (outcome markers only — `successful`/`partial`/`failed`/`abandoned`/
-`unknown`), `--supersedes`, and for outcome markers `--task-category`, `--files-touched`,
+`unknown`), `--supersedes` (change markers only), and for outcome markers `--task-category`, `--files-touched`,
 `--directories-touched`, `--insertions`, `--deletions`. Repository, branch, SHA, timestamp, and a
 deduplicated configuration snapshot are always resolved automatically — a caller cannot override
 machine-derived identity fields.

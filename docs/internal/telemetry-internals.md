@@ -48,7 +48,7 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 | Boundary sessions are excluded, not assigned; one rule for every marker | `splitObservationBoundary`, which `splitCohortsByMarker` delegates to | `telemetry-boundaries-check`, `telemetry-comparison-integrity-check` (equivalence) |
 | An unknown-scope marker is "can't compare fairly", not "too little data" | `compareObservationBoundary`, `compareAcrossMarker` | `telemetry-comparison-integrity-check` |
 | Ledger ties break on persisted order | ledger sort in `telemetry-conditions.mjs`, `ambientChanges` | `telemetry-comparison-integrity-check` |
-| A supersede names a real, active change marker | `assertSupersedable` in `telemetry-markers.mjs` | `telemetry-comparison-integrity-check` |
+| A supersede names a real, active change marker, and only a change marker can make one | `assertSupersedable`, `createMarker` in `telemetry-markers.mjs` | `telemetry-comparison-integrity-check`, `update-markers-check` |
 | A superseding marker keeps the superseded one's `effective_at`, so sessions since the change stay after it | `createMarker` in `telemetry-markers.mjs` | `update-markers-check` |
 | An update marks size changes in a harness it already served and in skills it already had, never the harness, package or skill it added or removed, and a failure to record never fails the update | `largeTextChanges`, `recordUpdateMarkers` in `update-markers.mjs` | `update-markers-check`, `test-cli.sh` |
 | Findings that cannot be tied to a session are counted, not silently dropped | `data_quality.findings_lost_to_fallback` | `telemetry-comparison-integrity-check` |

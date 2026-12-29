@@ -72,6 +72,10 @@ export function assertSupersedable(targetId, markers) {
 // (repo/branch/sha/timestamp/snapshot) is always resolved here, never accepted from the caller,
 // so automatic metadata is always correct. A null `cwd` leaves the Git identity empty.
 export function createMarker(fields, { cwd = process.cwd() } = {}) {
+  // Any other type would retire the change and leave nothing in its place to judge.
+  if (fields.supersedes != null && fields.type !== "change") {
+    throw new Error(`only a change marker can supersede another; got ${fields.type}`);
+  }
   const superseded = fields.supersedes != null ? assertSupersedable(fields.supersedes, readMarkers()) : null;
   const identity = resolveGitIdentity(cwd);
   // A repo-scoped marker with no repo could never get a verdict.

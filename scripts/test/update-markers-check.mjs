@@ -32,6 +32,7 @@ try {
   await testRecording();
   await testCommit();
   testSupersedingKeepsTheTime();
+  testOnlyAChangeSupersedes();
   console.log("update markers checks passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -117,9 +118,12 @@ function testMeasuresWhatIsInstalled() {
   fs.writeFileSync(ownFile, "## My rules\n\nBe kind.\n");
   const manifest = "---\nname: Other Name\ndescription: >\n  Folded\n  text\n---\n";
   writeSkill("a-skill", { "SKILL.md": manifest, "references/more.md": tokens(100), "scripts/run.sh": tokens(5000) });
+  writeSkill("crlf", { "SKILL.md": manifest.replaceAll("\n", "\r\n") });
   writeSkill("damaged", { "SKILL.md": manifest });
   fs.symlinkSync(path.join(tmp, "missing"), path.join(process.env.ROBOREPO_STATE_ROOT, "skills", "damaged", "gone.md"));
   const measured = measureInstalledText([{ harness: "opencode", rulesFile: ownFile, skills: [] }, { harness: "claude", rulesFile, skills: ["a-skill"] }, { harness: "codex", rulesFile: path.join(tmp, "missing"), skills: [] }]);
+  assert.equal(measured.skills.crlf.description, "Folded text", "Windows line endings hide no description");
+  delete measured.skills.crlf;
   assert.deepEqual(measured.skills, { "a-skill": { description: "Folded text", tokens: Math.ceil((manifest.length + 400) / 4) } }, "every Markdown file, and no skill that cannot be read in full");
   assert.deepEqual(measured.harnesses.map((row) => [row.harness, row.rules == null]), [["opencode", true], ["claude", false], ["codex", true]], "a person's own file does not mean the harness was set up");
 }
@@ -194,6 +198,15 @@ async function testCommit() {
   } finally {
     process.chdir(started);
   }
+}
+
+// Any other type would retire the change and leave nothing in its place to judge.
+function testOnlyAChangeSupersedes() {
+  const change = createMarker({ type: "change", title: "kept", scope: "all" }, { cwd: null });
+  for (const type of ["outcome", "note", "phase"]) {
+    assert.throws(() => createMarker({ type, title: "t", scope: "all", supersedes: change.marker_id }, { cwd: null }), /only a change marker can supersede/);
+  }
+  assert.ok(!listMarkers().some((marker) => marker.supersedes === change.marker_id));
 }
 
 function testSupersedingKeepsTheTime() {

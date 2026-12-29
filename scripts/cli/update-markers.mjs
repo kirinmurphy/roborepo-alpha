@@ -135,7 +135,7 @@ function installedSkills() {
     const dir = path.join(stateSkillsDir, name);
     try {
       skills[name] = {
-        description: frontmatterDescription(fs.readFileSync(path.join(dir, "SKILL.md"), "utf8")) ?? "",
+        description: frontmatterDescription(fs.readFileSync(path.join(dir, "SKILL.md"), "utf8").replace(/\r\n/g, "\n")) ?? "",
         tokens: estimateTokens(markdownIn(dir).join("")).tokens,
       };
     } catch {
