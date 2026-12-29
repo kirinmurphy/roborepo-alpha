@@ -1,6 +1,6 @@
 ---
 id: ai09i38b
-next_action: Ask the owner to approve the reviewed commit on PR 199 once CI and the Validator pass after the 2026-12-29 decision are green.
+next_action: Ask the owner to approve the reviewed commit on PR 199 once CI and the Validator pass after the second 2026-12-29 decision are clean.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, vttxofoy]
@@ -110,9 +110,9 @@ and "a run the CLI still dispatches … keeps both asks".
 
 ## Goals
 
-- The `python3 -` and two-line `perl -0pi` shapes above do not ask while the permission files match
-  the last update. The two shapes that run a file a heredoc wrote keep main's ask (Decision Log,
-  2026-12-29).
+- The `python3 -` shape above does not ask while the permission files match the last update. The
+  two shapes that run a file a heredoc wrote, and the two-line `perl -0pi` shape, keep main's ask
+  (Decision Log, 2026-12-29).
 - Every case the policy check guards today still asks, including:
   - `bash <<'EOF'` with `roborepo update; cp a b` in the body;
   - `cat > x.sh <<'EOF'` with `roborepo update` in the body, then `bash x.sh`;
@@ -165,7 +165,7 @@ Decision table, with the permission files matching the last update:
 | --- | --- | --- |
 | `cat > e.py <<'EOF'` (Python naming `roborepo update`) `EOF` then `python3 e.py` | ask | ask |
 | `python3 - <<'EOF'` (string naming it) `EOF` | ask | no ask |
-| Two `perl -0pi -e 's/…roborepo update…/…/' f` lines | ask | no ask |
+| Two `perl -0pi -e 's/…roborepo update…/…/' f` lines | ask | ask |
 | `cat > e.py` body with a line `roborepo delivery wrap-up …`, then `python3 e.py` | ask | ask |
 | `bash <<'EOF'` `roborepo update; cp a b` `EOF` | ask | ask |
 | `cat > x.sh <<'EOF'` `roborepo update` `EOF` then `bash x.sh` | ask | ask |
@@ -208,8 +208,8 @@ names the command while the files differ.
 ## Validation
 
 - `node scripts/test/hook-policy-snapshot-check.mjs` passes, with every row of the decision table as
-  an assertion, and the four defer rows, the inline-code row, and the `cp a b` reason failing before
-  the change.
+  an assertion, and the defer rows, the inline-code row, and the `cp a b` reason failing before
+  the change. Since the 2026-12-29 decisions only the `python3 -` row of the four defers.
 - The existing groups in that check still pass unchanged: no ask case becomes a defer.
 - `node scripts/test/protected-branch-push-check.mjs` and
   `node scripts/test/safeguard-characterization-check.mjs` pass, showing the push and delete checks
@@ -322,6 +322,13 @@ None.
   `python3 -` body and whole-substitution Perl/sed deferrals stay, with sed bracket expressions
   read as one unit. Alternatives: keep patching the allowlist and check the path on disk (A), or
   also drop the Perl/sed deferral (C).
+- 2026-12-29 (plan-review, second): The first Validator pass under that decision found four more
+  ways to hide code in Perl/sed text read as substitutions (`y/[/…/`, a `\%…%` address, `$\[…]`,
+  `-M'5;…'`). Owner's decision (option C): drop the Perl/sed deferral. On a call that spans lines
+  any Perl or sed code counts, as on main; on one line Perl is searched for process words and sed for
+  its `e` command or flag. Only `python3 -` heredoc bodies with no process call now skip the
+  shared-call ask. Alternative: keep the deferral and patch the four, which every pass so far had
+  found new gaps in.
 
 ## Review
 
@@ -386,6 +393,8 @@ None.
 - [x] sed `/[/]/` bracket spans end the address or substitution early and hide an `e` command — fixed under the 2026-12-29 decision
 - [x] `tee --a`/`--app` (GNU long-option prefixes) append but count as writing the body alone — settled by the 2026-12-29 decision: no heredoc-written file is trusted
 - [x] A path an earlier call left as a folder or read-only file makes the heredoc write fail, and the run reads what was there — settled by the 2026-12-29 decision
+- [x] A sed `y/[/…/` transliteration, a `\%…%` address, Perl's `$\[…]`, and code in `perl -M'5;…'` or `PERL5OPT` hid code in Perl/sed text read as substitutions — settled by the second 2026-12-29 decision: Perl/sed code on a call that spans lines always counts
+- [x] `python3 - 3<<'EOF'` read the heredoc as the script while the interpreter read its piped standard input, and a `python3 -` script piped to `at`, `batch`, or `ssh` was not seen as shell — fixed in review (both now count as unread code)
 
 ### Verification
 
