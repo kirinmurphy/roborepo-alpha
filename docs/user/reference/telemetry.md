@@ -156,8 +156,8 @@ If a marker cannot be recorded, the update prints a warning and still succeeds.
 
 Mark a change by hand when the update cannot see it: one that leaves the size about the same, or one that
 `roborepo package enable` already installed. Several markers from one update make each other's verdicts
-mixed. To judge a recorded change differently, such as by a metric, replace its marker. For a skill's marker,
-pass `--sessions-using <skill>` again, because the new marker does not copy it:
+mixed. To judge a recorded change differently, such as by a metric, replace its marker. The new marker
+copies only the time, so pass `--scope all` again, and `--sessions-using <skill>` for a skill's marker:
 
 ```sh
 roborepo telemetry mark --type change --scope all --supersedes <marker-id> \

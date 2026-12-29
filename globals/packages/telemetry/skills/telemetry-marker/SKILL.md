@@ -18,7 +18,7 @@ Help the user create a meaningful `roborepo telemetry mark` or `roborepo telemet
    - `--scope all` when it applies in every repo, such as a global package, skill or rule; `--scope repo` when it applies only to the repo you run in. Without it, a marker made inside a repo counts only that repo's sessions.
    - `--sessions-using <skill>` when the change is to one skill's text, so only sessions that loaded it are compared. `--skill` only associates; it does not choose sessions.
    - `--action-kind <kind>` when it is a try at an action from `roborepo telemetry report` (`kind` in `--format json`), so the report can show the action as tried and judge it. The action brings its own metric, so leave out `--metric`.
-7. For a `change` that `roborepo update` already recorded (it prints the marker id, and the title ends `(roborepo update)`), add `--supersedes <id>` so the new marker replaces it and keeps its time.
+7. For a `change` that `roborepo update` already recorded (it prints the marker id, and the title ends `(roborepo update)`), add `--supersedes <id>` so the new marker replaces it and keeps its time. It copies nothing else: pass `--scope all` again, and `--sessions-using <skill>` for a skill's marker.
 8. Invoke the CLI:
 
 ```bash

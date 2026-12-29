@@ -67,7 +67,8 @@ roborepo telemetry mark --type change --action-kind long_sessions --scope all \
 ```
 
 If the update already recorded the change and you want it judged another way, add `--supersedes <marker-id>`:
-it replaces that marker and keeps its time.
+it replaces that marker and keeps its time, but copies nothing else. Pass `--scope all` again, and
+`--sessions-using <skill>` for a skill's marker.
 
 Record it when the change takes effect. For a change to RoboRepo's own rules, skills or hooks, that is
 after the merge and `roborepo update`, not when you edit the file. The verdict compares the sessions

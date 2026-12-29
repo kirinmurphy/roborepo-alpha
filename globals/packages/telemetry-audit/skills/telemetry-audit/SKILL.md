@@ -151,7 +151,7 @@ by `roborepo update`, print the command for the user to run after that.
 **A change `roborepo update` already recorded** has a title ending `(roborepo update)` in `changes`, and the
 update printed its id. Do not record it a second time: two markers for one change make both verdicts mixed.
 To judge it by an action or a metric, add `--supersedes <marker_id>`, which replaces that marker and keeps
-its time but not its skill: for a skill's marker, pass `--sessions-using <skill>` again. When you print a command to run after an update, say to add the flag if the update printed an id
+its time and nothing else: pass `--scope all` again, and `--sessions-using <skill>` for a skill's marker. When you print a command to run after an update, say to add the flag if the update printed an id
 for the same change.
 
 **A manual change** from step 2: ask what it was meant to improve. Use `--action-kind` when that
