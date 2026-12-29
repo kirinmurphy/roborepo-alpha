@@ -415,6 +415,11 @@ None.
 - [x] A call that names the command through a program that runs nothing and also runs a launcher or package script (`npm test`, `uv run`), an environment-prefixed editor (`GIT_EDITOR='…' git commit`, `git -c core.editor`), a here-string to `at`, or `rg --pre` skipped main's ask (an `escalate` finding) — settled by the fourth 2026-12-29 decision: closed list of judged programs
 - [x] `python3 tool.py -c '…'`, `python3 -m tool -c`, and `node tool.js -e` were read as inline code rather than a file run — fixed in review
 - [x] The snapshot comment over the `python3 -` defer rows still described substitution edits — fixed in review
+- [x] The closed list was gated on the shell text without heredoc bodies, so `git -c core.editor=… commit -F - <<'EOF'` and `PATH=. python3 - <<'EOF'` skipped it — fixed in review (heredoc bodies count)
+- [x] `git grep -O`, `sort --compress-prog`, `ag --pager`, `printf -v 'a[$(…)]'`, and `[[ … 'a[$(…)]' ]]` were judged as running nothing — fixed in review
+- [x] `node --import 'data:…'` and `--loader` values were skipped as module names, though a `data:` URL is code — fixed in review (counts as a file run)
+- [x] Inline code stopped at the first `-e`, so Perl's and Ruby's later `-e` went unsearched — fixed in review (only Python stops)
+- [x] `pipesOn`, set by `splitCommands` and `launchedCommands`, lost its only reader — fixed in review (removed)
 
 ### Verification
 
