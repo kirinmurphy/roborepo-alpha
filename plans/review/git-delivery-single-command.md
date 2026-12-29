@@ -264,7 +264,7 @@ Plan From Backlog to Your Approval" (`dpgx0454`) runs stages unattended and read
 | `stage` | `primary` (the primary checkout, or a protected branch in any worktree), `not-pushed`, `pushed` |
 | `ciState` | `null` before a pull request exists; otherwise the CI state names `delivery ci` reports |
 | `action` | `start-worktree`, `enter-worktree`, `edit-here`, `commit`, `push`, `wait-again`, `fix`, `check-on-base`, `resolve-conflict`, `sync-head`, `continue`, `stop` |
-| `cause` | `null`, or one fixed word saying why: for `continue`, `base-failure` or `no-checks`; for `stop`, `closed`, `cancelled` (a cancelled check that did not time out, or that the host cannot say timed out), `fixes-spent`, `retry-spent`, `ci-timeout`, `other-wait`, `host-refused`; for `start-worktree`, `name-in-use` |
+| `cause` | `null`, or one fixed word saying why: for `continue`, `base-failure` or `no-checks`; for `stop`, `closed`, `cancelled` (a cancelled check the host did not stop itself: nothing says it hit its time limit or never got a machine), `fixes-spent`, `retry-spent` (a check the host stopped itself, at its time limit or for want of a machine, whose run was already restarted, is on an attempt above 1 or unknown, or was cancelled as a whole and so cannot be restarted), `ci-timeout`, `other-wait`, `host-refused`; for `start-worktree`, `name-in-use` |
 | `ok` | `false` only for a refusal, which carries `status: "error"` and a free-text `reason`, as the other delivery commands do, and no `action`. A refusal covers everything that stops a run before it can name an action: no remote, a sandbox that blocks it, a bad option, a `--retry-run` the attempt rule rejects, or an error raised by the commands it is built from, such as a host read that keeps failing. A host that refuses a write the run itself chose (opening the pull request, or a restart, automatic or asked for with `--retry-run`) is `stop` with `host-refused` |
 
 A value is added to these lists when a new case needs one, and never renamed or reused. A test pins
@@ -309,7 +309,7 @@ sentence leaves to it.
 | `sync-head` | Pushed, the local and remote branches each have a commit the other lacks, and no other run's wait is live. This is read before the wait and again on `moved`. Another run's wait is live only when the remote branch has a commit the local one lacks and the CI record, read at that moment, names the remote branch's head with a read time inside the window `isWaitLive` in `modules/delivery/follow-up.mjs` uses. This run's own earlier wait names a commit the local branch already has, so it never counts | Says that the two have diverged, and by which commits | Merges or asks the user, so they match |
 | `continue` | `passed` | — | Finishes the task |
 | `continue`, not green | `base-failure`, or `no-checks` | Prints "not green" and the reason | Reports the exception, finishes the task |
-| `stop` | `closed`; a cancelled check that did not time out; `failedHeads` at 4; a timed-out run whose `attempt` is above 1 or unknown; a cancelled check the host cannot say timed out; 3 hours of `pending` at one commit; a remote branch with a commit the local one lacks while another run's wait is live, as the `sync-head` row defines it; a host refusal | Prints the reason | Reports it and stops |
+| `stop` | `closed`; a cancelled check that neither timed out nor lacked a machine, or that the host cannot say either of; `failedHeads` at 4; a run that timed out or never got a machine whose `attempt` is above 1 or unknown, or that was cancelled as a whole; 3 hours of `pending` at one commit; a remote branch with a commit the local one lacks while another run's wait is live, as the `sync-head` row defines it; a host refusal | Prints the reason | Reports it and stops |
 
 A run checks in this order and stops at the first that gives an action:
 
@@ -324,7 +324,7 @@ A run checks in this order and stops at the first that gives an action:
 7. The pull request step, then the CI wait and its rows.
 
 When several checks fail at one commit, the run takes the first of these that applies and names
-every failing check in its report: restart a timed-out first attempt and read again; `stop`, when
+every failing check in its report: restart a first attempt that timed out or never got a machine and read again; `stop`, when
 any check meets a stop condition; `check-on-base`, when any check's base result is unknown; `fix`.
 
 Seven steps run inside the command, because nothing about them needs judgment. The base merge
@@ -337,7 +337,7 @@ that carries Git's message.
   `--title` and `--body-file` when given and from the commit subjects otherwise, then requests
   automated reviews once. With one open, it updates the body only when `--body-file` is given and its text differs from the pull
   request's current body.
-- **Timed-out run, first attempt.** Only when `timedOut` is true and `attempt` is 1; an unknown
+- **Run the host stopped, first attempt.** Only when `timedOut` or `noMachine` is true and `attempt` is 1; an unknown
   value never restarts anything. The run waits for every check of that workflow run to finish,
   reruns its failed checks once, and waits again.
 - **`--retry-run <run-id>`.** The same restart, for the runner or network error only the model can
@@ -470,9 +470,9 @@ means a case in the new `scripts/test/delivery-next-check.mjs`; "Pinned" means a
 | `failed`: fix, commit, push, wait again | `fix` | Test |
 | `failed`: stop after 3 fix commits for one check | `stop` at `failedHeads` 4, whose sentence names `--reset-fixes` for when the user says to try again. **Changed:** the count now survives sessions; see Decisions, 3 | Test, for the stop and for the reset |
 | `failed`, `failsOnBase` unknown: run locally on base, then judge by other failures | `check-on-base`, then `--base-result` | Test, both answers |
-| `failed` from infrastructure, first attempt: wait for all checks, retry once | Timed out: restarted inside the run. Runner or network error: the `fix` sentence names `--retry-run`, which waits for all checks and restarts | Test for both |
+| `failed` from infrastructure, first attempt: wait for all checks, retry once | Timed out, or no machine free: restarted inside the run. Runner or network error: the `fix` sentence names `--retry-run`, which waits for all checks and restarts | Test for both |
 | `failed` from infrastructure, later attempt: report | Timed out again: `stop`. Otherwise `fix` without the `--retry-run` offer, and `--retry-run` refuses | Test for both |
-| `failed`, cancelled and not timed out: report, no retry | `stop` | Test |
+| `failed`, cancelled with neither a time limit nor a missing machine: report, no retry | `stop` | Test |
 | `base-failure`: report, continue, never call it green | `continue`, not green, exit 1 | Test |
 | `conflicting`: merge base in, resolve, push, wait again | The run fetches and merges: `push` when the merge is clean, `resolve-conflict` with the conflicted paths when not | Test for both |
 | `no-checks`: report CI did not start, never call it green | `continue`, not green, exit 1 | Test |
@@ -689,6 +689,13 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
   `roborepo delivery request-review`".** The request is now made inside the run that opens the pull
   request, so the pin moved to the two sentences that replace it. Not in the plan's file list; the
   check would fail otherwise.
+- **A first attempt the host never found a machine for is restarted once, like one that hit its
+  time limit.** Decided 2026-12-29, when the base branch's change to `roborepo delivery ci` was
+  merged in: it reports such a job as `noMachine`, and the delivery rule on the base branch already
+  retries it once. Alternative: `stop` with `cancelled`, which would report a failure that says
+  nothing about the change. Where someone also cancelled the whole run, the host refuses the
+  restart, and the run ends on `stop` with `retry-spent`. No `cause` value was added or renamed;
+  the meanings of `cancelled` and `retry-spent` under What a run prints were widened to match.
 - **The denial text of the output-trimming hooks still names `roborepo delivery ci --wait`** for
   `gh pr checks --watch`. Left as is: the plan does not list it, and that command still works.
 
@@ -731,8 +738,8 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
 - [x] A failed read of merged pull requests opens a second pull request — fixed (5aeff213)
 - [x] Paths listed from a subfolder do not work in the printed `delivery commit` — fixed (5aeff213)
 - [ ] The word limits are not met: the delivery rule is 372 words (goal 360), the background fragment 107 (goal 60), 479 together (acceptance 420), and `scripts/test/agent-workflow-rules-check.mjs` holds 375 and 110 — escalated to the human
-- [ ] The `cause` table and the `stop` row describe `cancelled` and `retry-spent` without the no-machine case the code handles, and no decision records it (`modules/delivery/next-action.mjs`, `failedAction`)
-- [ ] Three descriptions say the command restarts only a timed-out run; it also restarts a first attempt that never got a machine (`next.command.json`, the `guarded-delivery` description in `agent-permissions.json`, `docs/internal/rules-parity-and-layering.md`)
+- [x] The `cause` table and the `stop` row describe `cancelled` and `retry-spent` without the no-machine case the code handles, and no decision records it (`modules/delivery/next-action.mjs`, `failedAction`) — fixed in review, in this plan: see Decision Log
+- [x] Three descriptions say the command restarts only a timed-out run; it also restarts a first attempt that never got a machine (`next.command.json`, the `guarded-delivery` description in `agent-permissions.json`, `docs/internal/rules-parity-and-layering.md`) — fixed in review (211001c8)
 
 ### Verification
 - Validation pass 1 at 256f243d (fresh-context subagent): 2 blocking, 6 actionable, 1 note (two inexact rows in the CLI reference, corrected in c9027bc9)
@@ -743,7 +750,9 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
 - Review at e53731fa, base 681443b8 (already merged in; `roborepo plans sync-base` changed nothing)
 - CI at e53731fa: `check (ubuntu-latest)`, `check (macos-latest)`, and `windows-installer` passed
 - At e53731fa, all passed: `node scripts/test/delivery-next-check.mjs`, `agent-workflow-rules-check.mjs`, `pr-followup-skill-check.mjs`, `delivery-follow-up-check.mjs`, `delivery-ci-check.mjs`, `delivery-pr-open-check.mjs`, `delivery-worktree-check.mjs`, `minimize-bash-output-check.mjs`, `codex-guarded-approval-check.mjs`, `sandbox-preflight-check.mjs`, `plan-suite-skills-check.mjs`
-- Review pass 1 at e53731fa (fresh-context subagent): 1 blocking (escalate), 2 actionable, 4 notes
+- Review pass 1 at e53731fa (fresh-context subagent): 1 blocking (escalate), 2 actionable, 4 notes. One note corrected in 35b51da6 (the `fix` sentence offered a restart the run had already tried). Three left: no test for a branch name taken between the check and the worktree call; `--reset-fixes` is dropped without a note by a run that ends before the pull request step; two fields of the run's state are set without being declared with the rest
+- Review pass 2 at 35b51da6 (fresh-context subagent): clean, 0 blocking, 0 actionable, 2 notes, both left (the new test asserts one check, not a mixed pair; the already-restarted test is written in two places)
+- At 35b51da6, all passed: `node scripts/test/delivery-next-check.mjs`, `agent-workflow-rules-check.mjs`, `codex-guarded-approval-check.mjs`, `agent-permission-defaults-check.mjs`, `cli-command-catalog-check.mjs`, `run-prose-checks.mjs`
 
 ## Risks
 
