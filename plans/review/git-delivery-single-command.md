@@ -628,21 +628,21 @@ removal, and the two delivery sections of `generated/claude/CLAUDE.md` total at 
       2026-12-29: the merge landed that day, so the command is
       `node scripts/dev/count-permission-prompts.mjs --since 2026-12-29 --until 2027-01-04` and
       it can run from 2027-01-05.
-- [ ] A live Codex session runs `roborepo delivery next` through an escalation with no prompt.
+- [x] A live Codex session runs `roborepo delivery next` through an escalation with no prompt.
       Steps: in a signed-in Codex session in a feature worktree, run `roborepo delivery next --json`
       with `require_escalated`. Expected: no approval prompt, and a result object. Needs the merge:
       the installed `roborepo` and Codex's installed approval hook come from the base branch, and
       before the merge the installed command answers `unknown command: delivery next`. Needs a
       person: only someone at a signed-in Codex session sees whether an approval prompt appears.
-      Open at `/plan-close` on 2026-12-29, run by the user at 374f2922 in two signed-in Codex
-      sessions; the user reported no approval prompt in either. On pull request 215, whose CI
-      passed, the command returned a result object with `action` `continue`. On pull request 216,
-      which has a failing check, it returned nothing: `write_stdin failed: Unified exec process
-      failed: Network access to "productionresultssa6.blob.core.windows.net" was blocked: domain is
-      not on the allowlist for the current sandbox mode`. That host serves the failing check's log,
-      so under an escalation Codex still blocks the fetch and the run dies with no `next:` line.
-      Waits for the user's decision: whether this entry is met, and the fix for the failing-check
-      case, which needs its own pull request.
+      — Run by the user 2026-12-29 at 374f2922: `roborepo delivery next --json` with
+      `require_escalated` in two signed-in Codex sessions → no approval prompt in either, by the
+      user's report; on pull request 215, whose CI passed, a result object with `action`
+      `continue`. The user counted the entry as met ("Count it as met"). Found in the same test and
+      left for its own pull request: on pull request 216, which has a failing check, the command
+      returned nothing: `write_stdin failed: Unified exec process failed: Network access to
+      "productionresultssa6.blob.core.windows.net" was blocked: domain is not on the allowlist for
+      the current sandbox mode`. That host serves the failing check's log, so under an escalation
+      Codex still blocks the fetch and the run dies with no `next:` line.
 
 ## Documentation impact
 
