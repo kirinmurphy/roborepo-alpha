@@ -1,6 +1,6 @@
 ---
 id: d460ure3
-next_action: Approved; merge pull requests 196, 198 and 200 in that order, then run /plan-close
+next_action: Merged; pick one skill with /skills in a new OpenCode session, then run /plan-close to check it was recorded and close the plan
 blocked_by: []
 depends_on: []
 related: ["f0j4j8y2", "nt33p9jn", "57sy12d1"]
@@ -293,8 +293,14 @@ Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
       a skill, and a new OpenCode session where a person picks a skill each store that name. Expected:
       `roborepo telemetry export` shows it in
       `session.skills_loaded`. Needs the merge: installed hooks run the merged code.
-- [ ] A second `roborepo update` with nothing to install records no marker. Expected: the report's recent
+      Passed so far (agent, 2026-12-28 at 2872580f0545, new sessions read back with `roborepo telemetry export`):
+      a Claude session that loaded `code-style` with the Skill tool, one that typed `/code-style`, and a Codex
+      session that read its `SKILL.md` each stored `["code-style"]`. Still waiting: a person picking a skill in
+      a new OpenCode session.
+- [x] A second `roborepo update` with nothing to install records no marker. Expected: the report's recent
       markers are unchanged. Needs the merge: it must run against the installed release of this change.
+      — Verified by agent 2026-12-28 at 2872580f0545: `roborepo update` a second time → `changed: none`, no
+      marker line printed, and the marker log is byte-identical to its copy from before the first update.
 
 ## Documentation impact
 
@@ -386,6 +392,7 @@ Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
   step 1's eec0f246. At step 2's af46f57b Linux and Windows passed; its macOS job was cancelled because
   GitHub had no runner to give it, and was retried once.
 - The user approved in the review conversation on 2026-12-29: "I approve d3cb1093".
+- Absorbing commit: 2872580f0545f25d7a3f1176bea01067d237b6b4
 
 ### Result
 - Status: complete
