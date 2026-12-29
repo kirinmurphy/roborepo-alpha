@@ -1,6 +1,6 @@
 ---
 id: ai09i38b
-next_action: Implement the 2026-12-28 plan-review decision (allowlisted shapes), run a Validator pass, then ask the owner to approve the reviewed commit on PR 199.
+next_action: Owner decides how far the shared-call check trusts a heredoc-written file (Open questions); the review then applies that decision, runs a Validator pass, and asks for approval on PR 199.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, vttxofoy]
@@ -232,7 +232,17 @@ names the command while the files differ.
 
 ## Open questions
 
-None.
+- Held (2026-12-29, plan-review): the goal "every call main asks about still asks, except the
+  intended defer shapes" drew blocking findings on all three Validator passes under the
+  2026-12-28 allowlist decision (360bf3ae, adc13497, 24c45a0d). Each pass's gaps were fixed, and the
+  next pass found new ones in the same two areas: trusting a file a heredoc wrote (last write,
+  substitutions in the run, stdin redirects, commands before the write, wrappers, option values,
+  and now a path an earlier call left as a folder or read-only file, and `tee --app`), and reading
+  Perl/sed code as substitutions only (interpolated subscripts, letter delimiters, and now
+  `/[/]/` bracket spans in sed). Options: (A) keep the allowlist, fix these three, and keep
+  iterating; (B) stop trusting heredoc-written files, so those calls ask as on main, and keep the
+  `python3 -` body and whole-substitution deferrals, fixing the sed bracket gap; (C) also stop the
+  substitution deferral, keeping only `python3 -` bodies.
 
 ## Related plans
 
@@ -370,6 +380,12 @@ None.
 - [ ] Perl and sed substitution stripping hides process calls: a `s/` after a space in a string or in a comment, `$a[system(…)]` and `$h{system(…)}` in a replacement, a sed `/s/` address or `#s/` comment before `1e …` (`PERL_SUBSTITUTION`, `SED_SUBSTITUTION`) — fix under the 2026-12-28 decision
 - [ ] The hooks-internals paragraph says quiet commands leave files and variables alone, which the four findings above contradict — fix under the 2026-12-28 decision
 - [ ] Lines added to `docs/internal/hooks-internals.md` (174, 183, 187, 190) and the push-guard comment near line 211 are not rewrapped — fix under the 2026-12-28 decision
+- [x] The six findings above — fixed in review (360bf3ae)
+- [x] The last heredoc write was not checked for writing the body alone; a `$(…)` or backtick in the run ran before it; a `<` after the heredoc replaced the body a writer or `python3 -` read; Perl punctuation and caret subscripts (`$-[…]`, `$#{…}`) interpolated code; the docs did not match — fixed in review (adc13497)
+- [x] Commands before the write (`chmod a-w`, `set -C`, `mkdir`, `export PATH`), a conditional or piped write, a `PATH=` or `env -C` prefix on the run, a value option before the script (`ruby -I e.rb tool.rb`), and letter-delimited sed `e` (`sxQxQxe`) lost the ask; two doc lines were overlong — fixed in review (24c45a0d)
+- [ ] sed `/[/]/` bracket spans end the address or substitution early and hide an `e` command — held (Open questions)
+- [ ] `tee --a`/`--app` (GNU long-option prefixes) append but count as writing the body alone — held (Open questions)
+- [ ] A path an earlier call left as a folder or read-only file makes the heredoc write fail, and the run reads what was there — escalated, held (Open questions)
 
 ### Verification
 
@@ -443,6 +459,12 @@ None.
   calling `decideShellRequest` from main and from the branch on the same twelve calls. The goal
   they break has drawn blocking findings on seven passes in a row, so they are held and escalated
   (Open questions), not fixed. Push and delete checks: unchanged. No diff text cites a plan.
+- Under the 2026-12-28 decision, Validator passes 1–3 (360bf3ae, adc13497, 24c45a0d) each found
+  blocking cases that ask on main and get only the file comparison at the branch, confirmed with
+  `decideShellRequest` from both. Passes 1 and 2 were fixed (adc13497, 24c45a0d); pass 3's are held.
+- At 24c45a0d: `hook-policy-snapshot-check.mjs`, `protected-branch-push-check.mjs`,
+  `safeguard-characterization-check.mjs`, and the prose checks (5/5) passed; every case from
+  passes 1 and 2 asks again, and the four measured shapes still get the file comparison alone.
 - At 281dc4d1: `hook-policy-snapshot-check.mjs`, `protected-branch-push-check.mjs`, `safeguard-characterization-check.mjs` (58 cases), and the prose checks (5/5) passed.
 
 ### Result
