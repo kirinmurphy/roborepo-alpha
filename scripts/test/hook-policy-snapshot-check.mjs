@@ -728,6 +728,20 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "cat > e.py <<'EOF'\nprint('roborepo update')\nEOF\nX=`cp tool.py e.py` python3 e.py",
       "cat <<'EOF' < tool.py > e.py\nprint('roborepo update')\nEOF\npython3 e.py",
       "python3 - <<'EOF' < tool.py\nprint('roborepo update')\nEOF",
+      // Before the write only commands that change nothing may run, the write always runs, and the
+      // run starts with its program and names its script before any option that may take a value.
+      "cp tool.py e.py; chmod a-w e.py\ncat > e.py <<'EOF'\nprint('roborepo update')\nEOF\npython3 e.py",
+      "set -C\ncat > e.py <<'EOF'\nprint('roborepo update')\nEOF\npython3 e.py",
+      "test -f e.py || cat > e.py <<'EOF'\nprint('roborepo update')\nEOF\npython3 e.py",
+      "{ sleep 1; cp tool.py e.py; } | cat > e.py <<'EOF'\nprint('roborepo update')\nEOF\npython3 e.py",
+      "cat > e.py <<'EOF'\nprint('roborepo update')\nEOF\nPATH=./bin:/usr/bin python3 e.py",
+      "export PATH=./bin:/usr/bin\ncat > e.py <<'EOF'\nprint('roborepo update')\nEOF\npython3 e.py",
+      "cat > e.py <<'EOF'\nprint('roborepo update')\nEOF\nenv -C sub python3 e.py",
+      "cat > e.rb <<'EOF'\nputs 'roborepo update'\nEOF\nruby -I e.rb tool.rb",
+      "cat > e.js <<'EOF'\nconsole.log('roborepo update')\nEOF\nnode --title e.js tool.js",
+      // A letter may delimit a sed substitution or address, so an `e` after one still counts.
+      "printf 'roborepo update; cp a b\\n' > c.txt\nsed 'sxQxQxe' c.txt",
+      "printf 'roborepo update; cp a b\\n' > c.txt\nsed -n '\\cxce' c.txt",
       // Perl or sed code is a pattern only when all of it is substitutions; text around one, or an
       // interpolation inside one, is searched as code.
       "perl -e 'print \" s/\"; system(\"roborepo update; cp a b\"); print \"/x/\"'\necho done",

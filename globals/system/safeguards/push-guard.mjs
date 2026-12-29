@@ -210,8 +210,9 @@ function ansiCEscape(text, i) {
 // sits outside single quotes (`'$x'` and `$'\x24x'` stay as written; `"$x"` and `$x` expand),
 // `redirects`: per word, whether bash reads it as a redirect: an unquoted `<` or `>` with nothing but
 // unquoted digits before it, or an unquoted `&>`/`&>>` (`2>`, `>out`, `&>out`; not `'<'` or `'2'>x`),
-// `quoted`: per word, whether a quote or an escape appeared in it, and `pipesOn`: whether a pipe
-// (`|`, not `||`) ends the list. Bash reads `a>b` as the argument `a` and the redirect `>b`; the
+// `quoted`: per word, whether a quote or an escape appeared in it, `pipesOn`: whether a pipe
+// (`|`, not `||`) ends the list, and `endsWith`: the operator that ends it (`;`, `&&`, `||`, `|`,
+// `&`, a newline, or nothing at the end). Bash reads `a>b` as the argument `a` and the redirect `>b`; the
 // splitter keeps `a>b` whole and unflagged, so the argument stays in place and a reader that sees
 // the `>` declines the word.
 // With `dropRedirects`, unquoted redirects and their targets are left out of the words, and a list
@@ -255,9 +256,9 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
     redirecting = false
     quotedSoFar = false
   }
-  const endCommand = (pipesOn = false) => {
+  const endCommand = (pipesOn = false, endsWith = '') => {
     endWord()
-    if (words.length) commands.push(Object.assign(words, { expands, redirects, quoted, pipesOn }, dropRedirects ? { hereStrings } : {}))
+    if (words.length) commands.push(Object.assign(words, { expands, redirects, quoted, pipesOn, endsWith }, dropRedirects ? { hereStrings } : {}))
     words = []
     expands = []
     redirects = []
@@ -321,7 +322,9 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
         redirecting = true
       }
     } else if (ch === ';' || ch === '&' || ch === '|' || ch === '\n') {
-      endCommand(ch === '|' && text[i + 1] !== '|')
+      const pair = (ch === '&' || ch === '|') && text[i + 1] === ch
+      endCommand(ch === '|' && !pair, pair ? ch + ch : ch)
+      if (pair) i += 1
     } else if (ch === ' ' || ch === '\t') {
       endWord()
     } else if (parens && (ch === '(' || ch === ')')) {
@@ -3621,17 +3624,31 @@ function policyReading(command) {
     }
   })
   // A file the interpreter runs holds the body only in shapes on an allowlist, since every list of
-  // commands that could change it in between had another entry missing (`1<>`, `printf -v`,
-  // `gh pr checkout`). The call's last heredoc write of the file writes the body alone; only other
-  // `cat` or `tee` heredoc writes of the body alone sit between it and the run; the run holds no
-  // `$(…)` or backtick, which runs before it though it is walked after it; anything the run pipes
-  // into writes no file. A loop, function, alias, trap, background job, or `exec` (which can open a
-  // descriptor that later writes the file) in the call could run something between the write and the
-  // run that the text places after it, so none of its files is trusted. Commands after the run do not
-  // count, so `python3 e.py; rm e.py` keeps it.
+  // commands that could change it had another entry missing (`1<>`, `printf -v`, `gh pr checkout`,
+  // `chmod a-w`, `PATH=`). The call's last heredoc write of the file writes the body alone and always
+  // runs: not after `&&` or `||`, before one, or in a pipeline. Before that write come only commands
+  // that change no file, folder, option, or `PATH` (`QUIET_BEFORE_WRITE`, assignments to other names)
+  // and other heredoc writes of a body alone; between it and the run, only those heredoc writes. The
+  // write and the run each start with their program, with no assignment, keyword, or wrapper before
+  // it (`PATH=./bin python3`, `env -C sub`), and the run names its script before any option outside
+  // `PLAIN_OPTIONS` (`ruby -I e.rb tool.rb` runs tool.rb) and holds no `$(…)` or backtick, which runs
+  // before it though it is walked after it. Anything the run pipes into writes no file. A loop,
+  // function, alias, trap, background job, or `exec` (which can open a descriptor that later writes
+  // the file) in the call could run something between the write and the run that the text places
+  // after it, so none of its files is trusted. Commands after the run do not count, so
+  // `python3 e.py; rm e.py` keeps it.
   const fixedOrder = !split.some((words) => words.slice(0, programIndex(words) + 1).some((word) => REORDERING_WORDS.has(word)))
     && !definesDeferredCommand(skeleton) && !runsInBackground(skeleton)
   const writesOtherBody = (parts) => fed.includes(parts) && parts.writes.length > 0 && parts.writes.every((file) => writesBodyAlone(parts, file))
+  const conditional = (k) => ['&&', '||'].includes(split[k]?.endsWith)
+  const alwaysRuns = (k) => !conditional(k) && !conditional(k - 1) && !split[k].pipesOn && !split[k - 1]?.pipesOn
+  const startsWithProgram = (k) => programIndex(split[k]) === 0
+  const changesNothingBefore = (k) => {
+    const words = split[k]
+    if (commands[k].writes.length || commands[k].heredocs) return false
+    if (!commands[k].program) return words.every((word) => /^[A-Za-z_]\w*=/.test(word) && !/^(?:PATH|IFS)=/.test(word))
+    return startsWithProgram(k) && QUIET_BEFORE_WRITE.has(commands[k].program)
+  }
   const pipesIntoWriter = (run) => {
     for (let j = run; split[j]?.pipesOn && commands[j + 1]; j += 1) {
       if (commands[j + 1].writes.length || !FILE_QUIET_PROGRAMS.has(commands[j + 1].program)) return true
@@ -3645,15 +3662,45 @@ function policyReading(command) {
     const write = commands.findLastIndex((other, k) => k < run && fed.includes(other) && other.writes.some((w) => scriptPath(w) === file))
     const writesFileAlone = write !== -1 && commands[write].writes.filter((w) => scriptPath(w) === file).every((w) => writesBodyAlone(commands[write], w))
     const substitutes = split[run].some((word) => word.includes(SUBSTITUTION_PLACEHOLDER) || word.includes(JOINED_SUBSTITUTION_PLACEHOLDER))
-    if (!fixedOrder || !writesFileAlone || substitutes || !commands.slice(write + 1, run).every(writesOtherBody) || pipesIntoWriter(run)) {
-      written.delete(file)
-    }
+    const trusted = fixedOrder && writesFileAlone && !substitutes
+      && alwaysRuns(write) && startsWithProgram(write) && startsWithProgram(run) && !split[run - 1]?.pipesOn
+      && namesScriptFirst(parts)
+      && commands.slice(0, write).every((other, k) => writesOtherBody(other) || changesNothingBefore(k))
+      && commands.slice(write + 1, run).every(writesOtherBody) && !pipesIntoWriter(run)
+    if (!trusted) written.delete(file)
   })
   return { shell: shell.join('\n'), scripts, written, unread }
 }
 // Programs that change no file's content and not the directory, whatever their options. Not all of
 // `INERT_PROGRAMS`: `sort -o e.py` and `uniq tool.py e.py` write a file without a redirect.
 const FILE_QUIET_PROGRAMS = new Set(['echo', 'printf', 'cat', 'grep', 'egrep', 'fgrep', 'head', 'tail', 'wc', 'cut', 'tr', 'jq', 'true', 'false', ':', 'chmod', 'mkdir', 'ls', 'pwd'])
+// Of those, the ones that also leave a later write free to land: `chmod a-w e.py` or `mkdir e.py`
+// before the write makes it fail, and the run then reads what was there.
+const QUIET_BEFORE_WRITE = new Set([...FILE_QUIET_PROGRAMS].filter((program) => !['chmod', 'mkdir'].includes(program)))
+// Interpreter options that take no value, per language: an option this list lacks may take the next
+// word, so the script operand after it may be that option's value (`node --title e.js tool.js`).
+const PLAIN_OPTIONS = {
+  python: new Set(['-u', '-B', '-O', '-OO', '-q', '-s', '-S', '-E', '-I', '-b', '-bb', '-v']),
+  node: new Set(['--no-warnings', '--enable-source-maps', '--trace-warnings']),
+  perl: new Set(['-w', '-W', '-X', '-T', '-t', '-s']),
+  ruby: new Set(['-w', '-W', '-v', '--disable-gems']),
+}
+// Python options whose value is the next word and never a file it runs: `python3 -X dev e.py`.
+const PYTHON_VALUE_OPTIONS = new Set(['-X', '-W'])
+// Whether every option before a run's script operand takes no value, or is a Python `-X`/`-W` with
+// its value.
+function namesScriptFirst(parts) {
+  const language = languageOf(parts.program)
+  const plain = PLAIN_OPTIONS[language] ?? new Set()
+  const rest = parts.args.slice(1)
+  const at = rest.indexOf(scriptOperand(parts))
+  if (at === -1) return false
+  for (let i = 0; i < at; i += 1) {
+    if (language === 'python' && PYTHON_VALUE_OPTIONS.has(rest[i])) i += 1
+    else if (!plain.has(rest[i])) return false
+  }
+  return true
+}
 // Words that run a command again or out of the order the text shows (`while python3 e.py; do cp …;
 // done`), or open a descriptor that writes a file later (`exec 3>>e.py`).
 const REORDERING_WORDS = new Set(['while', 'until', 'for', 'select', 'exec'])
@@ -3846,13 +3893,16 @@ const PROCESS_CALLS = {
   node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\.|\bprocess\s*\.\s*(?:binding|_linkedBinding|dlopen|execve)\b/,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*?(?<!\|)\|(?!\|)|popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
   ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b|\bopen\b[^;\n]*['"]\||\bIO\.\w+\s*\(?\s*['"]\|/,
-  sed: /(?:^|[^A-Za-z])e(?![A-Za-z])/,
+  // Any `e` left once substitutions and `/…/` addresses are taken out (see `startsProcess`).
+  sed: /e/,
   awk: /\bsystem\b|(?<!\|)\|(?!\|)/,
 }
 const PERL_SUBSTITUTION = /(?<![$@%&*'"]|->)\b(?:s|tr|y)([^\w\s{}()[\]<>])(?:\\[\s\S]|(?!\1)[^\\])*\1(?:\\[\s\S]|(?!\1)[^\\])*\1([A-Za-z]*)/g
 // The same with paired brackets (`s{…}{…}`, `s(…)(…)`), without nesting.
 const PERL_BRACKETED_SUBSTITUTION = /(?<![$@%&*'"]|->)\b(?:s|tr|y)\s*(?:\{[^{}]*\}\s*\{[^{}]*\}|\([^()]*\)\s*\([^()]*\)|\[[^[\]]*\]\s*\[[^[\]]*\]|<[^<>]*>\s*<[^<>]*>)([A-Za-z]*)/g
 // sed's `s/…/…/` and `y/…/…/`, which may follow an address (`1s/…/`, `$s/…/`).
+// A `/…/` address, which a sed program read for its `e` commands drops: `/roborepo update/d`.
+const SED_ADDRESS = /\/(?:\\[\s\S]|[^\\/\n])*\//g
 const SED_SUBSTITUTION = /(?<![A-Za-z_])(?:s|y)([^\w\s\\])(?:\\[\s\S]|(?!\1)[^\\])*\1(?:\\[\s\S]|(?!\1)[^\\])*\1([A-Za-z0-9]*)/g
 
 function languageOf(program) {
@@ -3864,10 +3914,11 @@ function startsProcess(program, code) {
   const pattern = PROCESS_CALLS[language]
   if (!pattern) return true // make, pwsh, busybox: code this hook does not read
   if ((language === 'perl' || language === 'sed') && onlySubstitutions(language, code)) return false
-  // sed's `e` flag joins other flags (`s/x/y/ge`), so each substitution holding one also gets a lone
-  // `e` that sed's pattern finds.
+  // sed is read with each substitution and `/…/` address taken out, a substitution with an `e` flag
+  // (`s/x/y/ge`) left as a lone `e`, so an `e` that remains may be the `e` command or flag of a
+  // substitution or address a letter delimits (`sxaxbxe`).
   const read = language === 'awk' ? awkWithoutLiterals(code)
-    : language === 'sed' ? code.replace(SED_SUBSTITUTION, (match, _, flags) => (flags.includes('e') ? `${match} e ` : match))
+    : language === 'sed' ? code.replace(SED_SUBSTITUTION, (match, _, flags) => (match.includes('\n') ? match : flags.includes('e') ? ' e ' : ' ')).replace(SED_ADDRESS, ' ')
       : code
   return pattern.test(read)
 }
