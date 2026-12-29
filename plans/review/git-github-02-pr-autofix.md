@@ -1,6 +1,6 @@
 ---
 id: f0jwe76j
-next_action: "Merge pull request 210, which fixes a weak test and two wording gaps the closing review found, then run /plan-close. Every post-merge check has passed."
+next_action: "Run /plan-close: every check has passed and the evidence is recorded."
 blocked_by: []
 depends_on: ["w7vls1yk", "cngtkkqx"]
 related: ["w4n8tq2d", "h7c3pz5k", "0ji5jg0", "developer-runtime-remote-branch-status", "i5mnkm7z", "cl5aiypu", "vzgsx5vz", "permva27"]
@@ -989,10 +989,45 @@ None.
 - Reviewed implementation commit: 62dccb27f7c70cdce219ce5ac15a778bfb1e15dd
 - Confirmed by: human
 
+## Completion summary
+
+Closed 2026-12-29. Agents on Claude, Codex, and OpenCode now watch and fix their own pull requests without
+Claude's Auto-fix. After a push, a session waits for CI, fixes failures and conflicts, and carries on once CI
+passes. The optional `pr-followup` package also starts a follow-up by itself when a turn ends on a branch whose
+pull request needs one, always after the user has their answer. Merging stays with the user.
+
+The work landed in these pull requests:
+
+| Pull request | What it brought |
+| --- | --- |
+| kirinmurphy/roborepo-alpha#172 | Phases 1 to 5 |
+| kirinmurphy/roborepo-alpha#178 | A reworded note, which did not make Claude and OpenCode answer first |
+| kirinmurphy/roborepo-alpha#202 | Phase 6: the note comes after the answer |
+| kirinmurphy/roborepo-alpha#210 | A test for a follow-up OpenCode cannot receive, and two wording fixes from the closing review |
+
+Later work outside this plan changed the delivery rule: kirinmurphy/roborepo-alpha#201 moved its steps into
+`roborepo delivery next`.
+
 ## Verification
 
 - Absorbing commit: 08a1fe80364cd124fa6407a0fca35ca5a67bb17c
 - The merged commit's files are identical to the approved commit 62dccb27 (same Git tree), checked 2026-12-19.
+- Approved commit: 62dccb27, the plan branch's tip. It covers Phases 1 to 5. Phase 6 and the closing fixes landed
+  in their own pull requests, 202 and 210, which the user merged; no separate approval is recorded for them here.
+- CI passed at 08a1fe80 and at aa174035 (the merge of 202), and on every job of pull request 210 at e4205527.
+  CI for the merge of 210, 4d819eca, was cancelled when a later merge replaced it, so that commit has no result of
+  its own. In the follow-up module, the OpenCode plugin, and their tests, it differs from
+  kirinmurphy/roborepo-alpha#201, whose CI passed on every job, only by 210's comment and test.
+- Focused tests at 4d819eca, 2026-12-29: `delivery-ci-check`, `pr-followup-skill-check`, and
+  `docs-reference-check` passed. `delivery-follow-up-check` and `opencode-plugin-check` failed only on their time
+  limits, on a machine under heavy load from other work. In a copy of that commit with only those limits raised 20
+  times, both passed. CI on pull requests 201 and 210 ran them with the real limits, and passed.
+- Closing review of Phase 6, 2026-12-29, by a fresh-context subagent: no blocking findings; one actionable and two
+  notes, all fixed in 210. The new test fails with the plugin's log line removed.
+- Docs of record: the closing review checked the Phase 6 rows of Documentation impact against the landed code. For
+  the other rows, a search confirmed on 4d819eca that each doc covers its topic.
+- Not verified: the live answer-first check ran before kirinmurphy/roborepo-alpha#201 changed the note's wait
+  command, and was not repeated after it.
 
 ## Decision Log
 
