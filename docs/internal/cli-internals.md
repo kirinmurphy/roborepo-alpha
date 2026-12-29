@@ -178,20 +178,31 @@ These serve `roborepo delivery ci`, `retry-ci`, and `review-threads list`:
 | `pullRequestChecks` | The pull request's state, head, base, whether it merges cleanly, and every check at the head. |
 | `commitChecks` | The same checks for one commit of the base branch |
 | `jobLog` | One finished job's output, ending at its last error when it marks one |
-| `timedOutJobs` | The run's jobs the host stopped at their time limit |
+| `stoppedJobs` | The run's jobs the host itself stopped: `timedOut` at their time limit, `noMachine` because no machine was free |
 | `reviewThreads` | Review threads, reviews, and conversation comments, each author with their standing in the repo |
 
 | Module under `modules/delivery/` | Owns |
 | --- | --- |
 | `ci-status.mjs` | The states, the wait loop, the base comparison, and log excerpts. It keys a check by workflow, event, and job, so one job name run by two events is two checks. It takes its clock and providers as arguments, so tests run without waiting |
-| `ci-record.mjs` | One record per pull request: the last read of a live wait, and how many commits in a row each check has failed on |
+| `next-action.mjs` | `roborepo delivery next`. `nextAction(facts)` is a pure function from the facts of one read (the kind of checkout, how the local and remote branches relate, a merge in progress, the CI report, counts, elapsed time) to one action or one internal step; `deliveryNext` loops: read the facts, ask `nextAction`, perform a step (worktree, pull request and review request, CI wait, restart, base merge, fast-forward) and read again, or return the action. The sentence each action prints lives beside it in one table, `SENTENCES`, so changing what an agent is told is one line with a test (`scripts/test/delivery-next-check.mjs`), not a rule edit |
+| `ci-record.mjs` | One record per pull request: the last read of a live wait, how many commits in a row each check has failed on, when the wait at the current commit began, counted again after each result there (the three-hour stop), and an agent's answers about whether a check fails on the base, each kept with the base commit it was run on |
 | `review-threads.mjs` | The trust rule for comment text |
 | `agent-account.mjs` | The agent's own account, or null when agents act as the user |
-| `follow-up.mjs` | The message hook's decision and the claim ([Hooks Internals](hooks-internals.md#pull-request-follow-up--userpromptsubmit)) |
+| `follow-up.mjs` | The turn hooks' decision and the claim ([Hooks Internals](hooks-internals.md#pull-request-follow-up--userpromptsubmit--stop)) |
 
-GitHub reports a job that ran out of time as `cancelled`, the same as one a person stopped. Only the
-job's annotation tells them apart, so the GitHub provider reads it, and `retry-ci` accepts a cancelled
-run only when a job in it timed out.
+GitHub reports a job that ran out of time, or that it found no machine for, as `cancelled`, the same as
+one a person stopped. A job stopped while still queued has no runner and no steps either, so only the
+job's annotation tells them apart, and the GitHub provider reads it:
+
+| What ended the job | Annotation | Run's conclusion |
+| --- | --- | --- |
+| Its time limit | `has exceeded the maximum execution time` | `cancelled` |
+| No machine free | `was not acquired by Runner` | `failure` |
+| A person | `The run was canceled by @<login>` | `cancelled` |
+| A newer push | `Canceling since a higher priority waiting request` | `cancelled` |
+
+`retry-ci` accepts a failed run, and a cancelled one only when a job in it timed out. So when a person or
+a newer push stopped a run that also had a job with no machine, it is refused.
 
 Two more methods exist for review requests:
 `readConversation` returns a pull request's opened time, its commits with their commit times, and
@@ -204,18 +215,18 @@ whether its reviewer is installed and has been asked since the head commit, retu
 that request was rate-limited, refused, or unanswered for 60 seconds, so the command asks again;
 `classifyReply` reads its answer,
 and `requestText` is the fixed comment posted. A provider with a `badge` also has
-`reviewActive(conversation, { head, headCommittedAt })`, true when its review is running or ran on
-the head commit (`headCommittedAt` is null when the host's commit list omits the head); the read-only `reviewBadges` collects those badges for `roborepo plans report`'s
-session title. Adding a reviewer adds one module to the `PROVIDERS`
+`reviewed(conversation)`, true once it has reviewed the pull request at any commit; the read-only `reviewBadges` collects those badges for `roborepo plans report`'s
+session title, and says when the Git host could not be reached so the report can ask for a plain rerun. Adding a reviewer adds one module to the `PROVIDERS`
 list; adding a Git host gives it the two forge methods.
 
 `branchStatuses` serves the portal's Home rows: one query per repo returns each worktree branch's pull
 request, its state, and its CI result (see Repository Overview Aggregation in
 `docs/internal/portal-architecture.md`).
 
-Three more `pull-requests` methods serve `roborepo delivery post-merge` and `wrap-up` after a merge:
+Four more `pull-requests` methods serve `roborepo delivery post-merge` and `wrap-up` after a merge:
 `findMergedPullRequests` (the merged pull requests whose head is a branch, with their merge
-commit), `commitCheckRuns` (the CI runs for one commit), and `deleteBranch` (returns `deleted`, or
+commit), `commitCheckRuns` (the CI runs for one commit), `runJobs` (one run's jobs, and whether each
+ever got a machine), and `deleteBranch` (returns `deleted`, or
 `already-gone` when the host has no such branch). A close runs three commands, each in its own
 module under `modules/delivery/`:
 
@@ -223,10 +234,13 @@ module under `modules/delivery/`:
 | --- | --- | --- |
 | `update-main` | `update-main.mjs` | The base fast-forward |
 | `post-merge` | `post-merge-commands.mjs` | The shared proof, then the repo's `.roborepo/post-merge.json` |
-| `wrap-up` | `wrap-up.mjs` | `update-main`, the shared proof, then `stopCheckoutServers` or `stopPlanServers`, the remote branch, and `cleanupWorktrees` with the scratch store for leftovers |
+| `wrap-up` | `wrap-up.mjs` | `update-main`, the shared proof, then `stopCheckoutServers` or `stopPlanServers`, the remote branch, `cleanupWorktrees` with the scratch store for leftovers, then `sweepOtherWorktrees` |
 
 `merged-change.mjs` holds the shared proof (target, merged pull request, landing through
-`inspectBranchLanding` and `planLanding`, and CI) and the report. `post-merge` never moves the base:
+`inspectBranchLanding` and `planLanding`, and CI) and the report. A failed run does not refuse when each
+of its failed jobs never started and passed on the pull request at a commit with the same Git tree: the
+host had no machine for it, so nothing ran, and a merge changes no result when it changes no file.
+`post-merge` never moves the base:
 the push guard compares the permission files before the command starts, so a command that brought the
 merged files in itself would install them unchecked. For the same reason `wrap-up`, which does update
 the base, never runs the repo's commands. Their `deps` option replaces the forge, server, and state
@@ -260,11 +274,20 @@ CLI and portal adapters in `worktree-cleanup.mjs` call shared repository policy.
 | `worktree-artifacts.mjs` | Shared ignored-artifact discovery and shape rules |
 | `worktree-preservation.mjs` | Coherent index/filesystem absorption proofs using temporary objects |
 | `worktree-discard.mjs` | Raw loss inventory, receipt issuance, and rechecks |
-| `worktree-removal.mjs` | Intent-before-mutation, checkout removal, branch retirement, bounded log |
+| `worktree-removal.mjs` | Intent-before-mutation, checkout removal, empty-folder tidying, branch retirement, bounded log |
+| `worktree-leftovers.mjs` | Registrations whose folder is gone, and unregistered folders |
+| `empty-folders.mjs` | Deleting empty folder trees and parents with `rmdir`, so a file written meanwhile survives |
+| `landing-proof-times.mjs` | When each worktree's landing was last checked, which orders a time-limited sweep |
 | `worktree-transactions.mjs` | Transaction persistence, receipt consumption, and pruning |
 | `worktree-cleanup-lock.mjs` | Per-repo cleanup lock and shared store lock |
 | `worktree-legacy-recovery.mjs` | Exact-object migration inventory, approved deletion, backup restoration |
 | `worktree-snapshot.mjs` | Preservation inventory and legacy snapshot listing, reading, verification, restore |
+
+`modules/delivery/other-worktrees.mjs` runs the automatic sweep for `wrap-up` and `delivery worktree`
+and words its row. It never throws, so it cannot fail the command it runs beside. Both callers pass
+the remote default branch they fetched, because a clone without `origin/HEAD` would otherwise be
+checked against the local base. A receipt with `keepBranch` skips branch retirement and deletes its
+transaction at once: a record left behind would let a later `cleanup --remove` delete the branch.
 
 A receipt is a transaction in `previewed` state, with a 24-hour expiry. Applying checks repo,
 checkout identity, scope, tip, base and content under the repo cleanup lock, stops selected servers,

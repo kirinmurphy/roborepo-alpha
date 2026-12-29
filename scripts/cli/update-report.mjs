@@ -10,6 +10,8 @@ import { listSourceSkills } from "./skill-files.mjs";
 import { enabledPackagesPath, stateSkillsDir } from "./state-paths.mjs";
 import { buildLocalConfigRepairPlans } from "./local-config-repair.mjs";
 import { findOrphanSkillLinks, removeOrphanSkillLinks } from "./skill-prune-orphans.mjs";
+import { checkUpdateRepository } from "./update-repository.mjs";
+import { measureInstalledText, recordUpdateMarkers } from "./update-markers.mjs";
 
 const HARNESS_HOME = harnessHome;
 
@@ -18,8 +20,13 @@ const MANAGED_MARKER = ".builtin-managed";
 const DRY_RUN_VERBS = { added: "add", updated: "update", removed: "remove", linked: "link", unlinked: "unlink" };
 
 export async function runUpdateWithReport(commandConfig, args) {
-  const { installArgs, verbose } = parseReportArgs(args);
+  const { installArgs, verbose, acceptRepo } = parseReportArgs(args);
   const dryRun = installArgs.includes("--dry-run");
+  const repository = checkUpdateRepository({ accept: acceptRepo });
+  if (!repository.ok) {
+    console.error(repository.message);
+    process.exit(1);
+  }
   const before = snapshotInstallState();
   const result = runInstall(commandConfig, installArgs, { verbose });
   const installOutput = `${result.stdout || ""}${result.stderr || ""}`;
@@ -27,9 +34,14 @@ export async function runUpdateWithReport(commandConfig, args) {
     process.stdout.write(installOutput);
   }
   if (result.status === 0) {
-    if (!dryRun) await refreshLivePermissions({ verbose });
+    if (!dryRun) {
+      await refreshLivePermissions({ verbose });
+      const line = repository.afterSuccess();
+      if (line) console.log(line);
+    }
     const after = dryRun ? projectDryRunState(before) : snapshotInstallState();
     printUpdateReport(before, after, { verbose, installOutput, dryRun });
+    if (!dryRun) for (const line of await recordUpdateMarkers(before.installedText, after.installedText)) console.log(line);
     const orphanFailures = removeOrphanSkillLinksAfterUpdate({ dryRun });
     if (!dryRun) await printChangedHookReviewHint(before.hooks, after.hooks);
     if (orphanFailures > 0) process.exit(1);
@@ -60,14 +72,19 @@ async function refreshLivePermissions({ verbose = false } = {}) {
 function parseReportArgs(args) {
   const installArgs = [];
   let verbose = process.env.UPDATE_VERBOSE === "1";
+  let acceptRepo = false;
   for (const arg of args) {
     if (arg === "--verbose") {
       verbose = true;
       continue;
     }
+    if (arg === "--accept-repo") {
+      acceptRepo = true;
+      continue;
+    }
     installArgs.push(arg);
   }
-  return { installArgs, verbose };
+  return { installArgs, verbose, acceptRepo };
 }
 
 function runInstall(commandConfig, args, { verbose = false } = {}) {
@@ -96,7 +113,11 @@ function runInstall(commandConfig, args, { verbose = false } = {}) {
 
 function snapshotInstallState() {
   const rows = readManifestRows();
+  const skillLinks = snapshotManagedSkills();
   return {
+    installedText: measureInstalledText(rows.filter((row) => row.kind === "rendered_rules").map((row) => ({
+      harness: row.harness, rulesFile: row.homeAbs, skills: skillLinks.filter((link) => link.harness === row.harness).map((link) => link.skill),
+    }))),
     copied: snapshotManifestRows(rows, "managed_copy"),
     rootConfig: snapshotManifestRows(rows, "root_config"),
     renderedRules: snapshotManifestRows(rows, "rendered_rules"),
@@ -104,7 +125,7 @@ function snapshotInstallState() {
     permissions: snapshotNamedRows(rows, new Set(["rules/roborepo.rules"])),
     packageRegistry: fileDigest(enabledPackagesPath),
     skills: snapshotSkillBodies(),
-    skillLinks: snapshotManagedSkills(),
+    skillLinks,
   };
 }
 

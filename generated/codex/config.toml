@@ -6,6 +6,7 @@ approval_policy = "on-request"
 # roborepo credential: Credential denies block reads and writes inside the selected native sandbox.
 # roborepo credential: Enforcement requires runtime verification; browser, MCP and escalated processes are unverified.
 # roborepo credential: Unbounded deny globs require platform support; Linux and Windows coverage is unverified.
+# roborepo credential: Filename wildcards become exact names, so folders stay deletable; *.pem stays a wildcard only in ~/Downloads and ~/Desktop.
 default_permissions = "managed-workspace"
 
 [permissions.managed-workspace]
@@ -22,12 +23,26 @@ extends = ":workspace"
 "~/Library/Keychains/**" = "deny"
 "/**/.env" = "deny"
 "/**/.env.local" = "deny"
-"/**/.env.*.local" = "deny"
+"/**/.env.development.local" = "deny"
+"/**/.env.production.local" = "deny"
+"/**/.env.test.local" = "deny"
+"/**/.env.staging.local" = "deny"
 "/**/.env.development" = "deny"
 "/**/.env.production" = "deny"
 "/**/.env.staging" = "deny"
 "/**/.env.test" = "deny"
-"/**/*.pem" = "deny"
+"/**/key.pem" = "deny"
+"/**/privkey.pem" = "deny"
+"/**/private.pem" = "deny"
+"/**/private-key.pem" = "deny"
+"/**/private_key.pem" = "deny"
+"/**/server.key.pem" = "deny"
+"/**/server-key.pem" = "deny"
+"/**/client-key.pem" = "deny"
+"/**/id_rsa.pem" = "deny"
+"/**/id_ed25519.pem" = "deny"
+"~/Downloads/**/*.pem" = "deny"
+"~/Desktop/**/*.pem" = "deny"
 "/**/id_rsa" = "deny"
 "/**/id_ed25519" = "deny"
 

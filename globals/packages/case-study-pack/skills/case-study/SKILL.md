@@ -40,13 +40,17 @@ Then use the specific system as evidence, not as the subject:
   Real names, commands, and code belong in beat 4, where they prove the general idea works. Beats
   1, 3, and 6 name the general concept first and show this system's instance second.
 - **Generalize from the decision, not from imagined systems.** The general framing names the class
-  of problem the decision solves. It does not claim what other projects do or invent examples from
-  systems the article did not study; the voice rules below on unfounded generalizations still apply.
+  of problem the decision solves, and the problem beat names everyday settings that plainly share
+  it. Naming a setting is not a claim about it: never say how those systems behave, what other
+  projects do, or invent examples from systems the article did not study. The voice rules below on
+  unfounded generalizations still apply.
 - **When the decision is organizational** (who owns a step, where a human approves, how work is
   divided between people and agents), say so: the lesson can be about process, not code.
 - **Test:** replace every project-specific noun in the title, the problem beat, and the closing
   lessons with a neutral one. If the claims still read as true and useful, the framing is general
-  enough. If they collapse into "this tool needed this feature", reframe before drafting.
+  enough. If they collapse into "this tool needed this feature", reframe before drafting. Run the
+  same test on the subsection headings in How We Built It: rename in general terms any heading that
+  only makes sense in this project's vocabulary. The text under it keeps the real names.
 
 ## Audience model (read this first — it governs everything)
 
@@ -255,10 +259,13 @@ decision requires it — concepts arrive as the answer to "why?", never as a glo
 up front. This is what keeps the piece readable across skill levels.
 
 1. **The Problem** — Open with the general class of problem in plain language (the
-   problem class from "The general lesson"), then show how it appeared in this system:
-   what was broken, slow, fragile, or impossible before. State why it mattered through
-   the concrete consequence, not through narrative or appeals to feeling. A reader on a
-   different system should recognize the problem by the end of the first paragraph.
+   problem class from "The general lesson"). Name 2–4 concrete, everyday settings outside
+   this codebase where the same problem shows up, then introduce this system as one
+   instance: what was broken, slow, fragile, or impossible before. Each setting must
+   plainly share the problem; name it without claiming how systems there behave. State why
+   the problem mattered through the concrete consequence, not through narrative or appeals
+   to feeling. A reader on a different system should recognize the problem by the end of
+   the first paragraph.
 
 2. **The Experience We Wanted** — The user-facing outcome driving the design. Describe
    the behavior the product should produce, stated as a goal. Do not stage a scene or
@@ -272,10 +279,16 @@ up front. This is what keeps the piece readable across skill levels.
 
 4. **How We Built It** — The implementation and how it satisfies beat 3. Walk the
    real flow using real component/function names. Code references (small, relationship-
-   focused) live here if anywhere. Prose still leads.
+   focused) live here if anywhere. Prose still leads. Keep a detail only if it carries the
+   general idea or one of the closing lessons; list the rest in one sentence or drop it.
+   Index rows, file-naming and ID-numbering rules, and every field of a format are the
+   usual excess. **Check:** for each subsection, name the lesson it supports; cut or fold
+   a subsection that supports none.
 
 5. **What It Still Lacks** — Honest gaps and limits of the chosen solution. Builds
-   trust. Don't oversell.
+   trust. Don't oversell. Open with a required subsection, **Where This Does Not Fit**: the
+   conditions the pattern assumes and the cases where they fail, in general terms, so a
+   reader can tell whether it suits their system. This system's own gaps come after it.
 
 6. **Roads Not Taken** — Alternatives and their tradeoffs. Why the chosen path won,
    and fairly, where an alternative might be better. Surface the pros/cons that
@@ -337,6 +350,9 @@ supplies the facts and the reasoning.
   itself. State the technical assumption being challenged directly ("Faceted search is
   often assumed to need a dedicated search engine") and let the analysis carry the
   point. The piece argues against an idea, not against a strawman population.
+- **Report a small trial as a small trial.** State the sample size and what was observed,
+  failures included. Describe a handful of successful runs as "workable in N trials", never
+  as proof that the approach generalizes.
 - **Don't invent a wrong explanation just to rule it out.** A clause like "not because
   of a missing setting, but because X" manufactures a hypothesis nobody raised, purely
   to knock it down before stating X. It adds a phantom scenario and makes the sentence
@@ -466,8 +482,8 @@ identifier, number, and tradeoff from the previous version is still present.
 
 After the draft and pruning pass read well, read `references/validation-loop.md` and run its
 loop: a separate validator checks the draft against every rule here, starting with a
-transferability check on the title, problem beat, and closing lessons. Findings are blocking or
-polish; only blocking findings start another pass, capped at 10 passes.
+transferability check on the title, problem beat, build beat, fit limits, and closing lessons.
+Findings are blocking or polish; only blocking findings start another pass, capped at 10 passes.
 
 ## After drafting
 

@@ -13,6 +13,12 @@ const AGENT_PATTERNS = [
   { kind: "cursor", label: "Cursor", pattern: /(^|\/)cursor/i },
 ];
 
+// The agent a program's own name belongs to, or null. `name` is a file name, never a path: a folder
+// called `cursor-app` says nothing about the program inside it.
+export function agentForProgram(name) {
+  return AGENT_PATTERNS.find((entry) => entry.pattern.test(name)) ?? null;
+}
+
 const SHELL_PATTERN = /(^|\/)(ba|z|k|fi|c|tc)?sh$/i;
 
 // PID 1 means the launching process already exited and the OS reparented this one. On a dev box

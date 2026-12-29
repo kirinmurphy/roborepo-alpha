@@ -80,7 +80,14 @@ function main() {
     const projected = fs.readFileSync(codexTarget, "utf8");
     assert.match(projected, /extends = ":read-only"/);
     assert.match(projected, /"~\/\.ssh\/\*\*" = "deny"/);
-    assert.match(projected, /"\/\*\*\/\.env" = "deny"/);
+    // Codex on Linux refuses root-anchored globs, so there each lands under ~ and /tmp.
+    if (process.platform === "linux") {
+      assert.match(projected, /"~\/\*\*\/\.env" = "deny"/);
+      assert.match(projected, /"\/tmp\/\*\*\/\.env" = "deny"/);
+      assert.doesNotMatch(projected, /"\/\*\*\//);
+    } else {
+      assert.match(projected, /"\/\*\*\/\.env" = "deny"/);
+    }
     assert.match(projected, /^notify =/m);
     assert.ok(!projected.includes(dirs.home));
     runCommand(process.execPath, ["--input-type=module", "-e", packedProjection], dirs.cwd, env);

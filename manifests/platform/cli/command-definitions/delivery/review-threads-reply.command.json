@@ -1,0 +1,21 @@
+{
+  "path": [
+    "delivery",
+    "review-threads",
+    "reply"
+  ],
+  "kind": "command",
+  "title": "reply",
+  "description": "Reply in one review thread on the current pull request, as the agent account",
+  "order": 20,
+  "usage": "roborepo delivery review-threads reply <thread-id> --body-file <file> [--json]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/delivery.mjs",
+    "export": "deliveryCommand",
+    "prependArgs": [
+      "review-threads",
+      "reply"
+    ]
+  }
+}

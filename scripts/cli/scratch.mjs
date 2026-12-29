@@ -5,6 +5,10 @@
 // agents use it, the way browser evidence is pruned when a browser run starts; no hook or schedule
 // is involved. A call never removes the folder it is about to hand back.
 //
+// `--fresh` hands out a new, empty folder inside `<name>` instead, with a unique name, so an agent
+// that needs an empty folder never deletes one: another session may keep files under the same name.
+// The store's cleanup removes it with `<name>`.
+//
 // stdout carries only the path, so `dir=$(roborepo scratch <name>)` works; pruning reports go to
 // stderr.
 
@@ -29,15 +33,18 @@ export function scratchCommand(args = []) {
 }
 
 function runScratch(args) {
-  if (args.length !== 1 || !NAME_PATTERN.test(args[0])) {
-    console.error("usage: roborepo scratch <name>");
+  const fresh = args.includes("--fresh");
+  const names = args.filter((arg) => arg !== "--fresh");
+  if (names.length !== 1 || !NAME_PATTERN.test(names[0]) || args.length - names.length > 1) {
+    console.error("usage: roborepo scratch <name> [--fresh]");
     console.error("<name> is one path segment: letters, digits, '.', '_', '-', starting with a letter or digit");
     return 2;
   }
   const store = findRetentionStore(stateDir, SCRATCH_STORE_ID);
   try {
-    const folder = openScratchFolder(store.target, args[0]);
-    pruneScratch(store, folder);
+    const named = openScratchFolder(store.target, names[0]);
+    pruneScratch(store, named);
+    const folder = fresh ? openFreshFolder(named) : named;
     const note = bodyLocationNote(folder);
     if (note) console.error(note);
     console.log(folder);
@@ -73,6 +80,12 @@ export function openScratchFolder(root, name, { now = new Date() } = {}) {
   if (!fs.lstatSync(folder).isDirectory()) throw new Error(`${folder} exists and is not a folder`);
   fs.utimesSync(folder, now, now);
   return folder;
+}
+
+// A new, empty folder inside `named`, under a name no other call has used. mkdtemp creates it
+// atomically, so two calls at once never share one.
+export function openFreshFolder(named) {
+  return fs.mkdtempSync(path.join(named, "fresh-"));
 }
 
 // The folder being handed out is never removed. Touching it keeps it out of the age rule and inside

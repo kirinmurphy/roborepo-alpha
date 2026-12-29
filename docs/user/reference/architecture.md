@@ -110,6 +110,7 @@ Repo files are source input. The global harness path receives concrete files or 
 ~/.config/opencode/AGENTS.md    # rendered_rules
 ~/.config/opencode/commands     # managed_copy
 ~/.config/opencode/roborepo/{plugin,safeguards,git-hooks}  # managed_files
+~/.config/opencode/roborepo/hooks/minimize-bash-output.mjs  # managed_files (one file)
 ~/.config/opencode/roborepo/hooks.json  # hook_fragment: core entries merged beside package hooks
 ~/.config/opencode/skills/<name>  # symlink to ~/.roborepo/skills/<name>
 ~/.roborepo/skills/<name>       # managed skill cache with .builtin-managed marker
@@ -140,7 +141,7 @@ Implication: runtime trust, hook approvals, local profiles, and machine-specific
 Agent permission defaults are authored in `manifests/inventory/agent-permissions.json` and rendered by `roborepo config permissions --render`.
 
 - `generated/codex/config.toml` receives generated session defaults such as `sandbox_mode`, `approval_policy`, and workspace network access.
-- `generated/codex/rules/roborepo.rules` receives generated shell command prefix policy such as allowed local commands and denied Git remote commands.
+- `generated/codex/rules/roborepo.rules` receives generated shell command prefix policy such as allowed local commands and denied Git remote commands. It has no allow rule for raw `git add`, `git commit`, or `git push`, nor for the RoboRepo plan and delivery commands the approval hook approves, because Codex ignores an escalation request for an allowed command.
 - `generated/claude/settings.json` receives generated `permissions.allow`, `permissions.deny`, and `permissions.ask` arrays from the same behavior and command buckets.
 - `generated/opencode/opencode.json` receives generated `permissions` and `policies` lists, and the plugin's options, from the same buckets.
 
@@ -213,9 +214,10 @@ of it part of the portable profile.
 | Browser evidence | `browser/evidence/` | one file per screenshot, video, or trace | 14 days, 250MB |
 | Agent scratch | `scratch/` | one folder per plan or topic, from `roborepo scratch <name>` | 14 days since the last change inside a folder, 500MB (folders changed in the last hour, and the newest folder, are kept) |
 | CI wait records | `delivery/ci/` | one file per PR: the last result and how many commits each check failed on | 14 days, 5MB |
-| PR follow-up records | `delivery/follow-up/` | one file per branch: which session follows up, and the host's last answer | 14 days, 5MB |
+| PR follow-up records | `delivery/follow-up/` | one file per branch: which session follows up, and the host's last answer; one per session: whether its last message ran a plan command or already got a follow-up | 14 days, 5MB |
 | Worktree removal log | `worktree-cleanup/removals.jsonl` | append/compact JSONL | 30 days, 2 MiB |
 | Worktree transactions | `worktree-cleanup/transactions/` | one file per removal | 7 days, 5 MiB |
+| Worktree landing-check times | `worktree-cleanup/landing-proofs/` | one file per repo | 30 days, 1 MiB |
 | Usage snapshots | `usage/latest/<harness>.json` | overwritten per harness | self-bounding |
 
 Each store trims itself on write; nothing runs on a schedule. Browser evidence is trimmed when a
@@ -240,6 +242,10 @@ roborepo maintenance stores reset <id> [--all] --dry-run  # list what would go; 
 When every byte of an over-cap scratch store is in folders the cap keeps (folders changed in the
 last hour, and the newest folder, which is never removed for size), it prints a hint instead, and
 the portal marks the store "nothing removable".
+
+A reset refuses a store whose folder is a link. When a linked store is over its cap, the check names
+the link and says to free space in the folder it points to, or to remove only the link with `rm`,
+which refuses a real folder.
 
 ## Sync Flow
 

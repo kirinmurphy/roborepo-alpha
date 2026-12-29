@@ -11,6 +11,17 @@
       "surface": "native sandbox commands and descendants",
       "controls": ["unrestricted reads and writes", "missing-denies mutation", "all 15 credential forms", "public and template reads", "read-only writes", "symlinks", "deep paths", "new matching paths"],
       "result": "passed"
+    },
+    {
+      "date": "2026-12-20",
+      "executableSource": "provider discovery: Homebrew CLI",
+      "version": "codex-cli 0.175.0",
+      "platform": "darwin",
+      "policySource": "fresh synthetic CODEX_HOME/config.toml with managed requirements included",
+      "profiles": ["managed-workspace", "managed-read-only"],
+      "surface": "native sandbox commands and descendants",
+      "controls": ["unrestricted reads and writes", "missing-denies mutation", "all 29 Codex credential paths", "public and template reads", "read-only writes", "symlinks", "deep paths", "new matching paths", "folder deletion and rename"],
+      "result": "passed"
     }
   ],
   "unverified": ["desktop session policy", "product structured-read tools", "browser", "MCP", "escalated processes", "Linux", "Windows"],

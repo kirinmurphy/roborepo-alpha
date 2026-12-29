@@ -4,7 +4,7 @@
   "title": "Update",
   "description": "Update and re-apply RoboRepo",
   "order": 30,
-  "usage": "roborepo update [--dry-run] [--verbose] [--on-conflict overwrite|keep|abort]",
+  "usage": "roborepo update [--dry-run] [--verbose] [--on-conflict overwrite|keep|abort] [--accept-repo]",
   "onComplete": "returnToSubmenu",
   "loadingMessage": "Updating RoboRepo...",
   "continuePrompt": "Press any key to return to menu",

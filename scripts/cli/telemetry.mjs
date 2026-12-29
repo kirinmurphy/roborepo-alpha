@@ -8,6 +8,7 @@ import { deselectTelemetryBundle } from "./presets.mjs";
 import { repoRoot, stateRoot, rootConfigActive } from "./paths.mjs";
 import { portalPidPathForPort, telemetryBackupDir, telemetryCollectorDir, telemetryDir, telemetrySpoolDir, repositoriesRegistryPath } from "./state-paths.mjs";
 import { analyzeTelemetry } from "./telemetry-analyze.mjs";
+import { repositoryNames, repositoryRefForEvent } from "./telemetry-repository.mjs";
 import { readMarkers, readSnapshots, readExperiments } from "./telemetry-schemas/persistence.mjs";
 import {
   createMarker, startExperiment, endExperiment, experimentStatus,
@@ -113,6 +114,7 @@ export async function telemetryCommand(rest) {
 
 const MARK_USAGE = "usage: roborepo telemetry mark --type <type> --title <title> [--description <text>] "
   + "[--scope all|repo] [--package <id>]... [--skill <id>]... [--tag <tag>]... "
+  + "[--sessions-using <skill>] "
   + "[--action-kind <kind> | --metric <id>] [--expect increase|decrease|no-change] "
   + "[--session <id>] [--phase <phase>] [--status <status>] [--supersedes <marker-id>] "
   + "[--task-category <id>] [--files-touched <n>] [--directories-touched <n>] [--insertions <n>] [--deletions <n>]";
@@ -131,6 +133,7 @@ function parseMarkArgs(args) {
       case "--metric": options.metric = args[++i]; break;
       case "--action-kind": options.action_kind = args[++i] ?? ""; break;
       case "--scope": options.scope = args[++i] ?? ""; break;
+      case "--sessions-using": options.session_skill = args[++i] ?? ""; break;
       case "--expect": options.expected_direction = args[++i]; break;
       case "--session": options.session_id = args[++i]; break;
       case "--phase": options.phase = args[++i]; break;
@@ -174,6 +177,10 @@ function telemetryMark(args) {
     if (!Object.hasOwn(MARK_SCOPES, options.scope)) refuseMark(`--scope must be one of: ${Object.keys(MARK_SCOPES).join(", ")}`);
     options.scope = MARK_SCOPES[options.scope];
   }
+  if (options.session_skill != null) {
+    if (options.type !== "change") refuseMark("--sessions-using is only valid on change markers (--type change)");
+    if (!options.session_skill.trim() || options.session_skill.startsWith("--")) refuseMark("--sessions-using needs a skill name");
+  }
   if (options.action_kind != null) Object.assign(options, actionFields(options));
   if (options.type === "outcome" && (!options.status || !OUTCOME_STATUSES.has(options.status))) {
     console.error(`outcome markers require --status to be one of: ${[...OUTCOME_STATUSES].join(", ")}`);
@@ -203,6 +210,7 @@ function telemetryMark(args) {
   console.log(`  type: ${marker.type}`);
   console.log(`  title: ${marker.title}`);
   console.log(`  scope: ${marker.scope === "repository" ? "repo" : marker.scope}`);
+  if (marker.session_skill) console.log(`  sessions using: ${marker.session_skill}`);
   if (marker.action_kind) console.log(`  action: ${marker.action_kind}`);
   console.log(`  repo: ${marker.repo ?? "unknown"}  branch: ${marker.branch ?? "unknown"}  sha: ${marker.sha ?? "unknown"}`);
   console.log(`  snapshot: ${marker.config_snapshot_id ?? "unavailable"}`);
@@ -467,8 +475,9 @@ function telemetryReport(args) {
   const { format, deep, conditions } = parseReportArgs(args);
   const state = readTelemetryState();
   const events = readSpoolEvents();
+  const repositoryNameOf = repositoryNames(events, readRegistryForNames());
   if (format === "json") {
-    const report = analyzeTelemetry(events, { markers: readMarkers(), snapshots: readSnapshots() });
+    const report = analyzeTelemetry(events, { markers: readMarkers(), snapshots: readSnapshots(), repositoryNameOf });
     console.log(JSON.stringify(reportDocument(report, { captureEnabled: state.enabled === true }), null, 2));
     return;
   }
@@ -478,7 +487,7 @@ function telemetryReport(args) {
     return;
   }
   const markers = readMarkers();
-  const report = analyzeTelemetry(events, { markers, snapshots: readSnapshots() });
+  const report = analyzeTelemetry(events, { markers, snapshots: readSnapshots(), repositoryNameOf });
   if (conditions) console.log(JSON.stringify(report.conditions, null, 2));
   // The ranked actions come first, before any raw table.
   printInsights(report.insights);
@@ -487,7 +496,7 @@ function telemetryReport(args) {
   printCodexProviderRateLimits(report.codex_provider_rate_limits);
   if (deep) printDeepRead(report);
   console.log(`\nevents: ${report.event_count}  (with token data: ${report.capture_count})`);
-  printTop("repos", countBy(events, (event) => event.repo?.label ?? "unknown"));
+  printTop("repos", countBy(events, repositoryNameOf));
   printTop("tools/events", countBy(events, (event) => event.tool?.name ?? event.event ?? "unknown"));
   // Recent markers (plan CLI report change: "recent markers"). Shown even when there is no token
   // data yet, since markers can exist independent of capture activity.
@@ -512,6 +521,16 @@ function telemetryReport(args) {
   printTokenContributors("token by tool", report.top_tools);
   printTokenContributors("token by MCP server", report.top_mcp);
   printComparison(report.comparison);
+}
+
+// The registry only improves the names, so one that cannot be read must not stop the report, and
+// running the report must not change it.
+function readRegistryForNames() {
+  try {
+    return loadRegistry({ stateRoot, readOnly: true });
+  } catch {
+    return null;
+  }
 }
 
 const REPORT_USAGE = "usage: roborepo telemetry report [--format text|json] [--deep] [--conditions]\n"
@@ -569,7 +588,7 @@ function printRecentMarkers(markers) {
   const recent = [...markers].sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, 5);
   console.log("\nrecent markers:");
   for (const m of recent) {
-    console.log(`  ${m.ts}  [${m.type}]  ${m.title}${m.metric ? `  (metric: ${m.metric})` : ""}`);
+    console.log(`  ${m.ts}  [${m.type}]  ${m.title}${m.metric ? `  (metric: ${m.metric})` : ""}${m.session_skill ? `  (sessions using: ${m.session_skill})` : ""}`);
   }
 }
 
@@ -1219,7 +1238,7 @@ export function reconcileTelemetryRepositories() {
   // every repository in the spool "seen today", so none of them could ever age out.
   const seen = new Map();
   for (const event of readSpoolEventsCached()) {
-    const id = event?.repo?.repository_id;
+    const { repositoryId: id } = repositoryRefForEvent(event);
     const at = Date.parse(event?.ts);
     if (id && Number.isFinite(at)) seen.set(id, Math.max(at, seen.get(id) ?? at));
   }

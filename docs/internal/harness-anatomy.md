@@ -39,8 +39,8 @@ see [Config Collision Handling → Per-Element Persistence](../user/reference/co
 ## Global rules (`CLAUDE.md` / `AGENTS.md`)
 
 **What they do:** the always-loaded behavior defaults — code/doc exploration policy,
-verification discipline, temp-file hygiene. (The inline chat-note behaviors — convention capture,
-impact awareness, skill visibility — moved out of base rules into default-on Chat-Time Output rules
+verification discipline, temp-file hygiene. (The inline chat-note behaviors — convention capture and
+impact awareness — moved out of base rules into default-on Chat-Time Output rules
 packages; see [rules-parity-and-layering.md](rules-parity-and-layering.md).)
 
 **Parity model:** generated from shared fragments under `globals/system/rules/shared/`, plus

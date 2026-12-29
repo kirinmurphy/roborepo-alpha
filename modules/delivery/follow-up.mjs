@@ -1,7 +1,8 @@
-// The automatic start: whether the session that just got a message should follow up on its branch's
-// pull request, and the claim that keeps two sessions from doing it at once. A harness's prompt hook
-// runs this on every message, so it checks local state first, gives all host reads one short limit,
-// and stays silent on any doubt. `roborepo delivery follow-up` is the command around it.
+// The automatic start: whether the session that just answered a message should follow up on its
+// branch's pull request, and the claim that keeps two sessions from doing it at once. A harness's
+// end-of-turn hook runs this after every answer, so it checks local state first, gives all host reads
+// one short limit, and stays silent on any doubt. It speaks only then because agents told along with
+// the message followed up before they answered. `roborepo delivery follow-up` is the command around it.
 import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 import { acquireExclusiveLock, releaseExclusiveLock } from "../../scripts/cli/exclusive-lock.mjs";
@@ -29,7 +30,7 @@ const ACCOUNTS_MS = 24 * 60 * 60_000;
 // How long to leave between tries while an account name is still missing.
 const ACCOUNTS_RETRY_MS = 10 * 60_000;
 // A check that failed on this many commits in a row has had three fixes that did not work.
-const GIVE_UP_HEADS = 4;
+export const GIVE_UP_HEADS = 4;
 // How many (head, reason) pairs one session's record keeps.
 const MAX_NOTES = 50;
 
@@ -43,7 +44,41 @@ const digest = (text) => createHash("sha256").update(text).digest("hex").slice(0
 const branchFile = ({ repo, branch }) => `${digest(`${repo}@${branch}`)}.json`;
 const accountsFile = (providerId) => `accounts-${digest(providerId)}.json`;
 const storeFile = (stateRoot, name) => path.join(findRetentionStore(stateRoot, FOLLOW_UP_STORE_ID).target, name);
-const readRecord = (stateRoot, name) => readJsonState(storeFile(stateRoot, name), null) ?? {};
+const CLAIM_CODE = /^[0-9a-f]{1,32}$/;
+
+// An agent's sandbox may write the record folder, and a note repeats a record's numbers and claim code
+// as an instruction. An answer or claim holding anything else there counts as absent.
+function readRecord(stateRoot, name) {
+  const { answer, claim, ...rest } = readJsonState(storeFile(stateRoot, name), null) ?? {};
+  const whole = Number.isSafeInteger;
+  const goodAnswer = answer && (answer.number === null || whole(answer.number)) && (answer.threads == null || whole(answer.threads.count));
+  const goodClaim = claim && whole(claim.number) && typeof claim.code === "string" && CLAIM_CODE.test(claim.code);
+  return { ...rest, ...(goodAnswer && { answer }), ...(goodClaim && { claim }) };
+}
+
+// ---- the user's last message ----
+
+// What a session's last message from the user began, kept per session: the end of a turn does not show
+// the message, a plan command can move the session to another branch, and a session can run several
+// turns for one message.
+const turnFile = (sessionId) => `turn-${digest(sessionId)}.json`;
+const writeTurn = (stateRoot, sessionId, turn) => writePullRequestFile(stateRoot, FOLLOW_UP_STORE_ID, turnFile(sessionId), turn);
+
+// Null without a record of the message, as when its hook did not run: the message may be a plan command.
+function readTurn(stateRoot, sessionId) {
+  const { planCommand, told } = readRecord(stateRoot, turnFile(sessionId));
+  return typeof planCommand === "boolean" && typeof told === "boolean" ? { planCommand, told } : null;
+}
+
+// Remembers whether the user's message runs a plan command, which does its own wait, and allows one
+// note for it. A turn the harness started itself (`wake`) still belongs to the message before it.
+// Writes only a session's first message and a change, so most messages touch no file.
+export function recordTurnStart({ prompt, wake, sessionId, stateRoot }) {
+  const planCommand = Boolean(leadingPlanCommand(prompt));
+  if (!sessionId || (wake && !planCommand)) return;
+  const last = readTurn(stateRoot, sessionId);
+  if (!last || last.told || last.planCommand !== planCommand) writeTurn(stateRoot, sessionId, { planCommand, told: false });
+}
 
 // Reads, changes, and writes one record with no other process in between. `change` gets the record
 // and returns the new one, or null to leave it. Returns what `change` returned, or null when another
@@ -61,17 +96,20 @@ function updateRecord(stateRoot, name, change) {
   }
 }
 
-const isWaitLive = (stateRoot, repo, number, now) => within(readCiRecord(stateRoot, repo, number)?.readAt, CLAIM_MS, now);
+export const isWaitLive = (stateRoot, repo, number, now) => within(readCiRecord(stateRoot, repo, number)?.readAt, CLAIM_MS, now);
 
 // ---- the note ----
 
-// The note for one message, or null to stay silent. `refreshAccounts(cwd)` starts a background run of
-// `refreshAccountNames`. Throws on anything it cannot read; the command turns that into silence.
+// The note for a turn that is ending, or null to stay silent. `busy` says the agent is not done.
+// `refreshAccounts(cwd)` starts a background run of `refreshAccountNames`. Throws on
+// anything it cannot read; the command turns that into silence.
 // Tests pass their own `providers`, `reviewers`, `now`, and `limitMs`.
 export async function followUpNote({
-  prompt, sessionId, cwd, stateRoot, packageEnabled, refreshAccounts, providers, reviewers = PROVIDERS, now = Date.now, limitMs = HOST_LIMIT_MS,
+  sessionId, busy, cwd, stateRoot, packageEnabled, refreshAccounts, providers, reviewers = PROVIDERS, now = Date.now, limitMs = HOST_LIMIT_MS,
 }) {
-  if (!sessionId || leadingPlanCommand(prompt)) return null;
+  if (!sessionId || busy) return null;
+  const turn = readTurn(stateRoot, sessionId);
+  if (!turn || turn.planCommand || turn.told) return null;
 
   const target = await localDeliveryTarget(cwd, { providers });
   if (await isProtectedBranch(cwd, target.branch, target.remote) || !(await isPushed(cwd, target))) return null;
@@ -112,7 +150,9 @@ export async function followUpNote({
       notes: { ...record.notes, [sessionId]: [...told, key].slice(-MAX_NOTES) },
     };
   });
-  return given && noteText({ ...given, reason, plan });
+  if (!given) return null;
+  writeTurn(stateRoot, sessionId, { ...turn, told: true });
+  return noteText({ ...given, reason, plan });
 }
 
 // True when the local commit is the one last pushed to the branch's remote.
@@ -190,7 +230,11 @@ function reasonToAct({ answer, head, plan, ci }) {
 // check name, comment, or other text from the host.
 function noteText({ number, code, reason, plan }) {
   return `RoboRepo: pull request ${number}, from this branch, needs a follow-up: ${reason.text}. `
-    + `Finish the user's request first. Then load the pr-followup skill and begin with \`roborepo delivery follow-up --claim ${code}\`; if it exits 1, do what the skill says for a refused claim.${planLimit(plan)} `
+    + "The user has your answer to their message, so follow up now. "
+    + `Load the pr-followup skill and begin with \`roborepo delivery follow-up --claim ${code}\`; if it exits 1, do what the skill says for a refused claim.${planLimit(plan)} `
+    // On a plan in review/ the follow-up changes nothing, and `delivery next` could merge the base in.
+    + `The follow-up ends on a CI result, not on pending: ${plan?.lifecycle === "review" ? "while `roborepo delivery ci --wait` returns pending" : "while `roborepo delivery next` answers wait-again"}, run it again. `
+    + "Your last message repeats that answer first, with any question you asked the user, then reports the follow-up. "
     + "Do this even when the app watches the pull request: it does not report a pass. Do not start in plan mode, or when the user has said to leave the pull request alone.";
 }
 
@@ -204,22 +248,40 @@ function planLimit(plan) {
 
 // ---- the claim ----
 
+// The code of an error thrown when the follow-up record or its lock cannot be written, as inside a
+// sandbox that does not grant the record folder. It is not a refusal: nobody else has the pull request.
+export const RECORD_UNWRITABLE = "RECORD_UNWRITABLE";
+const UNWRITABLE_CODES = new Set(["EPERM", "EACCES", "EROFS"]);
+
+// Runs one record update, rethrowing a filesystem refusal as RECORD_UNWRITABLE with the original
+// code in `cause`.
+function recordWrite(update) {
+  try {
+    return update();
+  } catch (error) {
+    if (!UNWRITABLE_CODES.has(error?.code)) throw error;
+    throw Object.assign(new Error(`Could not write the follow-up record (${error.code})`), { code: RECORD_UNWRITABLE, cause: error });
+  }
+}
+
 // Renews the claim `code` names for another 30 minutes, when the follow-up it was given for begins.
-// Throws a refusal when another session has the pull request by now, or a CI wait is live on it. The
-// plan can have moved since the note, so `limit` says what the follow-up may do as of now.
+// Throws a refusal when another session has the pull request by now, or a CI wait is live on it, and
+// a RECORD_UNWRITABLE error when the record cannot be written. The plan can have moved since the
+// note, so `limit` says what the follow-up may do as of now. The refusal over a CI wait says it too:
+// the session that ran the wait goes on from its result.
 export async function renewClaim({ cwd, code, stateRoot, providers, now = Date.now }) {
   const target = await localDeliveryTarget(cwd, { providers });
   // Read first, so a plan store that cannot be read refuses without renewing the claim.
   const limit = planLimit(openPlanOfCheckout(cwd));
   let refusal = "another process is updating this branch's follow-up record; try again";
-  const renewed = updateRecord(stateRoot, branchFile(target), (record) => {
+  const renewed = recordWrite(() => updateRecord(stateRoot, branchFile(target), (record) => {
     const at = now();
     if (!record.claim) refusal = "no follow-up was given for this branch";
     else if (record.claim.code !== code) refusal = `another session follows up on pull request ${record.claim.number}`;
-    else if (isWaitLive(stateRoot, target.repo, record.claim.number, at)) refusal = `a CI wait is already watching pull request ${record.claim.number}`;
+    else if (isWaitLive(stateRoot, target.repo, record.claim.number, at)) refusal = `a CI wait is already watching pull request ${record.claim.number}${limit && `.${limit}`}`;
     else return { ...record, claim: { ...record.claim, at: new Date(at).toISOString() } };
     return null;
-  });
+  }));
   if (!renewed) throw new Error(refusal);
   return { number: renewed.claim.number, limit };
 }
@@ -242,7 +304,7 @@ function accountNames({ stateRoot, provider, account, now }) {
 }
 
 // Reads both account names from the host and keeps them. The hook starts this in the background, so
-// it may take longer than a message can wait.
+// it may take longer than a turn can wait.
 export async function refreshAccountNames({ cwd, stateRoot, packageEnabled, providers, now = Date.now }) {
   const { providerId } = await localDeliveryTarget(cwd, { providers });
   const provider = forgeProviderById(providerId, { providers });

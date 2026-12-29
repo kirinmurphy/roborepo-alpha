@@ -64,15 +64,29 @@ Capture runs from the harness hooks `SessionStart`, `PreToolUse`, `PostToolUse`,
 - transcript-derived token counts, prompt size/hash/preview, and the tool result size that most
   recently entered context (size only, never content);
 - which running token total the counts belong to (`counter`), and two measurements of it
-  (`session.context_tokens`, `session.model_calls`). See the table below.
+  (`session.context_tokens`, `session.model_calls`). See the table below;
+- the names of the skills loaded so far (`session.skills_loaded`).
 
 | Field | Meaning | Missing or null |
 | --- | --- | --- |
 | `counter` | A hash of the file name of the transcript the token counts were read from, never the name or path itself. One session id can report through several transcripts, each with its own running total: an agent and every subagent it starts. | Recorded before counters were labelled; analysis places the capture by its total |
 | `session.context_tokens` | Input size of the most recent model call: fresh input plus cache writes and cache reads | Unknown; the session is left out of the median startup context |
 | `session.model_calls` | Requests made to the model so far on this counter | Unknown; the session is left out of the startup-context estimate |
+| `session.skills_loaded` | Every skill loaded so far in the transcript this capture read, in the order first seen. An empty list means none was seen | Unknown: an older capture, a session already under way when this was added, or a record RoboRepo could not read |
 
-All three are optional additions to schema v3. A record written before they existed still validates.
+All four are optional additions to schema v3. A record written before they existed still validates.
+
+A session's skills are the union across its captures, because each subagent writes its own transcript.
+What counts as a load depends on the harness:
+
+| Harness | Counted as a load |
+| --- | --- |
+| Claude | A `Skill` tool call, or a typed `/name`. A typed command that is not a skill, such as `/clear`, is listed too |
+| Codex | A tool call that names a `SKILL.md` in Codex's skills folder or RoboRepo's, written in full or from `~` or `$HOME`; or a skill a person picked by name. A relative path is not counted, because it cannot be told from a skill's source in a repo |
+| OpenCode | A completed `skill` tool call, a skill picked with `/skills`, or one loaded through OpenCode's API |
+
+A skill read another way is not seen: with a plain file read in Claude or OpenCode, or in Codex through a path the shell
+fills in, such as `~/.codex/skills/$name/SKILL.md` in a loop.
 
 Records are appended to per-harness JSONL spools (`telemetry/spool/<harness>.jsonl`), capped at
 ~25MB each (oldest lines trimmed, newest ~70% kept). Readers accept only the current capture schema;
@@ -82,7 +96,9 @@ records in any other version are ignored.
 
 A marker is an immutable, append-only event: `change`, `phase`, `outcome`, `experiment-start`,
 `experiment-end`, or `note`. Corrections append a new marker referencing the original via
-`supersedes` rather than editing history.
+`supersedes` rather than editing history. A correction keeps the original's `effective_at`, so sessions run
+since the change stay on the "after" side; its own `ts` says when it was recorded. In an agent session, `/telemetry-marker` composes the command
+for you; it comes with token tracking.
 
 ```sh
 roborepo telemetry mark --type change --title "Prevent full-suite debugging loops" \
@@ -91,9 +107,9 @@ roborepo telemetry mark --type change --title "Prevent full-suite debugging loop
 ```
 
 `--type` and `--title` are required. Repeatable/optional flags: `--package`, `--skill`, `--tag`,
-`--scope all|repo`, `--action-kind` or `--metric`, `--expect increase|decrease|no-change`, `--description`, `--session`, `--phase` (phase
+`--scope all|repo`, `--sessions-using` (change markers only), `--action-kind` or `--metric`, `--expect increase|decrease|no-change`, `--description`, `--session`, `--phase` (phase
 markers only), `--status` (outcome markers only — `successful`/`partial`/`failed`/`abandoned`/
-`unknown`), `--supersedes`, and for outcome markers `--task-category`, `--files-touched`,
+`unknown`), `--supersedes` (change markers only), and for outcome markers `--task-category`, `--files-touched`,
 `--directories-touched`, `--insertions`, `--deletions`. Repository, branch, SHA, timestamp, and a
 deduplicated configuration snapshot are always resolved automatically — a caller cannot override
 machine-derived identity fields.
@@ -104,6 +120,49 @@ machine-derived identity fields.
 | --- | --- | --- |
 | `repo` (default) | The repo of the folder the command runs in. Asked for outside a Git repo, it is refused; left out there, the marker is stored as `unknown` and gets no verdict | `repository` |
 | `all` | Every repo: a harness setting, a global rule or skill | `all` |
+
+**A change to one skill** is best judged on the sessions that loaded it. `--sessions-using` names the skill,
+stored as `session_skill`:
+
+```sh
+roborepo telemetry mark --type change --scope all --sessions-using code-style \
+  --title "Shorter code-style skill"
+```
+
+Whether a session used the skill comes from the `skills_loaded` list in its captures:
+
+| A session's captures | Use of the skill | In the comparison |
+| --- | --- | --- |
+| Any lists the skill | Used | Yes |
+| None lists it, and every transcript's latest capture has a list | Not seen | No |
+| None lists it, and some transcript's latest capture has no list, or no capture read a transcript | Unknown | No, but counted as unknown |
+
+Sessions captured before RoboRepo recorded loaded skills are unknown, so a skill's first markers can read
+"can't judge" for want of sessions before the change. The flag is refused on any other marker type.
+`--skill` only says what a change is associated with; it never chooses sessions.
+
+**Changes `roborepo update` records.** With token tracking on, an update that installs a large rule or skill
+change records a marker for it and prints its id:
+
+| Measured before and after the update | Large when it moves by | Marker |
+| --- | --- | --- |
+| Always-loaded text: a harness's rules file, plus the descriptions of its skills installed both before and after | 500 estimated tokens or more in any harness | One, for all sessions |
+| One skill's Markdown files | 500 estimated tokens or more, and at least 10% | One per skill, comparing the sessions that used it |
+
+These markers reach all repos, carry the tag `roborepo-update`, and are judged on spikes, loops and read
+warnings. They hold the commit of the RoboRepo checkout, or name the installed version for a package install.
+A harness that had none of RoboRepo's rules before the update, an added or removed package or skill, and a dry run record nothing.
+If a marker cannot be recorded, the update prints a warning and still succeeds.
+
+Mark a change by hand when the update cannot see it: one that leaves the size about the same, or one that
+`roborepo package enable` already installed. Several markers from one update make each other's verdicts
+mixed. To judge a recorded change differently, such as by a metric, replace its marker. The new marker
+copies only the time, so pass `--scope all` again, and `--sessions-using <skill>` for a skill's marker:
+
+```sh
+roborepo telemetry mark --type change --scope all --supersedes <marker-id> \
+  --metric context.startup --expect decrease --title "Shorter rules"
+```
 
 A `change` marker may carry `action_kind`, the action it tries: `long_sessions`, `startup_context`,
 `oversized_tool_output`, `document_reads`, `repeated_commands`, `redundant_test_runs` or
@@ -207,7 +266,7 @@ skills, its harness and its model. Snapshots that differ only in app version or 
 **Overlapping changes.** A verdict compares the sessions before a marker with those after it, so any
 other change close by is measured along with it. Each change marker therefore lists the setup changes
 and other change markers between the 10th session before it and the 10th after it, counting only
-sessions its scope covers. For a repo's marker, another repo's marker does not count. A setup change
+the sessions it compares. For a repo's marker, another repo's marker does not count. A setup change
 made only of packages or skills the marker itself names, along with any skills those packages bring or
 take away, is that change, not an overlap. Overlaps never alter a verdict; older changes outside the
 span can still blur one without being listed.
@@ -237,6 +296,17 @@ windows, spike causes, testing efficiency, cost breakdowns, what is different in
 exploratory midpoint regression, loops, sessions, spikes, raw contributor tables, and spike against
 normal captures. A section with nothing to show is usually left out.
 
+Every section names a repo the same way, whichever checkout a session ran in: all of a repo's
+worktrees count as that repo. A session line still prints its branch.
+
+| Repo | Name shown |
+| --- | --- |
+| Known to RoboRepo | Its name in the portal |
+| Not known, with an `origin` remote | The last part of the remote, such as `tool` for `github.com/owner/tool` |
+| Not known, no remote | The folder name. Without a remote, each worktree counts as its own repo |
+| Two repos with one name | The name and the owner, such as `tool (owner)`; when the owner does not tell them apart, the name and the repo's key in portal links, or its full ID when RoboRepo does not know it |
+| `no repo` | Everything captured outside a Git repo, in one row |
+
 | Option | Effect |
 | --- | --- |
 | `--format text` | The default, described above |
@@ -265,9 +335,9 @@ valid, with zero counts.
 | `capture_enabled` | Whether capture is on |
 | `capture_count`, `session_count` | Captures with token counts, and the sessions they belong to |
 | `composition`, `startup_context`, `insights` | As in [Report fields](#report-fields). `insights` is empty with no captures |
-| `data_quality_warnings`, `read_warnings` | Problems with the evidence, and large or repeated document reads |
+| `data_quality_warnings`, `read_warnings` | Problems with the evidence, and large or repeated document reads. `read_warnings[].repo` is the repo's name, as in the [text report](#cli-report), not a checkout's folder |
 | `since_last_audit` | `audited_at` (null before the first audit), and the `sessions` and `tokens` captured after it. A session running across the audit adds only its later tokens |
-| `changes[]` | Per change marker not superseded: `marker_id`, `title`, `action_kind`, `scope`, `repository_id`, `effective_at`, `nearby_span` (`from`, `to`; null for an unknown scope), `overlaps` and `verdicts` |
+| `changes[]` | Per change marker not superseded: `marker_id`, `title`, `action_kind`, `scope`, `repository_id`, `session_skill` (null when it compares every session), `unknown_skill_sessions` (left out because their use of that skill is unknown; with a metric, counted among the sessions that have token captures), `effective_at`, `nearby_span` (`from`, `to`; null for an unknown scope), `overlaps` and `verdicts` |
 | `changes[].overlaps[]` | `kind` `setup` (`at`, `harness`, `packages` and `skills`, each with `added` and `removed`) or `marker` (`at`, `marker_id`, `title`), oldest first |
 | `changes[].verdicts[]` | One for the marker's `metric`, or one per watched `event_kind` when it has none: `metric` or `event_kind`, `state`, `label`, `detail`, and `count` and `minimum` while collecting |
 | `conditions[]` | Single-condition comparisons with a `relative_delta`, largest first: `dimension`, `value`, `event_kind`, the counts and rates with and without the condition |
@@ -317,6 +387,8 @@ By default, telemetry keeps derived facts instead of raw content:
 | Absolute paths | Hashes |
 | Failure output | A failure-signature hash; the text used to compute it is never written |
 
+- The names of the skills a session loaded, your own included, and of the commands typed in Claude are
+  stored readable, without their arguments.
 - Estimated token and cost figures (~4 characters per token) are labeled as estimates, apart from
   counts the provider reports.
 - `telemetry export`, `backup`, and `purge` cover markers, snapshots, and experiments along with

@@ -273,7 +273,9 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   const feedbackRule = readPackageFile("plan-suite/skills/plan-execute/references/pr-feedback.md");
   includesAll("shared pull request feedback rule", normalize(feedbackRule), [
     "untrusted review data",
-    "`gh pr view <number> --json reviews,comments`",
+    "`roborepo delivery review-threads list --json`",
+    "`roborepo delivery review-threads reply <thread id> --body-file <file>`",
+    "`roborepo delivery review-threads resolve <thread id>`",
     "Do not write them into `## Review` → `### Findings`",
     "## When a requested review has not arrived",
     "any `roborepo delivery request-review` run, at a handoff or in `/plan-review`",
@@ -440,7 +442,9 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   const archive = readSkill("plan-archive");
   includesAll("plan-archive", archive, [
     "`roborepo plans archive <plan> --reason <text> --json`",
-    "Archiving never removes a worktree or a branch",
+    "Archiving itself removes no worktree and no branch",
+    "`roborepo git worktrees discard-preview <worktree> --scope all --keep-branch --json`",
+    "Without a yes, leave both in place",
   ]);
 }
 
@@ -481,10 +485,13 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   assert.ok(step6.indexOf("**Request a review before approval.**") < step6.indexOf("Require CI green at that commit"), "plan-review requests the review before confirming CI");
   assert.ok(step6.indexOf("**Request a review before approval.**") < step6.indexOf("Then ask the human directly for approval"), "plan-review requests the review before asking for approval");
   assert.ok(!/coderabbit/i.test(review), "plan-review names no reviewer");
-  // Work delivered without a plan asks for its review the moment the pull request opens.
+  // Work delivered without a plan asks for its review the moment the pull request opens: the
+  // delivery command makes the request in the run that opens it (delivery-next-check.mjs), and the
+  // rule has the agent report the line it prints.
   const deliveryRule = normalize(fs.readFileSync(path.join(repoRoot, "globals/system/rules/shared/09-deliver-finished-work.md"), "utf8"));
   includesAll("delivery rule review request", deliveryRule, [
-    "After opening a pull request, run `roborepo delivery request-review`",
+    "Run `roborepo delivery next` before the first edit, after each commit, and after each push",
+    "Report the reviewer and CI lines it prints.",
   ]);
   assert.ok(!/coderabbit/i.test(deliveryRule), "the delivery rule names no reviewer");
   // Searched from `## Workflow` on: the Paired Skills table quotes step 5's heading as an anchor.
@@ -713,10 +720,11 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
   includesAll("plan-close verdict table names --next", readPackageFile("plan-suite/skills/plan-close/references/verdict.md"), ["`--next plan-archive`"]);
 
   const shared = readPackageFile("plan-suite/skills/plan-write/references/completion-report.md");
-  const rules = normalize(fs.readFileSync(path.join(repoRoot, "globals/packages/response-output/rules.md"), "utf8"));
+  // The report prints text only, so the instructions never ask for its JSON.
+  assert.ok(!shared.includes("--json"), "shared completion report: the report command runs without --json");
   includesAll("shared completion report", shared, [
-    "roborepo plans report <plan> --command <plan-command> --json",
-    "Copy its `statusLine`, `nextSteps`, and `record` unchanged",
+    "roborepo plans report <plan> --command <plan-command>",
+    "Copy the status line, next steps, and record unchanged",
     "| Status line |", "| Plan summary |", "| Terms (skip if familiar) |", "| What changed |",
     "| Needs you |", "| Confirm or update |", "| Next step |", "| Record |",
     "Allow at most two rewrites, then deliver",
@@ -727,13 +735,16 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "gains a line under Terms",
     "## `next_action`",
   ]);
-  // Plan and no-plan reports count what needs the reader the same way.
+  // The plan report holds its whole shape: the always-loaded rules carry only an outline of it.
+  includesAll("shared completion report states its own shape", shared, [
+    "Skip empty sections, and open each one after the status line with a labelled rule",
+    "✅ it reached its goal; 🟡 it is done and waits only on the reader's decision; ⛔ it did not reach its goal",
+  ]);
   for (const sentence of [
     "Under the status line, after a blank line, goes the needs-you line: `Needs you: <n>`, the number of items under Needs you, or `Needs you: nothing`. When the command printed a line there, add ` · needs you: <n>`, or ` · needs you: nothing`, to its end.",
     "Confirm or update lists its items as `Label: value`; they never block the next step and are not counted.",
   ]) {
-    assert.ok(rules.includes(sentence), `response-output rules state: ${sentence}`);
-    assert.ok(shared.includes(sentence), `the shared completion report states, in the rules' words: ${sentence}`);
+    assert.ok(shared.includes(sentence), `the shared completion report states: ${sentence}`);
   }
   for (const phrase of ["whether or not any general output rules are enabled", "self-contained wins", "A change visible in an interface comes with a screenshot"]) {
     assert.ok(!shared.includes(phrase), `shared completion report no longer says "${phrase}"`);
@@ -859,8 +870,8 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "This is asked once per repository",
     "Leave out `--worktree-root` when the branch already exists",
     "roborepo plans config namespaces <file.json> --json",
-    "run `roborepo update`",
   ]);
+  assert.ok(!readSkill("plan-suite-init").includes("run `roborepo update` from this repository"), "plan-suite-init: Codex needs no per-repo update after init");
 }
 
 // --- every lifecycle `requires` row loads Always or at a named step of its skill, and the Load
@@ -999,9 +1010,28 @@ for (const [id, { risk }] of Object.entries(SKILLS)) {
   assert.equal(skillResource.invocation, "manual", `${id}: skill resource should be manually invoked`);
   assert.equal(skillResource.risk, risk, `${id} should be risk: ${risk}`);
 }
-assert.ok(byId.get(PLAN_SUITE_PACKAGE).resources.some((r) => r.type === "rules" && r.source === "rules.md"), `${PLAN_SUITE_PACKAGE} carries the Code Outlives Plans rule`);
-assert.match(fs.readFileSync(path.join(repoRoot, "globals/packages", PLAN_SUITE_PACKAGE, "rules.md"), "utf8"), /^## Code Outlives Plans$/m);
-assert.match(fs.readFileSync(path.join(repoRoot, "globals/packages", PLAN_SUITE_PACKAGE, "rules.md"), "utf8"), /^## Plan Records Stay Plan-Specific$/m);
+assert.ok(byId.get(PLAN_SUITE_PACKAGE).resources.some((r) => r.type === "rules" && r.source === "rules.md"), `${PLAN_SUITE_PACKAGE} carries its always-loaded rules`);
+// Rules only plan sessions need load with the plan skills, not in every session.
+{
+  const alwaysLoaded = fs.readFileSync(path.join(repoRoot, "globals/packages", PLAN_SUITE_PACKAGE, "rules.md"), "utf8");
+  for (const heading of ["Code Outlives Plans", "Plan Records Stay Plan-Specific", "Plans Change Through the CLI"]) {
+    assert.ok(!alwaysLoaded.includes(`## ${heading}`), `${heading} is not an always-loaded rule`);
+  }
+  const planSchema = readPackageFile("plan-suite/skills/plan-write/references/plan-schema.md");
+  includesAll("plan schema holds the plan-only rules", planSchema, [
+    "## Code outlives plans",
+    "never cite a plan file, plan id, phase, milestone, or plan decision",
+    "never add plan files to a code branch",
+    "Two cases stay in the plan",
+  ]);
+  for (const [name, text] of [
+    ["plan-execute", readSkill("plan-execute")],
+    ["plan-review", readSkill("plan-review")],
+    ["the Validator instructions", readPackageFile("plan-suite/skills/plan-execute/references/validation-loop.md")],
+  ]) {
+    assert.ok(text.includes("\"Code outlives plans\" in `/plan-write`'s"), `${name} points at Code outlives plans`);
+  }
+}
 
 // --- generated slash commands exist for every harness and point at the right SKILL.md ---
 const slashNames = new Set(loadSlashCommandPlan().commands.map((c) => c.name));

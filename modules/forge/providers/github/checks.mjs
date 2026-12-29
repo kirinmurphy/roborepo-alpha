@@ -1,5 +1,5 @@
-// How GitHub reports CI for one commit: its checks, one job's log, and which jobs hit their time
-// limit. Part of the GitHub provider's `pull-requests` capability; the shapes returned are the ones
+// How GitHub reports CI for one commit: its checks, one job's log, one run's jobs, and which of them
+// GitHub itself stopped. Part of the GitHub provider's `pull-requests` capability; the shapes returned are the ones
 // modules/forge/contract.mjs documents.
 import { GitHubError, describeGhFailure, graphql, restJson, runGh, unreadable } from "./client.mjs";
 
@@ -102,29 +102,52 @@ export async function githubJobLog(cwd, repo, jobId, options = {}) {
   return (lastError < 0 ? lines : lines.slice(0, lastError + 1)).join("\n").trimEnd();
 }
 
-// GitHub concludes a job that hit `timeout-minutes` as `cancelled`, and its run with it. Only the
-// job's annotation tells it from one a person stopped.
-const TIME_LIMIT = /has exceeded the maximum execution time/i;
-
-export async function githubTimedOutJobs(cwd, repo, runId, options = {}) {
+// Reads every page of one of the repo's REST lists. `endpoint` ends in `?` or `&`.
+function listReader(cwd, repo, options) {
   const [host, owner, name] = repo.split("/");
-  const read = (endpoint) => restJson(cwd, host, `repos/${owner}/${name}/${endpoint}`, options);
-  const readAll = async (endpoint, entriesOf) => {
+  return async (endpoint, entriesOf) => {
     const all = [];
     for (let page = 1; page <= MAX_PAGES; page += 1) {
-      const entries = entriesOf(await read(`${endpoint}per_page=100&page=${page}`));
+      const entries = entriesOf(await restJson(cwd, host, `repos/${owner}/${name}/${endpoint}per_page=100&page=${page}`, options));
       all.push(...entries);
       if (entries.length < 100) return all;
     }
     throw new GitHubError("unavailable", "GitHub lists more entries for this run than RoboRepo reads");
   };
-  const jobs = await readAll(`actions/runs/${runId}/jobs?filter=latest&`, (found) => found.jobs ?? []);
+}
+
+const latestJobs = (readAll, runId) => readAll(`actions/runs/${runId}/jobs?filter=latest&`, (found) => found.jobs ?? []);
+
+const everStarted = (job) => Boolean(job.runner_id) || (job.steps ?? []).length > 0;
+
+// GitHub concludes a job it found no machine for as `cancelled` and its run as `failure`. Such a job
+// has no runner and no steps.
+export async function githubRunJobs(cwd, repo, runId, options = {}) {
+  const jobs = await latestJobs(listReader(cwd, repo, options), runId);
+  return jobs.map((job) => ({
+    name: job.name,
+    outcome: job.status === "completed" ? CONCLUSION_OUTCOMES[String(job.conclusion).toUpperCase()] ?? "failed" : "running",
+    started: everStarted(job),
+  }));
+}
+
+// GitHub concludes a job that hit `timeout-minutes`, and one it found no machine for, as `cancelled`.
+// Only the job's annotation tells these from a job a person or a newer push stopped: one stopped while
+// it was still queued has no runner and no steps either.
+const TIME_LIMIT = /has exceeded the maximum execution time/i;
+const NO_MACHINE = /was not acquired by Runner/i;
+
+export async function githubStoppedJobs(cwd, repo, runId, options = {}) {
+  const readAll = listReader(cwd, repo, options);
+  const jobs = await latestJobs(readAll, runId);
   const stopped = jobs.filter((job) => job.conclusion === "cancelled" || job.conclusion === "timed_out");
   const timedOut = [];
+  const noMachine = [];
   for (const job of stopped) {
-    const hitLimit = job.conclusion === "timed_out"
-      || (await readAll(`check-runs/${job.id}/annotations?`, (found) => found)).some((entry) => TIME_LIMIT.test(entry.message ?? ""));
-    if (hitLimit) timedOut.push(String(job.id));
+    const annotations = job.conclusion === "timed_out" ? [] : await readAll(`check-runs/${job.id}/annotations?`, (found) => found);
+    const says = (pattern) => annotations.some((entry) => pattern.test(entry.message ?? ""));
+    if (job.conclusion === "timed_out" || says(TIME_LIMIT)) timedOut.push(String(job.id));
+    else if (!everStarted(job) && says(NO_MACHINE)) noMachine.push(String(job.id));
   }
-  return timedOut;
+  return { timedOut, noMachine };
 }

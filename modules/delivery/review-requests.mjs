@@ -5,6 +5,7 @@
 // goes through the forge provider's `pull-requests` capability, so nothing here names a reviewer
 // or a Git host.
 import { setTimeout as sleep } from "node:timers/promises";
+import { ForgeError } from "../forge/index.mjs";
 import { currentPullRequest, pullRequestsOf, requireUnchangedTarget } from "./operations.mjs";
 import { coderabbitReviewer } from "./reviewers/coderabbit.mjs";
 
@@ -42,30 +43,30 @@ function outcomeLine(provider, outcome, replyWaitMs) {
   return `${provider.label}: ${lines[outcome]}`;
 }
 
-// The badges of every reviewer whose review is active at the pull request's head commit, for a
-// session title. Read-only: posts nothing and waits for nothing. Any refusal (no single open pull
-// request at the pushed head) or host failure gives no badges, since a badge is never worth failing
-// the caller over.
+// The badges of every reviewer that has reviewed the branch's open pull request, for a session
+// title, as `{ badges, unreadReason }`. Read-only: posts nothing and waits for nothing. A badge is
+// never worth failing the caller over, so every failure gives no badges; `unreadReason` names why
+// only when the Git host was unavailable (unreachable from a sandboxed run, not signed in, an
+// outage), so the caller can say the badges were not read rather than that there are none. The
+// reason is the forge's own fixed wording, never text from the host. A local head that differs from the pull
+// request's still gets its badges: the review is of the pull request, not of one commit.
 export async function reviewBadges(cwd, { providers = PROVIDERS } = {}) {
   try {
-    const { pr, target } = await currentPullRequest(cwd);
+    const { pr, target } = await currentPullRequest(cwd, { checkHead: false });
     const conversation = await pullRequestsOf(target).readConversation(cwd, target.repo, pr.number);
-    // Null when the host's commit list leaves the head out (a very long pull request). A review
-    // submitted on the head still counts then; only an accepted request needs the time.
-    const committedAt = conversation.commits.find((entry) => entry.oid === target.head)?.committedAt ?? null;
-    return providers
-      .filter((provider) => provider.badge && provider.reviewActive?.(conversation, { head: target.head, headCommittedAt: committedAt }))
-      .map((provider) => provider.badge);
-  } catch {
-    return [];
+    const badges = providers.filter((provider) => provider.badge && provider.reviewed?.(conversation)).map((provider) => provider.badge);
+    return { badges, unreadReason: null };
+  } catch (err) {
+    return { badges: [], unreadReason: err instanceof ForgeError && err.kind === "unavailable" ? err.message : null };
   }
 }
 
 // Returns one line per provider that applies; an empty list means no reviewer is installed.
-// The CLI passes no options; tests pass their own providers and short waits.
-export async function requestReviews(cwd, { providers = PROVIDERS, commentWaitMs = 20_000, replyWaitMs = 60_000, pollMs = 2_000 } = {}) {
-  const { pr, target } = await currentPullRequest(cwd);
-  const host = pullRequestsOf(target);
+// The CLI passes no options; tests pass their own providers, short waits, and `hostProviders`, the
+// forge registry's test seam.
+export async function requestReviews(cwd, { providers = PROVIDERS, commentWaitMs = 20_000, replyWaitMs = 60_000, pollMs = 2_000, hostProviders } = {}) {
+  const { pr, target } = await currentPullRequest(cwd, { providers: hostProviders });
+  const host = pullRequestsOf(target, { providers: hostProviders });
   const read = () => host.readConversation(cwd, target.repo, pr.number);
   let conversation = await read();
   const committedAt = headCommittedAt(conversation, target.head);
@@ -85,7 +86,7 @@ export async function requestReviews(cwd, { providers = PROVIDERS, commentWaitMs
     // answers this run, and until it shows the outcome is pending.
     const earlierAt = assessment.state === "retry" ? Date.parse(assessment.requestedAt) : -Infinity;
     if (!already) {
-      await requireUnchangedTarget(cwd, target);
+      await requireUnchangedTarget(cwd, target, { providers: hostProviders });
       await host.comment(cwd, target.repo, pr.number, provider.requestText);
       conversation = await read();
     }

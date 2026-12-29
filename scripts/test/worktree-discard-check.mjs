@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { inventoryDiscard, previewWorktreeDiscard, applyWorktreeDiscard } from "../../modules/repositories/worktree-discard.mjs";
 import { deleteTransaction, readTransaction, saveTransaction } from "../../modules/repositories/worktree-transactions.mjs";
+import { discardCommandFor } from "../cli/worktree-cleanup.mjs";
 import { linkedWorktrees } from "../../modules/repositories/worktree-inventory.mjs";
 import { cleanupWorktrees } from "../cli/worktree-cleanup.mjs";
 import { appendRemoval, removalLogPath, retryBranchRetirement } from "../../modules/repositories/worktree-removal.mjs";
@@ -226,6 +227,36 @@ try {
   await Promise.all(Array.from({ length: 20 }, (_, i) => appendRemoval(logState, { at: new Date().toISOString(), i })));
   assert.equal(fs.readFileSync(removalLogPath(logState), "utf8").trim().split("\n").length, 20);
   console.log("worktree discard: stale receipts, scopes, raw inventory, intent-write refusal and serialized log assertions passed");
+  // A receipt can keep the branch: only the checkout goes, and nothing later deletes the branch.
+  const keeping = fixture();
+  fs.writeFileSync(path.join(keeping.work, "unique"), "unique"); git(keeping.work, "add", "."); git(keeping.work, "commit", "-qm", "unique commit");
+  const keptTip = git(keeping.work, "rev-parse", "HEAD");
+  const cliIn = (repo, ...args) => spawnSync(process.execPath, [cli, "git", "worktrees", ...args], {
+    cwd: repo.mainPath, encoding: "utf8", env: { ...process.env, ROBOREPO_STATE_ROOT: repo.stateRoot },
+  });
+  const keepPreview = JSON.parse(cliIn(keeping, "discard-preview", "feature", "--scope", "all", "--keep-branch", "--json").stdout);
+  assert.equal(keepPreview.keepBranch, true);
+  const flagOnApply = cliIn(keeping, "discard", "feature", "--receipt", keepPreview.receipt, "--keep-branch", "--apply");
+  assert.equal(flagOnApply.status, 1);
+  assert.match(flagOnApply.stderr, /apply uses the receipt's scope, base, and --keep-branch choice/);
+  assert.ok(fs.existsSync(keeping.work), "discard refuses the flag itself");
+  const keepApply = cliIn(keeping, "discard", "feature", "--receipt", keepPreview.receipt, "--apply", "--json");
+  assert.equal(keepApply.status, 0, keepApply.stderr || keepApply.stdout);
+  const keepResult = JSON.parse(keepApply.stdout);
+  assert.deepEqual([keepResult.action, keepResult.branchKept, keepResult.retryCommand], ["removed", true, undefined]);
+  assert.equal(fs.existsSync(keeping.work), false);
+  assert.equal(git(keeping.mainPath, "rev-parse", "refs/heads/feature"), keptTip);
+  assert.throws(() => readTransaction(keeping.stateRoot, keepPreview.receipt), /ENOENT/, "no record is left for a later branch retirement");
+  assert.equal(JSON.parse(fs.readFileSync(removalLogPath(keeping.stateRoot), "utf8").trim().split("\n").at(-1)).branchKept, true);
+  cliIn(keeping, "cleanup", "--remove", "feature", "--confirm", "--apply");
+  assert.equal(git(keeping.mainPath, "rev-parse", "refs/heads/feature"), keptTip, "a later cleanup retry leaves the kept branch alone");
+  const branchless = fixture(); git(branchless.work, "checkout", "--detach", "-q"); branchless.worktree = linkedWorktrees(path.join(branchless.mainPath, ".git"))[0];
+  assert.match((await previewWorktreeDiscard({ ...branchless, keepBranch: true })).reason, /no branch to keep/);
+  const deleting = fixture();
+  const deleted = await applyWorktreeDiscard({ ...deleting, receipt: (await preview(deleting)).receipt });
+  assert.equal(deleted.action, "removed", deleted.reason);
+  assert.equal(git(deleting.mainPath, "branch", "--list", "feature"), "", "without the flag the branch is deleted");
+  console.log("worktree discard: --keep-branch removes only the checkout");
   const planFixture = fixture();
   const planName = planFixture.worktree.name;
   const planStore = addPlansStore(planFixture.mainPath);
@@ -236,25 +267,38 @@ try {
     fs.mkdirSync(path.dirname(planFile(stage)), { recursive: true });
     fs.writeFileSync(planFile(stage), planText);
   }
-  const discardCommand = (cwd, ...args) => spawnSync(process.execPath, [cli, "git", "worktrees", "discard", ...args], {
+  const worktreesCommand = (verb) => (cwd, ...args) => spawnSync(process.execPath, [cli, "git", "worktrees", verb, ...args], {
     cwd, encoding: "utf8", env: { ...process.env, ROBOREPO_STATE_ROOT: planFixture.stateRoot },
   });
+  const discardCommand = worktreesCommand("discard");
+  const previewCommand = worktreesCommand("discard-preview");
   const subdir = path.join(planFixture.work, "nested");
   fs.mkdirSync(subdir);
   fs.writeFileSync(path.join(subdir, "leftover"), "local work");
-  const currentCheckout = discardCommand(subdir, "feature", "--scope", "all", "--json");
+  // The preview is its own command and deletes nothing; discard needs a receipt and names the preview.
+  const noReceipt = discardCommand(planFixture.mainPath, "feature", "--scope", "all", "--json");
+  assert.equal(noReceipt.status, 1);
+  assert.match(noReceipt.stderr, /discard deletes only with a receipt: run `roborepo git worktrees discard-preview/);
+  assert.match(previewCommand(planFixture.mainPath, "feature", "--receipt", "x", "--apply").stderr, /discard-preview deletes nothing/);
+  assert.ok(fs.existsSync(planFixture.work), "neither form removed the worktree");
+  const currentCheckout = previewCommand(subdir, "feature", "--scope", "all", "--json");
   assert.equal(currentCheckout.status, 1, currentCheckout.stderr);
   assert.match(currentCheckout.stdout, /current or main checkout/);
   planStage("active");
-  const activePreview = discardCommand(planFixture.mainPath, "--plan", "abc12345", "--json");
+  const activePreview = previewCommand(planFixture.mainPath, "--plan", "abc12345", "--json");
   assert.equal(activePreview.status, 1);
   assert.match(activePreview.stderr, /plan must be completed/);
   planStage("completed");
-  const planPreview = discardCommand(planFixture.mainPath, "--plan", "abc12345", "--json");
+  const planPreview = previewCommand(planFixture.mainPath, "--plan", "abc12345", "--json");
   assert.equal(planPreview.status, 0, planPreview.stderr || planPreview.stdout);
-  const { receipt, scope } = JSON.parse(planPreview.stdout);
+  const { receipt, scope, discardCommand: printed } = JSON.parse(planPreview.stdout);
   assert.ok(receipt);
   assert.equal(scope, "leftovers");
+  assert.equal(printed, `roborepo git worktrees discard --plan abc12345 --receipt ${receipt} --apply`, "the preview prints the exact discard command");
+  assert.equal(discardCommandFor({ selector: "feature/a&b" }, "r1"), "roborepo git worktrees discard 'feature/a&b' --receipt r1 --apply",
+    "a selector the shell would split is quoted");
+  assert.equal(discardCommandFor({ selector: "feature/x" }, "r1"), "roborepo git worktrees discard feature/x --receipt r1 --apply", "a plain selector stays bare");
+  assert.ok(fs.existsSync(planFixture.work), "the preview deleted nothing");
   planStage("active");
   const activeApply = discardCommand(planFixture.mainPath, "--plan", "abc12345", "--receipt", receipt, "--apply", "--json");
   assert.equal(activeApply.status, 1);

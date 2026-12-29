@@ -266,8 +266,10 @@ Credential projection and native enforcement have different evidence requirement
 
 | Check | What it establishes | Availability |
 | --- | --- | --- |
-| `node scripts/test/codex-credential-projection-check.mjs` | All 15 patterns, resolved buckets, write modes, portable anchors, roots, reapply | Deterministic CI group |
-| `node scripts/test/codex-credential-enforcement-check.mjs` | Native command boundary, controls and descendants | Explicit macOS probe |
+| `node scripts/test/codex-credential-projection-check.mjs` | All 15 patterns as 29 Codex paths (filename wildcards become exact names; on Linux, root-anchored globs land under `~` and `/tmp`), resolved buckets, write modes, portable anchors, roots, reapply | Deterministic CI group |
+| `node scripts/test/codex-credential-enforcement-check.mjs` | Native command boundary, controls and descendants, folder delete and rename | Explicit macOS probe |
+| `node scripts/test/codex-guarded-commands-native-check.mjs` | In two repos with one install: a sandboxed `delivery worktree` stops with the blocked message, the escalated run is approved by the hook and runs, `delivery commit` lands, a raw escalated `git commit` is not approved, `plans init` creates a store, both commands run in a repo whose SSH remote the agent identity reroutes, and an SSH-remote fetch without the identity stops before connecting | Explicit native check, local stand-in model |
+| `node scripts/test/codex-hook-folders-check.mjs` | The two folders real Codex gives the approval hook: the command's folder as input `cwd`, the session's as the hook's working directory | Explicit native check, local stand-in model |
 
 The native runner discovers the executable through the provider, renders into a temporary
 `CODEX_HOME`, and launches fresh native sandboxes for both profiles with managed requirements
@@ -277,7 +279,8 @@ accessible; removing denies must make the negative controls fail. Direct Node fi
 public files, templates and read-only writes are asserted.
 
 On October 26, 2026, macOS Codex CLI `0.163.0-alpha.11.2` passed both profiles with 31 synthetic
-file cases each. CLI and desktop discovery resolved the same bundled executable; this does not
+file cases each. On December 20, 2026, Codex CLI `0.175.0` passed both profiles with the exact-name
+list, 59 file cases each, and a workspace folder could be renamed and deleted. CLI and desktop discovery resolved the same bundled executable; this does not
 certify desktop session tools. Product structured-read tools, browser, MCP, escalated processes,
 Linux and Windows are unverified. The probe emits these limits alongside executable/version,
 platform, policy source, profiles, controls and results.
@@ -306,8 +309,10 @@ and `--setting-sources ""`, so no settings file on the machine takes part. It ru
 turns on Haiku in a throwaway workspace under the home folder:
 
 1. A probe script with no tool allowed on the command line, so it runs only if sandboxed commands
-   are auto-allowed. Temp and workspace writes, a CA bundle read, and `registry.npmjs.org` must
-   succeed; a home-folder write and synthetic `.pem` and `.env` reads must fail.
+   are auto-allowed. Temp, workspace, scratch folder, and delivery record writes, a chained
+   `roborepo delivery follow-up --claim`, a CA bundle read, and `registry.npmjs.org` must succeed; a
+   home-folder write, a write elsewhere under `~/.roborepo`, and synthetic `.pem` and `.env` reads
+   must fail.
 2. `git push` to a bare remote in the home folder, which only an unsandboxed, excluded command can
    write.
 3. The same probe with `sandbox-shell` set to `deny`. The home write and credential reads must
@@ -315,9 +320,8 @@ turns on Haiku in a throwaway workspace under the home folder:
 
 It makes model calls and needs a signed-in Claude. Started from a sandboxed agent shell, `claude -p`
 reports "Not logged in"; the runner exits `2` with `unavailable` for that, a missing binary, or a
-non-macOS platform. On November 13, 2026, Claude Code 2.1.309 passed all eight controls on macOS.
-`scripts/test/fixtures/claude-sandbox/coverage.json` records that run, and the projection check
-pins it. The desktop app, piped excluded commands, unlisted hosts, the `ask` bucket of
+non-macOS platform. `scripts/test/fixtures/claude-sandbox/coverage.json` records each passing run
+with its date, Claude Code version, and controls, and the projection check pins it. The desktop app, piped excluded commands, unlisted hosts, the `ask` bucket of
 `sandbox-shell`, the `ask` and `deny` buckets of `reach-allowed-hosts`, `reach-claude-log-upload`,
 Linux, and Windows are unverified by the runner. The desktop app was seen to skip ask rules for
 sandboxed commands (`rm` ran without a prompt) while `claude -p` honored them, so a headless pass

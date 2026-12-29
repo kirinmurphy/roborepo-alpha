@@ -11,9 +11,10 @@
 // Nothing that runs on every CLI call may write it: an allowed command would then copy an agent's
 // edits in with no prompt. Agents may run `roborepo update` without a prompt, so it records what it
 // applied (APPLIED_POLICY_FILENAME), and the push guard hook asks before an update while the
-// policy in the application folder differs from that record. So in a development checkout, an
-// edit to the manifest, a hook-loaded module, or a permission hook reaches the installed hooks
-// after the next `roborepo update`, which prompts for it.
+// policy in the application folder differs from that record, unless every changed file matches
+// the recorded GitHub repo's default branch. So in a development checkout, an edit to the
+// manifest, a hook-loaded module, or a permission hook reaches the installed hooks after the next
+// `roborepo update`, which prompts for it until the edit is merged.
 //
 // The folder mirrors the application folder's layout, so a hook resolves the same relative paths
 // under it. Hooks carry their own copy of the folder name and paths (they import only Node
@@ -21,6 +22,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { originRepository } from "../../modules/forge/policy-evidence.mjs";
 
 export const HOOK_SNAPSHOT_DIRNAME = "hook-snapshot";
 // Relative to the application folder: the permission manifest, and each module folder a hook
@@ -69,20 +71,59 @@ export const POLICY_ENTRIES = Object.freeze([
   "generated/opencode/opencode.json",
   "generated/opencode/hooks.json",
 ]);
-// The record of what the snapshot's writer applied: { appRoot, files: { <relative path>: sha256 } }.
+// The record of what the snapshot's writer applied: { appRoot, files: { <relative path>: sha256 },
+// repository }. `repository` (`<host>/<owner>/<name>`, or null for "no hosted repo") is the repo
+// whose default branch the push guard trusts: permission files that match it there were merged by the
+// owner, so an update that applies them runs without a prompt. It is carried from record to record;
+// the first record takes it from the application folder's origin, and only `roborepo update
+// --accept-repo`, which always asks, changes it (setRecordedRepository).
 export const APPLIED_POLICY_FILENAME = "applied-policy.json";
 // The commands agents may run without a prompt that apply the policy: they reach recordAppRoot,
-// `delivery post-merge` through the `roborepo update` RoboRepo's `.roborepo/post-merge.json` lists. The
-// push guard asks before one of them while the policy differs from the applied record, so a merge
-// that leaves the policy alone needs no prompt and one that changes it, or an agent's own edit,
-// does. A behavior that allows one of them sets `allowGuardedByHook`.
+// `delivery post-merge` through the `roborepo update` RoboRepo's `.roborepo/post-merge.json` lists, and
+// `web` through the first-run setup it shares with `init` (`web stop` applies nothing). The
+// push guard asks before one of them while the policy differs from the applied record and the
+// changed files do not match the recorded repo's default branch on GitHub: a merged change needs
+// no prompt, and an agent's own edit does. A behavior that allows one of them sets
+// `allowGuardedByHook`.
 export const POLICY_GUARDED_COMMANDS = Object.freeze([
   Object.freeze(["roborepo", "update"]),
   Object.freeze(["roborepo", "delivery", "post-merge"]),
+  Object.freeze(["roborepo", "web"]),
 ]);
 
 export function hookSnapshotDir(stateRoot) {
   return path.join(stateRoot, HOOK_SNAPSHOT_DIRNAME);
+}
+
+function readAppliedPolicy(stateRoot) {
+  try {
+    const record = JSON.parse(fs.readFileSync(path.join(hookSnapshotDir(stateRoot), APPLIED_POLICY_FILENAME), "utf8"));
+    return record && typeof record === "object" ? record : null;
+  } catch {
+    return null;
+  }
+}
+
+// The recorded repo: { recorded: true, repository } once a record names one (null meaning no hosted
+// repo), or { recorded: false } before any record does.
+export function recordedRepository(stateRoot) {
+  const record = readAppliedPolicy(stateRoot);
+  return record && Object.hasOwn(record, "repository") ? { recorded: true, repository: record.repository ?? null } : { recorded: false };
+}
+
+// Records `repository` as the repo whose default branch the push guard trusts, keeping the rest of the
+// record. Only `roborepo update --accept-repo` calls it.
+export function setRecordedRepository(stateRoot, repository) {
+  const file = path.join(hookSnapshotDir(stateRoot), APPLIED_POLICY_FILENAME);
+  const record = readAppliedPolicy(stateRoot);
+  if (!record) throw new Error("hook snapshot: no applied-policy record to update");
+  const temp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(temp, JSON.stringify({ ...record, repository }, null, 2) + "\n");
+    fs.renameSync(temp, file);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
 }
 
 // Copies a file or folder as plain files and folders: every link on the way is replaced by what
@@ -187,6 +228,8 @@ export function relocateAppliedPolicy(stateRoot, appRoot, { installedAppRoot } =
 // half-written manifest.
 export function writeHookSnapshot(appRoot, stateRoot) {
   const target = hookSnapshotDir(stateRoot);
+  const previous = recordedRepository(stateRoot);
+  const repository = previous.recorded ? previous.repository : originRepository(appRoot);
   const building = `${target}.building-${process.pid}`;
   const retired = `${target}.retired-${process.pid}`;
   fs.rmSync(building, { recursive: true, force: true });
@@ -211,7 +254,7 @@ export function writeHookSnapshot(appRoot, stateRoot) {
     }
     fs.writeFileSync(
       path.join(building, APPLIED_POLICY_FILENAME),
-      JSON.stringify({ appRoot, files: policyFileDigests(appRoot) }, null, 2) + "\n",
+      JSON.stringify({ appRoot, files: policyFileDigests(appRoot), repository }, null, 2) + "\n",
     );
     fs.rmSync(retired, { recursive: true, force: true });
     if (fs.existsSync(target)) fs.renameSync(target, retired);

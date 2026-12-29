@@ -19,6 +19,7 @@ export const SIDE_SESSION_NOTES_STORE_ID = "side-session-notes";
 export const TELEMETRY_COLLECTOR_STORE_ID = "telemetry-collector";
 export const CI_RECORD_STORE_ID = "delivery-ci-records";
 export const FOLLOW_UP_STORE_ID = "delivery-follow-up";
+export const LANDING_PROOF_TIMES_STORE_ID = "worktree-landing-proof-times";
 
 const MB = 1024 * 1024;
 
@@ -46,6 +47,13 @@ export function retentionStores(stateRoot, { home = os.homedir() } = {}) {
       target: path.join(stateRoot, "worktree-cleanup", "transactions"),
       policy: { maxAgeDays: 7, maxBytes: 5 * MB, floorBytes: 0, keepFraction: null },
       description: "One-use discard receipts and pending branch retirement records.",
+    },
+    {
+      id: LANDING_PROOF_TIMES_STORE_ID, label: "Worktree landing check times", shape: FILE_SET_SHAPE,
+      target: path.join(stateRoot, "worktree-cleanup", "landing-proofs"),
+      // One small file per repo, rewritten by every sweep, so its mtime is that repo's last sweep.
+      policy: { maxAgeDays: 30, maxBytes: 1 * MB, floorBytes: 0, keepFraction: null },
+      description: "When each worktree was last checked for landed work, so a time-limited sweep starts with the oldest.",
     },
     {
       id: "developer-runtime-history",
@@ -165,10 +173,10 @@ export function retentionStores(stateRoot, { home = os.homedir() } = {}) {
       label: "Pull request follow-up records",
       shape: FILE_SET_SHAPE,
       target: path.join(stateRoot, "delivery", "follow-up"),
-      // One small file per pull request or branch: which session has it, and what sessions were
-      // already told. Pruned like the CI records.
+      // One small file per pull request, branch, or session: which session has it, what sessions were
+      // already told, and what a session's last message began. Pruned like the CI records.
       policy: { maxAgeDays: 14, maxBytes: 5 * MB, floorBytes: 0, keepFraction: null },
-      description: "Which session follows up on each pull request, and the notes already given.",
+      description: "Which session follows up on each pull request, the notes already given, and what each session's last message began.",
     },
     {
       id: SCRATCH_STORE_ID,

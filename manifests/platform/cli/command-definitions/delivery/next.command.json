@@ -1,0 +1,19 @@
+{
+  "path": [
+    "delivery",
+    "next"
+  ],
+  "kind": "command",
+  "title": "next",
+  "description": "Do every delivery step that needs no judgment (create or check the worktree, open or update the draft pull request, request automated reviews, wait for CI, restart a run that timed out or never got a machine, merge the base in, fast-forward to a newer remote commit), then print the one next action",
+  "order": 27,
+  "usage": "roborepo delivery next [--remote <name>] [--base <branch>] [--branch <name>] [--title <title>] [--body-file <file>] [--timeout <seconds>] [--retry-run <run-id>] [--base-result <check>=<fails|passes>]... [--reset-fixes] [--resolved] [--json]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/delivery.mjs",
+    "export": "deliveryCommand",
+    "prependArgs": [
+      "next"
+    ]
+  }
+}

@@ -38,7 +38,7 @@
     "telemetry-capture",
     "telemetry-transcripts",
     "session-title",
-    "prompt-context"
+    "turn-end-context"
   ],
   "extensions": {
     "app": {

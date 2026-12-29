@@ -1,0 +1,20 @@
+{
+  "path": [
+    "dev",
+    "sandbox-home",
+    "run"
+  ],
+  "kind": "command",
+  "title": "run",
+  "description": "Run init or setup with HOME, the state root, and the working folder under the scratch folder, with no terminal attached",
+  "order": 10,
+  "usage": "roborepo dev sandbox-home run <name> -- <init|setup> [<args>…]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/dev-scratch.mjs",
+    "export": "devSandboxHomeCommand",
+    "prependArgs": [
+      "run"
+    ]
+  }
+}

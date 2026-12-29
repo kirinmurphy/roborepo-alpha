@@ -32,6 +32,7 @@ flowchart LR
 
 | Part of the report | What it tells you |
 | --- | --- |
+| **Data gaps** | Shown only when some token counts could not be read: which harness's figures are missing or may be too low |
 | **Since the last audit** | Sessions and tokens since then, packages and skills added or removed, and a verdict for each change you marked |
 | **Top problems** | Up to three, largest first: what is wrong, why it costs tokens, how big it is, the evidence, and the fix |
 | **Trying** | Changes still collecting sessions |
@@ -47,7 +48,9 @@ do not add them up.
 
 ## Mark a change as tried
 
-A change is only judged if it is recorded. The audit does this in three ways:
+A change is only judged if it is recorded. `roborepo update` records large changes to RoboRepo's own rules
+and skills for you, and prints each marker's id. Smaller ones, a rewrite of about the same length, and
+changes to anything else still need a mark. The audit makes them in three ways:
 
 - **A fix you approved:** it offers to record it once the fix is in effect. A fix that still has to merge,
   or to reach your setup through `roborepo update`, gets a command to run afterwards.
@@ -55,15 +58,23 @@ A change is only judged if it is recorded. The audit does this in three ways:
 - **A change you made yourself:** RoboRepo sees packages and skills come and go, but not an edit to an
   instruction file, a harness setting or a habit. The audit asks, and records what you tell it.
 
-You can also record one directly:
+You can also record one between audits. In an agent session, type `/telemetry-marker` and say what changed:
+the agent fills in the options. Or run the command yourself:
 
 ```sh
 roborepo telemetry mark --type change --action-kind long_sessions --scope all \
   --title "Compact before each step gets expensive"
 ```
 
-Record it when the change takes effect. The verdict compares the sessions before that moment with the ones
-after it. See [Markers](../reference/telemetry.md#markers) for every option.
+If the update already recorded the change and you want it judged another way, add `--supersedes <marker-id>`:
+it replaces that marker and keeps its time, but copies nothing else. Pass `--scope all` again, and
+`--sessions-using <skill>` for a skill's marker.
+
+Record it when the change takes effect. For a change to RoboRepo's own rules, skills or hooks, that is
+after the merge and `roborepo update`, not when you edit the file. The verdict compares the sessions
+before that moment with the ones after it. For a change to one skill, add `--sessions-using <skill>`, so
+only sessions that loaded it are compared. See [Markers](../reference/telemetry.md#markers) for every
+option.
 
 ## Read a verdict
 

@@ -14,7 +14,9 @@ function injectedConfigKeys() {
 // Fixture repositories must choose their own attributes, drivers, and hooks. Runner-wide Git LFS,
 // user filters, or injected hook paths otherwise change which safety refusals these tests exercise.
 export function isolateGitConfig(root) {
-  const injected = injectedConfigKeys();
+  // A caller's repository-location variables would send a fixture's Git writes to the caller's repo.
+  const located = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "GIT_PREFIX"];
+  const injected = [...injectedConfigKeys(), ...located.filter((key) => process.env[key] !== undefined)];
   const previous = Object.fromEntries(["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", ...injected].map((key) => [key, process.env[key]]));
   const config = path.join(root, "global.gitconfig");
   fs.writeFileSync(config, "");

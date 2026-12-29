@@ -34,6 +34,8 @@ const testDir = path.join(repoRoot, "scripts", "test");
 // reader can tell a deliberate non-test from a test that quietly fell out of the suite.
 const EXEMPT = new Map([
   ["codex-credential-enforcement-check.mjs", "explicit native runtime certification; unavailable sandboxes exit 2 and must not pass by skipping in CI"],
+  ["codex-guarded-commands-native-check.mjs", "explicit native check: real Codex, RoboRepo's profile and approval hook, and this checkout's CLI against a local stand-in model; unavailable runtimes exit 2 and must not pass by skipping in CI"],
+  ["codex-hook-folders-check.mjs", "explicit native check against a real Codex binary and a local stand-in model; unavailable runtimes exit 2 and must not pass by skipping in CI"],
   ["claude-sandbox-enforcement-check.mjs", "explicit native runtime certification through a signed-in `claude -p` (model calls); unavailable runtimes exit 2 and must not pass by skipping in CI"],
   ["naming-inventory.mjs", "naming-surface inventory utility (rename-prep); run by hand, not a check"],
   ["test-cli.sh", "the suite runner itself"],

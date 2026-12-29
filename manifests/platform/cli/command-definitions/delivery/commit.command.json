@@ -1,0 +1,19 @@
+{
+  "path": [
+    "delivery",
+    "commit"
+  ],
+  "kind": "command",
+  "title": "commit",
+  "description": "Commit exactly the named paths on the current feature branch",
+  "order": 1,
+  "usage": "roborepo delivery commit --message-file <file> [--json] -- <path>...",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/delivery.mjs",
+    "export": "deliveryCommand",
+    "prependArgs": [
+      "commit"
+    ]
+  }
+}

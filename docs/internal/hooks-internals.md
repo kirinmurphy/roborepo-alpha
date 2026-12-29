@@ -116,6 +116,43 @@ and with the quotes deleted, so a script string such as `sh -c 'git pus?'` or
 backtick, or `=`, is refused. A heredoc body's `\$(…)` is text, not a substitution. `scanPushes` runs
 it on nested scripts and on quoted words a script may run (`echo 'gi? push' | sh`).
 
+Words a program other than a shell reads are read strictly. When `readsWordsAsCode` finds such a
+reader (`PATTERN_READERS`: `awk`, `sed`, `grep`, `jq`, and an interpreter's inline-code option such
+as `python3 -c` or `node -e`) and `mayRunShellText` finds nothing that runs shell text (a shell, a
+script or command runner, `env -S`, a program from a variable or a path, process substitution, an
+interpreter reading a script), `globbedGitPush` runs in `'strict'` mode: `mayExpandTo` then needs at
+least one literal letter of `git` and of `push` in a place that matches them (letters in a bracket
+count, a flat brace list is read as its alternatives, and a leading `^` matches nothing on its own).
+That keeps `awk '/^## Non-goals/'` and `grep -E '^[a-z]+:'` from being read as spelled pushes, while
+`[g][i][t] [p][u][s][h] | bash` and `{g,}i{t,} {p,}ush | bash` still read under the loose rule.
+
+Two refusals replace asks. A delete whose path starts with a variable the guard cannot read
+(`classifyDelete`) is denied where it would ask, in a protected checkout or outside the sandbox, with
+`refuseVariableDelete`'s fix: write the path out, or use `roborepo scratch <name> --fresh`. A heredoc
+body that unbalances the quotes in a command that could push, delete, or merge is denied with
+`refuseHeredocBody`'s fix: write the file with the file tool. That refusal is applied last in `decide`,
+so a push refusal found in the same command keeps its own reason.
+
+**Merged permission files.** `classifyPolicyApply` guards `roborepo update`, `roborepo delivery
+post-merge`, and `roborepo web` (`POLICY_GUARDED_COMMANDS`; for `web` it reads `launchedCommands`, so
+`web stop` and a mention do not count). On every such call whose record names a repository,
+`mergedPolicyProblem` runs `modules/forge/policy-evidence.mjs` from the hook snapshot to read
+`origin`; only when files under `POLICY_ENTRIES` differ from `applied-policy.json` does it also ask
+the forge's `defaultBranchFiles` for the default branch's file list. The call runs when every policy path on disk matches that list by Git blob id, the two sets of
+paths are equal, no file is a link on either side, and `origin` still names the recorded repository.
+Anything else asks: a missing record, a different origin, a failed or truncated answer. An
+`--accept-repo` update always asks and names both repositories. When the call may run the guarded
+command (a command it launches runs `roborepo` and holds the verb after it, skipping option words, as
+`runsWords` reads them; `roborepo` runs when it is the program, follows a launcher such as `find
+-exec`, `env`, or `npm exec`, or sits in a package runner's call; a verb word the shell fills in,
+such as `$(… echo update)` or `${X:-update}`, matches any verb; or it could run shell text per
+`mayRunShellText`; or it spans lines or defines an alias or function), two more rules apply:
+`unsharedCompanion` lets `update` and `web` share a call only with a `cd`, an output redirect, and a
+`head`, `tail`, `cat`, or `grep` reading the output, and a call whose words hold a `$`, backtick,
+backslash, or glob outside single quotes asks, since the hook cannot read the options they become. A
+call that only names the command, such as `grep -rn "roborepo update" docs`, `echo roborepo update`, or
+`roborepo plans show x | grep update`, gets the file comparison alone.
+
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
 spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is
 not trusted to allow on its own: shell grammar has more spellings than it models, and each one it
@@ -240,24 +277,41 @@ installed copy as a subprocess against fixture repos.
 
 ---
 
-#### Pull request follow-up — UserPromptSubmit
+#### Pull request follow-up — UserPromptSubmit / Stop
 
-`roborepo delivery follow-up --harness <id>` (package `pr-followup`) runs on every message in Claude,
-Codex, and OpenCode. The decision is in `modules/delivery/follow-up.mjs`; each harness's
-`prompt-context` adapter translates input and output.
+`roborepo delivery follow-up --harness <id> --turn <start|end>` (package `pr-followup`) runs at both
+ends of every turn in Claude, Codex, and OpenCode. The decision is in `modules/delivery/follow-up.mjs`;
+each harness's `turn-end-context` adapter translates input and output.
 
-- **Cheap first.** Local state decides most messages: a plan command, the branch, the remote, another
+- **After the answer.** The note is given when a turn ends, never with the message: told along with the
+  message, agents followed up before they answered. `--turn start` only records, per session, whether
+  the message runs a plan command, because the end of a turn does not show the message.
+- **One note per message.** The session's record also says a note was given, until the user's next
+  message, so a follow-up never starts another. Claude runs the message hook when a background task or
+  another session wakes it too; the adapter reports those as `wake`, and they change nothing.
+  With no record, as when the message hook is not trusted in Codex, the hook stays silent.
+- **Only when the agent is done.** The adapter reports `busy` for a subagent's turn and a turn with
+  background work still running, such as a CI wait. Codex reports no background work, so there a note can arrive while a
+  background command runs. A claim during a live CI wait is refused.
+- **Cheap first.** Local state decides most turns: a plan command, the branch, the remote, another
   session's live claim, and a live CI wait on the pull request it last saw. Only then does it ask the
   host, with one three-second limit, after which the process exits. It keeps the answer, a failed read
   included, for a minute.
 - **One session per pull request.** A note carries a claim code, good for 30 minutes.
   `--claim <code>` renews it when the follow-up starts and exits 1 when another session has the pull
-  request. Its answer says again what an open plan's branch allows, since the plan can have moved
-  since the note. A running `delivery ci --wait` holds the pull request too.
+  request. It exits 2, with `Could not write the follow-up record (<code>)`, when the record or its
+  lock cannot be written (`EPERM`, `EACCES`, `EROFS`), so a sandbox refusal is never read as a taken
+  pull request. Its answer says again what an open plan's branch allows, since the plan can have moved
+  since the note. A running `delivery next` wait holds the pull request too, as a `delivery ci --wait` does.
 - **No host text.** The agent reads the note as an instruction, so it holds only RoboRepo's words, the
   pull request number, and a count.
-- **Records** are one file per branch under `~/.roborepo/delivery/follow-up/`, beside the CI wait's
-  records in `~/.roborepo/delivery/ci/`. Both are retention stores: 14 days, 5 MB.
+- **Records** are one file per branch, and one per session for its last message, under
+  `~/.roborepo/delivery/follow-up/`, beside the CI wait's
+  records in `~/.roborepo/delivery/ci/`. Both are retention stores: 14 days, 5 MB. Sandboxed Claude
+  (while `write-scope` is `allow`) and Codex shells may write both folders, and nothing else under
+  `~/.roborepo` beside the scratch folder (`scripts/harnesses/delivery-records.mjs`), so a chained claim or CI wait still keeps
+  its record. Another session can therefore write them, so a stored number, count, or claim code of
+  the wrong form counts as absent, and no record is written through a link.
 - **Any error is silent,** so a message is never blocked.
 
 ### Reference notes
@@ -352,7 +406,18 @@ as `allow`, `prompt`, or `forbidden`; a missing manifest produces a hook denial.
 | Event | Response |
 | --- | --- |
 | `PreToolUse` | Emits deny for classified forbidden commands; emits nothing for allow and ask entries |
-| `PermissionRequest` | Approves only a verified generic push, denies classified forbidden requests, otherwise defers |
+| `PermissionRequest` | Approves a verified generic push, or a guarded RoboRepo command (below); denies classified forbidden requests; otherwise defers |
+
+A guarded command is one plain `roborepo` call (only bare words, no chain, quote, variable, or
+redirect) whose behavior is `allow` and listed in `HOOK_APPROVED_BEHAVIORS` (`plan-store-commands`,
+`plan-lifecycle`, `guarded-delivery`), with no ask or deny rule of the person's matching it, not
+`roborepo plans repair`, and no folder flag (`--worktree-root`, `--repo-name`). The hook then approves it only
+when `guardedCommandScope` (`modules/repositories/command-approval.mjs`, loaded from the hook
+snapshot) accepts the command's folder (the input's `cwd`, and `tool_input.workdir` when given)
+against the session's folder (the hook's own working directory), and `~/.codex/config.toml` trusts
+the repo's primary checkout. Any doubt, a missing module included, defers to Codex, which asks the
+user. `codex-guarded-approval-check.mjs` runs the hook against throwaway repos;
+`codex-hook-folders-check.mjs` confirms on a real Codex binary which folders Codex passes.
 
 A generic `git push` delegates to the sibling `protected-branch-push.mjs` process using the
 original payload and `--report-allow`, whichever bucket `push-code` is in: `ask` by default, or `allow` under an agent
@@ -525,8 +590,8 @@ the permission render fills the rest (`opencodePluginOptions`).
 | `permission.evaluate` `external_directory` | Each folder as one core request, a read for the `read`, `glob`, and `grep` tools and a write otherwise (or when the call is unknown); a `*` resource is denied unless `repo-write-boundary` is `allow` |
 | `permission.evaluate` `grep` | Refuses a search of one secret file or folder |
 | `tool.execute.after` | Drops matches in secret files from a `grep` result; sidecar `PostToolUse` hooks |
-| `session.prompt` | On a session's first prompt: repo instructions, then sidecar `SessionStart`. Every prompt: sidecar `UserPromptSubmit`; a returned `sessionTitle` is applied with `session.update`, and returned `additionalContext` becomes the session instruction `roborepo-note`, cleared on the next message without one |
-| `session.experimental.idle` | Sidecar `Stop` (not for background sessions) |
+| `session.prompt` | On a session's first prompt: repo instructions, then sidecar `SessionStart`. Every prompt: sidecar `UserPromptSubmit`; a returned `sessionTitle` is applied with `session.update` |
+| `session.experimental.idle` | Sidecar `Stop` (not for background sessions), told about running background shells and a child session. Returned `additionalContext` continues the turn through `session.synthetic`, or is logged where the release has no such call |
 
 **Raise rules.** The plugin never answers `ask`: it cannot tell a person from an unattended
 `opencode run --auto`, which approves any ask a policy does not require. It never loosens a
@@ -665,7 +730,7 @@ edits. So for the ten hooks those commands fire (`pre-push`, `pre-merge-commit`,
 | --- | --- |
 | The real path of the Git common directory is a line of `roborepo-trusted-git-hooks` beside the agent hooks folder (`~/.claude/roborepo-trusted-git-hooks`, `~/.config/opencode/roborepo/roborepo-trusted-git-hooks`) | `roborepo git trust` writes it, outside the sandbox and behind a prompt; agents cannot write a harness home. One entry covers every worktree |
 | The checkout's top level is a `worktree` entry of `git worktree list --porcelain -z` (real paths compared), and neither side holds a newline | A `.git` file or link can name any Git directory; Git builds that list only from the common directory and each worktree's own record |
-| The top level is outside the folders every session's sandbox may write: `/tmp`, `/private/tmp`, `/var/folders`, `/private/var/folders`, `<home>/.roborepo/scratch`, `<home>/Library/Application Support/Claude/side-session-notes` | An agent in another session could create or recreate a recorded worktree there. `agent-git-hook-trust-check.mjs` keeps the list covering the manifest's `temporaryLocations` |
+| The top level is outside the folders every session's sandbox may write: `/tmp`, `/private/tmp`, `/var/folders`, `/private/var/folders`, `<home>/.roborepo/scratch`, `<home>/Library/Application Support/Claude/side-session-notes`, `<home>/.roborepo/delivery/ci`, `<home>/.roborepo/delivery/follow-up` | An agent in another session could create or recreate a recorded worktree there. `agent-git-hook-trust-check.mjs` keeps the list covering the manifest's `temporaryLocations` and the delivery record folders |
 
 `<home>` is the folder two levels above the hooks folder, with `..` applied before links are
 resolved, so a linked `~/.claude` still yields the real home folder. A missing or unreadable trust

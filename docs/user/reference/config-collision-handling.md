@@ -20,7 +20,7 @@ There is no managed/adopt install mode. The installer always copies or renders. 
 
 | Policy | Behavior |
 | --- | --- |
-| `keep` | Leave the local file active and stage the repo candidate beside it as `*_update_TIMESTAMP`. |
+| `keep` | Leave the local file active and stage the repo candidate beside it as `*_update_TIMESTAMP`. A file already staged with the same content is reused. |
 | `overwrite` | Move the local file to `*_original_TIMESTAMP`, then copy the repo item into place. |
 | `abort` | Stop before changing the conflicting path. |
 
