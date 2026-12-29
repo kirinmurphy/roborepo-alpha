@@ -540,7 +540,9 @@ try {
     const refuses = async () => { throw new Error("session is gone"); };
     for (const [continueSession, reason] of [[null, "this OpenCode release has no call for it"], [refuses, "session is gone"]]) {
       const logged = [];
-      await plugin({ cwd: home, runHook: speaking, continueSession, log: (line) => logged.push(line) })["session.experimental.idle"]({ sessionID: "s5", background: [] });
+      const hooks = plugin({ cwd: home, runHook: speaking, continueSession, log: (line) => logged.push(line) });
+      logged.length = 0; // starting the plugin can log what this system cannot do
+      await hooks["session.experimental.idle"]({ sessionID: "s5", background: [] });
       assert.deepEqual(logged, [`roborepo: could not hand the agent its follow-up (${reason})`], "an unsent follow-up is logged");
     }
     if (process.platform !== "win32") {
