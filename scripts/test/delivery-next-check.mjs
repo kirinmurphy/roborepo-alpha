@@ -108,6 +108,7 @@ const said = (patch) => nextAction(facts(patch));
 assert.match(said(ci("failed", { failing: [failure()] })).next, /^Fix this failure, commit, push, then run `roborepo delivery next` again\. This is fix 1 of 3 for "test \/ unit"\. If the log shows a runner or network error and no fault in the change, run `roborepo delivery next --retry-run 8812` instead\.$/);
 assert.match(said(ci("failed", { failing: [failure({ failedHeads: 3 })] })).next, /fix 3 of 3/);
 for (const attempt of [2, null]) assert.doesNotMatch(said(ci("failed", { failing: [failure({ attempt })] })).next, /--retry-run/, "a restart is offered only on a known first attempt");
+assert.doesNotMatch(said({ ...ci("failed", { failing: [failure()] }), restarted: ["8812"] }).next, /--retry-run/, "a run this run already tried to restart is not offered again");
 assert.match(said(ci("failed", { failing: [failure({ failedHeads: 4 })] })).next, /Only when the user says to try again, run `roborepo delivery next --reset-fixes`/);
 const asked = said(ci("failed", { failing: [failure({ failsOnBase: null }), failure({ check: "e2e", failsOnBase: null }), failure({ check: "lint" })] }));
 assert.deepEqual(asked.commands, ["roborepo delivery next --base-result unit=fails", "roborepo delivery next --base-result e2e=fails"], "every check whose base result is unknown, and no other");

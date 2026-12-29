@@ -90,7 +90,8 @@ const SENTENCES = {
     + `Run \`${again(f, f.retryRun ? ` --retry-run ${f.retryRun}` : "")}\` again, in the background where the harness wakes the session; do not end the turn with CI unread.`,
     again(f, f.retryRun ? ` --retry-run ${f.retryRun}` : "")),
   fix: (f, { checks }) => {
-    const retriable = checks.filter((check) => check.attempt === 1 && check.runId);
+    // A run this run already tried to restart is not offered again: the host has answered for it.
+    const retriable = checks.filter((check) => check.attempt === 1 && check.runId && !(f.restarted ?? []).includes(String(check.runId)));
     const retry = retriable.map((check) => again(f, ` --retry-run ${check.runId}`));
     return told(
       `Fix ${checks.length === 1 ? "this failure" : "these failures"}, commit, push, then run \`${again(f)}\` again. `
