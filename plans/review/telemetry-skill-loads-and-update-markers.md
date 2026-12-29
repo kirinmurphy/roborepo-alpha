@@ -1,6 +1,6 @@
 ---
 id: d460ure3
-next_action: The review is complete and waits for a person to approve commit d3cb1093; run /plan-review to record that approval
+next_action: Approved; merge pull requests 196, 198 and 200 in that order, then run /plan-close
 blocked_by: []
 depends_on: []
 related: ["f0j4j8y2", "nt33p9jn", "57sy12d1"]
@@ -385,6 +385,7 @@ Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
 - Review, CI: Linux, macOS and the Windows installer passed at d3cb1093, which holds all three steps, and at
   step 1's eec0f246. At step 2's af46f57b Linux and Windows passed; its macOS job was cancelled because
   GitHub had no runner to give it, and was retried once.
+- The user approved in the review conversation on 2026-12-29: "I approve d3cb1093".
 
 ### Result
 - Status: complete
