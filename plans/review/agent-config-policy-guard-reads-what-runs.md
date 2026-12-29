@@ -1,6 +1,6 @@
 ---
 id: ai09i38b
-next_action: Owner decides how far the shared-call check trusts a heredoc-written file (Open questions); the review then applies that decision, runs a Validator pass, and asks for approval on PR 199.
+next_action: Ask the owner to approve the reviewed commit on PR 199 once CI and the Validator pass after the 2026-12-29 decision are green.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, vttxofoy]
@@ -110,7 +110,9 @@ and "a run the CLI still dispatches … keeps both asks".
 
 ## Goals
 
-- None of the four call shapes above asks while the permission files match the last update.
+- The `python3 -` and two-line `perl -0pi` shapes above do not ask while the permission files match
+  the last update. The two shapes that run a file a heredoc wrote keep main's ask (Decision Log,
+  2026-12-29).
 - Every case the policy check guards today still asks, including:
   - `bash <<'EOF'` with `roborepo update; cp a b` in the body;
   - `cat > x.sh <<'EOF'` with `roborepo update` in the body, then `bash x.sh`;
@@ -161,10 +163,10 @@ Decision table, with the permission files matching the last update:
 
 | Call | Today | After |
 | --- | --- | --- |
-| `cat > e.py <<'EOF'` (Python naming `roborepo update`) `EOF` then `python3 e.py` | ask | no ask |
+| `cat > e.py <<'EOF'` (Python naming `roborepo update`) `EOF` then `python3 e.py` | ask | ask |
 | `python3 - <<'EOF'` (string naming it) `EOF` | ask | no ask |
 | Two `perl -0pi -e 's/…roborepo update…/…/' f` lines | ask | no ask |
-| `cat > e.py` body with a line `roborepo delivery wrap-up …`, then `python3 e.py` | ask | no ask |
+| `cat > e.py` body with a line `roborepo delivery wrap-up …`, then `python3 e.py` | ask | ask |
 | `bash <<'EOF'` `roborepo update; cp a b` `EOF` | ask | ask |
 | `cat > x.sh <<'EOF'` `roborepo update` `EOF` then `bash x.sh` | ask | ask |
 | `eval "roborepo update; cp a b"` | ask | ask |
@@ -232,17 +234,7 @@ names the command while the files differ.
 
 ## Open questions
 
-- Held (2026-12-29, plan-review): the goal "every call main asks about still asks, except the
-  intended defer shapes" drew blocking findings on all three Validator passes under the
-  2026-12-28 allowlist decision (360bf3ae, adc13497, 24c45a0d). Each pass's gaps were fixed, and the
-  next pass found new ones in the same two areas: trusting a file a heredoc wrote (last write,
-  substitutions in the run, stdin redirects, commands before the write, wrappers, option values,
-  and now a path an earlier call left as a folder or read-only file, and `tee --app`), and reading
-  Perl/sed code as substitutions only (interpolated subscripts, letter delimiters, and now
-  `/[/]/` bracket spans in sed). Options: (A) keep the allowlist, fix these three, and keep
-  iterating; (B) stop trusting heredoc-written files, so those calls ask as on main, and keep the
-  `python3 -` body and whole-substitution deferrals, fixing the sed bracket gap; (C) also stop the
-  substitution deferral, keeping only `python3 -` bodies.
+None.
 
 ## Related plans
 
@@ -322,6 +314,14 @@ names the command while the files differ.
   Alternatives: keep closing named gaps, which never converged; or accept the gaps as covered by
   the file comparison and the sandbox alone, which drops asks main gives and leaves calls run
   outside the sandbox uncovered.
+- 2026-12-29 (plan-review): The same goal was held again after three Validator passes under the
+  allowlist found new gaps each time, most in trusting a file a heredoc wrote (the call's own
+  commands, and state an earlier call left at that path, can change what runs). Owner's decision
+  (option B): stop trusting heredoc-written files; an interpreter that runs any file counts as
+  unread code, as on main, so the two Context shapes that run a written file ask again. The
+  `python3 -` body and whole-substitution Perl/sed deferrals stay, with sed bracket expressions
+  read as one unit. Alternatives: keep patching the allowlist and check the path on disk (A), or
+  also drop the Perl/sed deferral (C).
 
 ## Review
 
@@ -374,18 +374,18 @@ names the command while the files differ.
 - [x] Folder and tree writers (`rsync`, `unzip`, `tar x`, `cp -r`, `git checkout -- .`) between write and run (an `escalate` finding) — settled by the Decision Log entry above, fixed (d13d5cde)
 - [x] Node's `process.binding` was not a process word — added (d13d5cde)
 - [x] A scratch script run and then removed (`python3 e.py` then `rm e.py`) asked needlessly — commands after the run no longer count (d13d5cde)
-- [ ] A "quiet" command between write and run rewrites the file through `1<>`, a descriptor an earlier `exec 3>>e.py` opened, or `printf -v` changing the path variable (`leavesFilesAlone`, `commandParts`) — fix under the 2026-12-28 decision
-- [ ] A heredoc-fed `gh pr checkout` or `git commit -F -` between write and run counts as quiet (`leavesFilesAlone`) — fix under the 2026-12-28 decision
-- [ ] A run inside a loop (`while python3 e.py; do cp tool.py e.py; done`) treats the `cp` as after the run — fix under the 2026-12-28 decision
-- [ ] Perl and sed substitution stripping hides process calls: a `s/` after a space in a string or in a comment, `$a[system(…)]` and `$h{system(…)}` in a replacement, a sed `/s/` address or `#s/` comment before `1e …` (`PERL_SUBSTITUTION`, `SED_SUBSTITUTION`) — fix under the 2026-12-28 decision
-- [ ] The hooks-internals paragraph says quiet commands leave files and variables alone, which the four findings above contradict — fix under the 2026-12-28 decision
-- [ ] Lines added to `docs/internal/hooks-internals.md` (174, 183, 187, 190) and the push-guard comment near line 211 are not rewrapped — fix under the 2026-12-28 decision
+- [x] A "quiet" command between write and run rewrites the file through `1<>`, a descriptor an earlier `exec 3>>e.py` opened, or `printf -v` changing the path variable (`leavesFilesAlone`, `commandParts`) — fix under the 2026-12-28 decision
+- [x] A heredoc-fed `gh pr checkout` or `git commit -F -` between write and run counts as quiet (`leavesFilesAlone`) — fix under the 2026-12-28 decision
+- [x] A run inside a loop (`while python3 e.py; do cp tool.py e.py; done`) treats the `cp` as after the run — fix under the 2026-12-28 decision
+- [x] Perl and sed substitution stripping hides process calls: a `s/` after a space in a string or in a comment, `$a[system(…)]` and `$h{system(…)}` in a replacement, a sed `/s/` address or `#s/` comment before `1e …` (`PERL_SUBSTITUTION`, `SED_SUBSTITUTION`) — fix under the 2026-12-28 decision
+- [x] The hooks-internals paragraph says quiet commands leave files and variables alone, which the four findings above contradict — fix under the 2026-12-28 decision
+- [x] Lines added to `docs/internal/hooks-internals.md` (174, 183, 187, 190) and the push-guard comment near line 211 are not rewrapped — fix under the 2026-12-28 decision
 - [x] The six findings above — fixed in review (360bf3ae)
 - [x] The last heredoc write was not checked for writing the body alone; a `$(…)` or backtick in the run ran before it; a `<` after the heredoc replaced the body a writer or `python3 -` read; Perl punctuation and caret subscripts (`$-[…]`, `$#{…}`) interpolated code; the docs did not match — fixed in review (adc13497)
 - [x] Commands before the write (`chmod a-w`, `set -C`, `mkdir`, `export PATH`), a conditional or piped write, a `PATH=` or `env -C` prefix on the run, a value option before the script (`ruby -I e.rb tool.rb`), and letter-delimited sed `e` (`sxQxQxe`) lost the ask; two doc lines were overlong — fixed in review (24c45a0d)
-- [ ] sed `/[/]/` bracket spans end the address or substitution early and hide an `e` command — held (Open questions)
-- [ ] `tee --a`/`--app` (GNU long-option prefixes) append but count as writing the body alone — held (Open questions)
-- [ ] A path an earlier call left as a folder or read-only file makes the heredoc write fail, and the run reads what was there — escalated, held (Open questions)
+- [x] sed `/[/]/` bracket spans end the address or substitution early and hide an `e` command — fixed under the 2026-12-29 decision
+- [x] `tee --a`/`--app` (GNU long-option prefixes) append but count as writing the body alone — settled by the 2026-12-29 decision: no heredoc-written file is trusted
+- [x] A path an earlier call left as a folder or read-only file makes the heredoc write fail, and the run reads what was there — settled by the 2026-12-29 decision
 
 ### Verification
 
