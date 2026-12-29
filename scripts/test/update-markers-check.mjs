@@ -54,6 +54,9 @@ function testAlwaysLoadedText() {
   const fenced = (count) => ({ rules: `${section("Core", 10)}\`\`\`md\n## Example\n\`\`\`\n${tokens(count)}` });
   assert.match(largeTextChanges(installed(fenced(1000)), installed(fenced(100)))[0].description, /changed: Core\./, "a heading in a code block starts no section");
 
+  const nested = (count) => ({ rules: `${section("Core", 10)}\`\`\`\`md\n\`\`\`js\n## Example\n\`\`\`\n\`\`\`\`\n${tokens(count)}` });
+  assert.match(largeTextChanges(installed(nested(1000)), installed(nested(100)))[0].description, /changed: Core\./, "nor one in a longer block that shows a shorter fence");
+
   const block = (rules) => ({ rules: `<!-- BEGIN managed:x -->\n${rules}<!-- END managed:x -->\n\nThe user's own text.\n` });
   const [added] = largeTextChanges(installed(block(section("Kept", 10))), installed(block(`${section("Kept", 10)}\n${section("Last", 900)}`)));
   assert.match(added.description, /changed: Last\./, "neither the end of the block nor the blank line between rules is part of a rule");
@@ -99,6 +102,8 @@ function testSkills() {
   assert.equal(titles(skill(1000), skill(500)).length, 1);
   assert.deepEqual(titles(skill(6000), skill(5401)), [], "599 tokens is under a tenth of 6,000");
   assert.equal(titles(skill(6000), skill(5400)).length, 1);
+  assert.deepEqual(titles(skill(null), skill(3000)), [], "a size that could not be read before");
+  assert.deepEqual(titles(skill(3000), skill(null)), [], "or after");
   assert.deepEqual(titles({}, skill(3000)), [], "an added skill");
   assert.deepEqual(titles(skill(3000), {}), [], "a removed one");
 }
@@ -124,7 +129,10 @@ function testMeasuresWhatIsInstalled() {
   const measured = measureInstalledText([{ harness: "opencode", rulesFile: ownFile, skills: [] }, { harness: "claude", rulesFile, skills: ["a-skill"] }, { harness: "codex", rulesFile: path.join(tmp, "missing"), skills: [] }]);
   assert.equal(measured.skills.crlf.description, "Folded text", "Windows line endings hide no description");
   delete measured.skills.crlf;
-  assert.deepEqual(measured.skills, { "a-skill": { description: "Folded text", tokens: Math.ceil((manifest.length + 400) / 4) } }, "every Markdown file, and no skill that cannot be read in full");
+  assert.deepEqual(measured.skills, {
+    "a-skill": { description: "Folded text", tokens: Math.ceil((manifest.length + 400) / 4) },
+    damaged: { description: "Folded text", tokens: null },
+  }, "every Markdown file; one that cannot be read leaves the size unknown but not the description");
   assert.deepEqual(measured.harnesses.map((row) => [row.harness, row.rules == null]), [["opencode", true], ["claude", false], ["codex", true]], "a person's own file does not mean the harness was set up");
 }
 

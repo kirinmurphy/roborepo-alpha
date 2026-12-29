@@ -91,6 +91,7 @@ function alwaysLoadedChange(before, after) {
 function skillChanges(before, after) {
   return Object.keys(after.skills).filter((name) => Object.hasOwn(before.skills, name)).flatMap((name) => {
     const change = { from: before.skills[name].tokens, to: after.skills[name].tokens };
+    if (change.from == null || change.to == null) return [];
     const moved = Math.abs(change.to - change.from);
     if (moved < MINIMUM_TOKENS || moved < change.from * MINIMUM_SKILL_SHARE) return [];
     return [{ title: sizeTitle(`Skill ${name}`, change), description: "Estimated tokens in the skill's Markdown files.", skills: [name], session_skill: name }];
@@ -108,14 +109,23 @@ function compareParts(kind, from, to, { onlyShared }) {
 function ruleSections(text) {
   const sections = new Map();
   let heading = OUTSIDE_SECTIONS;
-  let fenced = false;
+  let fence = null;
   for (const line of text.split(/(?<=\n)/)) {
-    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    fence = fenceAfter(line, fence);
     if (/^<!-- (BEGIN|END) managed:/.test(line)) heading = OUTSIDE_SECTIONS;
-    if (!fenced && line.startsWith("## ")) heading = line.slice(3).trim();
+    if (!fence && line.startsWith("## ")) heading = line.slice(3).trim();
     sections.set(heading, (sections.get(heading) ?? "") + line);
   }
   return sections;
+}
+
+// The code fence open after this line, or null. Only a bare fence of the same character, at least as
+// long, closes one, so a longer block can show a shorter fence.
+function fenceAfter(line, open) {
+  const [, fence, rest] = /^\s*(`{3,}|~{3,})(.*)/.exec(line) ?? [];
+  if (!fence) return open;
+  if (!open) return fence;
+  return fence.startsWith(open) && !rest.trim() ? null : open;
 }
 
 function descriptions(skills, names) {
@@ -129,20 +139,25 @@ function sameSet(a, b) {
   return a.length === b.length && a.every((id) => b.includes(id));
 }
 
+// `tokens` is null for a skill whose files cannot all be read: a size that leaves some out would look
+// like a change once they can be.
 function installedSkills() {
   const skills = {};
   for (const name of skillFolders()) {
     const dir = path.join(stateSkillsDir, name);
-    try {
-      skills[name] = {
-        description: frontmatterDescription(fs.readFileSync(path.join(dir, "SKILL.md"), "utf8").replace(/\r\n/g, "\n")) ?? "",
-        tokens: estimateTokens(markdownIn(dir).join("")).tokens,
-      };
-    } catch {
-      // A skill that cannot be read in full has no known size, so it is left out, not counted as small.
-    }
+    const manifest = readText(path.join(dir, "SKILL.md"));
+    if (manifest == null) continue;
+    skills[name] = { description: frontmatterDescription(manifest.replace(/\r\n/g, "\n")) ?? "", tokens: markdownTokens(dir) };
   }
   return skills;
+}
+
+function markdownTokens(dir) {
+  try {
+    return estimateTokens(markdownIn(dir).join("")).tokens;
+  } catch {
+    return null;
+  }
 }
 
 function markdownIn(dir) {
