@@ -111,12 +111,16 @@ export const CAPABILITY_REQUIRED_METHODS = Object.freeze({
 //     remoteBlock({ remoteUrl, env, secretsHidden }) returns { kind: "network" | "ssh" } when the
 //     sandbox would stop the command reaching that remote, or null. advice({ kind, primary,
 //     commandWords, command, hookApproved, env }) returns { actor: "agent" | "user", text }.
+//   localPorts: which programs listen on ports only the harness may use, so Runtime lists them without
+//     sending a request. isPrivate(program) takes the listening program's name. A harness whose ports
+//     are safe to read, or serve a page a person opens, omits the group.
 export const OPTIONAL_ADAPTER_GROUPS = Object.freeze({
   projectInventory: ["classify", "describe"],
   sandbox: ["commandEnvironment", "remoteBlock", "advice"],
   agentShell: ["envValue"],
   safeguards: ["describe"],
   hostService: ["install", "remove", "check"],
+  localPorts: ["isPrivate"],
 });
 
 const PLATFORMS = new Set(["darwin", "linux", "win32"]);
