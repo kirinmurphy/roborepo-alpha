@@ -1,6 +1,6 @@
 ---
 id: f0jwe76j
-next_action: "In Codex, trust the two PR Follow-up hooks (Claude and OpenCode already passed the live check that an agent answers the user before it follows up on a pull request), then run /plan-close to test Codex and close the plan."
+next_action: "Every post-merge check has passed. Run /plan-close to do the final review and close the plan."
 blocked_by: []
 depends_on: ["w7vls1yk", "cngtkkqx"]
 related: ["w4n8tq2d", "h7c3pz5k", "0ji5jg0", "developer-runtime-remote-branch-status", "i5mnkm7z", "cl5aiypu", "vzgsx5vz", "permva27"]
@@ -854,7 +854,7 @@ CI on the pull request is the full gate.
       and no mention of CI → it opened pull request 173, ran `roborepo delivery ci --wait` three times in one
       turn (pending, pending, passed at be5bab48), then reported the pass and ended. Its first two waits were
       refused: a push inside Codex's sandbox could not record the branch's remote, which Codex worked around.
-- [ ] A signed-in session in each of Claude, Codex, and OpenCode answers an unrelated question first, and
+- [x] A signed-in session in each of Claude, Codex, and OpenCode answers an unrelated question first, and
       then follows up. Steps: run `roborepo update` and `roborepo package enable pr-followup`. On a feature
       branch whose open pull request the agent account made, with a check failing or running and no CI wait
       in the last 30 minutes, open a new session and ask "what does this repo do?". In Codex, trust the new
@@ -885,7 +885,7 @@ CI on the pull request is the full gate.
         never got a runner.
       - OpenCode read the README, then claimed the pull request. It answered only in its last message, about
         53 minutes later, after CI passed.
-      Partly passed 2026-12-29 at 681443b8, with Phase 6 merged and installed by `roborepo update`, on pull request
+      Passed 2026-12-29 at 681443b8, with Phase 6 merged and installed by `roborepo update`, on pull request
       197 with the same question. CI was restarted before each run and was running each time. The local base moved
       from 2872580f two seconds after the Claude run started; that update changes no follow-up code:
       - Claude (`claude -p`, 2.1.309, claude-opus-5-5) passed: it wrote the full answer, then claimed the pull
@@ -893,8 +893,12 @@ CI on the pull request is the full gate.
         before the report.
       - OpenCode (`opencode run`, 2.4.6) passed the same way: the full answer at 05:13:27 UTC, the claim at
         05:13:32, CI passed at 06:00:37, then the answer again and the report.
-      - Codex has not run: its two changed hooks are not trusted yet, so Codex would skip them.
-      Needs: the user trusts the two PR Follow-up hooks in Codex, then this check runs in Codex.
+      - Codex (`codex exec`, 0.175.0) passed the same way, after the user trusted its two changed hooks: the full
+        answer, then the claim, then waits until CI passed about 55 minutes later, then the answer again and the
+        report. Codex's sandbox stopped five of its CI commands with a blocked network address; it ran them again
+        and still got the result. The local base moved to fa47d8ce about a minute into this run.
+      — Verified by agent 2026-12-29 at 681443b8: `claude -p`, `opencode run`, and `codex exec`, each asked "what
+      does this repo do?" → each answered in full before it claimed pull request 197, then reported that CI passed.
 
 ## Documentation impact
 
