@@ -11,6 +11,7 @@ import { enabledPackagesPath, stateSkillsDir } from "./state-paths.mjs";
 import { buildLocalConfigRepairPlans } from "./local-config-repair.mjs";
 import { findOrphanSkillLinks, removeOrphanSkillLinks } from "./skill-prune-orphans.mjs";
 import { checkUpdateRepository } from "./update-repository.mjs";
+import { measureInstalledText, recordUpdateMarkers } from "./update-markers.mjs";
 
 const HARNESS_HOME = harnessHome;
 
@@ -40,6 +41,7 @@ export async function runUpdateWithReport(commandConfig, args) {
     }
     const after = dryRun ? projectDryRunState(before) : snapshotInstallState();
     printUpdateReport(before, after, { verbose, installOutput, dryRun });
+    if (!dryRun) for (const line of await recordUpdateMarkers(before.installedText, after.installedText)) console.log(line);
     const orphanFailures = removeOrphanSkillLinksAfterUpdate({ dryRun });
     if (!dryRun) await printChangedHookReviewHint(before.hooks, after.hooks);
     if (orphanFailures > 0) process.exit(1);
@@ -111,7 +113,11 @@ function runInstall(commandConfig, args, { verbose = false } = {}) {
 
 function snapshotInstallState() {
   const rows = readManifestRows();
+  const skillLinks = snapshotManagedSkills();
   return {
+    installedText: measureInstalledText(rows.filter((row) => row.kind === "rendered_rules").map((row) => ({
+      harness: row.harness, rulesFile: row.homeAbs, skills: skillLinks.filter((link) => link.harness === row.harness).map((link) => link.skill),
+    }))),
     copied: snapshotManifestRows(rows, "managed_copy"),
     rootConfig: snapshotManifestRows(rows, "root_config"),
     renderedRules: snapshotManifestRows(rows, "rendered_rules"),
@@ -119,7 +125,7 @@ function snapshotInstallState() {
     permissions: snapshotNamedRows(rows, new Set(["rules/roborepo.rules"])),
     packageRegistry: fileDigest(enabledPackagesPath),
     skills: snapshotSkillBodies(),
-    skillLinks: snapshotManagedSkills(),
+    skillLinks,
   };
 }
 

@@ -23,9 +23,16 @@ function git(cwd, args) {
   return result.status === 0 ? result.stdout.trim() : "";
 }
 
+// Whether `dir` is itself the top of a Git checkout, not only somewhere inside one.
+export function isGitRoot(dir) {
+  const root = git(dir, ["rev-parse", "--show-toplevel"]);
+  return Boolean(root) && fs.realpathSync(root) === fs.realpathSync(dir);
+}
+
 // Best-effort: a marker created outside a git repo (or with git unavailable) still gets created,
 // just with repo/branch/sha left null rather than the command failing.
 function resolveGitIdentity(cwd) {
+  if (cwd == null) return { repo: null, repository_id: null, branch: null, sha: null };
   const branch = git(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]);
   const sha = git(cwd, ["rev-parse", "--short", "HEAD"]);
   const root = git(cwd, ["rev-parse", "--show-toplevel"]);
@@ -52,19 +59,24 @@ function resolveConfigSnapshotId() {
 }
 
 // A supersede must retire a real, still-active change marker; anything else would leave both
-// markers active (the conditions superseded-filter silently no-ops on an unknown id).
+// markers active (the conditions superseded-filter silently no-ops on an unknown id). Returns it.
 export function assertSupersedable(targetId, markers) {
   const target = markers.find((marker) => marker.marker_id === targetId);
   if (!target) throw new Error(`cannot supersede unknown marker: ${targetId}`);
   if (target.type !== "change") throw new Error(`cannot supersede a ${target.type} marker; only change markers can be superseded`);
   if (markers.some((marker) => marker.supersedes === targetId)) throw new Error(`marker ${targetId} is already superseded`);
+  return target;
 }
 
 // Builds, validates, and persists a marker from CLI-supplied fields. Machine-derived identity
 // (repo/branch/sha/timestamp/snapshot) is always resolved here, never accepted from the caller,
-// so automatic metadata is always correct.
+// so automatic metadata is always correct. A null `cwd` leaves the Git identity empty.
 export function createMarker(fields, { cwd = process.cwd() } = {}) {
-  if (fields.supersedes != null) assertSupersedable(fields.supersedes, readMarkers());
+  // Any other type would retire the change and leave nothing in its place to judge.
+  if (fields.supersedes != null && fields.type !== "change") {
+    throw new Error(`only a change marker can supersede another; got ${fields.type}`);
+  }
+  const superseded = fields.supersedes != null ? assertSupersedable(fields.supersedes, readMarkers()) : null;
   const identity = resolveGitIdentity(cwd);
   // A repo-scoped marker with no repo could never get a verdict.
   if (fields.scope === "repository" && !identity.repository_id) {
@@ -75,7 +87,8 @@ export function createMarker(fields, { cwd = process.cwd() } = {}) {
     schema: 2,
     marker_id: generateMarkerId(),
     ts,
-    effective_at: ts,
+    // A correction judges the same change differently; it does not move when the change happened.
+    effective_at: superseded?.effective_at ?? superseded?.ts ?? ts,
     scope: fields.scope ?? (identity.repository_id ? "repository" : "unknown"),
     repository_id: fields.scope === "all" ? null : identity.repository_id,
     watching_kinds: fields.watching_kinds ?? ["spike", "loop", "read-warning"],

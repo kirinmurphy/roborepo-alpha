@@ -96,7 +96,8 @@ records in any other version are ignored.
 
 A marker is an immutable, append-only event: `change`, `phase`, `outcome`, `experiment-start`,
 `experiment-end`, or `note`. Corrections append a new marker referencing the original via
-`supersedes` rather than editing history. In an agent session, `/telemetry-marker` composes the command
+`supersedes` rather than editing history. A correction keeps the original's `effective_at`, so sessions run
+since the change stay on the "after" side; its own `ts` says when it was recorded. In an agent session, `/telemetry-marker` composes the command
 for you; it comes with token tracking.
 
 ```sh
@@ -108,7 +109,7 @@ roborepo telemetry mark --type change --title "Prevent full-suite debugging loop
 `--type` and `--title` are required. Repeatable/optional flags: `--package`, `--skill`, `--tag`,
 `--scope all|repo`, `--sessions-using` (change markers only), `--action-kind` or `--metric`, `--expect increase|decrease|no-change`, `--description`, `--session`, `--phase` (phase
 markers only), `--status` (outcome markers only — `successful`/`partial`/`failed`/`abandoned`/
-`unknown`), `--supersedes`, and for outcome markers `--task-category`, `--files-touched`,
+`unknown`), `--supersedes` (change markers only), and for outcome markers `--task-category`, `--files-touched`,
 `--directories-touched`, `--insertions`, `--deletions`. Repository, branch, SHA, timestamp, and a
 deduplicated configuration snapshot are always resolved automatically — a caller cannot override
 machine-derived identity fields.
@@ -139,6 +140,29 @@ Whether a session used the skill comes from the `skills_loaded` list in its capt
 Sessions captured before RoboRepo recorded loaded skills are unknown, so a skill's first markers can read
 "can't judge" for want of sessions before the change. The flag is refused on any other marker type.
 `--skill` only says what a change is associated with; it never chooses sessions.
+
+**Changes `roborepo update` records.** With token tracking on, an update that installs a large rule or skill
+change records a marker for it and prints its id:
+
+| Measured before and after the update | Large when it moves by | Marker |
+| --- | --- | --- |
+| Always-loaded text: a harness's rules file, plus the descriptions of its skills installed both before and after | 500 estimated tokens or more in any harness | One, for all sessions |
+| One skill's Markdown files | 500 estimated tokens or more, and at least 10% | One per skill, comparing the sessions that used it |
+
+These markers reach all repos, carry the tag `roborepo-update`, and are judged on spikes, loops and read
+warnings. They hold the commit of the RoboRepo checkout, or name the installed version for a package install.
+A harness that had none of RoboRepo's rules before the update, an added or removed package or skill, and a dry run record nothing.
+If a marker cannot be recorded, the update prints a warning and still succeeds.
+
+Mark a change by hand when the update cannot see it: one that leaves the size about the same, or one that
+`roborepo package enable` already installed. Several markers from one update make each other's verdicts
+mixed. To judge a recorded change differently, such as by a metric, replace its marker. The new marker
+copies only the time, so pass `--scope all` again, and `--sessions-using <skill>` for a skill's marker:
+
+```sh
+roborepo telemetry mark --type change --scope all --supersedes <marker-id> \
+  --metric context.startup --expect decrease --title "Shorter rules"
+```
 
 A `change` marker may carry `action_kind`, the action it tries: `long_sessions`, `startup_context`,
 `oversized_tool_output`, `document_reads`, `repeated_commands`, `redundant_test_runs` or

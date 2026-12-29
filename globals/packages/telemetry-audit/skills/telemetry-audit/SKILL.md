@@ -148,6 +148,12 @@ as a second one and calls the verdict mixed.
 If the fix is already in effect, offer to run the command now. If it still has to merge or be applied
 by `roborepo update`, print the command for the user to run after that.
 
+**A change `roborepo update` already recorded** has a title ending `(roborepo update)` in `changes`, and the
+update printed its id. Do not record it a second time: two markers for one change make both verdicts mixed.
+To judge it by an action or a metric, add `--supersedes <marker_id>`, which replaces that marker and keeps
+its time and nothing else: pass `--scope all` again, and `--sessions-using <skill>` for a skill's marker. When you print a command to run after an update, say to add the flag if the update printed an id
+for the same change.
+
 **A manual change** from step 2: ask what it was meant to improve. Use `--action-kind` when that
 matches a reported action. Otherwise pick the closest metric and direction; add neither if the user
 names no aim, and the change is then judged on spikes, loops and read warnings.
@@ -163,10 +169,11 @@ roborepo telemetry mark --type change --title "Shorter CLAUDE.md in roborepo" \
 | `--scope repo` | It sits in one repo. The command records the repo it runs in, so for another repo print it with "run this in <repo>" |
 | `--package`, `--skill` | The package or skill the change is about |
 | `--sessions-using` | An edit inside one skill: only sessions that loaded that skill are compared. Not for turning a skill on or off, which leaves no such sessions on one side |
+| `--supersedes` | The id of the marker `roborepo update` recorded for the same change |
 | `--metric` | `tokens.per_tool_call` or `context.startup`, the two that fit most changes. Never beside `--action-kind` |
 
-A change made before today still gets today's boundary. Say so, because sessions in between count as
-"before".
+A change made before today still gets today's boundary, unless it supersedes an earlier marker. Say so,
+because sessions in between count as "before".
 
 ## 6. Record this run
 

@@ -18,10 +18,11 @@ Help the user create a meaningful `roborepo telemetry mark` or `roborepo telemet
    - `--scope all` when it applies in every repo, such as a global package, skill or rule; `--scope repo` when it applies only to the repo you run in. Without it, a marker made inside a repo counts only that repo's sessions.
    - `--sessions-using <skill>` when the change is to one skill's text, so only sessions that loaded it are compared. `--skill` only associates; it does not choose sessions.
    - `--action-kind <kind>` when it is a try at an action from `roborepo telemetry report` (`kind` in `--format json`), so the report can show the action as tried and judge it. The action brings its own metric, so leave out `--metric`.
-7. Invoke the CLI:
+7. For a `change` that `roborepo update` already recorded (it prints the marker id, and the title ends `(roborepo update)`), add `--supersedes <id>` so the new marker replaces it and keeps its time. It copies nothing else: pass `--scope all` again, and `--sessions-using <skill>` for a skill's marker.
+8. Invoke the CLI:
 
 ```bash
-roborepo telemetry mark --type change --title "..." [--scope all|repo] [--sessions-using <skill>] [--action-kind <kind>] [--package <id>]... [--skill <id>]... [--metric <id>] [--expect increase|decrease|no-change] [--description "..."]
+roborepo telemetry mark --type change --title "..." [--scope all|repo] [--sessions-using <skill>] [--action-kind <kind>] [--package <id>]... [--skill <id>]... [--metric <id>] [--expect increase|decrease|no-change] [--supersedes <id>] [--description "..."]
 ```
 
 For experiments:
@@ -32,7 +33,7 @@ roborepo telemetry experiment end <experiment-id>
 roborepo telemetry experiment status [<experiment-id>]
 ```
 
-8. Report the created marker/experiment ID back to the user, plus the resolved repo/branch/SHA/snapshot the CLI printed.
+9. Report the created marker/experiment ID back to the user, plus the resolved repo/branch/SHA/snapshot the CLI printed.
 
 ## Boundaries
 

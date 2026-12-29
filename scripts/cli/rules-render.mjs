@@ -66,11 +66,14 @@ export function isRenderedRulesOutput(filePath) {
   try {
     const stat = fs.lstatSync(filePath);
     if (stat.isSymbolicLink()) return false;
-    const text = fs.readFileSync(filePath, "utf8");
-    return text.startsWith(RENDER_HEADER) || hasCompleteManagedBlock(text, CODE_STYLE_BLOCK);
+    return hasRenderedRules(fs.readFileSync(filePath, "utf8"));
   } catch {
     return false;
   }
+}
+
+export function hasRenderedRules(text) {
+  return text.startsWith(RENDER_HEADER) || hasCompleteManagedBlock(text, CODE_STYLE_BLOCK);
 }
 
 function renderContent(harness, enabledIds) {
