@@ -64,7 +64,8 @@ Capture runs from the harness hooks `SessionStart`, `PreToolUse`, `PostToolUse`,
 - transcript-derived token counts, prompt size/hash/preview, and the tool result size that most
   recently entered context (size only, never content);
 - which running token total the counts belong to (`counter`), and two measurements of it
-  (`session.context_tokens`, `session.model_calls`). See the table below;
+  (`session.context_tokens`, `session.model_calls`), and how long the harness cached what it wrote
+  (`tokens.cache_creation_5m`, `tokens.cache_creation_1h`). See the table below;
 - the names of the skills loaded so far (`session.skills_loaded`).
 
 | Field | Meaning | Missing or null |
@@ -72,9 +73,10 @@ Capture runs from the harness hooks `SessionStart`, `PreToolUse`, `PostToolUse`,
 | `counter` | A hash of the file name of the transcript the token counts were read from, never the name or path itself. One session id can report through several transcripts, each with its own running total: an agent and every subagent it starts. | Recorded before counters were labelled; analysis places the capture by its total |
 | `session.context_tokens` | Input size of the most recent model call: fresh input plus cache writes and cache reads | Unknown; the session is left out of the median startup context |
 | `session.model_calls` | Requests made to the model so far on this counter | Unknown; the session is left out of the startup-context estimate |
+| `tokens.cache_creation_5m`, `tokens.cache_creation_1h` | How much of `tokens.cache_creation` was cached for 5 minutes and for 1 hour. They are parts of it, not added to the total. Only Claude's transcripts report them | The part of `cache_creation` they do not cover has an unknown lifetime: an older capture, what a session already under way had written before this was added, or a harness that does not report it |
 | `session.skills_loaded` | Every skill loaded so far in the transcript this capture read, in the order first seen. An empty list means none was seen | Unknown: an older capture, a session already under way when this was added, or a record RoboRepo could not read |
 
-All four are optional additions to schema v3. A record written before they existed still validates.
+All of these are optional additions to schema v3. A record written before they existed still validates.
 
 A session's skills are the union across its captures, because each subagent writes its own transcript.
 What counts as a load depends on the harness:
