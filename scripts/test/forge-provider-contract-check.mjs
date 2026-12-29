@@ -55,6 +55,7 @@ try {
       new RegExp(`requires adapters\\.pullRequests\\.${method} to be a function`));
   }
   assert.match(validateForgeManifest({ ...fakeManifest, cli: undefined }).join("\n"), /cli must be an object/);
+  assert.match(validateForgeManifest({ ...fakeManifest, cli: { ...fakeManifest.cli, telemetryVariable: fakeManifest.cli.tokenVariables[0] } }).join("\n"), /telemetryVariable must be .* outside cli\.identityVariables/);
   assert.match(validateForgeManifest({ ...fakeManifest, capabilities: ["teleport"] }).join("\n"), /unknown capability: teleport/);
   assert.throws(() => defineForgeProvider({ manifest: { ...fakeManifest, hosts: [] }, adapters: {} }), /hosts must be a non-empty array/);
   console.log("✓ GitHub and the fake load; a missing method or a bad manifest is refused at load, named.");

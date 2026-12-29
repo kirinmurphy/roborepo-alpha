@@ -137,6 +137,12 @@ export function validateForgeManifest(manifest) {
       for (const name of manifest.cli.tokenVariables || []) {
         if (!identity.has(name)) errors.push(`cli.tokenVariables entry ${name} must be one of cli.identityVariables`);
       }
+      // Optional: the variable that turns the CLI's usage reports off. It says nothing about which
+      // account the CLI acts as, so the push guard's identity checks must not cover it.
+      const telemetry = manifest.cli.telemetryVariable;
+      if (telemetry !== undefined && (!nonEmptyString(telemetry) || !ENV_NAME_PATTERN.test(telemetry) || identity.has(telemetry))) {
+        errors.push("cli.telemetryVariable must be an environment variable name outside cli.identityVariables");
+      }
     }
     const agent = manifest.agent;
     if (!isObject(agent)) {

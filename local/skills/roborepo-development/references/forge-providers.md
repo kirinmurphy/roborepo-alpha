@@ -13,8 +13,8 @@ The layer is described in `docs/internal/cli-internals.md` (`## Git host calls`)
   `http.<url>`, and `includeIf` section in its package gitconfig and in the files its setup writes
   names only those hosts; a plain `include` points only into its own state folder; the bot is the
   author only through `includeIf "hasconfig:remote.*.url:..."` on its hosts; every CLI call pins the
-  host; its config patches set and clear only its `cli.identityVariables` and
-  `agent.networkDomains`; its tokens live only under `~/.roborepo/<agent.stateFolder>/`.
+  host; its config patches set and clear only its `cli.identityVariables`,
+  `cli.telemetryVariable` (only to turn usage reports off), and `agent.networkDomains`; its tokens live only under `~/.roborepo/<agent.stateFolder>/`.
   `scripts/test/forge-host-scoping-check.mjs` enforces this.
 - The hooks cannot import the registry, so each provider has a `HOST_CLIS` entry in both
   `protected-branch-push.mjs` copies. `scripts/test/forge-provider-parity-check.mjs` keeps it equal
@@ -27,7 +27,8 @@ Use the GitHub provider (`modules/forge/providers/github/`) as the model and the
 provider is its own plan.
 
 1. **Manifest.** `modules/forge/providers/<id>/provider.json`: `id`, `displayName`, `hosts`, `cli`
-   (`name`, `configSubfolder`, `configDirVariable`, `tokenVariables`, `identityVariables`), `agent`
+   (`name`, `configSubfolder`, `configDirVariable`, `tokenVariables`, `identityVariables`, optional
+   `telemetryVariable`), `agent`
    (`packageId`, `stateFolder`, `commandNamespace`, `networkDomains`), and `capabilities`.
    `modules/forge/contract.mjs` validates it at load.
 2. **Adapters.** An `index.mjs` exporting the provider with one method group per declared

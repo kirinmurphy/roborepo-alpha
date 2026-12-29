@@ -86,7 +86,7 @@
     {
       "type": "config-patch",
       "harness": "codex",
-      "label": "Bot's Git settings, GitHub bot config directory, without your exported tokens, and network",
+      "label": "Bot's Git settings, GitHub bot config directory, without your exported tokens, network, and gh usage reports off",
       "patches": [
         {
           "op": "set",
@@ -112,6 +112,11 @@
           "op": "set",
           "path": ["shell_environment_policy", "set", "GITHUB_TOKEN"],
           "value": ""
+        },
+        {
+          "op": "set",
+          "path": ["shell_environment_policy", "set", "GH_TELEMETRY"],
+          "value": "false"
         },
         {
           "op": "set",

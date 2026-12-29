@@ -99,6 +99,9 @@ try {
   const codexOn = codexConfig();
   assert.ok(codexOn.includes(`GH_CONFIG_DIR = ${JSON.stringify(ghDir)}`), "Codex shell env points at the bot's gh directory");
   for (const name of ["GH_TOKEN", "GITHUB_TOKEN"]) assert.ok(codexOn.includes(`${name} = ""`), `Codex shell env blanks ${name}`);
+  // gh's sampled usage reports go to a host the proxy refuses, and Codex then ends the command.
+  assert.match(codexOn, /^GH_TELEMETRY = "false"$/m, "Codex shell env turns gh's usage reports off");
+  assert.equal(claudeSettings().env.GH_TELEMETRY, undefined, "Claude, which has no such proxy, keeps gh's default");
   assert.match(codexOn, /network_proxy = true/);
   assert.match(codexOn, /\[permissions\.managed-workspace\.network\.domains\]/);
   for (const host of ["github.com", "api.github.com", "example.com"]) assert.ok(domain(codexOn, host), `on: domains table allows ${host}`);
@@ -137,6 +140,7 @@ try {
   assert.match(updated, /\[permissions\.managed-workspace\.network\.domains\]/, "an update render keeps the GitHub domains");
   assert.match(updated, /network_proxy = true/);
   assert.ok(updated.includes(`GH_CONFIG_DIR = ${JSON.stringify(ghDir)}`));
+  assert.match(updated, /^GH_TELEMETRY = "false"$/m);
   assert.match(updated, /^GIT_CONFIG_COUNT = "2"$/m, "an update keeps the package's pair counted");
   assert.ok(updated.includes(`GIT_CONFIG_VALUE_1 = ${JSON.stringify(AGENT_GITCONFIG_INCLUDE)}`));
 
@@ -159,7 +163,7 @@ try {
   // Disable takes the pair back out, so nothing points at the removed gitconfig.
   assert.deepEqual(Object.fromEntries(Object.entries(claudeSettings().env || {}).filter(([name]) => name.startsWith("GIT_CONFIG_"))), baselineGitEnv);
   const codexOff = codexConfig();
-  assert.doesNotMatch(codexOff, /GH_CONFIG_DIR|GH_TOKEN|GITHUB_TOKEN|network_proxy|github\.com|GIT_CONFIG_(KEY|VALUE)_1|package-runtime\/github-agent-identity/, "Codex config is clean after disable");
+  assert.doesNotMatch(codexOff, /GH_CONFIG_DIR|GH_TOKEN|GITHUB_TOKEN|GH_TELEMETRY|network_proxy|github\.com|GIT_CONFIG_(KEY|VALUE)_1|package-runtime\/github-agent-identity/, "Codex config is clean after disable");
   assert.match(codexOff, /^GIT_CONFIG_COUNT = "1"$/m);
   assert.ok(domain(codexOff, "example.com"), "off: the user's own domain stays");
   assert.equal(codexRules(), baselineRules, "off: Codex rules return to the identity-off baseline");
