@@ -1,6 +1,6 @@
 ---
 id: ai09i38b
-next_action: The owner answers the Open Questions entry (keep fixing named gaps, narrow what defers to an allowlist of shapes, or accept the gaps as file comparison and sandbox only); then rerun /plan-review on PR 199 (draft, CI green at 1c635979).
+next_action: Implement the 2026-12-28 plan-review decision (allowlisted shapes), run a Validator pass, then ask the owner to approve the reviewed commit on PR 199.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, vttxofoy]
@@ -232,26 +232,7 @@ names the command while the files differ.
 
 ## Open questions
 
-- **Held (plan-review, 2026-12-28): how far must "every case the policy check guards today still
-  asks" go?** That goal drew `blocking` findings on Validator passes 7 through 12 and on the review's
-  pass 1 at 1c635979. Each fix closed the shapes named and the next pass found new ones:
-  pass 7 Perl variables and sed `e`, pass 8 glued options and Ruby pipe opens, pass 9 file operands
-  and awk pipes, pass 10 combined flags, pass 11 filled-in code and piped readers, pass 12 folder
-  writers between write and run, review pass 1 the twelve shapes under Findings. Every gap needs a
-  deliberately built call: none occurs in the measured prompts. Options:
-  - **A. Keep fixing named gaps.** Close the twelve, run more passes. History says each pass finds
-    more.
-  - **B. Defer only allowlisted shapes (recommended).** Between a heredoc write and its run, allow
-    only other `cat`/`tee` heredoc writes, with no `exec` redirect in the call and the run outside
-    any loop. Treat Perl or sed inline code as a pattern only when the whole code is substitutions
-    with no `e` flag and no `$name[`, `$name{`, `@{`, or `${`, and no comment. Everything else keeps
-    main's ask. Closes all twelve, keeps the four measured shapes deferring, and stops depending on
-    word lists of dangerous programs.
-  - **C. Accept the gaps.** Record them as relying on the file comparison and the sandbox, and stop
-    there. Fastest, but drops asks main gives, and the sandbox does not cover a call run with the
-    sandbox bypassed.
-  This also settles the pull request's review-level note on trusting companion commands by name:
-  B keeps a named list, but a much smaller one.
+None.
 
 ## Related plans
 
@@ -320,6 +301,17 @@ names the command while the files differ.
   rewrites as relying on the file comparison and the sandbox, which drops asks main gives. Trusting
   only known-quiet commands closes every rewrite shape the review found. It also keeps the measured
   scratch-script shape (write, run, then `rm`) deferring. A validator recommended it.
+- 2026-12-28 (plan-review): The goal that every call the guard asks about today still asks was
+  held after seven Validator passes in a row found new gaps in word lists of dangerous programs.
+  Owner's decision: defer only shapes on an allowlist. Between a heredoc write and the
+  interpreter run of that file, only other `cat`/`tee` heredoc writes may sit; a call with an
+  `exec` redirect, a loop, a background job, or the run piped into a command that writes keeps
+  main's ask. Perl and sed inline code reads as a pattern only when the whole code is
+  substitutions (sed may add line-number addresses), none with an `e` flag, a line break, or an
+  interpolation (`$name[`, `$name{`, `@{`, `${`, `(?{`); any other code is searched whole.
+  Alternatives: keep closing named gaps, which never converged; or accept the gaps as covered by
+  the file comparison and the sandbox alone, which drops asks main gives and leaves calls run
+  outside the sandbox uncovered.
 
 ## Review
 
@@ -372,12 +364,12 @@ names the command while the files differ.
 - [x] Folder and tree writers (`rsync`, `unzip`, `tar x`, `cp -r`, `git checkout -- .`) between write and run (an `escalate` finding) — settled by the Decision Log entry above, fixed (d13d5cde)
 - [x] Node's `process.binding` was not a process word — added (d13d5cde)
 - [x] A scratch script run and then removed (`python3 e.py` then `rm e.py`) asked needlessly — commands after the run no longer count (d13d5cde)
-- [ ] A "quiet" command between write and run rewrites the file through `1<>`, a descriptor an earlier `exec 3>>e.py` opened, or `printf -v` changing the path variable (`leavesFilesAlone`, `commandParts`) — escalated: held (Open questions)
-- [ ] A heredoc-fed `gh pr checkout` or `git commit -F -` between write and run counts as quiet (`leavesFilesAlone`) — escalated: held
-- [ ] A run inside a loop (`while python3 e.py; do cp tool.py e.py; done`) treats the `cp` as after the run — escalated: held
-- [ ] Perl and sed substitution stripping hides process calls: a `s/` after a space in a string or in a comment, `$a[system(…)]` and `$h{system(…)}` in a replacement, a sed `/s/` address or `#s/` comment before `1e …` (`PERL_SUBSTITUTION`, `SED_SUBSTITUTION`) — escalated: held
-- [ ] The hooks-internals paragraph says quiet commands leave files and variables alone, which the four findings above contradict — escalated: depends on the held answer
-- [ ] Lines added to `docs/internal/hooks-internals.md` (174, 183, 187, 190) and the push-guard comment near line 211 are not rewrapped — open (note), fix with the held answer
+- [ ] A "quiet" command between write and run rewrites the file through `1<>`, a descriptor an earlier `exec 3>>e.py` opened, or `printf -v` changing the path variable (`leavesFilesAlone`, `commandParts`) — fix under the 2026-12-28 decision
+- [ ] A heredoc-fed `gh pr checkout` or `git commit -F -` between write and run counts as quiet (`leavesFilesAlone`) — fix under the 2026-12-28 decision
+- [ ] A run inside a loop (`while python3 e.py; do cp tool.py e.py; done`) treats the `cp` as after the run — fix under the 2026-12-28 decision
+- [ ] Perl and sed substitution stripping hides process calls: a `s/` after a space in a string or in a comment, `$a[system(…)]` and `$h{system(…)}` in a replacement, a sed `/s/` address or `#s/` comment before `1e …` (`PERL_SUBSTITUTION`, `SED_SUBSTITUTION`) — fix under the 2026-12-28 decision
+- [ ] The hooks-internals paragraph says quiet commands leave files and variables alone, which the four findings above contradict — fix under the 2026-12-28 decision
+- [ ] Lines added to `docs/internal/hooks-internals.md` (174, 183, 187, 190) and the push-guard comment near line 211 are not rewrapped — fix under the 2026-12-28 decision
 
 ### Verification
 
