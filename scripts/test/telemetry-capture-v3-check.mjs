@@ -26,6 +26,7 @@ try {
   testMovedTranscriptContinuesItsCounter();
   testAlternatingTranscriptsKeepTheirOwnCounters();
   testCaptureRecordsContextSizeAndModelCalls();
+  testCaptureRecordsLoadedSkills();
   testOperationClassificationOnBashCommand();
   testRawCommandNeverPersisted();
   testRepositoryIdentityIsRepositoryIdOnly();
@@ -169,6 +170,22 @@ function testCaptureRecordsContextSizeAndModelCalls() {
   const codex = spoolRecords("codex").find((entry) => entry.session_id === "context-codex");
   assert.equal(codex.session.context_tokens, 5200);
   assert.equal(codex.session.model_calls, 5);
+}
+
+// Each harness's own skills folder and RoboRepo's are where an installed skill is read from; the same
+// file in a repo is a skill's source.
+function testCaptureRecordsLoadedSkills() {
+  const dir = fs.mkdtempSync(path.join(tmp, "skills-"));
+  const claudeTranscript = path.join(dir, "claude.jsonl");
+  fs.writeFileSync(claudeTranscript, JSON.stringify({ type: "user", message: { content: "<command-name>/plan-execute</command-name>" } }) + "\n");
+  capture({ session_id: "skills-claude", cwd: repoRoot, transcript_path: claudeTranscript }, { event: "Stop" });
+  assert.deepEqual(spoolRecords().find((entry) => entry.session_id === "skills-claude").session.skills_loaded, ["plan-execute"]);
+
+  const codexTranscript = path.join(dir, "codex.jsonl");
+  const read = (file) => JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "exec_command", arguments: JSON.stringify({ cmd: `cat ${file}` }) } }) + "\n";
+  fs.writeFileSync(codexTranscript, read("~/.codex/skills/code-style/SKILL.md") + read(path.join(tmp, ".roborepo/skills/react/SKILL.md")) + read("/repo/skills/source/SKILL.md"));
+  capture({ session_id: "skills-codex", cwd: repoRoot, transcript_path: codexTranscript }, { harness: "codex", event: "Stop" });
+  assert.deepEqual(spoolRecords("codex").find((entry) => entry.session_id === "skills-codex").session.skills_loaded, ["code-style", "react"]);
 }
 
 function testOperationClassificationOnBashCommand() {

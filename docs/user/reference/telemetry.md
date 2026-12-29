@@ -64,15 +64,29 @@ Capture runs from the harness hooks `SessionStart`, `PreToolUse`, `PostToolUse`,
 - transcript-derived token counts, prompt size/hash/preview, and the tool result size that most
   recently entered context (size only, never content);
 - which running token total the counts belong to (`counter`), and two measurements of it
-  (`session.context_tokens`, `session.model_calls`). See the table below.
+  (`session.context_tokens`, `session.model_calls`). See the table below;
+- the names of the skills loaded so far (`session.skills_loaded`).
 
 | Field | Meaning | Missing or null |
 | --- | --- | --- |
 | `counter` | A hash of the file name of the transcript the token counts were read from, never the name or path itself. One session id can report through several transcripts, each with its own running total: an agent and every subagent it starts. | Recorded before counters were labelled; analysis places the capture by its total |
 | `session.context_tokens` | Input size of the most recent model call: fresh input plus cache writes and cache reads | Unknown; the session is left out of the median startup context |
 | `session.model_calls` | Requests made to the model so far on this counter | Unknown; the session is left out of the startup-context estimate |
+| `session.skills_loaded` | Every skill loaded so far in the transcript this capture read, in the order first seen. An empty list means none was seen | Unknown: an older capture, a session already under way when this was added, or a record RoboRepo could not read |
 
-All three are optional additions to schema v3. A record written before they existed still validates.
+All four are optional additions to schema v3. A record written before they existed still validates.
+
+A session's skills are the union across its captures, because each subagent writes its own transcript.
+What counts as a load depends on the harness:
+
+| Harness | Counted as a load |
+| --- | --- |
+| Claude | A `Skill` tool call, or a typed `/name`. A typed command that is not a skill, such as `/clear`, is listed too |
+| Codex | A tool call that names a `SKILL.md` in Codex's skills folder or RoboRepo's, written in full or from `~` or `$HOME`; or a skill a person picked by name. A relative path is not counted, because it cannot be told from a skill's source in a repo |
+| OpenCode | A completed `skill` tool call, a skill picked with `/skills`, or one loaded through OpenCode's API |
+
+A skill read another way is not seen: with a plain file read in Claude or OpenCode, or in Codex through a path the shell
+fills in, such as `~/.codex/skills/$name/SKILL.md` in a loop.
 
 Records are appended to per-harness JSONL spools (`telemetry/spool/<harness>.jsonl`), capped at
 ~25MB each (oldest lines trimmed, newest ~70% kept). Readers accept only the current capture schema;
@@ -329,6 +343,8 @@ By default, telemetry keeps derived facts instead of raw content:
 | Absolute paths | Hashes |
 | Failure output | A failure-signature hash; the text used to compute it is never written |
 
+- The names of the skills a session loaded, your own included, and of the commands typed in Claude are
+  stored readable, without their arguments.
 - Estimated token and cost figures (~4 characters per token) are labeled as estimates, apart from
   counts the provider reports.
 - `telemetry export`, `backup`, and `purge` cover markers, snapshots, and experiments along with
