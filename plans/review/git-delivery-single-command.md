@@ -634,7 +634,15 @@ removal, and the two delivery sections of `generated/claude/CLAUDE.md` total at 
       the installed `roborepo` and Codex's installed approval hook come from the base branch, and
       before the merge the installed command answers `unknown command: delivery next`. Needs a
       person: only someone at a signed-in Codex session sees whether an approval prompt appears.
-      Open at `/plan-close` on 2026-12-29: waits for the user's report.
+      Open at `/plan-close` on 2026-12-29, run by the user at 374f2922 in two signed-in Codex
+      sessions; the user reported no approval prompt in either. On pull request 215, whose CI
+      passed, the command returned a result object with `action` `continue`. On pull request 216,
+      which has a failing check, it returned nothing: `write_stdin failed: Unified exec process
+      failed: Network access to "productionresultssa6.blob.core.windows.net" was blocked: domain is
+      not on the allowlist for the current sandbox mode`. That host serves the failing check's log,
+      so under an escalation Codex still blocks the fetch and the run dies with no `next:` line.
+      Waits for the user's decision: whether this entry is met, and the fix for the failing-check
+      case, which needs its own pull request.
 
 ## Documentation impact
 
