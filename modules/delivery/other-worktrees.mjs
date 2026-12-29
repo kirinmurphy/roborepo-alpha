@@ -1,5 +1,5 @@
 import { isAppManagedWorktreePath } from "../repositories/worktree-spare.mjs";
-import { CLEANUP_RUNNING, cleanupWorktrees, keptPhrase } from "../../scripts/cli/worktree-cleanup.mjs";
+import { CLEANUP_RUNNING, PULL_REQUESTS_UNREAD, cleanupWorktrees, keptPhrase } from "../../scripts/cli/worktree-cleanup.mjs";
 
 // The sweep of a repo's other worktrees that delivery commands run beside their own work, and the
 // "Other worktrees" row they print. It leaves local branches without a worktree alone: only
@@ -42,8 +42,10 @@ function describeSweep(rows, { apply }) {
   const notChecked = rows.filter((row) => row.action === "not-checked");
   const needFolder = worktrees.filter((row) => row.action === "kept" && row.needsFolder);
   const kept = rows.filter((row) => row.action === "kept" && !gone(row) && !row.needsFolder);
-  const appMade = kept.filter((row) => !row.kind && !row.nextStep && isAppManagedWorktreePath(row.path));
-  const inProgress = kept.filter((row) => !row.kind && !row.nextStep && !row.discardBlocker && row.state === "not landed" && holdsWork(row) && !appMade.includes(row));
+  // An idle or closed pull request waits on a person, so its row is listed rather than counted.
+  const counted = kept.filter((row) => !row.kind && !row.nextStep && !row.pullRequest?.standing);
+  const appMade = counted.filter((row) => isAppManagedWorktreePath(row.path));
+  const inProgress = counted.filter((row) => !row.discardBlocker && row.state === "not landed" && holdsWork(row) && !appMade.includes(row));
   const listed = kept.filter((row) => !appMade.includes(row) && !inProgress.includes(row));
 
   const names = (list) => list.map((row) => row.name).join(", ");
@@ -65,6 +67,7 @@ function describeSweep(rows, { apply }) {
     ...failed.map((row) => `${row.name}: ${row.reason}`),
     ...listed.map((row) => `${row.name}: ${keptPhrase(row)}`),
     ...inProgress.length ? [`${inProgress.length} with work that has not landed: ${names(inProgress)}`] : [],
+    ...kept.some((row) => row.pullRequestUnread) ? [PULL_REQUESTS_UNREAD] : [],
     ...appMade.length ? [`${appMade.length} the desktop app made, left to the app`] : [],
     ...notChecked.length ? ["run roborepo git worktrees cleanup to check them all"] : [],
   ];

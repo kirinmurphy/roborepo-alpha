@@ -426,6 +426,11 @@ The two delivery commands print the result as one **Other worktrees** row:
 - **The time limit.** A proof or removal already started finishes, and
   [leftovers](#leftover-registrations-and-folders) are always tidied first. Worktrees checked longest ago go first, so later runs reach the rest. The row
   says how many it did not check; `roborepo git worktrees cleanup` checks them all.
+- **Pull requests.** The sweep asks the Git host about branches that have not landed, and lists the ones
+  that look forgotten: a pull request closed without merging, or one with no activity for the
+  [stale interval](#worktree-states-and-cleanup) (7 days by default). A commit on the local branch counts
+  as activity. It removes none of them. `roborepo delivery worktree` skips this, so creating a worktree
+  never waits on the host. When the host cannot be read, the row says so.
 - **Dev servers.** The sweep looks for running dev servers only when a worktree is about to be removed.
 - **No worktree folder.** In a repo whose folder neither the plans config nor Home names, the sweep
   removes no worktree. The row lists what it would remove if one named the folder they sit in. It
@@ -439,7 +444,9 @@ The two delivery commands print the result as one **Other worktrees** row:
 | Named by an archived plan, with a branch checked out | `discard-preview <name> --scope all --keep-branch` |
 | Holds no commits the base lacks | `discard-preview <name> --scope all` |
 | Landed, with local files the base lacks | `discard-preview <name> --scope leftovers` |
-| Holds commits that have not landed | Finishing the work; the row only counts it |
+| Its pull request is idle | Merging or closing the pull request, which the row links |
+| Its pull request was closed without merging, and no open plan names it | `discard-preview <name> --scope all --keep-branch` |
+| Holds other commits that have not landed | Finishing the work; the row only counts it |
 | Has a submodule, holds another repo, or has files that cannot be read | Nothing here: a discard refuses it, and the row says why |
 | Could not be checked, such as a repo with a Git filter configured | Nothing automatic; the row gives the reason |
 
