@@ -1,6 +1,6 @@
 ---
 id: ip6scchd
-next_action: Built and independently reviewed, in two draft pull requests (208, then 209); run /plan-review to check the work and approve it
+next_action: Checked and waiting for the owner's approval; run /plan-review to approve it, then merge pull request 208 and after it 209
 blocked_by: []
 depends_on: []
 related: ["d460ure3", "57sy12d1"]
@@ -493,6 +493,11 @@ snapshots only, so it does not overlap.
 - [x] `long_sessions` without a price for most of its tokens quoted evidence from the priced sessions only — fixed (a0f38605)
 - [x] The concepts reference understated what storing text for rereading costs, and rounded one example too low — fixed (a0f38605)
 - [x] A post-merge check covered figures that can be checked before the merge — ran it, and narrowed the entry
+- [x] A session could be charged for usage above its token total when a restarted counter's highest capture was dropped, which equal-duration experiments can do — fixed in review (b357589b)
+- [x] Startup context could cost more than its whole session, up to 6 times in a test case — capped at the session's cost, fixed in review (b357589b)
+- [x] The reference counted seven metric groups instead of eight, without `cost` — fixed in review (b357589b)
+- [x] A problem with no price read "0% of cost" while a change to it was being tried — fixed in review (b357589b)
+- [x] A code comment and the reference did not say why, or that, startup cost stops at the session's cost — fixed in review (0ff80ab8)
 
 ### Verification
 - Validation: clean on pass 2 at a0f38605 (fresh-context subagent). Its note about usage with no model name was then
@@ -505,3 +510,16 @@ snapshots only, so it does not overlap.
 - `test-cli.sh` run locally in Claude's sandbox at 3e662b45: 381 passed, 15 failed. In 13 the sandbox refused a port, a temporary
   file or a Git folder. The menu redraw check fails the same way on the code before this work. "Update writes nothing
   into the source tree" ran while files in that tree were being edited. CI runs the suite outside the sandbox.
+- Review: three independent Validator passes over the whole change (fresh-context subagents), the last clean at 0ff80ab8.
+  Left as notes: a `cost_share` can pass 1 by rounding on tiny totals; a counter that restarts lower and then outgrows its
+  old value can take the wrong kind's or model's price (no restarts in 20,000 real captures).
+- The four new tests each fail on the code before b357589b.
+- Every ratio in `token-price-ratios.json` matches Anthropic's and OpenAI's pricing pages, read on 2026-12-29.
+- Real data at 0ff80ab8: `long_sessions` to do at 18% of cost, `startup_context` to do at 9.9%. About 0.5% of tokens have no
+  price; nearly all are OpenCode sessions whose captures name no model.
+- Main merged in cleanly at 8efe3e6d, with no files in common with this work. All 37 telemetry checks pass there.
+
+### Result
+- Status: pending
+- Reviewed implementation commit: 8efe3e6dbe8e64840da6166511f09699760e20d0
+- Base commit: 79eaa1d28f28c69a43a510cf32160a19c3bca13b
