@@ -9,13 +9,17 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertSteps, createMergedScenes, step, write } from "./lib/merged-scene.mjs";
 import { createPlanFixture, planDoc } from "./lib/plan-git-fixture.mjs";
+import { ageWorktrees } from "./lib/worktree-age.mjs";
 
 const fixture = createPlanFixture("roborepo-wrap-up-");
 const { tmp, git, tryGit } = fixture;
-const { mergedScene, hostFor } = createMergedScenes(fixture);
+const { mergedScene, hostFor, addPlan } = createMergedScenes(fixture);
 const stateRoot = path.join(tmp, "home", ".roborepo");
 process.env.ROBOREPO_STATE_ROOT = stateRoot;
 const { wrapUp, formatWrapUp } = await import("../../modules/delivery/wrap-up.mjs");
+const { stopCheckoutServers } = await import("../../modules/developer-runtime/stop.mjs");
+const { stopPlanServers } = await import("../../modules/plan-suite/stop-servers.mjs");
+const { sweepOtherWorktrees } = await import("../../modules/delivery/other-worktrees.mjs");
 const { retryBranchRetirement } = await import("../../modules/repositories/worktree-removal.mjs");
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -104,6 +108,71 @@ try {
   assert.equal(report.safeToArchive, false);
   console.log("✓ A tracked edit keeps the worktree and names the path.");
 
+  // Once its own target is gone, the wrap-up sweeps the repo's other worktrees. Its target landed just
+  // now and goes at once; the sweep takes only work that landed more than a day ago.
+  scene = mergedScene("sweep", { store: true });
+  const landedEarlier = otherWorktree(scene, "landed-earlier");
+  const unclosed = otherWorktree(scene, "unclosed");
+  const justLanded = otherWorktree(scene, "just-landed", { daysAgo: 0 });
+  addPlan(scene, { id: "unc12345", lifecycle: "review", worktree: "unclosed" });
+  git(scene.root, "branch", "no-worktree", git(landedEarlier, "rev-parse", "HEAD"));
+  report = await run(scene, { dryRun: true });
+  assertSteps(report, { cleanup: "ok", "other-worktrees": "ok" });
+  assert.match(step(report, "other-worktrees").summary, /^would remove landed-earlier; kept 2 —/);
+  assert.ok(fs.existsSync(landedEarlier), "a dry run removes nothing");
+  report = await run(scene);
+  assertSteps(report, { cleanup: "ok", "other-worktrees": "ok" });
+  assertGone(scene);
+  assert.equal(fs.existsSync(landedEarlier), false, "a second landed worktree is removed");
+  assert.ok(fs.existsSync(unclosed) && fs.existsSync(justLanded));
+  const others = step(report, "other-worktrees").summary;
+  assert.match(others, /^removed landed-earlier; kept 2 —/);
+  assert.match(others, /unclosed: landed, waiting on \/plan-close unc12345 \(Implement the first task\)/);
+  assert.match(others, /just-landed: landed less than a day ago; its close command has not run/);
+  assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", "refs/heads/no-worktree").status, 0, "a landed branch without a worktree is left alone");
+  assert.equal(report.safeToArchive, true);
+  assert.match(formatWrapUp(report), /✓ Other worktrees: removed landed-earlier; kept 2 —\n/);
+  console.log("✓ The wrap-up sweeps other worktrees: old landed work goes, and each kept one names what frees it.");
+
+  // A refused cleanup sweeps nothing, and a sweep that fails never affects the result.
+  let sweeps = 0;
+  scene = mergedScene("sweep-refused");
+  fs.appendFileSync(path.join(scene.worktree.path, "feature.txt"), "uncommitted\n");
+  report = await run(scene, { sweep: async () => { sweeps += 1; return { status: "ok", summary: "", rows: [] }; } });
+  assertSteps(report, { cleanup: "refused", "other-worktrees": "not-run" });
+  assert.equal(sweeps, 0);
+  scene = mergedScene("sweep-failed");
+  report = await run(scene, { sweep: (options) => sweepOtherWorktrees({ ...options, cwd: tmp }) });
+  assertSteps(report, { cleanup: "ok", "other-worktrees": "skipped" });
+  assert.match(step(report, "other-worktrees").summary, /^not checked: /);
+  assert.equal(report.ok, true);
+  assert.equal(report.safeToArchive, true);
+  console.log("✓ No sweep runs after a refused cleanup, and a failed sweep still leaves the session safe to archive.");
+
+  // A file another process writes into the folder as Git removes it is named, and cleanup is still ok.
+  if (process.platform === "win32") {
+    console.log("skip: the late-file case needs a POSIX executable fixture");
+  } else {
+    scene = mergedScene("late-file");
+    const realGit = process.env.PATH.split(path.delimiter).map((folder) => path.join(folder, "git")).find((file) => fs.existsSync(file));
+    const shim = path.join(tmp, "late-bin", "git");
+    write(shim, `#!/bin/sh
+"${realGit}" "$@"
+code=$?
+case " $* " in *" worktree remove "*) for last; do :; done; mkdir -p "$last"; echo late > "$last/late.log";; esac
+exit $code
+`);
+    fs.chmodSync(shim, 0o755);
+    const savedPath = process.env.PATH;
+    process.env.PATH = `${path.dirname(shim)}${path.delimiter}${savedPath}`;
+    try { report = await run(scene); } finally { process.env.PATH = savedPath; }
+    assertSteps(report, { cleanup: "ok" });
+    assert.ok(step(report, "cleanup").summary.endsWith(`; still in its folder: ${path.join(fs.realpathSync(scene.worktree.path), "late.log")}`), step(report, "cleanup").summary);
+    assert.notEqual(tryGit(scene.root, "rev-parse", "--verify", "--quiet", `refs/heads/${scene.branch}`).status, 0, "the branch is still deleted");
+    assert.equal(report.safeToArchive, true);
+    console.log("✓ A file left in a removed worktree's folder is kept and named, and the wrap-up still succeeds.");
+  }
+
   // The remote branch is already gone.
   scene = mergedScene("remote-gone");
   git(scene.origin, "branch", "-D", scene.branch);
@@ -175,6 +244,33 @@ try {
   assertKept(scene);
   console.log("✓ A dev server that keeps running stops the wrap-up before anything is removed.");
 
+  // Another agent session in the worktree, beside a dev server: neither is signalled, by branch or by
+  // plan, and everything after the step is kept.
+  for (const plan of [null, "ses12345"]) {
+    scene = mergedScene(plan ? "session-plan" : "session-branch", { store: Boolean(plan) });
+    if (plan) addPlan(scene, { id: plan, lifecycle: "completed", absorbingCommit: scene.merge });
+    const signals = [];
+    const processes = { 4301: { comm: "node", port: 4386 }, 4302: { comm: "/Applications/claude.app/Contents/MacOS/claude", port: 61339 } };
+    const held = (checkout, options) => stopCheckoutServers(checkout, {
+      ...options, platform: "darwin", callerPids: [process.pid], signal: (...args) => signals.push(args),
+      runCommand: async (command, args) => {
+        if (command === "ps") return { stdout: Object.entries(processes).map(([pid, item]) => `${pid} ${item.comm}`).join("\n") };
+        if (args.includes("-iTCP")) return { stdout: Object.entries(processes).map(([pid, item]) => `p${pid}\nc${path.basename(item.comm)}\nn127.0.0.1:${item.port}`).join("\n") };
+        return { stdout: `p${args[args.indexOf("-p") + 1]}\nfcwd\nn${fs.realpathSync(scene.worktree.path)}\n` };
+      },
+    });
+    const stopPlan = (options) => stopPlanServers({ ...options, stop: held });
+    for (const dryRun of [true, false]) {
+      report = await run(scene, { plan, dryRun, stop: held, stopPlan });
+      assertSteps(report, { servers: "refused", "remote-branch": "not-run", cleanup: "not-run" });
+      assert.match(step(report, "servers").summary, /agent session .*\(Claude Code, pid 4302\).*leave the worktree.*then rerun.*pid 4301/);
+      assert.deepEqual(step(report, "servers").evidence.sessions, [{ pid: 4302, ports: [61339], agent: "Claude Code" }]);
+    }
+    assert.deepEqual(signals, [], "nothing in the worktree is signalled");
+    assertKept(scene);
+  }
+  console.log("✓ Another agent session in the worktree is never stopped: the worktree is kept, and the report names the session.");
+
   // Branch mode never targets the base branch.
   scene = mergedScene("base-target");
   report = await wrapUp({ cwd: scene.root, branch: "main", deps: { forge: async () => null, stateRoot } });
@@ -229,6 +325,71 @@ try {
   assert.match(step(report, "ci").summary, /CI failed .*check \(failure\)/);
   assertKept(scene);
   console.log("✓ A failed CI run for the merge commit is refused before anything is removed.");
+
+  // A newer push cancels a run that found nothing. The row says so instead of claiming a pass.
+  const ciRun = (id, conclusion, status = "completed") => ({ id, name: `run-${id}`, status, conclusion, url: `https://example.test/runs/${id}` });
+  for (const [index, [runs, expected]] of [
+    [[ciRun(20, "cancelled")], /^no CI failure for \w{12}; 1 run was cancelled$/],
+    [[ciRun(21, "cancelled"), ciRun(22, "cancelled"), ciRun(23, "skipped")], /^no CI failure for \w{12}; 2 runs were cancelled, 1 run was skipped$/],
+    [[ciRun(24, "success"), ciRun(25, "cancelled")], /^CI passed for \w{12}; 1 run was cancelled$/],
+    [[ciRun(26, "success"), ciRun(27, "skipped")], /^CI passed for \w{12}$/],
+    [[ciRun(28, null, "in_progress"), ciRun(29, "cancelled")], /^1 CI run still in progress for \w{12}, none failed; 1 run was cancelled$/],
+  ].entries()) {
+    scene = mergedScene(`ci-cancelled-${index}`);
+    report = await run(scene, { dryRun: true, runs });
+    assertSteps(report, { ci: "ok" });
+    assert.match(step(report, "ci").summary, expected);
+  }
+  console.log("✓ A cancelled CI run is accepted, and the row says it was cancelled rather than that CI passed.");
+
+  // A run the host failed because a job never got a machine: no code ran, so the pull request's pass
+  // on the same files stands in for it. Every other failed run is still refused.
+  const starved = {
+    runs: [{ id: 8, name: "CI", status: "completed", conclusion: "failure", url: "https://example.test/runs/8" }],
+    jobs: [{ name: "check (linux)", outcome: "succeeded", started: true }, { name: "check (mac)", outcome: "failed", started: false }],
+    headChecks: [{ name: "check (mac)", workflow: "CI", event: "pull_request", outcome: "succeeded", startedAt: "2026-12-05T00:00:00Z", jobId: "5" }],
+  };
+  scene = mergedScene("ci-starved");
+  report = await run(scene, starved);
+  assertSteps(report, { ci: "ok", "remote-branch": "ok", cleanup: "ok" });
+  assert.match(step(report, "ci").summary, /check \(mac\) never started there, and passed on the same files at /);
+  assert.deepEqual(step(report, "ci").evidence.neverStarted, { checks: ["check (mac)"], passedAt: scene.head });
+  assertGone(scene);
+
+  // A plan finds no pull request, so its worktree's own commit is the tested one.
+  scene = mergedScene("ci-starved-plan", { store: true });
+  addPlan(scene, { id: "stv12345", lifecycle: "completed", absorbingCommit: scene.merge });
+  report = await run(scene, { ...starved, plan: "stv12345" });
+  assertSteps(report, { ci: "ok", cleanup: "ok" });
+
+  const [linux, mac] = starved.jobs;
+  const [macPass] = starved.headChecks;
+  for (const [name, change] of Object.entries({
+    "a job that ran and failed": { jobs: [{ ...linux, outcome: "failed" }, mac] },
+    "a failed job that did start": { jobs: [linux, { ...mac, started: true }] },
+    "a run with no failed job to explain it": { jobs: [linux] },
+    "no result on the pull request": { headChecks: [] },
+    "a failure on the pull request": { headChecks: [{ ...macPass, outcome: "failed" }] },
+    "a pass in another workflow": { headChecks: [{ ...macPass, workflow: "Nightly" }] },
+    "a host that cannot list the jobs": { jobsError: new Error("host down") },
+  })) {
+    scene = mergedScene(`ci-starved-${name.replaceAll(" ", "-")}`);
+    report = await run(scene, { ...starved, ...change });
+    assert.equal(step(report, "ci").status, "refused", name);
+    assertKept(scene);
+  }
+
+  // The base moved before the merge, so the merged files are not the ones the pull request tested.
+  scene = mergedScene("ci-starved-moved", { beforeMerge: (s) => {
+    const other = path.join(tmp, "other-ci-starved-moved");
+    git(tmp, "clone", "--quiet", "--branch", "main", s.origin, other);
+    fixture.commit(other, "Other work", { "other.txt": "other\n" });
+    git(other, "push", "--quiet", "origin", "HEAD:main");
+  } });
+  report = await run(scene, starved);
+  assertSteps(report, { landing: "ok", ci: "refused" });
+  assertKept(scene);
+  console.log("✓ A CI job that never started is accepted only when it passed on the pull request with the same files.");
 
   // The repo lists a post-merge command: `delivery post-merge` runs it, never the wrap-up.
   const unrun = path.join(tmp, "unrun-marker");
@@ -671,6 +832,12 @@ const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + "\\n");
 if (args[0] === "pr") process.stdout.write(JSON.stringify([{ number: 9, headRefName: "feature/x", mergeCommit: { oid: "abc" }, state: "MERGED" }]));
 if (args[0] === "run") process.stdout.write(JSON.stringify([{ databaseId: 3, name: "check", headBranch: "main", headSha: "abc", status: "completed", conclusion: "success", url: "u" }]));
+if (args[0] === "api" && args.at(-1).includes("/actions/runs/8/jobs?filter=latest&")) process.stdout.write(JSON.stringify({ jobs: [
+  { name: "linux", status: "completed", conclusion: "success", runner_id: 4, steps: [{ name: "test" }] },
+  { name: "mac", status: "completed", conclusion: "cancelled", runner_id: 0, steps: [] },
+  { name: "stopped", status: "completed", conclusion: "cancelled", runner_id: 5, steps: [{ name: "test" }] },
+  { name: "waiting", status: "queued", conclusion: null, runner_id: 0, steps: [] },
+] }));
 if (args[0] === "api" && args[1] === "graphql" && args.some((arg) => arg.startsWith("query=query("))) process.stdout.write(JSON.stringify({ data: { repository: { id: "R_1" } } }));
 if (args[0] === "api" && args[1] === "graphql" && args.some((arg) => arg.startsWith("query=mutation(")) && !args.includes("ref=refs/heads/feature/ok")) {
   process.stdout.write(JSON.stringify({ errors: [{ message: "Something went wrong while executing your query." }] }));
@@ -711,6 +878,12 @@ if (args[0] === "api" && args.at(-1).endsWith("/gone")) {
       assert.match(calls[5][5], /^query=mutation\(.*updateRefs\(input: \{ repositoryId: \$id, refUpdates: \[\{ name: \$ref, beforeOid: \$before, afterOid: \$after \}\] \}\)/);
       assert.deepEqual(calls[5].slice(6), ["-f", "id=R_1", "-f", "ref=refs/heads/feature/ok", "-f", "before=abc", "-f", "after=000"]);
       // A refused update is read back to tell a moved branch from a missing one.
+      assert.deepEqual(await githubPullRequests.runJobs(tmp, repo, 8), [
+        { name: "linux", outcome: "succeeded", started: true },
+        { name: "mac", outcome: "failed", started: false },
+        { name: "stopped", outcome: "failed", started: true },
+        { name: "waiting", outcome: "running", started: false },
+      ]);
       assert.deepEqual(calls[8], ["api", "--hostname", "github.com", "repos/example/project/git/ref/heads/feature/moved"]);
     } finally {
       process.env.PATH = savedPath;
@@ -731,7 +904,7 @@ if (args[0] === "api" && args.at(-1).endsWith("/gone")) {
   fixture.cleanup();
 }
 
-async function run(scene, { plan = null, dryRun = false, stop = null, stopPlan = null, ...host } = {}) {
+async function run(scene, { plan = null, dryRun = false, stop = null, stopPlan = null, sweep = null, ...host } = {}) {
   const noServers = async () => ({ ok: true, supported: true, warnings: [], servers: [] });
   return wrapUp({
     cwd: fs.existsSync(scene.worktree.path) ? scene.worktree.path : scene.root,
@@ -745,8 +918,28 @@ async function run(scene, { plan = null, dryRun = false, stop = null, stopPlan =
       discover: async () => ({ instances: [] }),
       callerPids: [process.pid],
       stateRoot,
+      ...(sweep ? { sweep } : {}),
     },
   });
+}
+
+// Another worktree of the scene's repo, in its configured worktree folder, whose branch was squash-merged
+// into origin/main `daysAgo`.
+function otherWorktree(scene, branch, { daysAgo = 2 } = {}) {
+  const worktree = path.join(tmp, "worktree-root", path.basename(scene.root), branch);
+  const seed = path.join(tmp, `seed-${path.basename(scene.root).replace(/^repo-/, "")}`);
+  fixture.env.GIT_COMMITTER_DATE = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString();
+  try {
+    git(scene.root, "worktree", "add", "--quiet", "-b", branch, worktree, "main");
+    fixture.commit(worktree, branch, { [`${branch}.txt`]: `${branch}\n` });
+    git(worktree, "push", "--quiet", "origin", branch);
+    git(seed, "fetch", "--quiet", "origin");
+    git(seed, "merge", "--quiet", "--squash", `origin/${branch}`);
+    git(seed, "commit", "--quiet", "-m", `${branch} (#2)`);
+    git(seed, "push", "--quiet", "origin", "main");
+  } finally { delete fixture.env.GIT_COMMITTER_DATE; }
+  ageWorktrees(scene.root);
+  return worktree;
 }
 
 function assertGone(scene) {

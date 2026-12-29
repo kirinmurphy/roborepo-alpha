@@ -47,14 +47,13 @@ function nextFrame(page) {
 
 // The header bar holds the primary pages; the secondary ones live only in its ⋮ menu, and below
 // the narrow breakpoint the menu holds every page.
-const NAV_PRIMARY = ["Repos", "Agents", "Plans", "Tokens"];
+const NAV_PRIMARY = ["Repos", "Agents", "Plans"];
 const NAV_SECONDARY = ["Runtime", "Settings"];
 const NAV_ORDER = [...NAV_PRIMARY, ...NAV_SECONDARY];
 const ROUTES = [
   { path: "/", active: "Repos" },
   { path: "/agents", active: "Agents" },
   { path: "/plans", active: "Plans" },
-  { path: "/tokens", active: "Tokens" },
   { path: "/runtime", active: "Runtime" },
   { path: "/settings", active: "Settings" },
 ];
@@ -95,7 +94,7 @@ test.describe("Agents page", () => {
     await expect(modal.locator("#modal-back")).toBeHidden();
 
     await modal.locator(".package-contents-entry", { hasText: "Rules" }).click();
-    await expect(modal.locator("#modal-content")).toContainText("Code Outlives Plans");
+    await expect(modal.locator("#modal-content")).toContainText("Session Titles Name the Stage");
     await modal.locator("#modal-close").click();
     await expect(modal).not.toBeVisible();
   });
@@ -189,9 +188,9 @@ test.describe("Agents page", () => {
     await expect(page.getByText("Token Telemetry", { exact: true })).toHaveCount(0);
     // Settings also owns the agent GitHub account, whose switch only turns on once the bot works.
     await expect(page.getByText("GitHub Agent Identity", { exact: true })).toHaveCount(0);
-    // Monitoring shows its other packages, never the telemetry row.
+    // Monitoring shows its other packages, never the token telemetry row.
     const monitoring = page.locator("section.panel").filter({ has: page.getByRole("heading", { name: "Monitoring" }) });
-    await expect(monitoring.locator(".item-label")).toHaveText(["Usage Statusline"]);
+    await expect(monitoring.locator(".item-label")).toHaveText(["Usage Statusline", "/telemetry-audit"]);
     await expect(page.getByText("The following elements have a high token use:", { exact: true })).toHaveCount(0);
     await expect(page.locator("#main [data-slot=supported]")).toHaveText("Supported Harnesses: Claude Code, Codex");
     await expect(page.getByRole("button", { name: "Check for harnesses" })).toHaveAttribute("data-btn", "cta");
@@ -602,6 +601,293 @@ test.describe("Agents page", () => {
     await expect(dialog.locator(".package-deps [data-slot=note]")).toBeHidden();
   });
 
+  test("turning the case-study package on asks for its folder, and its row changes it", async ({ page }) => {
+    const snapshot = await (await page.request.get("/api/config")).json();
+    const rowOf = (snap) => snap.behaviorView.flatMap((section) => section.items || []).find((item) => item.id === "case-study-pack");
+    const parentRow = snapshot.behaviorView.flatMap((section) => section.items || [])
+      .find((item) => item.toggle === "package" && !item.active && !["case-study-pack", "telemetry"].includes(item.id));
+    expect(rowOf(snapshot)?.setup?.id, "the case-study row carries its setup").toBe("case-study.destination");
+    expect(parentRow, "fixture needs another disabled package").toBeTruthy();
+    const { value: _value, problem: _problem, ...setup } = rowOf(snapshot).setup;
+    Object.assign(rowOf(snapshot), { active: false, selection: "off" });
+    let current = structuredClone(snapshot);
+    const withCaseStudy = (on, value = null) => {
+      const next = structuredClone(snapshot);
+      Object.assign(rowOf(next), { active: on, selection: on ? "selected" : "off" });
+      rowOf(next).setup.value = value;
+      return next;
+    };
+    let folder = null;
+    const saves = [];
+    await page.route("**/api/config", (route) => route.fulfill({ json: current }));
+    await page.route("**/api/config/packages", (route) => {
+      const change = route.request().postDataJSON();
+      const caseStudy = change.id === "case-study-pack";
+      if (caseStudy) current = withCaseStudy(change.enabled, folder);
+      route.fulfill({ json: {
+        ok: true, message: `enabled: ${change.id}`, outcomes: [], changedPackageIds: [change.id], config: current,
+        recommendations: change.id === parentRow.id ? [{ id: "case-study-pack", label: "Case study skill" }] : [],
+        setup: caseStudy && change.enabled && folder === null ? [setup] : [],
+      } });
+    });
+    await page.route("**/api/config/packages/setup", (route) => {
+      const { packageId, value: destination } = route.request().postDataJSON();
+      expect(packageId).toBe("case-study-pack");
+      saves.push(destination);
+      // `drafts` was removed after the picker listed it: the server refuses it as it does any missing folder.
+      if (destination === "/home/me/drafts/{repo}") return route.fulfill({ status: 400, json: { error: "The folder /home/me/drafts does not exist" } });
+      folder = destination;
+      current = withCaseStudy(true, folder);
+      return route.fulfill({ json: { ok: true, value: destination } });
+    });
+    // A home folder holding `drafts` and `notes`; the operating system's folder window is unavailable.
+    const listing = (target) => {
+      const name = target.slice("/home/me/".length);
+      return {
+        path: target, display: target.replace("/home/me", "~"), home: "/home/me",
+        parent: target === "/home/me" ? "/home" : "/home/me", truncated: false,
+        crumbs: [{ name: "~", path: "/home/me" }, ...(name ? [{ name, path: target }] : [])],
+        folders: name ? [] : ["drafts", "notes"].map((child) => ({ name: child, path: `/home/me/${child}`, git: false })),
+      };
+    };
+    await page.route("**/api/folders/native", (route) => route.fulfill({ json: { available: false } }));
+    const gone = new Set();
+    await page.route(/\/api\/folders\?/, (route) => {
+      const asked = new URL(route.request().url()).searchParams.get("path");
+      const target = asked === "~" ? "/home/me" : asked.replace(/^~/, "/home/me");
+      if (gone.has(target)) return route.fulfill({ status: 404, json: { error: "That folder doesn't exist." } });
+      return route.fulfill({ json: listing(target) });
+    });
+
+    await page.goto("/agents");
+    const caseStudyRow = page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: /^\/case-study$/ }) }).first();
+    const dialog = page.locator("dialog#package-setup-modal");
+
+    // Skip leaves the package on with no folder; the row then offers Set.
+    await caseStudyRow.getByRole("checkbox").dispatchEvent("click");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("#package-setup-title")).toHaveText(`Set ${setup.label}`);
+    await dialog.getByRole("button", { name: "Skip" }).click();
+    await expect(dialog).not.toBeVisible();
+    expect(saves).toEqual([]);
+    await expect(caseStudyRow.locator("[data-slot=setup-text]")).toHaveText(`${setup.label}: not set`);
+
+    // Set: the picker starts at home and the preview shows the folder Save stores, with {repo} added.
+    // A refused folder keeps the dialog open with its reason; a valid one closes it and the row shows it.
+    await caseStudyRow.getByRole("button", { name: `Set ${setup.label}` }).click();
+    await expect(dialog).toBeVisible();
+    const picker = dialog.locator("folder-picker");
+    await expect(picker.locator("[aria-current=location]")).toHaveText("~");
+    await expect(dialog.locator("#package-setup-preview")).toHaveText(`${setup.label}: /home/me/{repo}`);
+    await picker.getByRole("button", { name: "drafts" }).click();
+    await expect(dialog.locator("#package-setup-preview")).toHaveText(`${setup.label}: /home/me/drafts/{repo}`);
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog.locator("#package-setup-error")).toHaveText("The folder /home/me/drafts does not exist");
+    await expect(dialog).toBeVisible();
+    await picker.getByRole("button", { name: "Up one folder" }).click();
+    await picker.getByRole("button", { name: "notes" }).click();
+    await expect(dialog.locator("#package-setup-preview")).toHaveText(`${setup.label}: /home/me/notes/{repo}`);
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).not.toBeVisible();
+    expect(saves).toEqual(["/home/me/drafts/{repo}", "/home/me/notes/{repo}"]);
+    await expect(caseStudyRow.locator("[data-slot=setup-text]")).toHaveText(`${setup.label}: /home/me/notes/{repo}`);
+
+    // Change opens the picker at the folder above {repo}.
+    await caseStudyRow.getByRole("button", { name: `Change ${setup.label}` }).click();
+    await expect(picker.locator("[aria-current=location]")).toHaveText("notes");
+    await expect(dialog.locator("#package-setup-preview")).toHaveText(`${setup.label}: /home/me/notes/{repo}`);
+    await dialog.getByRole("button", { name: "Skip" }).click();
+
+    // A saved folder that has since gone opens at home, not at the folder the last dialog left chosen.
+    gone.add("/home/me/notes");
+    await caseStudyRow.getByRole("button", { name: `Change ${setup.label}` }).click();
+    await expect(picker.locator("[aria-current=location]")).toHaveText("~");
+    await expect(dialog.locator("#package-setup-preview")).toHaveText(`${setup.label}: /home/me/{repo}`);
+    await dialog.getByRole("button", { name: "Skip" }).click();
+
+    // Turned on from another package's recommendations, the folder is asked for once that dialog closes.
+    folder = null;
+    current = withCaseStudy(false);
+    await page.reload();
+    const parent = page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: parentRow.label }) }).first();
+    await parent.getByRole("checkbox").dispatchEvent("click");
+    const recommendations = page.locator("dialog#recommendations-modal");
+    await expect(recommendations).toBeVisible();
+    await recommendations.locator("config-item").getByRole("checkbox").dispatchEvent("click");
+    await expect(recommendations.getByRole("button", { name: "Done" })).toBeVisible();
+    await expect(dialog).not.toBeVisible();
+    await recommendations.getByRole("button", { name: "Done" }).click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Skip" }).click();
+
+    // A section's Select All asks once the batch is over.
+    const sectionOf = (snap) => snap.behaviorView.find((section) => (section.items || []).some((item) => item.id === "case-study-pack"));
+    const withBulk = (snap) => { sectionOf(snap).bulkToggle = true; return snap; };
+    current = withBulk(withCaseStudy(false));
+    await page.route("**/api/config/packages/bulk", (route) => {
+      current = withBulk(withCaseStudy(true));
+      route.fulfill({ json: { ok: true, status: 200, results: [], config: current, hookHarnesses: [], setup: [setup] } });
+    });
+    await page.reload();
+    const escaped = sectionOf(current).category.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    await expect(dialog).not.toBeVisible();
+    await page.getByRole("checkbox", { name: new RegExp(`^${escaped}: Select All$`) }).dispatchEvent("click");
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Skip" }).click();
+    await expect(dialog).not.toBeVisible();
+  });
+
+  test("the case study folder dialog's picker opens the system's folder window first, and browses in the page when it can't", async ({ page }) => {
+    const snapshot = await (await page.request.get("/api/config")).json();
+    const rowOf = (snap) => snap.behaviorView.flatMap((section) => section.items || []).find((item) => item.id === "case-study-pack");
+    const label = rowOf(snapshot).setup.label;
+    const withFolder = (value) => {
+      const next = structuredClone(snapshot);
+      Object.assign(rowOf(next), { active: true, selection: "selected" });
+      rowOf(next).setup.value = value;
+      return next;
+    };
+    let current = withFolder(null);
+    const saves = [];
+    const windowStarts = [];
+    // Each POST answers with the next result: a cancel, a chosen folder, then a window that fails.
+    const windowResults = [
+      { json: { cancelled: true } },
+      { json: { path: "/home/me/notes" } },
+      { status: 500, json: { error: "The folder window didn't open: no display" } },
+    ];
+    await page.route("**/api/config", (route) => route.fulfill({ json: current }));
+    await page.route("**/api/config/packages/setup", (route) => {
+      const { packageId, value: destination } = route.request().postDataJSON();
+      expect(packageId).toBe("case-study-pack");
+      saves.push(destination);
+      current = withFolder(destination);
+      return route.fulfill({ json: { ok: true, value: destination } });
+    });
+    await page.route("**/api/folders/native", (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: { available: true } });
+      windowStarts.push(route.request().postDataJSON().start);
+      return route.fulfill(windowResults.shift());
+    });
+    await page.route(/\/api\/folders\?/, (route) => route.fulfill({ json: {
+      path: "/home/me/notes", display: "~/notes", home: "/home/me", parent: "/home/me", truncated: false,
+      crumbs: [{ name: "~", path: "/home/me" }, { name: "notes", path: "/home/me/notes" }], folders: [],
+    } }));
+
+    await page.goto("/agents");
+    const row = page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: /^\/case-study$/ }) }).first();
+    const dialog = page.locator("dialog#package-setup-modal");
+    const picker = dialog.locator("folder-picker");
+    const preview = dialog.locator("#package-setup-preview");
+
+    // Set opens the window at once and shows no in-page browsing; a cancel leaves nothing to save.
+    await row.getByRole("button", { name: `Set ${label}` }).click();
+    await expect(dialog).toBeVisible();
+    await expect.poll(() => windowStarts).toEqual(["~"]);
+    await expect(picker.getByRole("button", { name: "Up one folder" })).toBeHidden();
+    await expect(picker.getByRole("list", { name: "Folders" })).toBeHidden();
+    await expect(picker.getByText("No folder chosen")).toBeVisible();
+    await expect(picker.getByRole("button", { name: "Choose Folder…" })).toBeEnabled();
+    await expect(preview).toHaveText("");
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+
+    // Choose Folder… opens it again; the folder chosen there is shown, previewed with {repo}, and saved.
+    await picker.getByRole("button", { name: "Choose Folder…" }).click();
+    await expect(picker.locator(".folder-picker-chosen")).toHaveText("~/notes");
+    await expect(preview).toHaveText(`${label}: /home/me/notes/{repo}`);
+    await expect(picker.getByRole("button", { name: "Choose Another Folder…" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).not.toBeVisible();
+    expect(saves).toEqual(["/home/me/notes/{repo}"]);
+
+    // Change opens the window at the folder above {repo}; when it fails, browsing in the page takes over there.
+    await row.getByRole("button", { name: `Change ${label}` }).click();
+    await expect(picker.locator("[role=status]")).toHaveText("The folder window didn't open: no display");
+    expect(windowStarts.at(-1)).toBe("/home/me/notes");
+    await expect(picker.locator("[aria-current=location]")).toHaveText("notes");
+    await expect(picker.getByRole("button", { name: /^Choose/ })).toBeHidden();
+    await expect(preview).toHaveText(`${label}: /home/me/notes/{repo}`);
+    await dialog.getByRole("button", { name: "Skip" }).click();
+  });
+
+  test("a folder window left open by a dismissed dialog does not choose for the next one", async ({ page }) => {
+    const snapshot = await (await page.request.get("/api/config")).json();
+    const rowOf = (snap) => snap.behaviorView.flatMap((section) => section.items || []).find((item) => item.id === "case-study-pack");
+    const label = rowOf(snapshot).setup.label;
+    Object.assign(rowOf(snapshot), { active: true, selection: "selected" });
+    rowOf(snapshot).setup.value = null;
+    let answerFirstWindow;
+    const firstWindow = new Promise((resolve) => { answerFirstWindow = resolve; });
+    let asks = 0;
+    await page.route("**/api/config", (route) => route.fulfill({ json: snapshot }));
+    await page.route("**/api/folders/native", async (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: { available: true } });
+      asks += 1;
+      // The first window stays open until the test answers it; the server refuses a second one.
+      if (asks === 1) return route.fulfill({ json: await firstWindow });
+      return route.fulfill({ status: 409, json: { error: "A folder window is already open. Close it, then choose again.", alreadyOpen: true } });
+    });
+    // The folder the stale window answers exists, so only the picker's own guard keeps it out.
+    await page.route(/\/api\/folders\?/, (route) => route.fulfill({ json: {
+      path: "/home/me/notes", display: "~/notes", home: "/home/me", parent: "/home/me", truncated: false,
+      crumbs: [{ name: "~", path: "/home/me" }, { name: "notes", path: "/home/me/notes" }], folders: [],
+    } }));
+
+    await page.goto("/agents");
+    const row = page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: /^\/case-study$/ }) }).first();
+    const dialog = page.locator("dialog#package-setup-modal");
+    const picker = dialog.locator("folder-picker");
+    await row.getByRole("button", { name: `Set ${label}` }).click();
+    await expect.poll(() => asks).toBe(1);
+    await dialog.getByRole("button", { name: "Skip" }).click();
+
+    // The next dialog says the earlier window is still open, and stays in window mode.
+    await row.getByRole("button", { name: `Set ${label}` }).click();
+    await expect(picker.locator("[role=status]")).toHaveText("A folder window is already open. Close it, then choose again.");
+    await expect(picker.getByRole("button", { name: "Choose Folder…" })).toBeEnabled();
+
+    // A folder chosen in the earlier window changes nothing in this one.
+    const answered = page.waitForResponse((response) => response.url().endsWith("/api/folders/native") && response.status() === 200);
+    answerFirstWindow({ path: "/home/me/notes" });
+    await answered;
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(await picker.evaluate((el) => el.value)).toBe("");
+    await expect(picker.locator("[role=status]")).toHaveText("");
+    await expect(picker.getByText("No folder chosen")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Skip" }).click();
+  });
+
+  test("a folder chosen in the window that can't be opened keeps its reason, and Change does not offer home instead", async ({ page }) => {
+    const snapshot = await (await page.request.get("/api/config")).json();
+    const rowOf = (snap) => snap.behaviorView.flatMap((section) => section.items || []).find((item) => item.id === "case-study-pack");
+    const label = rowOf(snapshot).setup.label;
+    Object.assign(rowOf(snapshot), { active: true, selection: "selected" });
+    rowOf(snapshot).setup.value = "/home/me/notes/{repo}";
+    await page.route("**/api/config", (route) => route.fulfill({ json: snapshot }));
+    await page.route("**/api/folders/native", (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: { available: true } });
+      return route.fulfill({ json: { path: "/home/me/private" } });
+    });
+    const listed = [];
+    await page.route(/\/api\/folders\?/, (route) => {
+      listed.push(new URL(route.request().url()).searchParams.get("path"));
+      return route.fulfill({ status: 403, json: { error: "The portal can't read /home/me/private" } });
+    });
+
+    await page.goto("/agents");
+    const row = page.locator("[data-slot=items] config-item").filter({ has: page.locator(".item-label", { hasText: /^\/case-study$/ }) }).first();
+    const dialog = page.locator("dialog#package-setup-modal");
+    const picker = dialog.locator("folder-picker");
+    await row.getByRole("button", { name: `Change ${label}` }).click();
+    await expect(picker.locator("[role=status]")).toHaveText("The portal can't read /home/me/private");
+    expect(listed).toEqual(["/home/me/private"]);
+    expect(await picker.evaluate((el) => el.value)).toBe("");
+    await expect(picker.getByText("No folder chosen")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Skip" }).click();
+  });
+
   test("explains a package whose pieces were installed outside RoboRepo", async ({ page }) => {
     const snapshot = await (await page.request.get("/api/config")).json();
     const shown = new Set(snapshot.behaviorView.flatMap((section) => section.items || []).map((item) => item.id));
@@ -667,35 +953,6 @@ test.describe("Agents page", () => {
     await page.goto("/agents");
     await expect(page.locator(".config-files-section > h2")).toHaveText("Active Harnesses");
     await expect(page.locator(".config-files-section > .panel")).toBeVisible();
-  });
-});
-
-test.describe("Tokens without captures", () => {
-  test("shows a focused empty page until the first capture", async ({ page }) => {
-    let hasCapture = false;
-    const demo = await (await page.request.get("/api/tokens/mock")).json();
-    await page.route("**/api/settings", (route) => route.fulfill({ json: {
-      telemetry: { enabled: true, captureAvailable: true },
-      harnesses: {
-        supported: [{ id: "claude", displayName: "Claude Code" }],
-        detected: [{ id: "claude", displayName: "Claude Code", confidence: "confirmed" }],
-        active: [{ id: "claude", displayName: "Claude Code", confidence: "confirmed" }],
-      },
-    } }));
-    await page.route("**/api/data", (route) => route.fulfill({
-      json: { ...demo, capture_count: hasCapture ? 1 : 0 },
-    }));
-
-    await page.goto("/tokens");
-    await expect(page.getByRole("heading", { name: "No token data yet" })).toBeVisible();
-    await expect(page.locator("#tokens-no-data p")).toContainText("Start a new session and we'll start tracking.");
-    await expect(page.locator("#tokenscontent")).toBeHidden();
-    await expect(page.locator("#tokensoff")).toBeHidden();
-
-    hasCapture = true;
-    await page.reload();
-    await expect(page.locator("#tokens-no-data")).toBeHidden();
-    await expect(page.locator("#tokenscontent")).toBeVisible();
   });
 });
 
@@ -782,7 +1039,7 @@ test.describe("hook readiness warning", () => {
     current.guidance = codexHookGuidance([{ kind: "executable", source: "cli", resolvedPath: reviewCommand }]);
     const reads = await routeStatuses(page, { codex: () => current });
     const launches = await routeLaunch(page, { launched: true });
-    for (const url of ["/settings", "/", "/tokens"]) {
+    for (const url of ["/settings", "/"]) {
       await page.goto(url);
       await expect.poll(() => reads.length).toBeGreaterThan(0);
       await expect(page.getByText("Codex hooks need review", { exact: true })).toHaveCount(0);
@@ -839,7 +1096,7 @@ test.describe("hook readiness warning", () => {
     }
   });
 
-  test("Settings, Tokens, and Home offer selective review in Codex; Agents does not", async ({ page }) => {
+  test("Settings and Home offer selective review in Codex; Agents does not", async ({ page }) => {
     await page.route("**/api/settings", (route) => route.fulfill({ json: setupWith([codex, claude]) }));
     await routeStatuses(page, { claude: claudeActive, codex: pendingReview() });
     const launches = await routeLaunch(page, { launched: true });
@@ -865,9 +1122,6 @@ test.describe("hook readiness warning", () => {
 
     await page.goto("/");
     await expect(page.locator("#home-hook-readiness [data-slot=title]")).toHaveText("Codex hooks need review");
-
-    await page.goto("/tokens");
-    await expect(page.locator("#tokens-hook-readiness [data-slot=title]")).toHaveText("Codex hooks need review");
 
     await page.goto("/agents");
     await expect(page.getByRole("heading", { name: "Agent Config" })).toBeVisible();
@@ -1267,6 +1521,23 @@ test.describe("hook readiness warning", () => {
     expect(reads.some((read) => read.fresh)).toBe(true);
   });
 
+  test("the Settings toggle turns token tracking and its audit on and off together", async ({ page }) => {
+    const enabled = async () => {
+      const { packages } = await (await page.request.get("/api/config")).json();
+      return ["telemetry", "telemetry-audit"].map((id) => packages.find((pkg) => pkg.id === id).enabled);
+    };
+    await page.goto("/settings");
+    const toggle = page.getByRole("button", { name: /^(Enable|Disable) token tracking$/ });
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(await enabled()).toEqual([false, false]);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true", { timeout: 20_000 });
+    expect(await enabled()).toEqual([true, true]);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false", { timeout: 20_000 });
+    expect(await enabled()).toEqual([false, false]);
+  });
+
   test("asks nothing when no harness is active", async ({ page }) => {
     await page.route("**/api/settings", (route) => route.fulfill({ json: setupWith([]) }));
     const reads = await routeStatuses(page, {});
@@ -1412,6 +1683,7 @@ test.describe("repository-first portal Home", () => {
           worktree("stale-tree", "feature/stale", "stale", { git: { branch: "feature/stale", shortHead: "abc1234", ...drift, provider: { ok: true } } }),
           worktree("landed-tree", "feature/landed", "landed", { mergedInto: "main", git: { branch: "feature/landed", ...drift, provider: { ok: true } } }),
           worktree("blocked-tree", "feature/blocked", "landed", { worktreeReason: "plan not closed" }),
+          worktree("waiting-tree", "feature/waiting", "landed", { worktreeReason: "landed less than a day ago; its close command has not run" }),
           worktree("guarded-tree", "feature/guarded", "landed", { worktreeReason: "uncommitted or untracked changes" }),
           worktree("running-tree", "feature/running", "running", { worktreeRunning: true }),
           worktree("app-tree", null, "idle", { projectRoot: "/private/app/runtime-row", git: { detached: true, shortHead: "d19c7b1", provider: { ok: true } } }),
@@ -1435,6 +1707,9 @@ test.describe("repository-first portal Home", () => {
     // A listed merged worktree already implies its plan is open, so that guard adds no note.
     await expect(checkoutRow(card, "feature/blocked").getByText("merged", { exact: true })).toBeVisible();
     await expect(checkoutRow(card, "feature/blocked").locator(".worktree-state-note")).toBeHidden();
+    // The day automatic cleanup waits ends by itself, so it adds none either.
+    await expect(checkoutRow(card, "feature/waiting").getByText("merged", { exact: true })).toBeVisible();
+    await expect(checkoutRow(card, "feature/waiting").locator(".worktree-state-note")).toBeHidden();
     await expect(checkoutRow(card, "feature/guarded").getByText("uncommitted or untracked changes")).toBeVisible();
     await expect(checkoutRow(card, "runtime-row (detached)")).toHaveCount(1);
     await expect(card.getByRole("button", { name: /^(Delete|Stop)/ })).toHaveCount(0);
@@ -1761,13 +2036,13 @@ test.describe("repository-first portal Home", () => {
 
     // No repository-wide plan counts row: the counts live in the Plans shortcut's hover panel.
     await expect(card.locator(".repository-roots")).not.toContainText("backlog");
-    // Plans, Agents, and Tokens are icon links beside the ⋮ menu, in that order, each scoped to the repo.
+    // Plans and Agents are icon links beside the ⋮ menu, in that order, each scoped to the repo.
     const shortcuts = card.locator(".repository-shortcut-link");
-    await expect(shortcuts).toHaveCount(3);
-    for (const [index, path] of ["plans", "agents", "tokens"].entries()) {
+    await expect(shortcuts).toHaveCount(2);
+    for (const [index, path] of ["plans", "agents"].entries()) {
       await expect(shortcuts.nth(index)).toHaveAttribute("href", new RegExp(`^/${path}\\?repo=[a-z0-9-]+$`));
     }
-    await expect(card.locator("[data-menu]").getByText(/All Plans|Agent Config|Token Activity/)).toHaveCount(0);
+    await expect(card.locator("[data-menu]").getByText(/All Plans|Agent Config/)).toHaveCount(0);
 
     // Hovering Plans lists each stage holding plans, in workflow order, each linking to that tab.
     await shortcuts.nth(0).hover();
@@ -1776,47 +2051,23 @@ test.describe("repository-first portal Home", () => {
     await expect(stages.nth(1)).toHaveAttribute("href", /^\/plans\?lifecycle=backlog&repo=[a-z0-9-]+$/);
     await expect(card.locator(".shortcut-panel-title")).toHaveText("Plans");
 
-    // Tokens carries a warning mark; its hover panel holds what the card's warning row used to.
-    const tokens = card.locator(".repository-shortcut.is-warning");
-    await expect(tokens.locator(".repository-shortcut-link portal-icon[name=warning]")).toHaveCount(1);
-    await tokens.locator(".repository-shortcut-link").hover();
-    // The panel's heading leads with the same warning mark.
-    await expect(tokens.locator(".domain-heading > portal-icon[name=warning]")).toBeVisible();
-    const warningsHeading = card.getByRole("heading", { name: "Recent Token Warnings" });
-    await expect(warningsHeading).toBeVisible();
-    // The two gpt-5-codex loops fall under the threshold of three per kind and model, so they drop.
-    await expect(warningsHeading).toHaveAttribute("title", /6 warnings from \d{2}\/\d{2} to \d{2}\/\d{2}/);
-    await expect(card.locator(".domain-range")).toHaveText(/^\d{2}\/\d{2} - \d{2}\/\d{2}$/);
-    await expect(card.getByRole("list", { name: "Token warnings" }).getByRole("listitem")).toHaveText([
-      "3 token spikes in gpt-5-codex",
-      "3 repeated tool loops in claude-opus-4-8",
-    ]);
-    // The warnings are this repository's, so the link opens Tokens scoped to it.
-    await expect(card.getByRole("link", { name: "all activity", exact: true })).toHaveAttribute("href", /^\/tokens\?repo=[a-z0-9-]+$/);
     await expect(card.locator(".status-dot")).toHaveCount(0);
   });
 
-  test("token warnings stay quiet until one kind has happened three times on one model", async ({ page }) => {
+  test("a repo with no plan in any stage leaves out the Plans shortcut", async ({ page }) => {
     await planFixture(page, (repository) => {
-      repository.domains.tokens.data = { warningCount: 6, warnings: [
-        ...Array.from({ length: 2 }, () => ({ kind: "spike", model: "gpt-5-codex", at: "2026-09-24T12:00:00.000Z" })),
-        ...Array.from({ length: 2 }, () => ({ kind: "spike", model: "claude-opus-4-8", at: "2026-09-26T12:00:00.000Z" })),
-        ...Array.from({ length: 2 }, () => ({ kind: "loop", model: "gpt-5-codex", at: "2026-09-28T12:00:00.000Z" })),
-      ] };
       repository.domains.plans.data.counts = {};
     });
     await page.goto("/");
     const card = roboRepoCard(page);
-    // No plan in any stage leaves Plans out, so Agents and Tokens are the only shortcuts.
-    await expect(card.locator(".repository-shortcut-link")).toHaveCount(2);
+    // No plan in any stage leaves Plans out, so Agents is the only shortcut.
+    await expect(card.locator(".repository-shortcut-link")).toHaveCount(1);
     await expect(card.getByRole("link", { name: "All Plans", exact: true })).toHaveCount(0);
-    const tokens = card.locator(".repository-shortcut").nth(1);
-    await expect(tokens).not.toHaveClass(/is-warning/);
-    await expect(tokens.locator("portal-icon[name=warning]")).toHaveCount(0);
-    // Without warnings the icon is a plain link with no hover panel.
-    await tokens.hover();
+    // The remaining icon is a plain link with no hover panel.
+    const agents = card.locator(".repository-shortcut").first();
+    await agents.hover();
     await expect(card.locator("[data-hover-panel]")).toHaveCount(0);
-    await expect(tokens.locator("a")).toHaveAttribute("title", "Token Activity");
+    await expect(agents.locator("a")).toHaveAttribute("title", "Agent Config");
   });
 
   test("a worktree row links its pull request and CI result, colored by state", async ({ page }) => {
@@ -2160,7 +2411,8 @@ test.describe("repository-first portal Home", () => {
     const banner = page.locator("#home-harness-banner portal-notice");
     await expect(banner).toHaveClass(/notice-info/);
     await expect(banner.locator("[data-notice-icon] portal-icon")).toHaveAttribute("name", "info");
-    await expect(banner.locator("[data-slot=copy]")).toHaveText("Install a supported harness to add agent tools and enable token tracking.");
+    await expect(banner.locator("[data-slot=copy]")).toHaveText("Install a supported harness to add agent tools and enable token tracking and /telemetry-audit.");
+    await expect(banner.getByRole("link", { name: "token tracking" })).toHaveAttribute("href", "/settings");
     await expect(banner.locator("[data-slot=supported]")).toHaveText("Supported Harnesses: Claude Code, Codex");
     await expect(banner.getByRole("button", { name: "Check for harnesses" })).toHaveAttribute("data-btn", "secondary");
     const infoButtonGrid = await banner.getByRole("button", { name: "Check for harnesses" }).evaluate((button) => ({
@@ -2486,7 +2738,7 @@ test.describe("repository-first portal Home", () => {
     });
     expect(desktop.maxWidth).toBe("1180px");
     expect(Math.abs(desktop.left - desktop.right)).toBeLessThanOrEqual(1);
-    // Tokens keeps the wide column; the reading pages narrow only their content, not the header.
+    // Home keeps the wide column; the reading pages narrow only their content, not the header.
     const columns = async (url) => {
       await page.goto(url);
       return page.evaluate(() => [
@@ -2494,7 +2746,7 @@ test.describe("repository-first portal Home", () => {
         getComputedStyle(document.querySelector(".portal-header .inner")).maxWidth,
       ]);
     };
-    expect(await columns("/tokens")).toEqual(["1180px", "1180px"]);
+    expect(await columns("/")).toEqual(["1180px", "1180px"]);
     for (const url of ["/agents", "/plans", "/runtime", "/settings"]) expect(await columns(url), url).toEqual(["1024px", "1180px"]);
     await page.goto("/");
     await page.setViewportSize({ width: 420, height: 780 });
@@ -2579,7 +2831,7 @@ test.describe("repository-first portal Home", () => {
     await page.goto("/");
     const card = roboRepoCard(page);
     // The page links sit beside the menu as icons, each opening its page filtered to this repo.
-    for (const [name, path] of [["All Plans", "/plans"], ["Agent Config", "/agents"], ["Token Activity", "/tokens"]]) {
+    for (const [name, path] of [["All Plans", "/plans"], ["Agent Config", "/agents"]]) {
       await expect(card.locator(".repository-shortcuts").getByRole("link", { name })).toHaveAttribute("href", new RegExp(`^${path}\\?repo=[a-z0-9-]+$`));
     }
     await card.getByRole("button", { name: "Actions", exact: true }).click();
@@ -3145,14 +3397,6 @@ async function patchRoboRepo(page, mutate) {
 async function homeFixture(page) {
   await patchRoboRepo(page, (repository) => {
     repository.domains.plans = { status: "available", data: { counts: { active: 0, backlog: 0 }, active: [], recent: [] } };
-    repository.domains.tokens = { status: "available", data: {
-      warningCount: 8,
-      warnings: [
-        ...Array.from({ length: 3 }, () => ({ kind: "spike", model: "gpt-5-codex", at: "2026-09-24T12:00:00.000Z" })),
-        ...Array.from({ length: 2 }, () => ({ kind: "loop", model: "gpt-5-codex", at: "2026-09-28T12:00:00.000Z" })),
-        ...Array.from({ length: 3 }, () => ({ kind: "loop", model: "claude-opus-4-8", at: "2026-09-30T12:00:00.000Z" })),
-      ].map((warning, index) => ({ ...warning, severity: "high", sessionId: `session-${index}`, harness: "codex" })),
-    } };
     repository.domains.runtime = { status: "available", data: { checkouts: [{
       rootId: "main", name: "main", git: { branch: "main", provider: { ok: true } },
       primaryEntrypoint: { kind: "listener", opaqueKey: "fixture", origin: "http://127.0.0.1:4317", port: 4317, links: [] },
@@ -3161,7 +3405,7 @@ async function homeFixture(page) {
 }
 
 // A repository with main, two plan-matched worktrees (one with an app, one without), an unclaimed
-// worktree, two unmatched plans, and token warnings. `adjust` edits the repository after the fixture.
+// worktree, and two unmatched plans. `adjust` edits the repository after the fixture.
 async function planFixture(page, adjust) {
   await patchRoboRepo(page, (repository) => {
     const drift = { behind: 3, ahead: 0 };
@@ -3188,14 +3432,6 @@ async function planFixture(page, adjust) {
         { id: "d", key: "d", title: "Plan D", worktree: "gone", worktreeState: "missing", taskCounts: { total: 2, complete: 0 } },
       ],
       recent: [],
-    } };
-    repository.domains.tokens = { status: "available", data: {
-      warningCount: 8,
-      warnings: [
-        ...Array.from({ length: 3 }, () => ({ kind: "spike", model: "gpt-5-codex", at: "2026-09-24T12:00:00.000Z" })),
-        ...Array.from({ length: 2 }, () => ({ kind: "loop", model: "gpt-5-codex", at: "2026-09-28T12:00:00.000Z" })),
-        ...Array.from({ length: 3 }, () => ({ kind: "loop", model: "claude-opus-4-8", at: "2026-09-30T12:00:00.000Z" })),
-      ].map((warning, index) => ({ ...warning, severity: "high", sessionId: `session-${index}`, harness: "codex" })),
     } };
     adjust?.(repository);
   });

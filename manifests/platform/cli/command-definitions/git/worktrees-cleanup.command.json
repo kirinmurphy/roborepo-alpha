@@ -2,7 +2,7 @@
   "path": ["git", "worktrees", "cleanup"],
   "kind": "command",
   "title": "Clean up worktrees",
-  "description": "Preview landed worktree cleanup or apply it behind safety guards",
+  "description": "Preview or apply guarded cleanup: landed worktrees and branches, registrations whose folder is gone, and empty leftover folders",
   "order": 10,
   "usage": "roborepo git worktrees cleanup [--apply] [--plan <id> [--base <branch>]] [--remove <branch> --confirm --apply] [--json]",
   "execution": {

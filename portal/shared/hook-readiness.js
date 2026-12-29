@@ -1,4 +1,4 @@
-// Hook readiness notices, shared by Settings, Tokens, and Home, and by the one-time review offer
+// Hook readiness notices, shared by Settings and Home, and by the one-time review offer
 // (hook-review-offer.js). A harness can hold a hook RoboRepo installed and still refuse to run it
 // (Codex runs a hook only after the user trusts it), so installed is not the same as active.
 //

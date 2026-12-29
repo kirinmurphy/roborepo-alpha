@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { spawnSync } from "node:child_process";
 import { resolveGitDir, resolveProjectIdentity, canonicalRepositoryId, providerUrlForRepositoryId } from "../repositories/index.mjs";
 import { linkedWorktrees } from "../repositories/worktree-inventory.mjs";
+import { runGitProcessSync } from "../repositories/git-exec.mjs";
 import { finding, messagesOf } from "./findings.mjs";
 import { validateForLifecycle } from "./lifecycle-policy.mjs";
 import { LIFECYCLE_MODEL } from "./lifecycle-manifest.mjs";
@@ -12,7 +12,7 @@ import { classifyPlanId, isExternalBlocker } from "./plan-id.mjs";
 import { validatePlanNaming, readProjectNamespaces, resolvePlanNamespace } from "./naming.mjs";
 import { findDependencyCycles } from "./backlog-order.mjs";
 import { renderMarkdown } from "../../scripts/cli/markdown-render.mjs";
-import { PLANS_DIR, requireStore } from "./plan-store.mjs";
+import { PLANS_DIR, locateStore, repositoryGitDirs, requireStore } from "./plan-store.mjs";
 import { sessionTitle, titleLine } from "./session-title.mjs";
 
 // The lifecycle folders a plan can live in, from manifests/platform/plan-lifecycle.json.
@@ -75,6 +75,24 @@ export function listPlanTitles({ cwd = process.cwd() } = {}) {
     const parsed = parsePlanMarkdown(fs.readFileSync(absolutePath, "utf8"));
     return [{ plan: { id: parsed.frontmatter.id || "", title: parsed.title || path.basename(relativePath, ".md"), relativePath } }];
   });
+}
+
+// The open plan (in active/ or review/) implemented in the checkout at `cwd`, as `{ id, lifecycle }`,
+// or null. Reads files alone, like listPlanTitles, because a prompt hook calls it.
+export function openPlanOfCheckout(cwd) {
+  const store = locateStore(cwd);
+  if (!store || store.missing) return null;
+  const worktree = path.basename(repositoryGitDirs(cwd).gitDir);
+  const root = fs.realpathSync(store.root);
+  for (const lifecycle of ["active", "review"]) {
+    const files = [];
+    walkPlans(path.join(root, PLANS_DIR, lifecycle), root, files, []);
+    for (const file of files) {
+      const { frontmatter } = parsePlanMarkdown(fs.readFileSync(file, "utf8"));
+      if (typeof frontmatter.worktree === "string" && frontmatter.worktree.trim() === worktree) return { id: frontmatter.id || "", lifecycle };
+    }
+  }
+  return null;
 }
 
 // Resolves `selector` — a plan id, or a path relative to the store root (`plans/<lifecycle>/x.md`), a path relative
@@ -164,10 +182,9 @@ export function readPlanDocument(snapshot, key) {
     // Only for this one plan the reader opened, for its copy-path button. Snapshots leave it out.
     absolutePath: publicRecord.absolutePath,
     markdown,
-    // The shared renderer (scripts/cli/markdown-render.mjs -- also backing Config's skill popup and
-    // the Telemetry guide) replaced a private mini-renderer here that had no tables, mermaid,
-    // ordered lists, blockquotes, links, or horizontal rules. Frontmatter is stripped first: it is
-    // plan metadata already rendered as structured drawer fields, not body prose.
+    // The shared renderer (scripts/cli/markdown-render.mjs) also backs Config's skill popup.
+    // Frontmatter is stripped first: it is plan metadata already rendered as structured drawer
+    // fields, not body prose.
     html: tooLarge
       ? "<p>Document is over 1 MiB and was not rendered.</p>"
       : renderMarkdown(parseFrontmatter(markdown).body),
@@ -733,9 +750,11 @@ function implementationCheckout(storeRoot, worktree) {
   return linkedWorktrees(commonDir).find((item) => item.name === name && !item.prunable)?.path ?? path.dirname(commonDir);
 }
 
+// Through the hardened runner: plan commands may run outside the sandbox, where a program named in
+// the repository's own Git config must not run.
 function git(cwd, args) {
-  const result = spawnSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  return { ok: result.status === 0, stdout: (result.stdout || "").trim() };
+  const result = runGitProcessSync(cwd, args);
+  return { ok: result.ok, stdout: result.stdout.trim() };
 }
 
 export function publicPlan(record) {

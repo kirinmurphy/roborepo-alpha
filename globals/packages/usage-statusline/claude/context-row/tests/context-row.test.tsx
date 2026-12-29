@@ -94,6 +94,29 @@ test('a tool call refreshes the figure the row draws', async ($, on) => {
   await ui.unmount()
 })
 
+// 300K tokens in a 1M model that compacts at 400K: 30% of the model, 75% of what the app's panel counts.
+test('the row prints the share of the auto-compact window and keeps the model-window color', async ($, on) => {
+  engineDraws(on)
+  on('tool.call', () => ({ result: {} }))
+  on('session.usage', (_, e) => ({
+    value: {
+      startedAt: 0,
+      context: {
+        window: 1_000_000,
+        percent: 30,
+        ...(e.breakdown === 'summary' ? { breakdown: { percentage: 75, rawMaxTokens: 400_000 } } : {}),
+      },
+      rateLimits: [],
+    } as never,
+  }))
+
+  await $.tool.call({ tool: 'Bash', command: 'ls' })
+  const ui = await $.ui.mount(band('desktop'))
+
+  expect((await ui.find({ type: 'Text', text: /^75%$/ }))?.props.color).toBe('#EAB308')
+  await ui.unmount()
+})
+
 test('a failed usage read leaves the tool call alone', async ($, on) => {
   engineDraws(on)
   on('tool.call', () => ({ result: { ok: true } }))

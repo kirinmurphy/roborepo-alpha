@@ -38,9 +38,11 @@ export function registryPathFor(stateRoot) {
   return path.join(stateRoot, "repositories", "registry.json");
 }
 
-// What every reader sees: the registry without development fixtures, unless dev mode is on.
-export function loadRegistry({ stateRoot, fsApi = fs } = {}) {
-  const registry = readRegistry({ stateRoot, fsApi });
+// What every reader sees: the registry without development fixtures, unless dev mode is on. A
+// registry from an older version is replaced on disk by an empty one; `readOnly` leaves the file
+// alone, for a caller that must not change anything.
+export function loadRegistry({ stateRoot, fsApi = fs, readOnly = false } = {}) {
+  const registry = readRegistry({ stateRoot, fsApi, readOnly });
   return devFixturesEnabled({ stateRoot, fsApi }) ? registry : withoutFixtureRepositories(registry);
 }
 
@@ -382,14 +384,14 @@ export function setAlias(registry, fromIdentity, toRepositoryId, { now = new Dat
 }
 
 // The registry exactly as stored. Writers start from this so saving never drops hidden fixtures.
-function readRegistry({ stateRoot, fsApi = fs } = {}) {
+function readRegistry({ stateRoot, fsApi = fs, readOnly = false } = {}) {
   const filePath = registryPathFor(stateRoot);
   try {
     const parsed = JSON.parse(fsApi.readFileSync(filePath, "utf8"));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("repository registry must be an object");
     if (Number.isInteger(parsed.version) && parsed.version < REGISTRY_VERSION) {
       const fresh = defaultRegistry();
-      writeRegistry({ stateRoot, registry: fresh, fsApi });
+      if (!readOnly) writeRegistry({ stateRoot, registry: fresh, fsApi });
       return fresh;
     }
     if (parsed.version !== REGISTRY_VERSION) throw new Error(`unsupported repository registry version: ${parsed.version}`);

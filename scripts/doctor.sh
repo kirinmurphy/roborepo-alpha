@@ -896,6 +896,13 @@ if [[ "${check_installed}" -eq 1 ]] && command -v node >/dev/null 2>&1; then
   done < <(node "${repo_root}/scripts/cli/hook-readiness-doctor.mjs" 2>/dev/null)
 fi
 
+# A harness's own "always allow" rule can turn off the approval RoboRepo's guarded commands rely on.
+if [[ "${check_installed}" -eq 1 ]] && command -v node >/dev/null 2>&1; then
+  while IFS= read -r rule_line; do
+    [[ -z "${rule_line}" ]] || hint "${rule_line}"
+  done < <(node "${repo_root}/scripts/cli/permission-rules-doctor.mjs" 2>/dev/null)
+fi
+
 # Settings a harness keeps in its background service, and whether its RoboRepo plugin loaded
 # (OpenCode): a missing one leaves a safeguard off, so each is a failure, not a hint.
 if [[ "${check_installed}" -eq 1 ]] && command -v node >/dev/null 2>&1; then

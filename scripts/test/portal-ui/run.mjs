@@ -19,7 +19,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { createFakeGh, fakeGitHubState } from "../lib/fake-gh.mjs";
+import { createFakeGh, fakeGitHubState, withoutGhSignIn } from "../lib/fake-gh.mjs";
 import { guardPortal } from "../lib/portal-cleanup.mjs";
 import { hostHarnessIsolationEnv } from "./host-harness-isolation.mjs";
 import {
@@ -93,6 +93,10 @@ const machineEnv = {
   ROBOREPO_STATE_ROOT: stateDir,
   // Plan fixtures use a local bare repository as their origin.
   ROBOREPO_ALLOW_LOCAL_GIT_REMOTES: "1",
+  // Folder pickers open the system's folder window as soon as a dialog asks for a folder; on a
+  // desktop that would put real windows in front of whoever runs the suite. Tests that need the
+  // window stub its route.
+  ROBOREPO_FOLDER_WINDOW: "off",
   ...fakeGhEnv,
 };
 const server = spawn(
@@ -100,7 +104,7 @@ const server = spawn(
   [cli, "web", "--no-open", "--port", "0", "--allow-zero-port"],
   {
     cwd: repoRoot,
-    env: { ...process.env, ...machineEnv, PORTAL_READY_FILE: readyFile },
+    env: { ...withoutGhSignIn(process.env), ...machineEnv, PORTAL_READY_FILE: readyFile },
     stdio: ["ignore", "inherit", "inherit"],
   },
 );
@@ -158,7 +162,7 @@ async function main() {
     [pwCli, "test", "--config", config, ...process.argv.slice(2)],
     {
       cwd: repoRoot,
-      env: { ...process.env, PORTAL_BASE_URL: baseURL, PORTAL_UI_CLI_ENV: JSON.stringify(machineEnv), ...(fakeGh?.env ?? {}) },
+      env: { ...withoutGhSignIn(process.env), PORTAL_BASE_URL: baseURL, PORTAL_UI_CLI_ENV: JSON.stringify(machineEnv), ...(fakeGh?.env ?? {}) },
       stdio: "inherit",
     },
   );

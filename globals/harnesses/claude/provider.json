@@ -56,7 +56,10 @@
     "telemetry-transcripts",
     "session-launch",
     "session-title",
-    "paired-skill-gate"
+    "session-title-rename",
+    "paired-skill-gate",
+    "background-wake",
+    "turn-end-context"
   ],
   "extensions": {
     "app": {

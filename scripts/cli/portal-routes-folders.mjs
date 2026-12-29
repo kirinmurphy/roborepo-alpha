@@ -119,7 +119,8 @@ export async function openNativeFolderDialog(start, {
   const from = target && isExistingFolder(target) ? target : home;
   const spec = command({ start: from });
   if (!spec.available) return { status: 409, body: { error: spec.reason } };
-  if (nativeDialogOpen) return { status: 409, body: { error: "A folder window is already open." } };
+  // `alreadyOpen` tells a picker this is not a failure: the window from an earlier ask is still up.
+  if (nativeDialogOpen) return { status: 409, body: { error: "A folder window is already open. Close it, then choose again.", alreadyOpen: true } };
   nativeDialogOpen = true;
   try {
     const result = await run(spec);
@@ -159,8 +160,12 @@ export const foldersRoutes = defineRoutes([
           send(res, 400, "application/json", JSON.stringify({ error: error.message }));
           return;
         }
-        const result = await openNativeFolderDialog(body?.start);
-        send(res, result.status, "application/json", JSON.stringify(result.body));
+        try {
+          const result = await openNativeFolderDialog(body?.start);
+          send(res, result.status, "application/json", JSON.stringify(result.body));
+        } catch (failure) {
+          send(res, 500, "application/json", JSON.stringify({ error: failure?.message || String(failure) }));
+        }
       });
       return true;
     },

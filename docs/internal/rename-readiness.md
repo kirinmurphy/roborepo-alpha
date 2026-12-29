@@ -13,7 +13,7 @@ Snapshot date: 2026-09-13 · branch: `rename-prep` · counts from `git ls-files`
 | Env-var prefix | `ROBOREPO_*` | 38 distinct vars, ~690 occurrences across CLI/tests/installers |
 | Portal client global | `window.ROBOREPO_PORTAL` | injected `scripts/cli/portal-server.mjs:131`, read by `portal/shared/{theme,api}.js` |
 | Auth header | `X-Roborepo-Portal-Token` | `portal/shared/api.js:22` (+ server-side check) |
-| localStorage key / custom event | `roborepo-theme` / `roborepo:themechange` | `portal/shared/theme.js` |
+| localStorage key | `roborepo-theme` | `portal/shared/theme.js` |
 | Managed-file markers | `MANAGED_BY_ROBOREPO.md`, `.roborepo-managed` marker files, `roborepo-write-guard` hook | `globals/harnesses/*`, `manifests/platform/manifest.tsv`, `scripts/install/*.sh`, hooks |
 | Ownership predicates | `is_builtin_authored()`, `is_roborepo_managed` | `scripts/install/install-lib.sh` (+ consumers) |
 | Shell PID/state paths | `~/.local/state/roborepo/...` | `scripts/cli/state-paths.mjs`, install scripts |
@@ -69,7 +69,7 @@ Exactly these definition points remain (all others derive or are prose):
 6. `scripts/cli/uninstall.mjs` (`NPM_PACKAGE` const)
 7. `scripts/install/uninstall-lib.sh` (npm layout matchers)
 8. `scripts/install/install-lib.sh` / manifests (`MANAGED_BY_ROBOREPO.md`, `.roborepo-managed`, `is_builtin_authored`)
-9. `scripts/cli/portal-server.mjs` + `portal/shared/{api,theme}.js` (`ROBOREPO_PORTAL`, `X-Roborepo-Portal-Token`, `roborepo-theme`, `roborepo:themechange`)
+9. `scripts/cli/portal-server.mjs` + `portal/shared/{api,theme}.js` (`ROBOREPO_PORTAL`, `X-Roborepo-Portal-Token`, `roborepo-theme`)
 10. `~/.local/state/roborepo` filename references
 11. Docs/skill display-name prose (README, docs/user, portal HTML copy) — free-text sweep
 12. ~39 `usage: roborepo …` strings in CLI modules — mechanical free-text sweep

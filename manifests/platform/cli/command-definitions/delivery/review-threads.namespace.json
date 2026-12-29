@@ -1,0 +1,10 @@
+{
+  "path": [
+    "delivery",
+    "review-threads"
+  ],
+  "kind": "namespace",
+  "title": "Review threads",
+  "description": "Review comments on the current pull request",
+  "order": 36
+}

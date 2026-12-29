@@ -58,7 +58,21 @@ for (const [name, hook, toolName, key] of hooks) {
   for (const command of denied) {
     assert.equal(decide(hook, toolName, key, command), "deny", `${name} denies: ${command}`);
   }
+  for (const command of ["gh pr checks 12 --watch", "gh pr checks --watch --interval 30", "cd app && gh pr checks 12 --watch"]) {
+    const decision = runHook(hook, toolName, key, command);
+    assert.equal(decision?.permissionDecision, "deny", `${name} denies: ${command}`);
+    assert.match(decision.permissionDecisionReason, /roborepo delivery ci --wait/, `${name} names the command that waits for CI: ${command}`);
+  }
+  for (const command of ["npm test -- --watch", "gh pr checks 12 && npm test -- --watch", "gh run watch 5 --verbose"]) {
+    assert.doesNotMatch(runHook(hook, toolName, key, command).permissionDecisionReason, /delivery ci/, `${name} gives the general advice: ${command}`);
+  }
   for (const command of notDenied) {
+    assert.notEqual(decide(hook, toolName, key, command), "deny", `${name} does not deny: ${command}`);
+  }
+  // The delivery command ends on the line that says what to do next, after a wait of up to 90
+  // minutes. A hook that trimmed, rewrote or refused the call would lose that line.
+  for (const command of ["roborepo delivery next", "roborepo delivery next --timeout 300", "roborepo delivery next --branch fix-build --json", "roborepo delivery next --resolved"]) {
+    assert.equal(runHook(hook, toolName, key, command)?.updatedInput, undefined, `${name} does not rewrite: ${command}`);
     assert.notEqual(decide(hook, toolName, key, command), "deny", `${name} does not deny: ${command}`);
   }
 }
@@ -114,7 +128,7 @@ const writesOrRuns = [
   "git mv a b",
   "bash scripts/install/../../x.sh",
   "bash scripts/doctor.sh/../../x.sh",
-  "node scripts/cli/main.mjs git worktrees discard x --scope all",
+  "node scripts/cli/main.mjs git worktrees discard x --receipt r --apply",
   // The shell removes quotes and backslashes before the program sees its arguments, so the same
   // options written with them are the same options. A variable or glob could become one too.
   'git diff "--output=F"',

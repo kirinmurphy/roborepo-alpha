@@ -16,6 +16,7 @@ import {
 } from "../harnesses/permissions-render.mjs";
 import { loadPermissionWorkspaceRootsForCwd } from "../harnesses/permission-workspace-roots.mjs";
 import { runsUnsupportedVersion } from "../harnesses/discovery.mjs";
+import { CI_RECORD_STORE_ID, FOLLOW_UP_STORE_ID, findRetentionStore } from "../../modules/retention/index.mjs";
 
 // Orchestration + manifest loading for agent-permission rendering. The pure render core
 // (resolveBehaviors, renderClaudeSettings, renderCodexConfig, ...) lives in
@@ -60,15 +61,12 @@ function permissionsTargetFor(manifest, baseDir) {
 // A provider may widen its own sandbox for the current repository. Every provider's render receives
 // the repository's trusted worktree folders as `workspaceRoots`, unless its adapter overrides
 // `trustWorktreeFolder({ cwd })` with its own list (empty when it trusts the folder some other way,
-// or not at all). `writablePaths({ cwd })` is optional, for individual paths outside those folders,
-// and `readOnlyPaths({ cwd })` for paths inside a writable grant that must stay read-only.
+// or not at all).
 function permissionOptionsForProvider(provider, { cwd = process.cwd(), workspaceRoots } = {}) {
   const adapter = provider.adapters.permissions;
   const roots = Array.isArray(workspaceRoots) ? [...workspaceRoots] : [];
   roots.push(...trustedWorktreeRoots(adapter, cwd));
-  const writablePaths = typeof adapter.writablePaths === "function" ? adapter.writablePaths({ cwd }) : [];
-  const readOnlyPaths = typeof adapter.readOnlyPaths === "function" ? adapter.readOnlyPaths({ cwd }) : [];
-  return { workspaceRoots: [...new Set(roots)], writablePaths, readOnlyPaths };
+  return { workspaceRoots: [...new Set(roots)] };
 }
 
 function trustedWorktreeRoots(adapter, cwd) {
@@ -77,7 +75,7 @@ function trustedWorktreeRoots(adapter, cwd) {
 
 // Whether a provider's render depends on the folder `roborepo update` runs from.
 function rendersPerRepository(adapter) {
-  return typeof adapter.trustWorktreeFolder !== "function" || typeof adapter.writablePaths === "function" || typeof adapter.readOnlyPaths === "function";
+  return typeof adapter.trustWorktreeFolder !== "function";
 }
 
 // The rendered settings register the provider hooks whatever bundles are selected, so their files go
@@ -216,12 +214,21 @@ export function renderPermissionsTo(
     }
   }
 
-  // The rendered sandboxes list ~/.roborepo/scratch as writable. Claude on Linux and WSL2 can skip
-  // a writable path that does not exist when the sandbox starts, so the folder is made here, before
-  // any session, rather than left to the first `roborepo scratch` call.
-  if (touched.length) fs.mkdirSync(path.join(baseDir, ".roborepo", "scratch"), { recursive: true });
+  if (touched.length) ensureSandboxWritableFolders(baseDir);
 
   return { touched };
+}
+
+// Whatever writes a harness config that grants these folders calls this: the render above, and the
+// first install, which copies the generated baseline without rendering.
+// The rendered sandboxes list ~/.roborepo/scratch as writable. Claude on Linux and WSL2 can skip
+// a writable path that does not exist when the sandbox starts, so the folder is made here, before
+// any session, rather than left to the first `roborepo scratch` call. The delivery records' folders
+// are made for the same reason: a sandbox that may write inside them may not create them.
+export function ensureSandboxWritableFolders(baseDir) {
+  const stateRoot = path.join(baseDir, ".roborepo");
+  const records = [CI_RECORD_STORE_ID, FOLLOW_UP_STORE_ID].map((id) => findRetentionStore(stateRoot, id).target);
+  for (const dir of [path.join(stateRoot, "scratch"), ...records]) fs.mkdirSync(dir, { recursive: true });
 }
 
 // What renderPermissionsTo would write into each provider's permissions file, without writing

@@ -188,6 +188,22 @@ async function checkPostMergeCommand() {
   assertSteps(report, { "post-merge": "refused" });
   assert.match(step(report, "post-merge").summary, /does not have main checked out/);
   assert.equal(count("other-branch"), 0);
+
+  // An uncommitted edit to a tracked file means the checkout's files are not the merged commit's.
+  scene = sceneFor("dirty");
+  fs.appendFileSync(path.join(scene.root, ".roborepo", "post-merge.json"), "\n");
+  report = await run(scene);
+  assertSteps(report, { "post-merge": "refused" });
+  assert.match(step(report, "post-merge").summary, /has uncommitted edits to \.roborepo\/post-merge\.json/);
+  assert.equal(count("dirty"), 0);
+
+  // The shared Git runner cannot see edits inside a submodule, so a checkout with one is refused.
+  scene = sceneFor("submodule");
+  fs.writeFileSync(path.join(scene.root, ".gitmodules"), "");
+  report = await run(scene);
+  assertSteps(report, { "post-merge": "refused" });
+  assert.match(step(report, "post-merge").summary, /has submodules/);
+  assert.equal(count("submodule"), 0);
   console.log("✓ Nothing runs while the primary checkout's files are not exactly the merged base.");
 
   // No merged pull request, and failed CI for the merged commit.

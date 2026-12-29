@@ -1,0 +1,29 @@
+{
+  "tests": [
+    {
+      "skill": "pr-followup",
+      "match": [
+        "follow up on this PR",
+        "address the review comments",
+        "get the PR green before lunch",
+        "address the review comments and fix CI"
+      ],
+      "nearMiss": [
+        "the PR merged, clean up",
+        "review this pull request for bugs",
+        "merge the pull request",
+        "review the plan before I approve it"
+      ],
+      "triggerPhrases": [
+        "follow up on this PR",
+        "address the review comments",
+        "get the PR green"
+      ],
+      "skipPhrases": [
+        "quick-change-close",
+        "plan-review",
+        "merging a pull request"
+      ]
+    }
+  ]
+}

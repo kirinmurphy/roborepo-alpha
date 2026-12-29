@@ -58,16 +58,53 @@ missing or broken.
 | `telemetry-transcripts` | Reading past session transcripts | ✅ | ✅ | ✅ |
 | `session-launch` | Reserved for starting a session from RoboRepo; adapter pending | ⚠️ | ⚠️ | — |
 | `session-title` | A prompt hook that titles the session after its plan stage (plan-suite) | ✅ | — | ✅ |
+| `session-title-rename` | The agent renames its own session to put a plan report's outcome mark on its title (plan-suite; Claude desktop app only) | ✅ | — | — |
 | `paired-skill-gate` | A shell hook that holds a plan-store write until the plan command's always-required skills are loaded (plan-suite) | ✅ | ✅ | — |
+| `background-wake` | An idle session resumes when a background command it started ends, so agents run `roborepo delivery next` in the background after a push; elsewhere they wait in the turn | ✅ | — | — |
+| `turn-end-context` | A hook that gives the agent more to do once it has answered, such as a pull request that needs a follow-up (pr-followup) | ✅ | ✅ | ✅ |
 
 Only Codex reports rate-limit windows. OpenCode keeps no Claude-style transcript of loaded skills,
 so it has no paired-skill gate.
+Codex and OpenCode do not document that the end of a background command wakes a session, so neither
+declares `background-wake`.
 Claude and Codex declare `session-launch`, but its adapter is still a stub; discovery does not add
 a session-launch control.
 
 This matters when reading `roborepo doctor` output: a harness that lacks a capability produces no
 checks for it, and *no checks* looks the same as *all checks passing*. Compare a harness against the
 capability table above, not against another harness's check count.
+
+## Pull Request Follow-up
+
+Every harness gets the same delivery rule: the agent runs `roborepo delivery next`, which opens the
+pull request and waits for CI, then does what its last line says: fix a failure, resolve a conflict,
+or finish the task once CI is green. Claude runs it in the background after a push and resumes when
+it ends. Codex and OpenCode wait inside the turn.
+
+The optional [PR Follow-up](../../reference/config-control-panel.md#pr-follow-up) package adds review
+comments, and an automatic start: when you message a session whose branch's pull request needs
+attention, the agent answers you, then follows up. The automatic start never runs by itself; it
+begins only from your message. Codex runs the package's hooks only after
+[you trust it](../../reference/codex-hooks.md#trusting-roborepos-hooks).
+
+Each vendor also has features of its own for pull requests. RoboRepo does not turn them on. Their docs
+were read on 2026-12-18; the features themselves were not tested.
+
+| Feature | What it does | Runs in | Needs |
+| --- | --- | --- | --- |
+| [Claude desktop Auto-fix](https://code.claude.com/docs/en/desktop#monitor-pull-request-status) | Fixes failed checks and answers review comments | Your machine | `gh` |
+| [Claude `/ship` and `/steward`](https://code.claude.com/docs/en/ship-command) | Watches a pull request for failed checks, conflicts, and comments, for up to 7 days | Your session | `gh` on GitHub |
+| [Claude cloud auto-fix](https://code.claude.com/docs/en/claude-code-on-the-web#auto-fix-pull-requests) | Fixes failed checks and answers comments, but not conflicts | Claude's cloud | Claude GitHub App, paid plan |
+| [Claude PR Steward](https://code.claude.com/docs/en/pr-steward) (beta) | Handles checks, conflicts, and comments | Claude's cloud | Team or Enterprise plan, admin setup |
+| [Claude GitHub Action](https://code.claude.com/docs/en/github-actions) | Answers `@claude`, or any event you configure | GitHub Actions | GitHub app, secret |
+| [Codex on GitHub](https://learn.chatgpt.com/docs/third-party/github) | Reviews a pull request, on `@codex review` or automatically | Codex cloud | Connected repo |
+| [Codex event tasks](https://learn.chatgpt.com/docs/automations) | Runs a task on a review, comment, commit, or merge | ChatGPT | Connected GitHub app, eligible plan |
+| [Codex in Actions](https://learn.chatgpt.com/docs/non-interactive-mode) | Example workflow that answers failed CI with a new pull request | GitHub Actions | `OPENAI_API_KEY`, workflow |
+| [OpenCode on GitHub](https://opencode.ai/v1/docs/github/) (1.x docs) | Answers `/opencode` or `/oc` in a comment, and some repo events. Its docs list no trigger for failed CI | GitHub Actions | GitHub app or workflow token, model key |
+
+A feature that runs in a cloud or in GitHub Actions is outside this machine, so RoboRepo's hooks,
+permission rules, and push guard do not apply to it. There, only the repo's own branch protection
+limits what it can push.
 
 ## How a Harness Gets Connected
 

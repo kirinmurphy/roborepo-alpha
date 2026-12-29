@@ -10,7 +10,11 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // parseRemote(url) -> { host, repo } for a remote URL on one of the provider's hosts, else null.
   // repository(context, repo) -> the host's record of the repo.
   // fileUrl({ host, repo }, ref, filePath) -> the web page showing one file at a branch or commit.
-  repository: { group: "repository", methods: ["parseRemote", "repository", "fileUrl"] },
+  // defaultBranchFiles(cwd, repo, { env, timeoutMs }) -> { branch, truncated, files: { <path>: { sha,
+  // mode } } }: every file on the default branch as the host lists it, `sha` being the Git blob id and
+  // `mode` Git's file mode ("100644", "120000" for a link). `repo` is `<host>/<owner>/<name>`;
+  // `truncated` says the host left files out.
+  repository: { group: "repository", methods: ["parseRemote", "repository", "fileUrl", "defaultBranchFiles"] },
   // The bot account agents act as on this provider, and the guided setup that creates it.
   // readRepoAccess(bot, repo, botLogin, { userAdmin, host }) gets the repo's host, since one provider
   // may serve several. The group also carries `setupOnlyWarnings`, a Set of finding ids.
@@ -30,10 +34,13 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // protection-report.mjs; `manualSteps` (data) lists what a person sets up by hand.
   // Pull request calls take `repo` as `<host>/<owner>/<name>`. Pull requests and check runs keep
   // gh's field names as the shared shape: { number, headRefName, headRefOid, baseRefName,
-  // isCrossRepository, state ("OPEN"), url } and { id, headBranch, headSha, status, conclusion, url }.
+  // isCrossRepository, state ("OPEN"), url, author, body } and { id, headBranch, headSha, status,
+  // conclusion, url, attempt }, where `author` is the login that opened the pull request, `body` is
+  // its description as findPullRequests reads it, and `attempt` counts the run's attempts from 1.
   // readConversation(cwd, repo, number) -> { createdAt, commits: [{ oid, committedAt }], comments:
-  // [{ author, body, createdAt, viewerDidAuthor }] }, where `viewerDidAuthor` says the identity the
-  // call ran as wrote the comment. comment(cwd, repo, number, body) posts a conversation comment.
+  // [{ author, body, createdAt, viewerDidAuthor }], reviews: [{ author, commit, submittedAt }] },
+  // where `viewerDidAuthor` says the identity the call ran as wrote the comment and a review's
+  // `commit` is the oid it was submitted on. comment(cwd, repo, number, body) posts a conversation comment.
   // After a merge: findMergedPullRequests(cwd, repo, branch) -> the merged pull requests whose head
   // is `branch`, newest first, each with `mergeCommit: { oid }` and `mergedAt` added to the shape
   // above and `state` "MERGED"; commitCheckRuns(cwd, repo, sha) -> the check runs for one commit,
@@ -44,13 +51,42 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // branchStatuses(cwd, repo, branches, { env, timeoutMs }) -> a Map from each branch that has a pull
   // request to the one that describes it (the open one, else the newest): { number, title, url,
   // checksUrl, state: "draft" | "open" | "closed" | "merged", checks: "pending" | "success" |
-  // "failure" | null }, where null means no check has reported.
+  // "failure" | null, updatedAt, closedAt }, where null checks means none has reported; the times are
+  // ISO, and closedAt is null while the pull request is open.
+  // findPullRequests(cwd, repo, branch, { env, timeoutMs }) reads as the account `env` signs in.
+  // CI at one commit. pullRequestChecks(cwd, repo, number, { env, timeoutMs }) -> { state: "OPEN" |
+  // "CLOSED" | "MERGED", head, base (branch name), mergeable: "mergeable" | "conflicting" | "unknown",
+  // checks }, read in one answer so the checks and the commit describe the same moment.
+  // commitChecks(cwd, repo, sha) -> the same check list for any commit. A check is { name, workflow,
+  // event, outcome: "succeeded" | "skipped" | "failed" | "running", conclusion (the host's own word,
+  // lowercase, null while running), url, runId, jobId, startedAt }, with null for what a check
+  // posted from outside the host's CI does not have. One check can be listed more than once.
+  // jobLog(cwd, repo, jobId) -> one finished job's output as plain text, ending at its last error when
+  // it marks one; untrusted text. stoppedJobs(cwd, repo, runId) -> { timedOut, noMachine }: the ids
+  // of the run's jobs the host stopped at their time limit, and of those it gave up on because no
+  // machine was free. A host may conclude either no differently from a cancel; a job a person or a
+  // newer push stopped is in neither list.
+  // runJobs(cwd, repo, runId) -> the jobs of the run's latest attempt, [{ name, outcome, started }],
+  // with `outcome` as in a check; `started` is false when the host never gave the job a machine.
+  // reviewThreads(cwd, repo, number, { env, timeoutMs }) -> { author, threads: [{ id, url, path,
+  // line, resolved, comments: [remark] }], reviews: [remark], comments: [remark] }: the pull
+  // request's author and everything said on it, unfiltered. A remark is { id, author, association,
+  // viewerDidAuthor, body, createdAt, url }, oldest first, `association` being the author's
+  // standing in the repo ("OWNER", "MEMBER", "COLLABORATOR", or any other word).
+  // reviewThread(cwd, repo, threadId, { env, timeoutMs }) -> { id, number, repo: "<owner>/<name>"
+  // (lowercase), resolved } for the review thread `threadId` names, or null when it names no thread.
+  // replyToThread(cwd, repo, threadId, body, { env, timeoutMs }) -> { url } of the new comment, and
+  // resolveThread(cwd, repo, threadId, { env, timeoutMs }) -> { resolved: true }, each made as the
+  // account `env` signs in.
+  // createPullRequest(cwd, repo, { head, base, title, body, draft }) -> { number, url } of the pull
+  // request it opens from the branch `head`, already on the host, into `base`.
   "pull-requests": {
     group: "pullRequests",
     methods: [
       "repositoryUrl", "pullRequestUrl", "checkRunUrl", "repositoryInfo", "findPullRequests", "checkRun", "editBody", "markReady",
       "rerunFailedChecks", "readConversation", "comment", "findMergedPullRequests", "commitCheckRuns", "deleteBranch",
-      "branchStatuses",
+      "branchStatuses", "pullRequestChecks", "commitChecks", "jobLog", "stoppedJobs", "runJobs", "reviewThreads",
+      "reviewThread", "replyToThread", "resolveThread", "createPullRequest",
     ],
   },
 });

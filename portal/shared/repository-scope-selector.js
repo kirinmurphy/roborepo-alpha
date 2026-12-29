@@ -31,7 +31,6 @@ let resolved = null;
 
 export function mountRepositoryScopeSelector(page, host = document.getElementById("repository-scope")) {
   if (!host) return;
-  const outsideActivity = Boolean(page.outsideActivityScope);
   let repositories = readCachedRepositories();
   // The last list seen in this tab names the current repo on first paint instead of flashing
   // "Unavailable repo" while the list loads. A cached list can name a repo as present but never as
@@ -52,10 +51,10 @@ export function mountRepositoryScopeSelector(page, host = document.getElementByI
   const render = () => {
     const scope = currentRepositoryScope();
     dropdown.fallbackLabel = fresh ? "Unavailable repo" : "\u2026";
-    dropdown.options = repositoryScopeChoices(repositories || [], { outsideActivity });
+    dropdown.options = repositoryScopeChoices(repositories || []);
     dropdown.value = scope ?? ALL_REPOSITORIES;
     if (!repositories) return;
-    const resolution = resolveScopeChoice(scope, repositories, { outsideActivity });
+    const resolution = resolveScopeChoice(scope, repositories);
     if (fresh || resolution.status !== "unavailable") publish({ scope, ...resolution });
   };
 

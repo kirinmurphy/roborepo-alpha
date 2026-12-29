@@ -17,7 +17,10 @@ export const HARNESS_CAPABILITIES = Object.freeze([
   "session-launch",
   "session-resume",
   "session-title",
+  "session-title-rename",
   "paired-skill-gate",
+  "background-wake",
+  "turn-end-context",
 ]);
 
 const CAPABILITY_SET = new Set(HARNESS_CAPABILITIES);
@@ -57,6 +60,11 @@ export const CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // { prompt, title } (title null when the session has no custom title); hookOutput({ title })
   // returns the text a hook prints to set that title.
   "session-title": { group: "sessionTitle", methods: ["readHookInput", "hookOutput"] },
+  // The agent can rename its own session during a run, so a plan command's report can put its
+  // outcome mark on the title. The agent renames with its own tool, so no adapter method is needed;
+  // requiring the sessionTitle group keeps a harness that cannot set any title from declaring it.
+  // An upper bound per provider: one provider can serve surfaces where the agent has no such tool.
+  "session-title-rename": { group: "sessionTitle", methods: [] },
   // The harness's side of the plan-suite paired-skill gate, so shared code decides whether to hold
   // a plan-store write without reading one harness's hook or transcript format.
   // readHookInput(text) returns { command, ... } from a pre-tool hook's input (command "" for a
@@ -65,6 +73,20 @@ export const CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // hook prints to refuse the tool call. Both read methods throw on input they cannot read, so the
   // caller can fail open.
   "paired-skill-gate": { group: "pairedSkillGate", methods: ["readHookInput", "loadedSkills", "denyOutput"] },
+  // An idle session resumes when a background command it started ends, so its agent waits for CI in
+  // the background instead of holding its turn. Declare it only once that has been seen to happen.
+  // The harness then gets the rules in globals/system/rules/capabilities/background-wake/; the agent
+  // starts the wait with its own shell tool, so no adapter method is needed. An upper bound per
+  // provider: one provider can also serve a session that does not wake, such as a headless run.
+  "background-wake": { group: "rules", methods: [] },
+  // Hooks can read the user's message when a turn starts and give the agent more text when it ends, so
+  // shared code decides what to say without reading one harness's format. readHookInput(text) returns
+  // { prompt, wake, sessionId, cwd, busy } from either hook's input: the prompt as the person typed it
+  // ("" without one), wake true for a prompt the harness wrote itself, null for a missing session or
+  // folder, and busy true at an end that is not the agent's last word: a subagent's turn, or one whose
+  // background work still runs. It throws on input it cannot read. hookOutput({ context }) returns the text the
+  // end-of-turn hook prints to continue the turn with `context`.
+  "turn-end-context": { group: "turnEndContext", methods: ["readHookInput", "hookOutput"] },
 });
 
 // Adapter groups no capability requires. A provider may omit one; one it supplies must be complete.
@@ -84,8 +106,14 @@ export const CAPABILITY_REQUIRED_METHODS = Object.freeze({
 //     RoboRepo reaches only through the harness's own CLI (OpenCode's service environment).
 //     install({ dryRun }) and remove({ dryRun }) return one line per setting; check() returns
 //     doctor findings [{ level: "ok" | "warn" | "fail", message }].
+//   sandbox: what a guarded RoboRepo command says when the harness's own sandbox would block it.
+//     commandEnvironment() names an environment variable the harness sets in every command it runs.
+//     remoteBlock({ remoteUrl, env, secretsHidden }) returns { kind: "network" | "ssh" } when the
+//     sandbox would stop the command reaching that remote, or null. advice({ kind, primary,
+//     commandWords, command, hookApproved, env }) returns { actor: "agent" | "user", text }.
 export const OPTIONAL_ADAPTER_GROUPS = Object.freeze({
   projectInventory: ["classify", "describe"],
+  sandbox: ["commandEnvironment", "remoteBlock", "advice"],
   agentShell: ["envValue"],
   safeguards: ["describe"],
   hostService: ["install", "remove", "check"],
@@ -95,6 +123,8 @@ const PLATFORMS = new Set(["darwin", "linux", "win32"]);
 const DETECTION_CONFIDENCES = new Set(["confirmed", "probable", "possible"]);
 const PATH_KINDS = new Set(["file", "directory"]);
 const ID_PATTERN = /^[a-z][a-z0-9-]*$/;
+// Rule folders beside the harnesses' own under globals/system/rules/, which are named by harness id.
+const RESERVED_IDS = new Set(["shared", "capabilities"]);
 const HOME_RELATIVE_PATTERN = /^~\//;
 const DESKTOP_ROOT_PATTERN = /^(~\/|\/)/;
 const BUNDLE_SEGMENT_PATTERN = /^[^/.][^/]*$/;
@@ -226,6 +256,8 @@ export function validateProviderManifest(manifest) {
   if (manifest.schemaVersion !== 1) fail(errors, `${label} schemaVersion must be 1`);
   if (typeof manifest.id !== "string" || !ID_PATTERN.test(manifest.id)) {
     fail(errors, `${label} id must be a lowercase slug matching ${ID_PATTERN}`);
+  } else if (RESERVED_IDS.has(manifest.id)) {
+    fail(errors, `${label} id is reserved: globals/system/rules/${manifest.id}/ holds rules for more than one harness`);
   }
   if (typeof manifest.displayName !== "string" || manifest.displayName.trim() === "") {
     fail(errors, `${label} displayName is required`);

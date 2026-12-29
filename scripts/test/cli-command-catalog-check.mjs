@@ -129,7 +129,7 @@ assert.match(worktreeHelp, /legacy-recovery/);
 assert.doesNotMatch(worktreeHelp, /archive-remove/);
 assert.equal(worktrees.children["archive-remove"], undefined);
 for (const [name, args] of [
-  ["discard", ["feature/example", "--scope", "all", "--json"]],
+  ["discard-preview", ["feature/example", "--scope", "all", "--json"]],
   ["discard", ["feature/example", "--receipt", "reviewed-receipt", "--apply"]],
   ["legacy-recovery", ["--discard", "refs/roborepo/abandoned/example", "--approve", "reviewed-digest", "--apply"]],
 ]) {

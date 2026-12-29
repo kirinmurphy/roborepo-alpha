@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { capabilityHostNames, forgeProviderById, providerForRemoteUrl } from "../forge/index.mjs";
 import { runGitProcess } from "../repositories/git-exec.mjs";
@@ -8,8 +9,9 @@ import { resolveWorktreeFolder } from "../repositories/worktree-folder.mjs";
 
 // Delivery refuses any remote that no forge provider with pull requests parses before it reaches a
 // host call; the provider that parsed the remote makes every call that follows.
-const pullRequestProvider = (url) => {
-  const found = providerForRemoteUrl(url);
+// `options.providers` (here and below) is the registry's own test seam.
+const pullRequestProvider = (url, options) => {
+  const found = providerForRemoteUrl(url, options);
   return found?.provider.manifest.capabilities.includes("pull-requests") ? found : null;
 };
 
@@ -52,12 +54,11 @@ export async function fetchTrackingRefs(cwd, remote) {
   if (result.localRemote) throw new Error(result.error);
   if (!result.ok) {
     const reason = `Fetch from remote ${remote} failed (exit ${result.code ?? "unknown"}); Git's output is not printed because it can include the remote URL`;
-    // A sandbox that keeps `.git` read-only fails the fetch with a local write error. Name that
-    // case without quoting Git. A harness that runs commands outside its sandbox clears it on a
-    // rerun; one whose sandbox profile grants each repo's Git paths (and keeps an escalated rerun
-    // inside the profile) clears it only once `roborepo update` renders the profile for this repo.
+    // A sandbox that keeps `.git` read-only fails the fetch with a local write error. The CLI's
+    // preflight catches that before the fetch; a caller that skipped it still gets the cause, named
+    // without quoting Git.
     if (/Operation not permitted|Read-only file system/.test(`${result.stderr ?? ""}${result.error ?? ""}`)) {
-      throw new Error(`${reason}. Git could not write this repo's .git directory, which a sandbox causes: run the same command outside the sandbox, or, if the sandbox profile grants each repo's Git paths, run \`roborepo update\` from this repo first`);
+      throw new Error(`${reason}. Git could not write this repo's .git directory, which a sandbox causes: run the same command again outside the sandbox`);
     }
     throw new Error(reason);
   }
@@ -88,9 +89,12 @@ async function refExists(cwd, ref) {
 // Creates a new branch in a new linked worktree under the repository's worktree folder, started from
 // the remote's default branch with no upstream. It never reuses a branch, a remote branch, or a
 // folder: deciding whether an existing worktree is safe to continue in stays with the caller.
+// `sweep` cleans up the repo's other worktrees once nothing can refuse the new one, after the fetch so
+// landing is checked against the current base, which it is passed as `baseRef`; it must not throw, and
+// its result is `otherWorktrees`.
 // Returns a report for every outcome, `created` or `refused` with a reason; throws only when the
 // repository or remote cannot be read.
-export async function createDeliveryWorktree(cwd, branch, { remote = "origin", stateRoot = null } = {}) {
+export async function createDeliveryWorktree(cwd, branch, { remote = "origin", stateRoot = null, sweep = null } = {}) {
   const refuse = (reason) => ({ ok: false, status: "refused", branch, remote, reason });
   if (typeof branch !== "string" || !branch || branch.startsWith("-")) return refuse(`Expected a branch name, got ${JSON.stringify(String(branch ?? ""))}`);
   const format = await runGitProcess(cwd, ["check-ref-format", "--branch", branch], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
@@ -110,12 +114,17 @@ export async function createDeliveryWorktree(cwd, branch, { remote = "origin", s
   if (await refExists(cwd, `refs/remotes/${remote}/${branch}`)) return { ...base, ...refuse(`Branch ${branch} already exists on ${remote}`) };
   const defaultBranch = await remoteDefaultBranch(cwd, remote);
   const startPoint = `${remote}/${defaultBranch}`;
+  if (sweep) base.otherWorktrees = await sweep({ baseRef: `refs/remotes/${startPoint}` });
   const added = await runGitProcess(cwd, ["worktree", "add", "--quiet", "--no-track", "-b", branch, target, `refs/remotes/${startPoint}`], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
   if (!added.ok) return { ...base, ...refuse(`git worktree add failed: ${added.stderr.trim() || added.error || `exit ${added.code}`}`) };
   const adminDir = await runGitProcess(target, ["rev-parse", "--absolute-git-dir"], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
   if (!adminDir.ok) throw new Error(`The worktree was created at ${target}, but its Git directory could not be read`);
   return { ...base, ok: true, status: "created", path: fs.realpathSync(target), name: path.basename(adminDir.stdout.trim()), startPoint };
 }
+
+// What `roborepo delivery worktree` prints for a worktree it created.
+export const formatWorktreeCreated = (report) => `Created worktree ${report.path}\nWorktree name: ${report.name}\nBranch: ${report.branch} from ${report.startPoint}, no upstream`;
+export const formatOtherWorktrees = (others) => `${others.status === "ok" ? "✓" : "–"} Other worktrees: ${others.summary}`;
 
 // Whether `target`'s nearest existing parent inside the worktree folder still resolves inside it, so a
 // symlinked parent (`<folder>/feat` linking elsewhere) cannot place `feat/new` outside the folder.
@@ -148,7 +157,7 @@ function refuseMismatches(summary, checks) {
   if (failed.length > 0) throw new Error(`${summary}: ${failed.join("; ")}`);
 }
 
-async function localDeliveryTarget(cwd) {
+export async function localDeliveryTarget(cwd, options) {
   const symbolic = await runGitProcess(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
   // `symbolic-ref --quiet` exits 1 only for a detached HEAD; anything else is a repository error.
   if (symbolic.code === 1) throw new Error("HEAD is detached; delivery needs a checked-out feature branch");
@@ -172,9 +181,9 @@ async function localDeliveryTarget(cwd) {
   }
   const fetchUrls = await git(cwd, ["remote", "get-url", "--all", remote]);
   const pushUrls = await git(cwd, ["remote", "get-url", "--push", "--all", remote]);
-  const fetched = pullRequestProvider(fetchUrls);
-  const pushed = pullRequestProvider(pushUrls);
-  const hosts = capabilityHostNames("pull-requests");
+  const fetched = pullRequestProvider(fetchUrls, options);
+  const pushed = pullRequestProvider(pushUrls, options);
+  const hosts = capabilityHostNames("pull-requests", options);
   refuseMismatches(`Remote ${remote} must resolve to one matching ${hosts} fetch and push repository`, [
     [Boolean(fetched), `its fetch URL is not one ${hosts} repository URL`],
     [Boolean(pushed), `its push URL is not one ${hosts} repository URL`],
@@ -186,12 +195,20 @@ async function localDeliveryTarget(cwd) {
   return { branch, head, remote, upstream, fetchUrls, pushUrls, repo, providerId: fetched.provider.id };
 }
 
-export const pullRequestsOf = (target) => forgeProviderById(target.providerId).adapters.pullRequests;
+// The `<host>/<owner>/<name>` a remote's fetch URL names, or null when no forge provider with pull
+// requests parses it. For reports only: nothing is checked against the push URL here.
+export async function remoteRepository(cwd, remote, options) {
+  const urls = await runGitProcess(cwd, ["remote", "get-url", "--all", remote], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
+  const found = urls.ok ? pullRequestProvider(urls.stdout.trim(), options) : null;
+  return found ? `${found.host}/${found.repo}` : null;
+}
+
+export const pullRequestsOf = (target, options) => forgeProviderById(target.providerId, options).adapters.pullRequests;
 
 // Host reads can take long enough for another session to change the selected repository, so a
 // write rereads the local target first.
-export async function requireUnchangedTarget(cwd, target) {
-  const current = await localDeliveryTarget(cwd);
+export async function requireUnchangedTarget(cwd, target, options) {
+  const current = await localDeliveryTarget(cwd, options);
   // Names only the changed keys: the target holds remote URLs, which can carry tokens.
   const changed = Object.keys(target).filter((key) => !isDeepStrictEqual(current[key], target[key]));
   if (changed.length > 0) {
@@ -199,12 +216,11 @@ export async function requireUnchangedTarget(cwd, target) {
   }
 }
 
-// The one open pull request for the checked-out feature branch, refused unless its repository,
-// branch, and head commit match the pushed work.
-export async function currentPullRequest(cwd) {
-  const target = await localDeliveryTarget(cwd);
-  const { repo, branch, head } = target;
-  const host = pullRequestsOf(target);
+// The host's record of the target's repository, refused unless it is the repository the remote names
+// and the checked-out branch is not its default branch.
+export async function currentRepositoryInfo(cwd, target, { providers } = {}) {
+  const { repo, branch } = target;
+  const host = pullRequestsOf(target, { providers });
   const ownerRepo = repo.slice(repo.indexOf("/") + 1);
   const repoInfo = await host.repositoryInfo(cwd, repo);
   const repositoryUrl = host.repositoryUrl(repo);
@@ -214,6 +230,17 @@ export async function currentPullRequest(cwd) {
     [Boolean(repoInfo.defaultBranch), "repository reports no default branch"],
     [repoInfo.defaultBranch !== branch, `current branch ${branch} is the default branch`],
   ]);
+  return repoInfo;
+}
+
+// The one open pull request for the checked-out feature branch, refused unless its repository,
+// branch, and head commit match the pushed work. With `checkHead` false the caller compares the head
+// itself, as a wait does while the host catches up with a push.
+export async function currentPullRequest(cwd, { providers, checkHead = true } = {}) {
+  const target = await localDeliveryTarget(cwd, { providers });
+  const { repo, branch, head } = target;
+  const host = pullRequestsOf(target, { providers });
+  await currentRepositoryInfo(cwd, target, { providers });
   const prs = await host.findPullRequests(cwd, repo, branch);
   if (!Array.isArray(prs) || prs.length !== 1) {
     throw new Error(`Expected exactly one open pull request for ${branch}, found ${Array.isArray(prs) ? prs.length : "an unreadable list"}`);
@@ -224,24 +251,34 @@ export async function currentPullRequest(cwd) {
     [pr.state === "OPEN", `state is ${pr.state}, expected OPEN`],
     [pr.isCrossRepository === false, "head is in another repository"],
     [pr.headRefName === branch, `head branch is ${pr.headRefName}, expected ${branch}`],
-    [pr.headRefOid === head, `head commit is ${pr.headRefOid}, expected pushed head ${head}`],
+    [!checkHead || pr.headRefOid === head, `head commit is ${pr.headRefOid}, expected pushed head ${head}`],
     [Boolean(pr.baseRefName) && pr.baseRefName !== branch, `base branch ${pr.baseRefName} must differ from ${branch}`],
     [pr.url?.toLowerCase() === host.pullRequestUrl(repo, pr.number), `url is ${pr.url}, expected ${host.pullRequestUrl(repo, pr.number)}`],
   ]);
   return { pr, target };
 }
 
-export async function updatePullRequest(cwd, operation, value) {
+// How long a restarted run gets to show on the host as started again.
+const RERUN_WAIT_MS = 60_000;
+const RERUN_POLL_MS = 2_000;
+
+// The CLI passes no options; tests pass short waits and their own `providers`. With `checkHead` false
+// a body is written to a pull request the host still shows at an older commit, as it does for a
+// while after a push.
+export async function updatePullRequest(cwd, operation, value, { rerunWaitMs = RERUN_WAIT_MS, rerunPollMs = RERUN_POLL_MS, providers, checkHead = true } = {}) {
   if (!["pr-body", "pr-ready", "retry-ci"].includes(operation)) throw new Error(`Disallowed delivery operation: ${JSON.stringify(operation)}`);
   if (operation === "retry-ci" && (!/^[1-9][0-9]*$/.test(value || "") || !Number.isSafeInteger(Number(value)))) {
     throw new Error("Expected a numeric workflow run ID");
   }
   if (operation === "pr-body" && typeof value !== "string") throw new Error("Expected a UTF-8 pull request body");
-  const { pr, target } = await currentPullRequest(cwd);
+  const { pr, target } = await currentPullRequest(cwd, { providers, checkHead: checkHead || operation !== "pr-body" });
   const { repo, branch, head } = target;
-  const host = pullRequestsOf(target);
+  const host = pullRequestsOf(target, { providers });
+  let run;
   if (operation === "retry-ci") {
-    const run = await host.checkRun(cwd, repo, value);
+    run = await host.checkRun(cwd, repo, value);
+    // A host can conclude a run that hit its time limit as cancelled. One a person stopped stays stopped.
+    const timedOut = run.conclusion === "timed_out" || (run.conclusion === "cancelled" && (await host.stoppedJobs(cwd, repo, value)).timedOut.length > 0);
     const runUrl = host.checkRunUrl(repo, value);
     refuseMismatches("Workflow run must be a failed completed run for this repository and current PR head", [
       [String(run.id) === value, `run id is ${run.id}, expected ${value}`],
@@ -249,16 +286,25 @@ export async function updatePullRequest(cwd, operation, value) {
       [run.headSha === head, `run commit is ${run.headSha}, expected pushed head ${head}`],
       [run.url?.toLowerCase() === runUrl, `run url is ${run.url}, expected ${runUrl}`],
       [run.status === "completed", `run status is ${run.status}, expected completed`],
-      [run.conclusion === "failure", `run conclusion is ${run.conclusion}, expected failure`],
+      [run.conclusion === "failure" || timedOut, `run conclusion is ${run.conclusion}, expected failure or a time limit`],
     ]);
   }
-  await requireUnchangedTarget(cwd, target);
+  await requireUnchangedTarget(cwd, target, { providers });
   if (operation === "pr-body") {
     await host.editBody(cwd, repo, pr.number, value);
   } else if (operation === "pr-ready") {
     await host.markReady(cwd, repo, pr.number);
   } else {
     await host.rerunFailedChecks(cwd, repo, value);
+    // Until the host shows the new attempt, a wait for CI would read the failure just retried.
+    const deadline = Date.now() + rerunWaitMs;
+    let started = false;
+    while (!started && Date.now() < deadline) {
+      await sleep(rerunPollMs);
+      const current = await host.checkRun(cwd, repo, value).catch(() => run);
+      started = current.attempt > run.attempt || current.status !== "completed";
+    }
+    if (!started) return `retry-ci asked for a rerun of run ${value} for ${pr.url} at ${head}, but the host has not shown it start after ${Math.round(rerunWaitMs / 1000)} s. Check the run before waiting for CI`;
   }
   return `${operation} completed for ${pr.url} at ${head}`;
 }

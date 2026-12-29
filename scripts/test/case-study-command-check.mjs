@@ -9,13 +9,21 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { runCaseStudy } from "../cli/case-study.mjs";
+import { CONFIGURE_COMMAND, runCaseStudy } from "../cli/case-study.mjs";
 import { shellQuote } from "../harnesses/shell-quote.mjs";
 import { caseStudyScratchName, ledgerPathFor, settingsPathFor } from "../../modules/case-study/index.mjs";
 import { caseStudyFilename } from "../../modules/case-study/filename.mjs";
 import { createPlanFixture } from "./lib/plan-git-fixture.mjs";
 
 const fx = createPlanFixture("roborepo-case-study-");
+
+// `where` and `save` print the config command from their own copy; the package's setup prints the
+// manifest's. Both must name the same command.
+{
+  const manifest = JSON.parse(fs.readFileSync(new URL("../../globals/packages/case-study-pack/package.config.json", import.meta.url), "utf8"));
+  assert.equal(manifest.setup.command, CONFIGURE_COMMAND, "the case-study setup command matches the CLI's");
+}
+
 const { tmp } = fx;
 const home = path.join(tmp, "home");
 const stateRoot = path.join(home, ".roborepo");
@@ -50,6 +58,7 @@ try {
   const unset = fx.roborepo(["case-study", "where"], { cwd: repo });
   assert.equal(unset.status, 1, "where exits non-zero with no folder set");
   assert.match(unset.stderr, /roborepo case-study config --destination/, "and prints the command that sets it");
+  assert.match(unset.stderr, /\/case-study row of the portal's Agents page/, "and the portal row that sets it");
   const unsetSave = refuses(["save", PLAN, draft("a.md")], /No case study folder is set/, "save with no folder set");
   assert.match(unsetSave.command, /case-study config --destination/);
 

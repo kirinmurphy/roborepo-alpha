@@ -43,9 +43,13 @@ try {
   const { setupOnlyWarnings: _setupOnly, ...withoutSetupOnly } = fakeAgentIdentity;
   assert.throws(() => makeFakeProvider({ adapters: { agentIdentity: withoutSetupOnly } }), /requires adapters\.agentIdentity\.setupOnlyWarnings to be a Set/);
   // Home reads every worktree branch's pull request. Review requests read a pull request's conversation and post to it, and a post-merge wrap-up
-  // finds the merged pull request, reads its commit's CI, and deletes its branch.
+  // finds the merged pull request, reads its commit's CI and a failed run's jobs, and deletes its branch. The CI wait reads a
+  // pull request's checks, the base commit's, a failed job's log, and which jobs the host itself stopped.
+  // Review-thread replies and resolves read the thread first, and `pr-open` opens the pull request.
   const pullRequestManifest = { ...fakeManifest, capabilities: [...fakeManifest.capabilities, "pull-requests"] };
-  for (const method of ["readConversation", "comment", "findMergedPullRequests", "commitCheckRuns", "deleteBranch", "branchStatuses"]) {
+  for (const method of ["readConversation", "comment", "findMergedPullRequests", "commitCheckRuns", "deleteBranch", "branchStatuses",
+    "pullRequestChecks", "commitChecks", "jobLog", "stoppedJobs", "runJobs", "reviewThreads", "reviewThread", "replyToThread", "resolveThread",
+    "createPullRequest"]) {
     const { [method]: _missing, ...pullRequests } = githubProvider.adapters.pullRequests;
     assert.throws(() => makeFakeProvider({ manifest: pullRequestManifest, adapters: { pullRequests } }),
       new RegExp(`requires adapters\\.pullRequests\\.${method} to be a function`));
@@ -54,6 +58,44 @@ try {
   assert.match(validateForgeManifest({ ...fakeManifest, capabilities: ["teleport"] }).join("\n"), /unknown capability: teleport/);
   assert.throws(() => defineForgeProvider({ manifest: { ...fakeManifest, hosts: [] }, adapters: {} }), /hosts must be a non-empty array/);
   console.log("✓ GitHub and the fake load; a missing method or a bad manifest is refused at load, named.");
+
+  // What GitHub says about a cancelled job, in its own words: only the annotation tells a job it had no
+  // machine for from one stopped while queued, since neither has a runner or steps.
+  if (process.platform === "win32") {
+    console.log("skip: the fake gh executable needs a POSIX host");
+  } else {
+    const queued = { conclusion: "cancelled", runner_id: 0, steps: [] };
+    const ran = { conclusion: "cancelled", runner_id: 9, steps: [{ name: "Set up job" }] };
+    const notAcquired = "The job was not acquired by Runner of type hosted even after multiple attempts";
+    const cancelledJobs = [
+      { ...queued, id: 1, says: [notAcquired, "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."] },
+      { ...queued, id: 2, says: ["The run was canceled by @someone."] },
+      { ...queued, id: 3, says: ["Canceling since a higher priority waiting request for ci-CI-refs/pull/1/merge exists"] },
+      { ...queued, id: 4, says: [] },
+      { ...ran, id: 5, says: ["The run was canceled by @someone.", "The operation was canceled."] },
+      { ...ran, id: 6, says: ["The job has exceeded the maximum execution time of 15m0s"] },
+      { ...ran, id: 7, says: [notAcquired] },
+      { ...ran, id: 8, conclusion: "timed_out", says: [] },
+      { ...ran, id: 9, conclusion: "failure", says: ["Process completed with exit code 1."] },
+    ];
+    const bin = path.join(root, "bin");
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, "gh"), `#!/usr/bin/env node
+const jobs = ${JSON.stringify(cancelledJobs)};
+const annotated = process.argv.at(-1).match(/check-runs.(\\d+).annotations/);
+process.stdout.write(JSON.stringify(annotated
+  ? jobs.find((job) => job.id === Number(annotated[1])).says.map((message) => ({ message }))
+  : { jobs: jobs.map(({ says, ...job }) => job) }));
+`, { mode: 0o755 });
+    const savedPath = process.env.PATH;
+    process.env.PATH = `${bin}${path.delimiter}${savedPath}`;
+    try {
+      assert.deepEqual(await githubProvider.adapters.pullRequests.stoppedJobs(root, "github.com/example/project", "71"), { timedOut: ["6", "8"], noMachine: ["1"] });
+    } finally {
+      process.env.PATH = savedPath;
+    }
+    console.log("✓ GitHub's cancelled jobs split into no machine, time limit, and stopped by a person or a newer push.");
+  }
 
   // The registry finds a repo's provider by host, and a remote by the provider that parses it.
   assert.equal(providerForRepositoryId(FAKE_REPO, { providers }).provider, fakeProvider);

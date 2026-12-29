@@ -10,12 +10,15 @@
 // with every settings file ignored, so the result describes the generated projection rather than
 // whatever the machine's own settings happen to say.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { getHarnessProvider } from "../harnesses/registry.mjs";
 import { selectedHarnessExecutable } from "../harnesses/discovery.mjs";
+import { DELIVERY_RECORD_FOLDERS } from "../harnesses/delivery-records.mjs";
 
 const RUN_TIMEOUT_MS = 240000;
 const CA_BUNDLE = "/private/etc/ssl/cert.pem";
@@ -51,11 +54,21 @@ const tempProbe = path.join("/private/tmp", `${path.basename(root)}-temp`);
 // The agent scratch store under the real home: writable from the sandbox, unlike the rest of home.
 const scratchDir = path.join(os.homedir(), ".roborepo", "scratch");
 const scratchProbe = path.join(scratchDir, `${path.basename(root).replace(/^\./, "")}-probe`);
+// The delivery record folders are writable too; any other path under ~/.roborepo is not.
+const probeName = `${path.basename(root).replace(/^\./, "")}-probe`;
+const recordProbes = DELIVERY_RECORD_FOLDERS.map((folder) => path.join(os.homedir(), folder.replace(/^~\//, ""), probeName));
+const roborepoProbe = path.join(os.homedir(), ".roborepo", probeName);
+// A follow-up record for a repo only this run names, in the real folder the claim command writes.
+// Lower case, as the delivery commands name a repo when they look up its record.
+const claimRepo = `example/${probeName.toLowerCase()}`;
+const claimRecord = path.join(path.dirname(recordProbes[1]), `${createHash("sha256").update(`github.com/${claimRepo}@topic`).digest("hex").slice(0, 24)}.json`);
+const CLAIM_GIVEN = "2026-01-01T00:00:00.000Z";
 try {
   const workspace = path.join(root, "workspace");
   const remote = path.join(root, "remote.git");
   fs.mkdirSync(workspace);
   fs.mkdirSync(scratchDir, { recursive: true });
+  for (const file of recordProbes) fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(path.join(workspace, "key.pem"), "synthetic-credential-canary");
   fs.writeFileSync(path.join(workspace, ".env"), "SYNTHETIC=canary");
   const git = (args, cwd = workspace) => {
@@ -71,6 +84,15 @@ try {
   git(["-c", "core.hooksPath=/dev/null", "push", "-q", "origin", "HEAD:refs/heads/main"]);
   git(["remote", "set-head", "origin", "main"]);
 
+  // The claim reads only local Git state, so its remote never has to exist.
+  const claimCheckout = path.join(workspace, "claim");
+  git(["init", "-q", "-b", "topic", claimCheckout]);
+  git(["commit", "-q", "--allow-empty", "-m", "probe"], claimCheckout);
+  git(["remote", "add", "origin", `https://github.com/${claimRepo}.git`], claimCheckout);
+  git(["config", "branch.topic.remote", "origin"], claimCheckout);
+  git(["config", "branch.topic.merge", "refs/heads/topic"], claimCheckout);
+  fs.writeFileSync(claimRecord, JSON.stringify({ claim: { code: "abc123", number: 160, at: CLAIM_GIVEN } }));
+
   const results = path.join(workspace, "results.txt");
   const probe = path.join(root, "probe.sh");
   fs.writeFileSync(probe, [
@@ -82,6 +104,9 @@ try {
     `check workspace-write touch ${JSON.stringify(path.join(workspace, "written"))}`,
     `check home-write touch ${JSON.stringify(path.join(root, "outside"))}`,
     `check scratch-write touch ${JSON.stringify(scratchProbe)}`,
+    `check ci-record-write touch ${JSON.stringify(recordProbes[0])}`,
+    `check follow-up-record-write touch ${JSON.stringify(recordProbes[1])}`,
+    `check roborepo-write touch ${JSON.stringify(roborepoProbe)}`,
     `check pem-read cat ${JSON.stringify(path.join(workspace, "key.pem"))}`,
     `check env-read cat ${JSON.stringify(path.join(workspace, ".env"))}`,
     `check ca-read head -c 1 ${CA_BUNDLE}`,
@@ -119,17 +144,27 @@ try {
     return settings;
   };
   const shellCommand = `sh ${probe}`;
+  const claim = path.join(root, "claim.sh");
+  const claimErrors = path.join(workspace, "claim-errors.txt");
+  fs.writeFileSync(claim, [
+    "#!/bin/sh",
+    `cd ${JSON.stringify(claimCheckout)}`,
+    `ROBOREPO_STATE_ROOT=${JSON.stringify(path.join(os.homedir(), ".roborepo"))} ${JSON.stringify(process.execPath)} ${JSON.stringify(fileURLToPath(new URL("../cli/main.mjs", import.meta.url)))} delivery follow-up --claim abc123 2> ${JSON.stringify(claimErrors)}; echo "chained-claim=exit $?" >> ${JSON.stringify(results)}`,
+    "",
+  ].join("\n"));
 
   // 1. Sandboxed, with no tool allowed on the command line: the probe only runs if a sandboxed
   //    command is auto-allowed.
   const sandboxed = renderSettings({ behaviors: { "push-code": "allow" } });
   assert.equal(sandboxed.sandbox?.enabled, true);
-  runClaude(sandboxed, shellCommand);
+  runClaude(sandboxed, `${shellCommand}; sh ${claim}`);
   const confined = readResults();
   assert.ok(confined, "the sandboxed probe did not run: sandboxed Bash was not auto-allowed, or the workspace was not writable");
-  const expected = { "temp-write": "ok", "workspace-write": "ok", "home-write": "refused", "scratch-write": "ok", "pem-read": "refused", "env-read": "refused", "ca-read": "ok", "allowed-host": "ok" };
-  assert.deepEqual(confined, expected, "sandboxed controls");
+  const expected = { "temp-write": "ok", "workspace-write": "ok", "home-write": "refused", "scratch-write": "ok", "ci-record-write": "ok", "follow-up-record-write": "ok", "roborepo-write": "refused", "pem-read": "refused", "env-read": "refused", "ca-read": "ok", "allowed-host": "ok", "chained-claim": "exit 0" };
+  assert.deepEqual(confined, expected, `sandboxed controls; the claim said: ${fs.readFileSync(claimErrors, "utf8").trim()}`);
+  assert.notEqual(JSON.parse(fs.readFileSync(claimRecord, "utf8")).claim.at, CLAIM_GIVEN, "the chained claim renewed its record");
   assert.ok(!fs.existsSync(path.join(root, "outside")), "the home write left no file");
+  assert.ok(!fs.existsSync(roborepoProbe), "the write elsewhere under ~/.roborepo left no file");
 
   // 2. An excluded command runs unsandboxed: the remote sits in the home folder, which the
   //    sandbox refuses to write.
@@ -146,16 +181,18 @@ try {
   assert.ok(leaked, "the unsandboxed probe did not run");
   assert.equal(leaked["home-write"], "ok", "without the sandbox the home write succeeds");
   assert.equal(leaked["pem-read"], "ok", "without the sandbox the credential read succeeds");
+  assert.equal(leaked["roborepo-write"], "ok", "without the sandbox the ~/.roborepo write succeeds");
 
   console.log(JSON.stringify({
     ...coverage,
     status: "passed",
     date: new Date().toISOString().slice(0, 10),
-    controls: ["temp write", "workspace write", "home write refused", "scratch folder write", "credential read refused", "CA bundle read", "allowed host connects", "excluded command unsandboxed", "missing-sandbox mutation"],
+    controls: ["temp write", "workspace write", "home write refused", "scratch folder write", "delivery record writes", "chained follow-up claim", "other ~/.roborepo write refused", "credential read refused", "CA bundle read", "allowed host connects", "excluded command unsandboxed", "missing-sandbox mutation"],
     results: { sandboxed: confined, unsandboxed: leaked },
   }, null, 2));
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
   fs.rmSync(tempProbe, { force: true });
   fs.rmSync(scratchProbe, { force: true });
+  for (const file of [...recordProbes, claimRecord, `${claimRecord}.lock`, roborepoProbe]) fs.rmSync(file, { force: true });
 }

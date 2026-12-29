@@ -11,9 +11,11 @@ import { PLAN_SUITE_COMMANDS } from "../../modules/plan-suite/index.mjs";
 import {
   SESSION_TITLE_MAX,
   STAGE_PREFIXES,
+  STATUS_MARKS,
   TITLE_LINE_LABEL,
   hasStagePrefix,
   leadingPlanCommand,
+  markedSessionTitle,
   namedPlans,
   sessionTitle,
   titleFromPrompt,
@@ -78,6 +80,33 @@ assert.equal(leadingPlanCommand("/plan-suite-init"), null, "plan-suite-init work
 assert.equal(titleFromPrompt(`/plan-execute\n\n${titleLine("/plan-execute: A Plan")}\nWork with plan`), "/plan-execute: A Plan");
 assert.equal(titleFromPrompt("Session title: whatever I like"), null, "a title line without a stage prefix is ignored");
 
+// --- Outcome marks and reviewer badges ----------------------------------------------------------
+
+const X = "Stage Titles for Codex Sessions";
+assert.deepEqual(STATUS_MARKS, { done: "✅", waiting: "🟡", failed: "⛔" });
+assert.equal(markedSessionTitle(`/plan-execute: ${X}`, "⛔"), `⛔ /plan-execute: ${X}`, "a stage title gains the mark");
+assert.equal(markedSessionTitle(`✅ /plan-execute: ${X}`, "⛔"), `⛔ /plan-execute: ${X}`, "an earlier mark is replaced, never stacked");
+assert.equal(markedSessionTitle(`/plan-execute: ${X}`, "✅", ["🐇"]), `✅ 🐇 /plan-execute: ${X}`, "a reviewer badge follows the outcome mark");
+assert.equal(markedSessionTitle(`✅ 🐇 /plan-execute: ${X}`, "✅"), `✅ /plan-execute: ${X}`, "badges are recomputed, never carried over");
+assert.equal(markedSessionTitle("Quick Change: Fix it", "✅"), "✅ Quick Change: Fix it", "a prefix with a space of its own keeps it");
+assert.equal(markedSessionTitle("My retry work", "✅"), null, "a hand-written title is never marked");
+assert.equal(markedSessionTitle("✅ My retry work", "✅"), null, "a hand-written title that starts with an emoji is still the user's");
+assert.equal(markedSessionTitle(null, "✅"), null, "no title, no mark");
+assert.equal(markedSessionTitle("", "✅"), null);
+// 🟡 and 🐇 are two UTF-16 units each and count as two toward the cap.
+const longMarked = markedSessionTitle(sessionTitle("plan-execute", "Session Titles Show Whether a Plan Step Is Ready or Blocked"), "🟡", ["🐇"]);
+assert.ok(longMarked.length <= SESSION_TITLE_MAX, `marked title cut to ${SESSION_TITLE_MAX}: ${longMarked} (${longMarked.length})`);
+assert.equal(longMarked, "🟡 🐇 /plan-execute: Session Titles Show Whether a Plan…", "cut on a word boundary, marks counted");
+const fullDescription = "a".repeat(SESSION_TITLE_MAX - "/plan-close: ".length);
+assert.ok(markedSessionTitle(`/plan-close: ${fullDescription}`, "✅").endsWith("…"), "a title at the limit is cut to make room for the mark");
+const pairAtCut = markedSessionTitle(`/plan-execute: ${"界".repeat(40)}🐇bb`, "✅");
+assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(pairAtCut), `a mid-word cut never leaves half a surrogate pair: ${JSON.stringify(pairAtCut)}`);
+assert.ok(pairAtCut.length <= SESSION_TITLE_MAX && pairAtCut.endsWith("界…"));
+assert.ok(hasStagePrefix(`⛔ /plan-execute: ${X}`), "a marked stage title still has a stage prefix");
+assert.ok(hasStagePrefix(`✅ 🐇 /plan-execute: ${X}`));
+assert.ok(!hasStagePrefix("✅ My retry work"));
+assert.equal(titleFromPrompt(`Session title: ✅ 🐇 /plan-execute: ${X}`), `/plan-execute: ${X}`, "a title line's badges are dropped: a new stage has no outcome");
+
 // --- Rule text states the same prefixes --------------------------------------------------------
 
 const rules = fs.readFileSync(path.join(repoRoot, "globals/packages/plan-suite/rules.md"), "utf8");
@@ -124,6 +153,12 @@ try {
     "/plan-review: Session Titles Show the Workflow Stage",
     "a stage title follows the session to its next stage",
   );
+  for (const marked of ["⛔ /plan-execute: Session Titles Show the Workflow Stage", "✅ 🐇 /plan-execute: Session Titles Show the Workflow Stage"]) {
+    assert.equal(run({ ...base, prompt: "/plan-review plans/ready/titles.md", session_title: marked }).sessionTitle,
+      "/plan-review: Session Titles Show the Workflow Stage", `a marked title is replaced at the next stage, without a mark: ${marked}`);
+  }
+  assert.equal(run({ ...base, prompt: "/plan-execute ttttt111", session_title: "✅ /plan-execute: Session Titles Show the Workflow Stage" }).sessionTitle,
+    "/plan-execute: Session Titles Show the Workflow Stage", "rerunning the same stage drops the earlier outcome mark");
   assert.equal(run({ ...base, prompt: "/plan-write a faster widget cache" }).sessionTitle, "/plan-write: a faster widget cache",
     "a command naming no plan takes the words after it");
 

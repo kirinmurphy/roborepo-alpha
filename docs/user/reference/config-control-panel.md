@@ -231,9 +231,9 @@ folders became workspace-only also shows as a card, with **Remove**; no new one 
 The workspace is RoboRepo's folder for what you make: your skills (`packages/`), your edits to
 built-in packages (`overrides/`), and your MCP list. It starts at `~/.roborepo/workspace`, only on
 this computer. Moving it into a synced folder (Dropbox, iCloud Drive) or a Git repo you push backs
-it up. The move dialog browses folders (**Browse…** opens your computer's own folder window
-instead; it is hidden when the portal can't show one, as over SSH, or on Linux with no display or
-without zenity or kdialog) and, before you confirm, says where the workspace will land:
+it up. The move dialog opens your computer's own folder window at once (where the portal can't
+show one, as over SSH, or on Linux with no display or without zenity or kdialog, it browses folders
+in the page instead) and, before you confirm, says where the workspace will land:
 
 - An empty or new folder becomes the workspace.
 - A folder holding other things gets a `roborepo-workspace` folder inside it.
@@ -346,12 +346,13 @@ The panel renders these sections:
 - **Hooks** — quick links to the live `~/.claude/settings.json`, `~/.codex/config.toml`,
   and `~/.codex/hooks.json` files.
 - **Code Conventions** — auto-loaded skills (no command). Same skill-link toggle.
-- **Chat-Time Output** — response output (how the agent words every response: a one-line result
-  first, short and scannable by default, visuals over prose, no unexplained internal names, and
-  plain evidence lines, with detail on request; it also defines the shape of the report that closes
-  delivered work or a plan command) plus the inline chat-note behaviors (impact awareness, skill
-  visibility), each a `rules` package merged into every managed harness. The note behaviors are
-  independent: each states its own placement and does not turn on response output. Each is off
+- **Chat-Time Output** — response output (how the agent words every response, in about ten
+  lines: a one-line result first, outcome before mechanism, short by default, background
+  restated so you need no memory of the session, plain evidence lines, and a short outline of the report that closes delivered
+  work; plan commands take their full report shape from the plan suite's own reference) plus the inline chat-note behavior (impact awareness), each a
+  `rules` package merged into every managed harness. Skill visibility also lives here: it is a
+  hook that tells the agent which skill references it read, with no rule. The note behavior is
+  independent: it states its own placement and does not turn on response output. Each is off
   until you enable it; toggling adds or removes the behavior's rules block. The Development Planning
   Lifecycle requires response output, so turning it on turns response output on too, even if you
   had turned response output off.
@@ -361,10 +362,12 @@ The panel renders these sections:
 - **Development Workflows** — **Development Planning Lifecycle** has one toggle that enables all
   seven plan commands, including `/plan-suite-init` for repository setup.
 - **Skills - Code Quality** — skills that check and improve code against project patterns.
-- **Writing Assistants** — long-form writing workflows and structured documentation.
+- **Writing Assistants** — long-form writing workflows and structured documentation. The
+  `/case-study` row asks for a folder when it turns on; see [Case study folder](#case-study-folder).
 - **Integrations** — optional connections between RoboRepo and supported tools.
 - **Monitoring** — the last package section: packages that observe agent activity and usage,
-  **Usage Statusline**. Manage Telemetry from **Settings** or **Tokens**.
+  **Usage Statusline** and **`/telemetry-audit`**. Turning the audit on also turns on token tracking,
+  which you otherwise manage from **Settings**.
 - **Permissions** — its own tab, after the three package tabs: flat behavior and command
   buckets. Named behaviors and arbitrary commands can be set to `allow`, `ask`, `deny`, or reset to
   the manifest default. They render as one merged list split by authorship rather than by kind:
@@ -372,13 +375,65 @@ The panel renders these sections:
   command, then every shipped default, listed open by category. Delete reverts to the manifest
   default, or removes the entry outright when it was user-added and has no default.
 
+### PR follow-up
+
+**PR Follow-up** (`pr-followup`), in Development Workflows, is off by default. It adds a skill and an automatic
+start, in every harness RoboRepo manages.
+
+| What | Behavior |
+| --- | --- |
+| The `pr-followup` skill | Finishes the current branch's pull request: waits for CI, fixes failures and conflicts, then fixes or answers unresolved review comments. Ask for it in your own words, such as "get this PR green" |
+| The automatic start | When the agent has answered your message and the branch's pull request has a failed check, a conflict, a check still running, or review threads waiting for an answer, a hook hands it a short note and it picks the pull request up. In Claude and OpenCode it waits while a background command still runs, so a dev server the agent keeps running holds it off. Codex does not report background commands, so there a follow-up can start while one runs |
+
+Agents never merge, approve, or close the pull request.
+
+The hook looks only at a pull request that you or your agents' GitHub account opened, on a branch that
+is not protected, at the commit you have checked out. Plan commands, forks, and unpushed commits get
+no note. One session has a pull request at a time, for 30 minutes after its last activity, and each
+session hears about one occasion once. The hook keeps each answer from the host for a minute per branch,
+with a limit of three seconds on a read, and says nothing when the host is slow or unreachable.
+
+On a branch that belongs to an open plan, the automatic start does less: in `active/` it settles CI
+and conflicts but leaves review comments to the plan commands, and in `review/` it pushes nothing.
+
+Review comments are read only with the **GitHub agent identity** on
+([`review-threads list`](roborepo-cli.md#guarded-feature-delivery)). Without it, the package still
+handles CI and conflicts.
+
+Turn it on with the toggle or `roborepo package enable pr-followup`; turning it off removes the skill
+and the hook.
+
+### Case study folder
+
+Turning on the case-study package (`/case-study`) while no case study folder is set opens a dialog
+that asks for one: the folder `/plan-close` saves case studies in. It opens after the row's own
+switch, after a **Select All** that turned the package on, and, when the package was switched on
+inside another package's recommendations dialog, once that dialog closes.
+
+The dialog uses the same folder picker as every folder choice in the portal: where the portal's
+machine can show one, your computer's own folder window opens with the dialog, starting at your
+home folder; **Choose Folder…** (**Choose Another Folder…** once one is chosen) opens it again.
+Where it can't (over SSH, or with no desktop), or when the window fails to open, the picker browses
+folders in the page instead. Pick the folder that holds your case studies; each repo gets its own
+folder inside, so the dialog shows the folder **Save** stores with `/{repo}` added (`{repo}`
+becomes each repo's name). A folder the service refuses keeps the dialog open with the reason.
+**Skip** leaves the package on with no folder, and the next time it turns on the dialog asks again.
+The terminal asks for a typed path instead; see `roborepo package enable`.
+
+While the package is on, its row shows `Case study folder:` and the folder, or `not set`, with
+**Change** (or **Set**), which opens the same dialog at the folder above `{repo}` in the current
+value. The dialog sets the default folder only; one
+repo's own folder is set with `roborepo case-study config --repo`. The dialog writes through the
+portal's own token-checked route, the same trust as this page's permission changes, so it does not
+raise the prompt that `case-study config` raises for an agent.
+
 ## Happy Path
 
 1. Run `roborepo web` and open `/agents` (or run `roborepo package manage`
    in a terminal).
 2. The panel shows the current state of each section.
 3. Toggle a package or skill. The change is written to your live harness config and the panel
-   refreshes. Token tracking is controlled from Settings and the Tokens page. If the change left a
+   refreshes. Token tracking is controlled from Settings. If the change left a
    RoboRepo Codex hook awaiting review, one card offers to open Codex's review; a bulk change gets
    one card for the whole batch. A CLI-only installation gets no card, because Codex asks at
    startup. See [Codex Hooks](codex-hooks.md#trusting-roborepos-hooks).
@@ -434,7 +489,7 @@ These default-allow behaviors cover the named workflow operations.
 
 | Behavior | Covered commands |
 | --- | --- |
-| `guarded-delivery` | `delivery fetch`, `delivery pr-body`, `delivery pr-ready`, `delivery retry-ci`, `delivery request-review`, `delivery update-main`, `delivery worktree`, `delivery wrap-up` |
+| `guarded-delivery` | `delivery next`, `delivery ci`, `delivery fetch`, `delivery follow-up`, `delivery pr-body`, `delivery pr-ready`, `delivery retry-ci`, `delivery request-review`, `delivery review-threads list`, `delivery update-main`, `delivery worktree`, `delivery wrap-up` |
 | `plan-lifecycle` | `plans sync-base`, `plans stop-servers` |
 | `plan-store-commands` | Named plan-store reads, writes, lifecycle transitions, and checks, including `plans validate` and `plans repair` |
 | `scratch-folders` | `scratch <name>` |
@@ -448,9 +503,10 @@ scratch folders past the store's bounds without a prompt. The guarded delivery c
 These commands run outside the shell sandbox, so each one is allowed only because it checks what it
 acts on. Other `roborepo` commands are allowed only when they are read-only and listed by name
 (`telemetry status`, `telemetry report`, `telemetry oracle`, `git inventory`,
-`git worktrees archives`, `git trusted`, `case-study where`): a whole namespace such as `roborepo git` is never allowed. The
+`git worktrees archives`, `git worktrees discard-preview`, `git trusted`, `case-study where`): a whole namespace such as `roborepo git` is never allowed. The
 `discard-local-data` behavior prompts for the three that erase data or remove a worktree:
-`telemetry disable`, `telemetry purge`, and `git worktrees discard`. `mutate-harness-config` prompts
+`telemetry disable`, `telemetry purge`, and `git worktrees discard`; its receipt comes from
+`git worktrees discard-preview`, which deletes nothing and needs no prompt. `mutate-harness-config` prompts
 for `git trust` and `git untrust`, which run outside the sandbox and decide whether agent Git
 commands may run a repo's own hooks, and for `case-study config`, which decides where `case-study save`
 may write.
@@ -517,6 +573,21 @@ verify the selected profile before relying on this boundary. These denies preven
 leave `.env.example` and `.env.sample` readable. Setting the behavior to `allow` removes these
 denies; `ask` also removes them and reports that path-specific prompting is unsupported.
 
+**Codex matches some credential files by exact name.** On macOS, a Codex deny with a wildcard in
+its file name stops every sandboxed command from deleting or renaming folders. So in Codex, `*.pem`
+becomes common key names (`key.pem`, `privkey.pem`, `private-key.pem`, and similar) everywhere, plus
+the `*.pem` wildcard in `~/Downloads` and `~/Desktop` only; `.env.*.local` becomes
+`.env.development.local`, `.env.production.local`, `.env.test.local`, and `.env.staging.local`. An
+unusually named key inside a project, such as `my-server.pem` or `.env.preview.local`, is readable
+to Codex. `cert.pem`, usually a public certificate bundle, stays readable. Claude's list is
+unchanged. The credential row says this for Codex.
+
+On Linux, Codex refuses a pattern that starts at the filesystem root, such as `/**/.env`, and then
+starts no session at all. RoboRepo therefore renders each such pattern twice on Linux, under your
+home folder and under `/tmp` (`~/**/.env`, `/tmp/**/.env`). Codex on Linux matches these against the
+files that exist when a command starts, so a credential file elsewhere on the machine, or one a
+command creates while it runs, is readable to that command. macOS keeps the root patterns.
+
 Native enforcement was verified on macOS with Codex CLI `0.163.0-alpha.11.2`, using synthetic
 files and freshly launched sandboxed commands. This covers commands and their descendants;
 desktop session tools, structured file tools, browser, MCP, and escalated processes remain
@@ -550,7 +621,7 @@ on it; `merge-pull-requests` does not, since `gh` runs outside it either way:
 
 | Inside the sandbox | Bound |
 | --- | --- |
-| Writes | The session's checkout, the temporary locations ([Changing path scopes](#changing-path-scopes)), and the npm cache (`~/.npm`). In a linked worktree, Claude also allows the shared `.git` directory so `git commit` works |
+| Writes | The session's checkout, the temporary locations ([Changing path scopes](#changing-path-scopes)), the npm cache (`~/.npm`), and, while writes outside the repo are allowed, the pull request record folders `~/.roborepo/delivery/ci` and `~/.roborepo/delivery/follow-up`. In a linked worktree, Claude also allows the shared `.git` directory so `git commit` works |
 | Reads | Everything except `read-secrets`, minus the certificate bundles above |
 | Network | Hosts in `reach-allowed-hosts` connect; the address in `reach-claude-log-upload` is refused; any other host prompts |
 
@@ -613,16 +684,12 @@ whole repository family. Writing across checkouts is rare and is how one session
 in-flight work, so writes stay inside the checkout in use and prompt anywhere else.
 
 Codex enforces only the write half of this table. Every Codex profile that can write also gets
-the temporary locations for Codex under the home folder (today `~/.roborepo/scratch`); its
-workspace profile already covers system temp. Inside a Git repository, Codex also gets write access
-to that repository's worktree folder — `~/.worktrees/<repo name>` by default, or the folder its
-plans config or a confirmed cleanup folder names, never all of `~/.worktrees`. A repository with a
-plans store also gets write access to the exact paths in the
-repository's Git directory that a plans commit writes: its objects, the plans worktree's
-administrative folder, and the plans branch's refs. It does not get `hooks/`, `config`, or other
-branches. A repository using Git's reftable ref format isn't covered by those paths, so Codex can't
-save plans there. These are filled in when `roborepo config apply` or `roborepo update` runs from inside the repository, or when you change
-a permission.
+the temporary locations for Codex under the home folder (today `~/.roborepo/scratch`) and the same
+two pull request record folders; its workspace profile already covers system temp. The profile names no repo and is the same in every
+folder, so it never needs an update run from inside a repo. RoboRepo's plan and delivery commands
+that write Git data or a worktree folder run escalated instead, outside the profile; RoboRepo's
+approval hook approves them without a prompt when they run in the trusted repo the session has open
+(see [Codex hooks](codex-hooks.md)).
 
 The fixed directories are the manifest's `temporaryLocations`, the one list of places agents keep
 temporary files. Each entry names what cleans it up:

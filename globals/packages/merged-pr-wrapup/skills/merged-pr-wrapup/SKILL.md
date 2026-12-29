@@ -15,7 +15,7 @@ wait for it, and clean up. Both close commands follow this order:
 | 3. Tests, review, approval, landing | `/plan-close` only | Decides whether the plan can close |
 | 4. Settle the post-merge checks | This skill | Runs or confirms each check that needed the merge |
 | 5. `roborepo plans close` | `/plan-close` only | Moves the plan to `completed/` |
-| 6. `roborepo delivery wrap-up` | This skill | Stops dev servers and removes the worktree and branches |
+| 6. `roborepo delivery wrap-up` | This skill | Stops dev servers, removes the worktree and branches, then cleans up the repo's other landed worktrees |
 
 The commands own every Git, host, and cleanup operation. This skill never does one by hand.
 
@@ -61,7 +61,10 @@ the caller names others.
    come. When the merge changed agent permissions or hooks, Claude asks the user before it starts.
    Codex refuses instead: give the user the exact command to run in their own terminal, and continue
    from the output they report.
-3. **`wrap-up`** may remove the session's folder; run nothing from it afterwards.
+3. **`wrap-up`** removes the worktree. A session still inside it can write into the folder again after
+   the removal, so leave first: in Claude, `ExitWorktree` when the session entered it that way; otherwise
+   run the command from the primary checkout. Name the target explicitly, and run nothing from the
+   removed folder afterwards.
 
 **When a sandbox refuses.** `post-merge` can write under the home folder, and `wrap-up` writes to the
 repo's `.git/worktrees`. When the `post-merge` or `cleanup` row failed with a permission error
@@ -109,10 +112,11 @@ its `evidence`.
 | `update-main` (`wrap-up`) | Git refused the fast-forward; the run checked the remote branch instead and went on | The `command` in its evidence, for the user to run in the primary checkout |
 | `merge-evidence` | No merged pull request for this branch, the wrong base, or local commits made after its head | The commits named never reached the base branch: push them in a new pull request, then rerun |
 | `landing` | The branch's work is not in the base branch, or a plan's branch is gone and no recorded commit proves it landed | Nothing ran or was removed; name the branch, base, and reason |
-| `ci` | A CI run failed on the base branch for the merged commit, or CI could not be read from the Git host | The failing runs and their links, or the host's message; nothing ran or was removed |
+| `ci` | A CI run failed on the base branch for the merged commit, or CI could not be read from the Git host. A job that never started is accepted when it passed on the pull request with the same files | The failing runs and their links, or the host's message; nothing ran or was removed |
 | `post-merge` failed | A repo post-merge command failed, or the repo's `.roborepo/post-merge.json` is invalid | Each failed command with its exit code or the reason it stopped (such as its timeout), and its last output lines |
 | `post-merge` refused | No command ran: the local base has commits the remote lacks, or the primary checkout has another branch out, so its files are not the merged base | Ask the user to push or drop the extra commits, or switch the primary checkout to the base, then rerun |
-| `servers` | A dev server in the worktree did not stop | Its pid and ports; ask the user to stop it, then rerun |
+| `servers` names an agent session | Another agent session is open in the worktree; nothing was stopped | Its pid; ask the user to leave the worktree in that session or close it, then rerun. Never stop it yourself |
+| `servers`, other reason | A dev server in the worktree did not stop | Its pid and ports; ask the user to stop it, then rerun |
 | `remote-branch` refused | The remote branch holds commits that never landed, someone pushed to it after wrap-up checked it, or a plan's worktree is gone and a remote branch by its name is still there | It was kept; name its commit and that the newer work needs its own pull request, or ask the user to confirm the branch is the plan's and delete it on the host |
 | `remote-branch` failed | The Git host refused the deletion (a protected branch, missing permission, an outage); cleanup still ran, except by plan, where the worktree and local branch are kept so a rerun knows the branch | The host's message; the user deletes the branch on the host or leaves it |
 | `merge-evidence` names a head "not in this repo" | The host deleted the branch before it was fetched, so the local branch cannot be compared with the merged head | Compare the two on the host; push any later work in a new pull request, then rerun |
@@ -126,6 +130,14 @@ otherwise fix what it names and rerun, which is safe.
 A `cleanup` row that names pending legacy recovery copies points at
 `roborepo git worktrees legacy-recovery`: relay it once, as a separate review the user can run
 later. Never migrate or delete those copies here.
+
+A `cleanup` row that says files are "still in its folder" is `ok`: the work landed, but something wrote
+those files as the folder was removed. Name them; the user decides what to do with them.
+
+The `other-worktrees` row reports the repo's other worktrees. It is `ok` or `skipped`, never counts
+against archiving, and shows `not-run` when cleanup did not finish. It removes only work that landed
+more than a day ago, and names the step that frees each worktree it keeps, such as `/plan-close <id>`.
+Relay the row whole. Run none of those steps yourself: each belongs to other work.
 
 A `cleanup` row that moved leftovers names the scratch folder; tell the user the files stay there
 for 14 days after its last change.
@@ -145,6 +157,8 @@ a row both reports have once, and each post-merge check its own line:
 – Dev servers: no dev servers were running from the worktree
 ✓ Remote branch: deleted feature/x on the remote
 ✓ Worktree and branch: removed worktree … and branch feature/x
+✓ Other worktrees: removed feature-y; kept 1 —
+    feature-z: landed, waiting on /plan-close f0jwe76j (A post-merge check failed)
 → Safe to archive this session
 ```
 

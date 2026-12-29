@@ -1,15 +1,14 @@
 #!/usr/bin/env node
 // The shared Portal repository scope (`?repo=<urlKey>`): how a key resolves, how the Plans
-// and Tokens data routes answer for each kind of key, how a Plans snapshot narrows, and the browser
-// helpers that compose scope URLs and selector choices. The served-portal behavior (cache keys,
-// Activity outside listed repos over a real spool) is in repository-scope-portal-check.mjs.
+// data routes answer for each kind of key, how a Plans snapshot narrows, and the browser
+// helpers that compose scope URLs and selector choices. What a served portal's Plans and Agents
+// routes answer for each kind of key is in repository-scope-portal-check.mjs.
 import assert from "node:assert/strict";
 import {
-  defaultRegistry, hideRepository, listedRepositoryIds, resolveRepositoryScope, upsertRepository,
+  defaultRegistry, hideRepository, resolveRepositoryScope, upsertRepository,
 } from "../../modules/repositories/index.mjs";
 import { dispatchRoutes } from "../cli/portal-router.mjs";
 import { plansRoutes } from "../cli/portal-routes-plans.mjs";
-import { telemetryRoutes } from "../cli/portal-routes-telemetry.mjs";
 import { scopeSnapshot } from "../cli/plans.mjs";
 import { hrefWithRepositoryScope, scopedPagePath } from "../../portal/shared/repository-scope.js";
 import { repositoryScopeChoices, resolveScopeChoice } from "../../portal/shared/repository-scope-choices.js";
@@ -34,15 +33,12 @@ assert.deepEqual(resolveRepositoryScope(registry, betaKey), { kind: "repository"
 for (const value of ["nope", hiddenKey, "Bad Key", "../etc", ALPHA, "_other"]) {
   assert.deepEqual(resolveRepositoryScope(registry, value), { kind: "unavailable" }, `${value} is unavailable`);
 }
-assert.deepEqual(resolveRepositoryScope(registry, "_other", { allowOutside: true }), { kind: "outside" });
-assert.deepEqual(listedRepositoryIds(registry).sort(), [ALPHA, BETA].sort(), "hidden repositories are not listed");
 
 // ---- Routes: scoped data for a valid key, an explicit 404 status otherwise ----
 const handlers = {
-  resolveRepositoryScope: (value, options) => resolveRepositoryScope(registry, value, options),
+  resolveRepositoryScope: (value) => resolveRepositoryScope(registry, value),
   loadPlans: (params) => ({ scopedTo: params.repositoryId }),
   refreshPlans: async (params) => ({ refreshedFor: params.repositoryId }),
-  loadAnalysisJson: (window, harness, extra) => JSON.stringify({ scope: extra.scope, extraKeys: Object.keys(extra).sort() }),
 };
 function dispatch(routes, urlPath, qs, method) {
   const res = { statusCode: null, body: null, writeHead(code) { this.statusCode = code; }, end(body) { this.body = body; } };
@@ -66,18 +62,9 @@ for (const value of ["nope", hiddenKey, "Bad%20Key", "_other", encodeURIComponen
   assert.deepEqual(unavailable(request(plansRoutes, "/api/plans", `repo=${value}`)), UNAVAILABLE, `/api/plans?repo=${value}`);
 }
 
-assert.deepEqual(request(telemetryRoutes, "/api/data", "").json.scope, { kind: "all" });
-assert.deepEqual(request(telemetryRoutes, "/api/data", `repo=${alphaKey}`).json.scope, { kind: "repository", repositoryId: ALPHA });
-assert.deepEqual(request(telemetryRoutes, "/api/data", "repo=_other").json.scope, { kind: "outside" });
 // Only a urlKey names a repo: a canonical id is unavailable, and the former ?repository= spelling is
 // not a parameter at all.
-assert.deepEqual(unavailable(request(telemetryRoutes, "/api/data", `repo=${encodeURIComponent(ALPHA)}`)), UNAVAILABLE);
-for (const value of ["nope", hiddenKey, "Bad%20Key"]) {
-  assert.deepEqual(unavailable(request(telemetryRoutes, "/api/data", `repo=${value}`)), UNAVAILABLE, `/api/data?repo=${value}`);
-}
-const formerSpelling = request(telemetryRoutes, "/api/data", `repository=${alphaKey}`).json;
-assert.deepEqual(formerSpelling.scope, { kind: "all" }, "?repository= is ignored");
-assert.deepEqual(formerSpelling.extraKeys, ["markerId", "model", "scope"], "no repo label reaches the analysis");
+assert.deepEqual(request(plansRoutes, "/api/plans", "repository=" + alphaKey).json, { scopedTo: null }, "?repository= is ignored");
 
 // ---- Plans snapshot: one repository's plans, scan state, and errors ----
 const snapshot = {
@@ -112,11 +99,10 @@ assert.deepEqual(scopeSnapshot(snapshot, HIDDEN).repositoryScans, [{ repositoryI
 assert.equal(hrefWithRepositoryScope("/plans?lifecycle=backlog#top", "alpha"), "/plans?lifecycle=backlog&repo=alpha#top");
 assert.equal(hrefWithRepositoryScope("/plans?repo=alpha&lifecycle=backlog", null), "/plans?lifecycle=backlog", "clearing keeps page parameters");
 const page = (path, flags = {}) => ({ path, ...flags });
-assert.equal(scopedPagePath(page("/tokens", { repositoryScope: true }), "alpha"), "/tokens?repo=alpha");
+assert.equal(scopedPagePath(page("/plans", { repositoryScope: true }), "alpha"), "/plans?repo=alpha");
 assert.equal(scopedPagePath(page("/runtime"), "alpha"), "/runtime", "unscoped pages drop the scope");
 assert.equal(scopedPagePath(page("/"), "alpha"), "/");
-assert.equal(scopedPagePath(page("/plans", { repositoryScope: true }), "_other"), "/plans", "outside activity stays on Tokens");
-assert.equal(scopedPagePath(page("/tokens", { repositoryScope: true, outsideActivityScope: true }), "_other"), "/tokens?repo=_other");
+assert.equal(scopedPagePath(page("/plans", { repositoryScope: true }), "_other"), "/plans?repo=_other", "an unknown key is kept; the page answers it as unavailable");
 assert.equal(scopedPagePath(page("/plans", { repositoryScope: true }), null), "/plans");
 
 // ---- Selector choices: collisions told apart by owner, then urlKey; never a path ----
@@ -133,12 +119,11 @@ assert.deepEqual(repositoryScopeChoices(summaries), [
   ["alpha-x1", "alpha (other)"],
   ["beta", "beta"],
 ]);
-assert.deepEqual(repositoryScopeChoices(summaries, { outsideActivity: true }).at(-1), ["_other", "Activity outside listed repos"]);
+assert.equal(repositoryScopeChoices(summaries).some(([value]) => value === "_other"), false, "no outside-activity choice");
 assert.equal(JSON.stringify(repositoryScopeChoices(summaries)).includes("/Users/"), false);
 assert.deepEqual(resolveScopeChoice(null, summaries), { status: "all" });
 assert.equal(resolveScopeChoice("beta", summaries).status, "repository");
 assert.equal(resolveScopeChoice("gone", summaries).status, "unavailable");
-assert.equal(resolveScopeChoice("_other", summaries).status, "unavailable", "outside activity is Tokens-only");
-assert.equal(resolveScopeChoice("_other", summaries, { outsideActivity: true }).status, "outside");
+assert.equal(resolveScopeChoice("_other", summaries).status, "unavailable", "_other is merely an unavailable scope");
 
 console.log("repository scope checks passed");

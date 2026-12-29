@@ -100,7 +100,10 @@ if (
   /(^|\s)--(watch|verbose|debug)(?=[\s=]|$)/.test(shellWords) ||
   /\b(vitest|jest|tsx|ts-node)\b.*(^|\s)(--watch|watch)(?=\s|$)/.test(shellWords)
 ) {
-  deny('roborepo: --watch, --verbose and --debug are blocked in agent shells, even when the user asks for them: watch mode never exits, and verbose or debug output floods the context. Run the command without them. If the user wants that output, tell them this hook blocks it so they can run the command in their own terminal.')
+  const waitsForCi = /\bgh\s+pr\s+checks\b[^;&|\n]*\s--watch(?=[\s=;&|]|$)/.test(shellWords)
+  deny(waitsForCi
+    ? 'roborepo: `gh pr checks --watch` is blocked in agent shells: it returns at once when no check has started, and it cannot tell which commit it describes. Run `roborepo delivery ci --wait` instead: it waits for CI at the pushed commit and reports passed, failed, or conflicting.'
+    : 'roborepo: --watch, --verbose and --debug are blocked in agent shells, even when the user asks for them: watch mode never exits, and verbose or debug output floods the context. Run the command without them. If the user wants that output, tell them this hook blocks it so they can run the command in their own terminal.')
   process.exit(0)
 }
 

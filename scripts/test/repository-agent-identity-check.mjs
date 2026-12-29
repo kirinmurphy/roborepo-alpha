@@ -22,7 +22,7 @@ import { launchInTerminal } from "../cli/terminal-launch.mjs";
 import { shellQuote } from "../harnesses/shell-quote.mjs";
 import { repositoriesRoutes } from "../cli/portal-routes-repositories.mjs";
 import { dispatchRoutes } from "../cli/portal-router.mjs";
-import { createFakeGh, fakeGitHubState } from "./lib/fake-gh.mjs";
+import { createFakeGh, fakeGitHubState, withoutGhSignIn } from "./lib/fake-gh.mjs";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -483,13 +483,9 @@ function realStatusAgainstFakeGh(checkout) {
   fs.copyFileSync(systemCa, caCopy);
   fs.writeFileSync(path.join(stateRoot, "github-agent", "gitconfig.local"), `# Codex's sandbox denies *.pem files, so Git reads a copy of the system CA bundle.\n[http "https://github.com/"]\n\tsslCAInfo = ${caCopy}\n`);
   const env = {
-    ...process.env, ...gh.env, HOME: path.join(tmp, "home"), ROBOREPO_STATE_ROOT: stateRoot, ROBOREPO_SYSTEM_CA_BUNDLE: systemCa,
+    ...withoutGhSignIn(process.env), ...gh.env, HOME: path.join(tmp, "home"), ROBOREPO_STATE_ROOT: stateRoot, ROBOREPO_SYSTEM_CA_BUNDLE: systemCa,
     PATH: `${gh.dir}${path.delimiter}${process.env.PATH}`,
   };
-  // A gh sign-in or token exported in the caller's shell would outrank the fixture's in fake gh.
-  delete env.GH_CONFIG_DIR;
-  delete env.GH_TOKEN;
-  delete env.GITHUB_TOKEN;
   // The Git settings file the enabled package installs, which status checks is in place.
   const agentGitconfig = path.join(stateRoot, "package-runtime", "github-agent-identity", "gitconfig");
   fs.mkdirSync(path.dirname(agentGitconfig), { recursive: true });

@@ -1,0 +1,21 @@
+{
+  "path": [
+    "delivery",
+    "review-threads",
+    "list"
+  ],
+  "kind": "command",
+  "title": "list",
+  "description": "List the pull request's unresolved review comments from trusted authors, and count the rest",
+  "order": 10,
+  "usage": "roborepo delivery review-threads list [--json]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/delivery.mjs",
+    "export": "deliveryCommand",
+    "prependArgs": [
+      "review-threads",
+      "list"
+    ]
+  }
+}

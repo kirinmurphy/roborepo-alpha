@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import {
-  emptyCohortFilter, normalizeCohortFilter, applyCohortFilter, describeCohortFilter,
-  activeFilterCount, filterSessionsByTaskCategory,
+  emptyCohortFilter, normalizeCohortFilter, applyCohortFilter,
+  filterSessionsByTaskCategory,
 } from "../cli/telemetry-cohort.mjs";
 import { repositoryRefForEvent } from "../cli/telemetry-repository.mjs";
 
-// The normalized cohort filter object shared by the CLI and portal, so all panels receive the same
-// globally filtered event set. Pure module over already-loaded capture/marker arrays; no fs.
+// The normalized cohort filter object, so every part of a report receives the same filtered event
+// set. Pure module over already-loaded capture/marker arrays; no fs.
 
 testNormalizeFillsDefaults();
 testNormalizeIgnoresGarbage();
@@ -18,10 +18,7 @@ testApplyFilterByOutcomeIgnoredWithoutMarkers();
 testApplyFilterByTaskCategory();
 testApplyFilterByTaskCategoryIgnoredWithoutMarkers();
 testFilterSessionsByTaskCategory();
-testDescribeCohortFilter();
-testActiveFilterCount();
 testCanonicalRepositoryScope();
-testOutsideListedRepositories();
 testReadTimeRepositoryResolution();
 testLegacyRepoLabelDimensionIsGone();
 console.log("telemetry cohort checks passed");
@@ -38,27 +35,6 @@ function testCanonicalRepositoryScope() {
   // or an old fingerprint hash never matches a repository scope.
   const unattributed = event({ repo: { label: "roborepo", normalized_remote_hash: "0123456789abcdef01234567" } });
   assert.equal(applyCohortFilter([unattributed], filter).length, 0, "an event with no repository_id matches no repository scope");
-}
-
-// Activity outside listed repos: excluded_repository_ids keeps every event not attributed to a
-// listed repository, including one with no repository at all, and together with each listed
-// repository's own scope it partitions the whole set.
-function testOutsideListedRepositories() {
-  const listed = ["git:github.com/o/listed-a", "git:github.com/o/listed-b"];
-  const events = [
-    event({ session_id: "a", repo: { label: "a", repository_id: listed[0] } }),
-    event({ session_id: "b", repo: { label: "b", repository_id: listed[1] } }),
-    event({ session_id: "unknown", repo: { label: "unknown", repository_id: "git:github.com/o/not-registered" } }),
-    event({ session_id: "ignored", repo: { label: "ignored", repository_id: "local:ignored0000" } }),
-    event({ session_id: "none", repo: { label: "scratch" } }),
-    event({ session_id: "no-repo", repo: undefined }),
-  ];
-  const outside = applyCohortFilter(events, normalizeCohortFilter({ excluded_repository_ids: listed }));
-  assert.deepEqual(outside.map((e) => e.session_id), ["unknown", "ignored", "none", "no-repo"]);
-  const perRepository = listed.map((id) => applyCohortFilter(events, normalizeCohortFilter({ repository_ids: [id] })).length);
-  assert.equal(perRepository.reduce((sum, n) => sum + n, 0) + outside.length, events.length, "listed scopes plus outside equal all");
-  assert.match(describeCohortFilter(normalizeCohortFilter({ excluded_repository_ids: listed })), /outside listed repos/);
-  assert.equal(activeFilterCount(normalizeCohortFilter({ excluded_repository_ids: listed })), 1);
 }
 
 function testReadTimeRepositoryResolution() {
@@ -94,10 +70,9 @@ function testNormalizeFillsDefaults() {
 }
 
 function testNormalizeIgnoresGarbage() {
-  const filter = normalizeCohortFilter({ harnesses: "not-an-array", models: [1, 2, "sonnet"], time: { range_ms: "bogus" } });
+  const filter = normalizeCohortFilter({ harnesses: "not-an-array", models: [1, 2, "sonnet"] });
   assert.deepEqual(filter.harnesses, []);
   assert.deepEqual(filter.models, ["sonnet"]);
-  assert.equal(filter.time.range_ms, null);
 }
 
 function testApplyFilterByHarnessModelRepo() {
@@ -147,9 +122,8 @@ function testApplyFilterByOutcomeIgnoredWithoutMarkers() {
 }
 
 function testApplyFilterByTaskCategory() {
-  // task_categories must be a real per-capture filter through applyCohortFilter() (used by the
-  // portal's cohort-vs-cohort analysis path), not only through the separate
-  // filterSessionsByTaskCategory() helper experimentStatus() calls.
+  // task_categories must be a real per-capture filter through applyCohortFilter(), not only
+  // through the separate filterSessionsByTaskCategory() helper experimentStatus() calls.
   const events = [event({ session_id: "s1" }), event({ session_id: "s2" })];
   const markers = [
     { type: "outcome", session_id: "s1", task_category: "bug-fix", ts: "2026-01-01T00:00:01Z" },
@@ -178,16 +152,4 @@ function testFilterSessionsByTaskCategory() {
 
   const unfiltered = filterSessionsByTaskCategory(events, [], markers);
   assert.equal(unfiltered.length, 2, "empty task_categories filter must not restrict anything");
-}
-
-function testDescribeCohortFilter() {
-  assert.equal(describeCohortFilter(emptyCohortFilter()), "all data");
-  const described = describeCohortFilter(normalizeCohortFilter({ harnesses: ["claude"], repository_ids: ["git:github.com/o/roborepo"] }));
-  assert.match(described, /claude/);
-  assert.match(described, /roborepo/);
-}
-
-function testActiveFilterCount() {
-  assert.equal(activeFilterCount(emptyCohortFilter()), 0);
-  assert.equal(activeFilterCount(normalizeCohortFilter({ harnesses: ["claude"], models: ["sonnet"] })), 2);
 }

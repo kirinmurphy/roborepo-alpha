@@ -184,6 +184,7 @@ and document authoring differ from recording findings, test results, decisions, 
 ## Editing global rules / behavior
 
 - Generated global rules: edit fragments under `globals/system/rules/shared/`,
+  `globals/system/rules/capabilities/<capability>/` (every harness that declares the capability),
   `globals/system/rules/claude/`, or `globals/system/rules/codex/`, then run
   `roborepo config rules --check` (render with `scripts/build/render-rules.sh`).
 - Hooks: scripts under `globals/system/hooks/<harness>/` and `globals/harnesses/<harness>/hooks/`,
@@ -205,7 +206,8 @@ and document authoring differ from recording findings, test results, decisions, 
 - `roborepo update` reapplies copied/rendered config after pulling repo changes.
 - `roborepo doctor --installed` checks live `~/.claude`, `~/.codex`, and `~/.roborepo` state.
 - `roborepo config root inspect` reports drift between portable baselines and active root config.
-- `roborepo web` opens the local portal for config and telemetry.
+- `roborepo web` opens the local portal: repos, agent config, plans, Runtime, and settings.
+- `roborepo telemetry report` prints captured token usage; `/telemetry-audit` explains it.
 - `roborepo package enable <package-id>` / `package disable <package-id>` wires package-owned MCP, hooks, rules,
   permissions, and command behavior. `roborepo package status <package-id>` shows desired vs. live state.
 - `roborepo library` browses and manages packages.

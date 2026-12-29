@@ -39,7 +39,7 @@
       "RoboRepo: protected branch push": "Blocks pushes that land on main, master, or the remote's default branch.",
       "RoboRepo: command permissions": "Applies RoboRepo\u2019s command permission rules before a shell tool runs.",
       "RoboRepo: concise command output": "Limits noisy build, lint, and typecheck output and blocks matching watch, verbose, and debug commands.",
-      "RoboRepo: verified push approval": "Approves verified feature-branch pushes; other confirmations use the selected Codex reviewer."
+      "RoboRepo: verified command approval": "Approves verified feature-branch pushes and guarded RoboRepo plan and delivery commands run in the trusted repo the session is in; other confirmations use the selected Codex reviewer."
     },
     "PermissionRequest": [
       {
@@ -48,7 +48,7 @@
           {
             "type": "command",
             "command": "node \"$HOME/.codex/hooks/permission-check.mjs\"",
-            "statusMessage": "RoboRepo: verified push approval"
+            "statusMessage": "RoboRepo: verified command approval"
           }
         ]
       }

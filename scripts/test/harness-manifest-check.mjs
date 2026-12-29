@@ -192,6 +192,56 @@ assertThrows(
   assert(!getHarnessProvider("codex").manifest.capabilities.includes("session-title"), "codex does not declare session-title");
 }
 
+// session-title-rename: only Claude's desktop app gives the agent a tool that renames its own
+// session, so only the Claude provider declares it. It needs no adapter method of its own, but it
+// requires the sessionTitle group: a harness that cannot set any title cannot declare it.
+{
+  const { getHarnessProvider } = await import("../harnesses/registry.mjs");
+  assert(getHarnessProvider("claude").manifest.capabilities.includes("session-title-rename"), "Claude declares session-title-rename");
+  for (const id of ["codex", "opencode"]) {
+    assert(!getHarnessProvider(id).manifest.capabilities.includes("session-title-rename"), `${id} does not declare session-title-rename`);
+  }
+  const rename = CAPABILITY_REQUIRED_METHODS["session-title-rename"];
+  assert(rename?.group === "sessionTitle" && rename.methods.length === 0, "session-title-rename requires the sessionTitle group and no methods");
+  assertThrows(() => validateCapabilityAdapters(["session-title-rename"], {}), "requires adapters.sessionTitle",
+    "session-title-rename without a sessionTitle adapter group");
+}
+
+// turn-end-context: every provider here declares it, and it requires both ends of the hooks' format.
+{
+  const { listHarnessProviders } = await import("../harnesses/registry.mjs");
+  for (const provider of listHarnessProviders()) {
+    assert(provider.manifest.capabilities.includes("turn-end-context"), `${provider.id} declares turn-end-context`);
+    const { readHookInput } = provider.adapters.turnEndContext;
+    const read = readHookInput(JSON.stringify({ prompt: "fix it", session_id: "s1", cwd: "/repo" }));
+    assert(read.prompt === "fix it" && read.sessionId === "s1" && read.cwd === "/repo" && read.busy === false, `${provider.id} reads the prompt, session, and folder`);
+    const bare = readHookInput("{}");
+    assert(bare.prompt === "" && bare.sessionId === null && bare.cwd === null && bare.busy === false, `${provider.id}: what the input leaves out`);
+    assert(readHookInput(JSON.stringify({ background_tasks: [] })).busy === false, `${provider.id}: no background work is not busy`);
+    assertThrows(() => readHookInput("[]"), "not a JSON object", `${provider.id}: malformed input`);
+  }
+  for (const method of ["readHookInput", "hookOutput"]) {
+    const missing = { turnEndContext: { readHookInput() {}, hookOutput() {}, [method]: undefined } };
+    assertThrows(() => validateCapabilityAdapters(["turn-end-context"], missing), method, `turn-end-context without ${method}`);
+  }
+}
+
+// background-wake: only a harness whose idle session has been seen to resume when a background
+// command ends declares it. It needs no method of its own, but it requires the rules group, since
+// declaring it is what gives the harness the background-wait rules.
+{
+  const { listHarnessProviders } = await import("../harnesses/registry.mjs");
+  const declaring = listHarnessProviders().filter((provider) => provider.manifest.capabilities.includes("background-wake")).map((provider) => provider.id);
+  assert(declaring.join() === "claude", `only Claude is confirmed to wake, declared by: ${declaring.join()}`);
+  const wake = CAPABILITY_REQUIRED_METHODS["background-wake"];
+  assert(wake?.group === "rules" && wake.methods.length === 0, "background-wake requires the rules group and no methods");
+  assertThrows(() => validateCapabilityAdapters(["background-wake"], {}), "requires adapters.rules", "background-wake without a rules adapter group");
+  // Rule folders are named by harness id, so the two folders more than one harness reads are taken.
+  for (const id of ["shared", "capabilities"]) {
+    assertThrows(() => validateProviderManifest({ ...loadFixture("valid-claude.json"), id }), "id is reserved", `a harness named ${id}`);
+  }
+}
+
 // paired-skill-gate: both harnesses declare it with complete adapters. Their behavior against
 // fixture hook input and transcripts is checked in plans-skill-gate-check.mjs.
 {

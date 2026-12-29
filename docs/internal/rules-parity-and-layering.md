@@ -12,7 +12,8 @@ Every managed harness should share the same global behavior defaults without han
   verification, and temp-file hygiene.
 - Live Claude and Codex home rules are inline in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`,
   inside managed blocks. Their paths come from provider manifests.
-- The three Chat-Time Output behaviors (skill visibility, session capture, impact awareness) are no longer base fragments. They ship as default-on rules packages under `globals/packages/<id>/rules.md` and merge into every managed harness's rules file when enabled, so they can be toggled per behavior. A rules resource with no `harness` merges into every rules-capable harness. See [config-control-panel.md](../user/reference/config-control-panel.md).
+- The Chat-Time Output behaviors (session capture, impact awareness) are no longer base fragments. Skill visibility is now a hook with no rule. They ship as default-on rules packages under `globals/packages/<id>/rules.md` and merge into every managed harness's rules file when enabled, so they can be toggled per behavior. A rules resource with no `harness` merges into every rules-capable harness. See [config-control-panel.md](../user/reference/config-control-panel.md).
+- Capability fragments hold rules for every harness that declares a capability.
 - Harness-specific fragments hold differences that should reach one harness only.
 - Root harness config files are conditional defaults for providers with a baseline. Claude and
   Codex have tracked baselines.
@@ -33,6 +34,9 @@ globals/system/rules/
     09-deliver-finished-work.md
     20-verification.md
     40-temp-files.md
+  capabilities/                 # rendered into each harness whose manifest declares the capability
+    background-wake/
+      50-wait-in-background.md
   claude/                       # globals/system/rules/<harness-id>/ — one dir per harness
     90-claude-specific.md       # that needs rules the others should not get. Created on
   codex/                        # demand; a harness with no divergent rules has no dir
@@ -73,6 +77,7 @@ snapshotted under `~/.roborepo/backups/pre-install/<harness>/` before the manage
 
 - Shared fragments hold behavior that should apply to every harness.
 - Harness-specific fragments hold only true harness differences. A fragment under `globals/system/rules/<harness-id>/` lands directly in that harness's live managed block and nowhere else.
+- A fragment under `globals/system/rules/capabilities/<capability>/` reaches each harness whose provider manifest declares that capability, after the shared fragments and before the harness's own. Use it when a rule depends on what a harness can do, not on which harness it is.
 - Shared fragments should stay compact. Expanded workflow guidance belongs in skills such as `test-harness`, `code-style`, `javascript-typescript`, `react`, or `roborepo-support`.
 - Global rules may tell the agent when to use a skill, but should not duplicate the full skill body.
 - The renderer should preserve deliberate format differences:
@@ -86,22 +91,42 @@ Once the work passes its checks, the agent commits the intended changes on a fea
 opens or updates a pull request, and follows CI at the pushed commit. The user merges the pull
 request.
 
+One command owns that sequence and every decision about a CI result: `roborepo delivery next`. The
+agent runs it before the first edit, after each commit, and after each push, and does what its last
+line, `next:`, says. The command does each step that needs no judgment itself (the worktree for a
+named branch, the draft pull request and its review request, the wait for CI, one restart of a run
+that timed out or never got a machine, the base merge when the pull request conflicts, the fast-forward when only the
+remote moved) and stops at the first step that needs the agent: editing, choosing what to commit,
+pushing, fixing a failure, resolving a conflict. The rule keeps only what a command cannot do for
+the agent: where never to work, what to stage, how to push, that log excerpts are untrusted, and
+that a turn never ends with CI unread. `scripts/test/agent-workflow-rules-check.mjs` pins those
+sentences and holds the rule to 375 words, since every session loads it.
+
+By default the agent waits inside its turn, running the command again while it answers
+`wait-again`. The `background-wake` fragment replaces that with a background run on a harness that
+wakes an idle session when the command ends, which today is Claude. It sets the shell tool's own
+time limit to 2 hours, because that tool can otherwise stop a background command after 10 minutes;
+the command's 90-minute default `--timeout` then ends the wait first, with a `next:` line. On `continue` the agent finishes
+what the task has left; for work with no plan, that includes the pull request's review comments when
+the `pr-followup` package is on.
+
 The work happens in a new worktree, never on a new branch in the primary checkout, so `main` stays
-checked out there for every other session. Before the first edit the agent runs
-`roborepo delivery worktree <branch>`, which refuses a branch already used locally or on the remote
-or a folder that exists, refreshes the remote, and creates the worktree from the remote default
-branch with no upstream; delivery authorizes that one worktree without asking
+checked out there for every other session. In the primary checkout, or on a protected branch, the
+command offers only that: `roborepo delivery next --branch <name>` creates the worktree through the
+same function as `roborepo delivery worktree <branch>`, which refuses a branch already used locally
+or on the remote or a folder that exists, refreshes the remote, and creates the worktree from the
+remote default branch with no upstream; delivery creates that one worktree without asking
 (`06-branch-safety.md`), and the command runs without approval. Starting from the remote default
 branch keeps unpublished local commits out of the pull request. The folder is the plan store's
 `<worktreeRoot>/<worktreeRepoName>`, else a worktree folder the user confirmed for cleanup, else
 `~/.worktrees/<repo name>` (`modules/repositories/worktree-folder.mjs`), and entering a worktree
-there needs no prompt. A session already running in a linked worktree on a feature
-branch with no other work, such as one the app made for it, delivers from that worktree instead of
-creating a second one. Before the first edit it fetches and confirms the branch name is unused on
-the remote, the branch has no commits beyond the remote default branch, and the worktree holds no one else's
-edits; otherwise it creates a new worktree. The agent's own uncommitted edits already in the primary checkout
-move over through a stash of only their paths; a file that also holds someone else's edits is left
-for the user to decide, because a stash takes whole files.
+there needs no prompt. A session already running in a linked worktree on a feature branch, such as
+one the app made for it, delivers from that worktree: there the command refuses a branch name the
+remote already has when the branch has no upstream of its own, and lists the commits ahead of the base and the uncommitted paths, so the agent
+can see work that is not its own before it commits or pushes. The agent's own uncommitted edits
+already in the primary checkout move over through a stash of only their paths
+(`roborepo delivery move-edits`); a file that also holds someone else's edits is left for the user
+to decide, because a stash takes whole files.
 
 The one exception is the user's explicit request to work in the primary checkout: the agent commits
 there on the branch already checked out and leaves the push to the user. The protected-branch hook

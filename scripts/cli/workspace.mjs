@@ -9,7 +9,7 @@ import {
   workspaceRoot,
   workspaceRootOrigin,
 } from "./paths.mjs";
-import { writeJsonState } from "./state-paths.mjs";
+import { writeJsonStateAtomic } from "./state-paths.mjs";
 import { validateWorkspace } from "./workspace-resources.mjs";
 
 const WORKSPACE_POINTER = "workspace-root.json";
@@ -110,7 +110,8 @@ function workspaceUse(args) {
   }
   const root = path.resolve(target);
   initializeWorkspace({ root });
-  writeJsonState(workspacePointerPath(), { workspaceRoot: root });
+  // Atomic, so a running portal that re-reads the pointer never sees it half-written.
+  writeJsonStateAtomic(workspacePointerPath(), { workspaceRoot: root });
   console.log(`workspace selected: ${root}`);
   console.log(`Recorded in ${workspacePointerPath()}; reused automatically while stateRoot stays ${stateRoot}.`);
   console.log("Override per-shell with ROBOREPO_WORKSPACE_ROOT (takes precedence over this pointer).");

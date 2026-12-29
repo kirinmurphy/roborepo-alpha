@@ -6,7 +6,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { readBodyFile, scratchRoots as scratchBodyRoots } from "../cli/guarded-file.mjs";
-import { requestReviews } from "../../modules/delivery/review-requests.mjs";
+import { updatePullRequest } from "../../modules/delivery/operations.mjs";
+import { requestReviews, reviewBadges } from "../../modules/delivery/review-requests.mjs";
 
 // These fixtures use a local bare repository as their remote, which RoboRepo's own Git transfers
 // refuse outside a check.
@@ -71,7 +72,7 @@ try {
       "",
     ].join("\n"), { mode: 0o755 });
     const sandboxed = delivery(checkout, ["fetch", "origin"], { PATH: `${sandboxBin}${path.delimiter}${process.env.PATH}` });
-    refused(sandboxed, /Fetch from remote origin failed .*Git could not write this repo's \.git directory, which a sandbox causes: run the same command outside the sandbox, or, .*run `roborepo update` from this repo first/);
+    refused(sandboxed, /Fetch from remote origin failed .*Git could not write this repo's \.git directory, which a sandbox causes: run the same command again outside the sandbox$/m);
     assert.ok(!sandboxed.stderr.includes("ghp_lockPathSecret"), "a sandboxed fetch failure never quotes Git's output");
   }
   console.log("✓ Guarded fetch refreshed origin/main and preserved local branches and tags.");
@@ -117,8 +118,24 @@ try {
     });
     passed(runDelivery(["pr-ready"]));
     assert.deepEqual(calls().at(-1).args, ["pr", "ready", "42", "--repo", "github.com/example/project"]);
+    // retry-ci returns once the host shows the new attempt, so the last call reads the run again.
+    const reruns = () => calls().filter((call) => call.args[1] === "rerun").map((call) => call.args);
+    const rerun = ["run", "rerun", "73", "--repo", "github.com/example/project", "--failed"];
     passed(runDelivery(["retry-ci", "73"]));
-    assert.deepEqual(calls().at(-1).args, ["run", "rerun", "73", "--repo", "github.com/example/project", "--failed"]);
+    assert.deepEqual(reruns(), [rerun]);
+    assert.deepEqual(calls().at(-1).args.slice(0, 3), ["run", "view", "73"]);
+    // A run that hit a time limit is restarted, whether the host says so or calls it cancelled.
+    const jobs = (annotation) => ({ FAKE_GH_ANNOTATION: annotation });
+    passed(runDelivery(["retry-ci", "73"], [pr], { ...run, conclusion: "timed_out" }));
+    assert.equal(reruns().length, 1);
+    passed(runDelivery(["retry-ci", "73"], [pr], { ...run, conclusion: "cancelled" }, null, repository, jobs("The job has exceeded the maximum execution time of 15m0s")));
+    assert.equal(reruns().length, 1);
+    refused(runDelivery(["retry-ci", "73"], [pr], { ...run, conclusion: "cancelled" }, null, repository, jobs("The operation was canceled.")), /run conclusion is cancelled, expected failure or a time limit/);
+    assert.deepEqual(reruns(), [], "a run a person stopped is not restarted");
+    // GitHub fails a run whose only trouble is a job with no machine; a cancelled one was also stopped by someone.
+    refused(runDelivery(["retry-ci", "73"], [pr], { ...run, conclusion: "cancelled" }, null, repository, jobs("The job was not acquired by Runner of type hosted even after multiple attempts")), /run conclusion is cancelled/);
+    assert.deepEqual(reruns(), [], "a job with no machine does not restart a run that was stopped");
+    console.log("✓ retry-ci restarts a failed or timed-out run, waits for it to start, and leaves a cancelled one.");
 
     // request-review. The fake gh keeps the pull request's conversation in a state file: `pr view`
     // reads it, `pr comment` appends the request and the reviewer's configured reply.
@@ -131,7 +148,8 @@ try {
       }));
     };
     const requestComments = () => calls().filter((call) => call.args[0] === "pr" && call.args[1] === "comment");
-    const prView = ["pr", "view", "42", "--repo", "github.com/example/project", "--json", "comments,commits,createdAt"];
+    const prView = ["pr", "view", "42", "--repo", "github.com/example/project", "--json", "comments,commits,createdAt,reviews",
+      "--jq", "{comments, commits, createdAt, reviews: [.reviews[]? | {author, commit, submittedAt}]}"];
     conversation();
     let result = runDelivery(["request-review"]);
     assert.equal(passed(result), "CodeRabbit: review started\n");
@@ -159,14 +177,14 @@ try {
     refused(runDelivery(["request-review"], [{ ...pr, headRefOid: latest }]), /head commit is/);
     assert.deepEqual(requestComments(), [], "a pull request at another head gets no request");
     conversation({ failView: true });
-    refused(runDelivery(["request-review"]), /gh pr view|Command failed/);
+    refused(runDelivery(["request-review"]), /GitHub could not be reached/);
     assert.deepEqual(requestComments(), [], "an unreachable host posts nothing");
     refused(runDelivery(["request-review", "--now"]), /usage/i);
     console.log("✓ request-review posted one request, reported the reply, and posted nothing at a head already asked.");
 
     // The waits, through the function with millisecond waits and the fake gh on PATH.
     const savedEnv = { PATH: process.env.PATH, FAKE_GH_LOG: process.env.FAKE_GH_LOG, FAKE_GH_STATE: process.env.FAKE_GH_STATE,
-      FAKE_GH_REPO: process.env.FAKE_GH_REPO, FAKE_GH_PRS: process.env.FAKE_GH_PRS };
+      FAKE_GH_REPO: process.env.FAKE_GH_REPO, FAKE_GH_PRS: process.env.FAKE_GH_PRS, FAKE_GH_RUN: process.env.FAKE_GH_RUN };
     Object.assign(process.env, { PATH: `${gh.dir}${path.delimiter}${savedEnv.PATH}`, FAKE_GH_LOG: gh.log, FAKE_GH_STATE: gh.state,
       FAKE_GH_REPO: JSON.stringify(repository), FAKE_GH_PRS: JSON.stringify([pr]) });
     try {
@@ -193,6 +211,47 @@ try {
       conversation();
       assert.deepEqual(await requestReviews(checkout, { ...fast, providers: [testReviewer] }), ["TestBot: request not completed. Check the pull request"]);
       assert.deepEqual(requestComments().map((call) => call.input), ["@testbot please"]);
+
+      // Title badges: read-only, for a review of the pull request at any commit, submitted or accepted.
+      const badgesOf = async (...args) => (await reviewBadges(...args)).badges;
+      conversation();
+      await requestReviews(checkout, fast);
+      fs.writeFileSync(gh.log, "");
+      assert.deepEqual(await reviewBadges(checkout), { badges: ["🐇"], unreadReason: null }, "an accepted request shows the badge");
+      assert.deepEqual(requestComments(), [], "reading badges posts nothing");
+      conversation({ reply: "rate-limited" });
+      await requestReviews(checkout, fast);
+      assert.deepEqual(await badgesOf(checkout), [], "a rate-limited request shows no badge");
+      conversation();
+      assert.deepEqual(await badgesOf(checkout), [], "no request or review shows no badge");
+      conversation({ reviews: [{ author: "coderabbitai", oid: initial }] });
+      assert.deepEqual(await badgesOf(checkout), ["🐇"], "a submitted review shows the badge with no request answered");
+      conversation({ reviews: [{ author: "coderabbitai", oid: initial }], commits: [] });
+      assert.deepEqual(await badgesOf(checkout), ["🐇"], "a submitted review counts even when the commit list leaves the head out");
+      conversation({ reviews: [{ author: "coderabbitai", oid: latest }] });
+      assert.deepEqual(await badgesOf(checkout), ["🐇"], "a review on another commit still shows the badge");
+      conversation({ comments: [] });
+      assert.deepEqual(await badgesOf(checkout), [], "no reviewer installed shows no badge");
+      assert.deepEqual(await badgesOf(checkout, { providers: [testReviewer] }), [], "a reviewer with no badge adds none");
+      conversation({ reviews: [{ author: "coderabbitai", oid: initial }] });
+      process.env.FAKE_GH_PRS = JSON.stringify([{ ...pr, headRefOid: latest }]);
+      assert.deepEqual(await badgesOf(checkout), ["🐇"], "a pull request at another head than the local one keeps its badge");
+      process.env.FAKE_GH_PRS = JSON.stringify([]);
+      assert.deepEqual(await reviewBadges(checkout), { badges: [], unreadReason: null }, "no open pull request shows no badge, and is not an unread host");
+      process.env.FAKE_GH_PRS = JSON.stringify([pr]);
+      conversation({ failView: true });
+      const unread = await reviewBadges(checkout);
+      assert.deepEqual(unread.badges, [], "an unreachable host shows no badge");
+      assert.equal(unread.unreadReason, "GitHub could not be reached", "and says the host was not read");
+      console.log("✓ Review badges show for a review at any commit, fail open, and say when the host was not read.");
+
+      // A rerun the host never shows as started is reported, so nobody waits on the old failure.
+      Object.assign(process.env, { FAKE_GH_RUN: JSON.stringify(run), FAKE_GH_RERUN_SILENT: "1" });
+      const silent = await updatePullRequest(checkout, "retry-ci", "73", { rerunWaitMs: 60, rerunPollMs: 20 });
+      assert.match(silent, /has not shown it start after/);
+      delete process.env.FAKE_GH_RERUN_SILENT;
+      fs.writeFileSync(gh.log, "");
+      assert.match(await updatePullRequest(checkout, "retry-ci", "73", { rerunWaitMs: 5_000, rerunPollMs: 20 }), /^retry-ci completed for/);
     } finally {
       for (const [key, value] of Object.entries(savedEnv)) {
         if (value === undefined) delete process.env[key];
@@ -270,11 +329,11 @@ try {
       assert.deepEqual(scratchRoots, [fs.realpathSync(scratchRoot)], "a home's real scratch folder is a body root");
       // The read itself, through the location check, with that home's scratch folder as the only
       // root: a scratch body is read, and a file elsewhere in the state root is refused.
-      assert.equal(readBodyFile(scratchBody, scratchRoots), body, "a body in the scratch folder is read");
+      assert.equal(readBodyFile(scratchBody, { roots: scratchRoots }), body, "a body in the scratch folder is read");
       const stateBody = path.join(outsideHome, ".roborepo", "telemetry", "body.md");
       fs.mkdirSync(path.dirname(stateBody), { recursive: true });
       fs.writeFileSync(stateBody, body);
-      assert.throws(() => readBodyFile(stateBody, scratchRoots), /inside a system temp directory or the scratch folder/,
+      assert.throws(() => readBodyFile(stateBody, { roots: scratchRoots }), /inside a system temp directory or the scratch folder/,
         "a body elsewhere in ~/.roborepo/ is refused");
       const homeEnv = { HOME: outsideHome, USERPROFILE: outsideHome };
       refused(runDelivery(["pr-body", scratchBody], [pr], run, null, repository, homeEnv), /inside a system temp directory or the scratch folder/);
@@ -447,7 +506,16 @@ if (args[0] === "pr" && args[1] === "list") {
   }
   process.stdout.write(process.env.FAKE_GH_PRS);
 }
-if (args[0] === "run" && args[1] === "view") process.stdout.write(process.env.FAKE_GH_RUN);
+// A rerun shows as a new attempt from the read after it, unless the test keeps it from showing.
+if (args[0] === "run" && args[1] === "view") {
+  const reran = fs.readFileSync(process.env.FAKE_GH_LOG, "utf8").includes('["run","rerun"') && !process.env.FAKE_GH_RERUN_SILENT;
+  process.stdout.write(JSON.stringify({ attempt: reran ? 2 : 1, ...JSON.parse(process.env.FAKE_GH_RUN) }));
+}
+if (args[0] === "api" && args.at(-1).includes("/jobs?")) process.stdout.write(JSON.stringify({ jobs: [{ id: 701, conclusion: "cancelled" }] }));
+if (args[0] === "api" && args.at(-1).includes("/check-runs/701/annotations?")) {
+  // The annotation that matters is on the second page.
+  process.stdout.write(JSON.stringify(args.at(-1).endsWith("page=1") ? Array(100).fill({ message: "a warning" }) : [{ message: process.env.FAKE_GH_ANNOTATION }]));
+}
 const readState = () => JSON.parse(fs.readFileSync(process.env.FAKE_GH_STATE, "utf8"));
 const writeState = (state) => fs.writeFileSync(process.env.FAKE_GH_STATE, JSON.stringify(state));
 if (args[0] === "pr" && args[1] === "view") {
@@ -464,7 +532,7 @@ if (args[0] === "pr" && args[1] === "view") {
   }
   writeState(state);
   process.stdout.write(JSON.stringify({
-    createdAt: state.createdAt, commits: state.commits,
+    createdAt: state.createdAt, commits: state.commits, reviews: (state.reviews || []).map(({ author, oid }) => ({ author: { login: author }, commit: { oid }, submittedAt: "2026-01-01T00:05:00Z" })),
     comments: state.comments.map(({ author, ...comment }) => ({ ...comment, author: { login: author } })),
   }));
 }

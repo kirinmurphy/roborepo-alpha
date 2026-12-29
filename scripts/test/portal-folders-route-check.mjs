@@ -86,6 +86,9 @@ try {
   assert.match(nativeDialogCommand({ start: projects, platform: "linux", env: linuxEnv, which: has() }).reason, /zenity nor kdialog/);
   assert.match(nativeDialogCommand({ start: projects, platform: "linux", env: {}, which: has("zenity") }).reason, /no desktop display/);
   assert.match(nativeDialogCommand({ start: projects, platform: "darwin", env: { SSH_CONNECTION: "1 2 3 4" }, which: has("osascript") }).reason, /SSH/);
+  const off = nativeDialogCommand({ start: projects, platform: "darwin", env: { ROBOREPO_FOLDER_WINDOW: "off" }, which: has("osascript") });
+  assert.equal(off.available, false, "ROBOREPO_FOLDER_WINDOW=off turns the window off");
+  assert.match(off.reason, /turned off/);
 
   // What a finished window answers.
   const spec = { command: "dialog", args: [] };
@@ -96,6 +99,8 @@ try {
   assert.deepEqual(macFailure, { status: "failed", error: "execution error" }, "on macOS exit 1 is a failure, not a cancel");
   const slow = await runNativeDialog(spec, { ...fakeSpawn({ delayMs: 50 }), timeoutMs: 5 });
   assert.equal(slow.status, "failed");
+  const throwingSpawn = { spawnProcess: () => { throw new Error("spawn EACCES"); } };
+  assert.deepEqual(await runNativeDialog(spec, throwingSpawn), { status: "failed", error: "spawn EACCES" }, "a launch that throws reports its own error");
 
   // The route: a missing start opens at home, one window at a time, unavailable says why.
   const opened = [];
@@ -106,7 +111,7 @@ try {
   };
   const first = openNativeFolderDialog(path.join(projects, "not-there"), { home, command, run });
   const second = await openNativeFolderDialog("~", { home, command, run });
-  assert.deepEqual(second, { status: 409, body: { error: "A folder window is already open." } });
+  assert.deepEqual(second, { status: 409, body: { error: "A folder window is already open. Close it, then choose again.", alreadyOpen: true } });
   assert.deepEqual(await first, { status: 200, body: { path: projects } });
   assert.deepEqual(opened, [home], "a folder that doesn't exist opens the window at home");
   const cancelled = await openNativeFolderDialog("~/projects", { home, command, run: async () => ({ status: "cancelled" }) });

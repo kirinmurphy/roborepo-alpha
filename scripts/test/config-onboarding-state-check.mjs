@@ -17,7 +17,7 @@ const catalog = [
   const snap = { harnesses: catalog, machineHarnesses: [], packages: [] };
   const notice = configHarnessWarning(snap);
   assert.equal(notice.variant, "warning");
-  assert.equal(notice.body, "Install a supported harness to add agent tools and enable token tracking.");
+  assert.equal(notice.body, "Install a supported harness to add agent tools and enable token tracking and /telemetry-audit.");
 }
 
 {

@@ -85,10 +85,12 @@ function writeSidecar(hooks) {
 const minimizer = `node "${path.join(repoRoot, "globals/harnesses/codex/hooks/minimize-bash-output.mjs")}"`;
 
 let putCalls = [];
+let continued = [];
+let removed = [];
 let titleUpdates = [];
 let sessionTitle;
 const rendered = JSON.parse(fs.readFileSync(path.join(repoRoot, "generated/opencode/opencode.json"), "utf8")).plugins[0].options;
-function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safeguards, timeLimitMs = 60000, cwd = work } = {}) {
+function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safeguards, timeLimitMs = 60000, cwd = work, parentID, canContinue = true, runHook } = {}) {
   return createRoborepoPlugin({
     options: { ...rendered, env, repoWriteBoundary: boundary, temporaryLocations: ["~/scratch"], ...options },
     bridgeDecision,
@@ -99,9 +101,15 @@ function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safe
     configFile: path.join(tmp, "opencode.json"),
     home,
     timeLimitMs,
-    getSession: async () => ({ location: { directory: cwd }, ...(sessionTitle ? { title: sessionTitle } : {}) }),
+    getSession: async () => ({ location: { directory: cwd }, ...(parentID ? { parentID } : {}), ...(sessionTitle ? { title: sessionTitle } : {}) }),
     updateSession: async (input) => { titleUpdates.push(input); },
     putInstruction: async (input) => { putCalls.push(input); },
+    removeInstruction: async (input) => {
+      removed.push(input);
+      throw new Error("no such entry");
+    },
+    continueSession: canContinue ? async (input) => { continued.push(input); } : null,
+    runHook,
   }).hooks;
 }
 
@@ -504,6 +512,32 @@ try {
     await hooks["tool.execute.before"]({ tool: "docs_api_find_page", id: "t3", sessionID: "s2", input: {} });
     const events = fs.readFileSync(recorded, "utf8").trim().split("\n").map((line) => JSON.parse(line));
     assert.deepEqual(events.map((e) => e.hook_event_name), ["SessionStart", "UserPromptSubmit", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "PreToolUse", "PreToolUse"], "one SessionStart on the first prompt, tool events around the call, Stop on idle");
+    // A Stop hook's text continues the turn, and the hook hears what state the turn ended in.
+    const stopInputs = [];
+    const note = "Pull request 7 needs a follow-up";
+    const speaking = async (command, text) => {
+      stopInputs.push(JSON.parse(text));
+      return JSON.stringify({ hookSpecificOutput: { hookEventName: "Stop", additionalContext: note } });
+    };
+    writeSidecar({ Stop: [{ hooks: [{ type: "command", command: "note" }] }] });
+    const state = ({ background_tasks, agent_id }) => [background_tasks, agent_id];
+    const ending = plugin({ cwd: home, runHook: speaking });
+    putCalls = [];
+    removed = [];
+    await ending["session.prompt"]({ sessionID: "s3", prompt: { text: "hello" } });
+    await ending["session.prompt"]({ sessionID: "s3", prompt: { text: "again" } });
+    assert.deepEqual(removed, [{ sessionID: "s3", key: "roborepo-note" }], "an earlier release's note is removed once, and a failure does not stop the prompt");
+    assert.deepEqual([continued, putCalls], [[], []], "nothing reaches the agent with the message");
+    await ending["session.experimental.idle"]({ sessionID: "s3", background: [] });
+    assert.deepEqual(continued, [{ sessionID: "s3", text: note }], "the text is sent once the turn ends");
+    await ending["session.experimental.idle"]({ sessionID: "s3", background: ["npm test"] });
+    assert.deepEqual(stopInputs.map(state), [[[], undefined], [["npm test"], undefined]],
+      "running shells are reported");
+    await plugin({ cwd: home, runHook: speaking, parentID: "s3" })["session.experimental.idle"]({ sessionID: "s4", background: [] });
+    assert.equal(stopInputs.at(-1).agent_id, "s4", "a child session's turn is a subagent's");
+    continued = [];
+    await plugin({ cwd: home, runHook: speaking, canContinue: false })["session.experimental.idle"]({ sessionID: "s5", background: [] });
+    assert.deepEqual(continued, [], "a release without the call is left alone");
     if (process.platform !== "win32") {
       // An instruction file swapped for a pipe would block a read until something writes to it, and a
       // huge one takes long to read: both are read in the child, and left out.

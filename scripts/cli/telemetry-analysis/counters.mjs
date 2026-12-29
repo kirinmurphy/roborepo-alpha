@@ -129,12 +129,15 @@ function spoolOrder(a, b) {
 }
 
 // The delta split by kind: each kind's growth within the counter, scaled down to the delta when a
-// bounded first delta (see above) is smaller than the growth the totals show.
+// bounded first delta (see above) is smaller than the growth the totals show. When the total grew
+// by more than its kinds did (a provider that counts, say, reasoning tokens only in its total), the
+// difference is kept as `unattributed`, so the kinds still add up to the delta.
 function splitDelta(tokens, previous, delta) {
   const grew = (key) => Math.max(0, (tokens[key] ?? 0) - (previous?.[key] ?? 0));
   const raw = { input: grew("input"), cache_creation: grew("cache_creation"), cache_read: grew("cache_read"), output: grew("output") };
   const sum = raw.input + raw.cache_creation + raw.cache_read + raw.output;
-  if (sum <= delta) return raw;
+  if (sum < delta) return { ...raw, unattributed: delta - sum };
+  if (sum === delta) return raw;
   const scaled = (key) => Math.floor(raw[key] * delta / sum);
   const usage = { input: scaled("input"), cache_creation: scaled("cache_creation"), output: scaled("output") };
   // Cache reads take the rounding remainder, so the kinds add up to exactly the delta.
@@ -143,6 +146,7 @@ function splitDelta(tokens, previous, delta) {
 
 function copyWithDelta(row, delta, slot, usage, calls) {
   const parts = { reread: usage.cache_read, new: usage.input + usage.cache_creation, output: usage.output };
+  if (usage.unattributed) parts.unattributed = usage.unattributed;
   const copy = { ...row, delta_tokens: delta, delta_usage: usage, delta_parts: parts, delta_calls: calls };
   Object.defineProperty(copy, "counter_slot", { value: slot, enumerable: false });
   // The spool position is attached as a hidden property, which a spread does not carry over.

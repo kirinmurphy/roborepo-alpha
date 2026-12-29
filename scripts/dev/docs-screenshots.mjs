@@ -4,13 +4,12 @@
 // Usage:
 //   node scripts/dev/docs-screenshots.mjs            # write PNGs to docs/images/
 //   node scripts/dev/docs-screenshots.mjs --survey   # list each page's sections, write nothing
-//   node scripts/dev/docs-screenshots.mjs --pages /tokens   # only these pages (comma-separated); skips the CLI menu shot
+//   node scripts/dev/docs-screenshots.mjs --pages /plans   # only these pages (comma-separated); skips the CLI menu shot
 //   node scripts/dev/docs-screenshots.mjs --out <dir>
 //
 // Everything runs against a disposable HOME, so no screenshot shows the machine it was taken on:
 //   - Harnesses: stub `claude` / `codex` binaries on PATH, then `roborepo init`, a typical package
-//     set, and telemetry enabled.
-//   - Tokens: the repo's own mock spool (portal/tokens/mock-spool.jsonl).
+//     set.
 //   - Plans: this repository's plans store (public content), added as a repository source.
 //   - Runtime: two demo apps in throwaway git repos with example remotes (acme/*). Auto-discovery
 //     is turned on and scans the real machine's listeners, so the page's snapshot is filtered to
@@ -86,10 +85,6 @@ function setUpHome() {
   }
   roborepo("init");
   for (const id of PACKAGES) roborepo("package", "enable", id);
-  roborepo("telemetry", "enable");
-  const spoolDir = path.join(home, ".roborepo", "telemetry", "spool");
-  fs.mkdirSync(spoolDir, { recursive: true });
-  fs.copyFileSync(path.join(repoRoot, "portal", "tokens", "mock-spool.jsonl"), path.join(spoolDir, "claude.jsonl"));
   // Repositories are found only through sources the user turned on: this checkout for Plans, and
   // auto-discovery for the Runtime demo apps.
   const stateRoot = env.ROBOREPO_STATE_ROOT;
@@ -198,7 +193,6 @@ function ansiToHtml(lines) {
 // A shot is either one element (`element`) or a vertical band from the top of `from` to the bottom
 // of `to`, as wide as the page's content column (`main`) plus a little padding.
 const SHOTS = [
-  { file: "portal-home.png", page: "/", from: "header.portal-header", to: "a.home-card >> nth=-1" },
   {
     file: "runtime.png",
     page: "/runtime",
@@ -228,7 +222,6 @@ const SHOTS = [
   },
   { file: "agents-config.png", page: "/agents", element: "section.panel:has(h2:text-is('Skills - Development Life Cycle'))" },
   { file: "harness-files.png", page: "/agents", element: "section.panel.wide >> nth=0" },
-  { file: "tokens.png", page: "/tokens", from: "#tokensmeta", to: "div.finding >> nth=0" },
 ];
 const PAD = 20;
 const BOTTOM_PAD = 12;
@@ -314,7 +307,7 @@ async function openPage(pagePath) {
 }
 
 if (survey) {
-  for (const pagePath of onlyPages ?? ["/", "/runtime", "/plans", "/agents", "/tokens"]) {
+  for (const pagePath of onlyPages ?? ["/", "/runtime", "/plans", "/agents"]) {
     await openPage(pagePath);
     await surveyPage(page, pagePath);
     if (outIndex !== -1) {

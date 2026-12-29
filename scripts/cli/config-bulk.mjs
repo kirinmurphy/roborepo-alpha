@@ -14,6 +14,7 @@
 import { loadPackageCatalog, unavailablePackageMessage } from "./package-catalog.mjs";
 import { effectiveEnabledIds, packageSelectionStates } from "./package-state.mjs";
 import { mutatePackage } from "./config-mutate.mjs";
+import { mergePackageSetups } from "./package-setup.mjs";
 
 let batchInFlight = false;
 
@@ -71,9 +72,11 @@ export async function applyBulkPackageChange(ids, enabled) {
       if (failures.size) {
         return { ok: false, status: 409, message: "batch rejected: ownership conflicts", results };
       }
+      let setup = [];
       for (const id of targetEnabled) {
         const result = await mutatePackage(id, true);
         for (const changed of result.changedPackageIds || []) changedPackageIds.add(changed);
+        setup = mergePackageSetups(setup, result.setup);
         const entry = results.find((r) => r.id === id);
         entry.ok = result.ok;
         entry.changed = true;
@@ -81,7 +84,7 @@ export async function applyBulkPackageChange(ids, enabled) {
         entry.outcomes = result.outcomes;
       }
       for (const id of await reconcileOnce()) changedPackageIds.add(id);
-      return { ok: true, status: 200, results, changedPackageIds: [...changedPackageIds] };
+      return { ok: true, status: 200, results, setup, changedPackageIds: [...changedPackageIds] };
     }
 
     // Disable path: no ownership conflicts possible, but dependency edges do exist. Selection is

@@ -98,22 +98,4 @@ const renderPermissions = `const { renderPermissionsToHome, readPermissionOverri
   assert.deepEqual(h.readConfig(), { model: original.model }, "uninstall gives the person's own config back, without the setting they deleted since");
 }
 
-// Every OpenCode session shares one database, so a title lookup has to say which session it wants.
-{
-  let sqlite = null;
-  try { sqlite = await import("node:sqlite"); } catch { console.log("skip: node:sqlite is unavailable in this Node"); }
-  if (sqlite) {
-    const h = makeHome("titles");
-    const data = path.join(h.home, ".local", "share", "opencode");
-    fs.mkdirSync(data, { recursive: true });
-    const db = new sqlite.DatabaseSync(path.join(data, "opencode.db"));
-    db.exec(`CREATE TABLE session_v2 (id text, title text, model text, cost real, tokens_input integer, tokens_output integer, tokens_reasoning integer, tokens_cache_read integer, tokens_cache_write integer);
-      CREATE TABLE session_message (session_id text, type text, data text);
-      INSERT INTO session_v2 VALUES ('ses_a', 'First', null, 0, 1, 1, 0, 0, 0), ('ses_b', 'Second', null, 0, 1, 1, 0, 0, 0);`);
-    db.close();
-    const detail = h.module(`const { loadSessionDetail } = await import(${moduleUrl("scripts/cli/telemetry.mjs")}); console.log(JSON.stringify(loadSessionDetail({ id: "ses_b", harness: "opencode" })));`);
-    assert.equal(JSON.parse(detail.trim().split("\n").at(-1)).title, "Second", "the Tokens page's session detail titles the session it was asked for");
-  }
-}
-
-console.log("opencode lifecycle: apply, reapply, repair check, package status, titles, and uninstall hold in an OpenCode-only home");
+console.log("opencode lifecycle: apply, reapply, repair check, package status, and uninstall hold in an OpenCode-only home");

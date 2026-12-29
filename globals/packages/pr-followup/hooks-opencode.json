@@ -1,0 +1,24 @@
+{
+  "UserPromptSubmit": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "roborepo delivery follow-up --harness opencode --turn start"
+        }
+      ]
+    }
+  ],
+  "Stop": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "roborepo delivery follow-up --harness opencode --turn end"
+        }
+      ]
+    }
+  ]
+}

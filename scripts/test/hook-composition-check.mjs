@@ -280,6 +280,21 @@ try {
     assert.ok(codexShellHooks().includes(codexGateHook), "enabling plan-suite adds the Codex skill-gate hook on shell PreToolUse");
     for (const script of gateScripts) assert.ok(fs.existsSync(script), `the prefilter script is installed at ${script}`);
 
+    // pr-followup's turn hooks sit beside it, in both harnesses, and leave alone.
+    const followUpHook = (harness, turn = "start") => `roborepo delivery follow-up --harness ${harness} --turn ${turn}`;
+    const codexHooksOn = (event) => (JSON.parse(codexHooksText() || "{}").hooks?.[event] || []).flatMap((e) => e.hooks || []);
+    const claudeStopHooks = () => (JSON.parse(fs.readFileSync(path.join(planHome, ".claude", "settings.json"), "utf8")).hooks?.Stop || []).flatMap((e) => (e.hooks || []).map((h) => h.command));
+    const enableFollowUp = run(["package", "enable", "pr-followup"], planEnv);
+    assert.equal(enableFollowUp.status, 0, `pr-followup enable failed: ${enableFollowUp.stderr}`);
+    assert.ok([titleHook, followUpHook("claude")].every((hook) => promptHooks().includes(hook)), "both packages' message hooks are in place");
+    assert.deepEqual(claudeStopHooks(), [followUpHook("claude", "end")]);
+    assert.deepEqual(["UserPromptSubmit", "Stop"].map((event) => codexHooksOn(event).map(({ command, statusMessage }) => [command, statusMessage])),
+      [[[followUpHook("codex"), "RoboRepo: note a plan command"]], [[followUpHook("codex", "end"), "RoboRepo: pull request follow-up"]]]);
+    const disableFollowUp = run(["package", "disable", "pr-followup"], planEnv);
+    assert.equal(disableFollowUp.status, 0, `pr-followup disable failed: ${disableFollowUp.stderr}`);
+    assert.deepEqual([promptHooks().includes(titleHook), promptHooks().includes(followUpHook("claude")), claudeStopHooks().length, codexHooksOn("UserPromptSubmit").length, codexHooksOn("Stop").length], [true, false, 0, 0, 0],
+      "disabling pr-followup removes only its own hooks");
+
     const disable = run(["package", "disable", "plan-suite"], planEnv);
     assert.equal(disable.status, 0, `plan-suite disable failed: ${disable.stderr}`);
     assert.ok(!promptHooks().includes(titleHook), "disabling plan-suite removes the title hook");

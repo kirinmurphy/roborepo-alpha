@@ -1,0 +1,30 @@
+{
+  "UserPromptSubmit": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "roborepo delivery follow-up --harness codex --turn start",
+          "statusMessage": "RoboRepo: note a plan command"
+        }
+      ]
+    }
+  ],
+  "Stop": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "roborepo delivery follow-up --harness codex --turn end",
+          "statusMessage": "RoboRepo: pull request follow-up"
+        }
+      ]
+    }
+  ],
+  "_descriptions": {
+    "RoboRepo: note a plan command": "Remembers when your message runs a plan command, which watches its own pull request, so no follow-up starts after it.",
+    "RoboRepo: pull request follow-up": "After the agent answers you, tells it when this branch's own pull request has CI failing or still running, a conflict, or review comments waiting, so it follows up."
+  }
+}

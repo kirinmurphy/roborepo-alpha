@@ -1,4 +1,4 @@
-// Deterministic synthetic evidence shared by the seeded spool and bundled portal demo.
+// Deterministic synthetic evidence for the seeded spool and the oracle.
 import { buildEffectiveSnapshot } from "./telemetry-schemas/snapshot-schema.mjs";
 import { privacyHash } from "./telemetry-schemas/hash.mjs";
 

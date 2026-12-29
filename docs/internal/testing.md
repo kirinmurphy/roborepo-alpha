@@ -26,7 +26,7 @@ test command/suite. For package and user-content journeys, see
 | Release preflight | `npm run publish:npm -- --dry-run` | npm auth, registry availability, release checks | Does not write a version or publish. |
 | Targeted Node checks | `node scripts/test/<name>.mjs` | one behavior surface | Preferred while debugging a specific regression. |
 | Hermetic rerun | `bash scripts/test/hermetic-suite.sh --quiet` | the main suite under a temp `HOME` and a PATH with no harness executables | Reproduces CI-runner conditions locally. A test that fails only here is reading ambient machine state. |
-| Portal UI suite | `npm run test:portal-ui` (`node scripts/test/portal-ui/run.mjs <spec>` for one spec) | the portal in Chromium against one hermetic server shared by every spec | The server never sees the host's harnesses: `host-harness-isolation.mjs` shadows provider executables on `PATH` with failing stubs and points macOS desktop-app discovery at a missing root. Without that, a harness installed on the developer's machine is set up mid-suite and changes what later specs see. |
+| Portal UI suite | `npm run test:portal-ui` (`node scripts/test/portal-ui/run.mjs <spec>` for one spec) | the portal in Chromium against one hermetic server shared by every spec | The server never sees the host's harnesses: `host-harness-isolation.mjs` shadows provider executables on `PATH` with failing stubs and points macOS desktop-app discovery at a missing root. Without that, a harness installed on the developer's machine is set up mid-suite and changes what later specs see. `run.mjs` also sets `ROBOREPO_FOLDER_WINDOW=off`, since folder pickers open the system's folder window as soon as a dialog asks for a folder: without it the suite puts real windows on a desktop. Set it too when starting a portal by hand for a browser test. |
 | Portal smoke | `roborepo web --no-open --port <port>` plus `curl`/browser checks | local portal routes and API snapshots | Start under direct control and stop with Ctrl-C. Do not use detached mode for test runs. |
 
 ## Required Cleanup Gate
@@ -103,11 +103,21 @@ After a CI job is added, removed, or renamed in `.github/workflows/ci.yml`, the 
 `drifted` as soon as a pull request with the change has a successful run, before it merges. The
 pull request that renames a job is itself held by the old check name, so the owner merges it with
 the admin bypass and only then runs `roborepo protect` again. `roborepo doctor` reports the drift as a hint.
+Removing a workflow file from `.github/workflows/`, or its `pull_request` trigger, drops its checks the
+same way once the change has merged: a workflow counts only while its file on the default branch names
+the `pull_request` event outside comment lines. A default branch with no such file and code scanning's
+default setup off requires no checks at all.
 
 `scripts/test/protect-check.mjs`, `scripts/test/doctor-protection-check.mjs`, and
 `scripts/test/portal-ui/branch-protection.spec.mjs` cover the command, the doctor line, and the
 portal against a fake `gh` (`scripts/test/lib/fake-gh.mjs`) that answers the ruleset API from a
-JSON state file. None of them reaches GitHub.
+JSON state file. None of them reaches GitHub. The fake also serves the default branch's
+`.github/workflows/` folder from the state's `workflowFiles` list (by default, every fake
+workflow's path). An empty list makes the folder answer 404, and the `workflows-rate-limited`
+(403) and `workflows-error` (502) failures make the read fail. Each listed file's text is
+`on: pull_request` unless the state's `workflowTexts` maps its path to another text; `null` there
+answers 404, an empty string answers with no content, and the `workflow-text-error` (502) failure
+makes the file reads fail.
 
 ## Publish Matrix
 
@@ -256,8 +266,10 @@ Credential projection and native enforcement have different evidence requirement
 
 | Check | What it establishes | Availability |
 | --- | --- | --- |
-| `node scripts/test/codex-credential-projection-check.mjs` | All 15 patterns, resolved buckets, write modes, portable anchors, roots, reapply | Deterministic CI group |
-| `node scripts/test/codex-credential-enforcement-check.mjs` | Native command boundary, controls and descendants | Explicit macOS probe |
+| `node scripts/test/codex-credential-projection-check.mjs` | All 15 patterns as 29 Codex paths (filename wildcards become exact names; on Linux, root-anchored globs land under `~` and `/tmp`), resolved buckets, write modes, portable anchors, roots, reapply | Deterministic CI group |
+| `node scripts/test/codex-credential-enforcement-check.mjs` | Native command boundary, controls and descendants, folder delete and rename | Explicit macOS probe |
+| `node scripts/test/codex-guarded-commands-native-check.mjs` | In two repos with one install: a sandboxed `delivery worktree` stops with the blocked message, the escalated run is approved by the hook and runs, `delivery commit` lands, a raw escalated `git commit` is not approved, `plans init` creates a store, both commands run in a repo whose SSH remote the agent identity reroutes, and an SSH-remote fetch without the identity stops before connecting | Explicit native check, local stand-in model |
+| `node scripts/test/codex-hook-folders-check.mjs` | The two folders real Codex gives the approval hook: the command's folder as input `cwd`, the session's as the hook's working directory | Explicit native check, local stand-in model |
 
 The native runner discovers the executable through the provider, renders into a temporary
 `CODEX_HOME`, and launches fresh native sandboxes for both profiles with managed requirements
@@ -267,7 +279,8 @@ accessible; removing denies must make the negative controls fail. Direct Node fi
 public files, templates and read-only writes are asserted.
 
 On October 26, 2026, macOS Codex CLI `0.163.0-alpha.11.2` passed both profiles with 31 synthetic
-file cases each. CLI and desktop discovery resolved the same bundled executable; this does not
+file cases each. On December 20, 2026, Codex CLI `0.175.0` passed both profiles with the exact-name
+list, 59 file cases each, and a workspace folder could be renamed and deleted. CLI and desktop discovery resolved the same bundled executable; this does not
 certify desktop session tools. Product structured-read tools, browser, MCP, escalated processes,
 Linux and Windows are unverified. The probe emits these limits alongside executable/version,
 platform, policy source, profiles, controls and results.
@@ -296,8 +309,10 @@ and `--setting-sources ""`, so no settings file on the machine takes part. It ru
 turns on Haiku in a throwaway workspace under the home folder:
 
 1. A probe script with no tool allowed on the command line, so it runs only if sandboxed commands
-   are auto-allowed. Temp and workspace writes, a CA bundle read, and `registry.npmjs.org` must
-   succeed; a home-folder write and synthetic `.pem` and `.env` reads must fail.
+   are auto-allowed. Temp, workspace, scratch folder, and delivery record writes, a chained
+   `roborepo delivery follow-up --claim`, a CA bundle read, and `registry.npmjs.org` must succeed; a
+   home-folder write, a write elsewhere under `~/.roborepo`, and synthetic `.pem` and `.env` reads
+   must fail.
 2. `git push` to a bare remote in the home folder, which only an unsandboxed, excluded command can
    write.
 3. The same probe with `sandbox-shell` set to `deny`. The home write and credential reads must
@@ -305,9 +320,8 @@ turns on Haiku in a throwaway workspace under the home folder:
 
 It makes model calls and needs a signed-in Claude. Started from a sandboxed agent shell, `claude -p`
 reports "Not logged in"; the runner exits `2` with `unavailable` for that, a missing binary, or a
-non-macOS platform. On November 13, 2026, Claude Code 2.1.309 passed all eight controls on macOS.
-`scripts/test/fixtures/claude-sandbox/coverage.json` records that run, and the projection check
-pins it. The desktop app, piped excluded commands, unlisted hosts, the `ask` bucket of
+non-macOS platform. `scripts/test/fixtures/claude-sandbox/coverage.json` records each passing run
+with its date, Claude Code version, and controls, and the projection check pins it. The desktop app, piped excluded commands, unlisted hosts, the `ask` bucket of
 `sandbox-shell`, the `ask` and `deny` buckets of `reach-allowed-hosts`, `reach-claude-log-upload`,
 Linux, and Windows are unverified by the runner. The desktop app was seen to skip ask rules for
 sandboxed commands (`rm` ran without a prompt) while `claude -p` honored them, so a headless pass

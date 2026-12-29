@@ -37,7 +37,8 @@
     "config-edit",
     "telemetry-capture",
     "telemetry-transcripts",
-    "session-title"
+    "session-title",
+    "turn-end-context"
   ],
   "extensions": {
     "app": {

@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { LimitFragment, LimitSegments } from '../types'
 // Shared with the terminal status line, so the row computes 5h and weekly exactly as the terminal does.
 import { adaptClaudeSessionUsage } from '../lib/usage-adapters.mjs'
-import { assessUsage, usageSeverity } from '../lib/usage-domain.mjs'
+import { assessUsage, roundPercent, usageSeverity } from '../lib/usage-domain.mjs'
 import { statusLineSegments } from '../lib/usage-render.mjs'
 
 // The context severities the row shows, in order; its index is the level a close is stored at.
@@ -11,6 +11,7 @@ import { statusLineSegments } from '../lib/usage-render.mjs'
 const LEVELS = ['caution', 'warning', 'critical']
 
 const percent = atom({ plugin: 'context-row', key: 'percent' } as const, null)
+const compactPercent = atom({ plugin: 'context-row', key: 'compactPercent' } as const, null)
 const closedLevel = atom({ plugin: 'context-row', key: 'closedLevel' } as const, null)
 const limits = atom({ plugin: 'context-row', key: 'limits' } as const, null)
 
@@ -35,14 +36,21 @@ function levelOf(used: number) {
   return LEVELS.indexOf(usageSeverity(used))
 }
 
-// The usage call is free: it reads the figures the status line has, with no model or token-count call.
+// The usage call is free: a `summary` breakdown is estimated locally from the last response, with no
+// model or token-count call.
 // A failure keeps the last figure, because this also runs after tool calls that must not be affected.
 async function refresh($: EngineInterface) {
   try {
-    const usage = await $.session.usage()
+    const usage = await $.session.usage({ breakdown: 'summary' })
     const used = usage.context.percent ?? null
 
+    // The app's own Context panel measures against the auto-compact window, so the row prints that share.
+    // Colors stay on the model's full window: their thresholds mark absolute amounts of context, and
+    // against a smaller window they would turn red far sooner.
+    const compact = roundPercent(usage.context.breakdown?.percentage)
+
     await update($, percent, () => used)
+    await update($, compactPercent, () => compact)
     // Limits are refreshed on their own, so a failure there never holds back the context figure.
     try {
       const segments = limitSegments(usage, await $.clock.now())
@@ -103,6 +111,7 @@ export const register: Register = on => {
 
     const { Box, Button, Text } = $.ui.resolve(e)
     const segments = (await read($, limits)) ?? []
+    const shown = (await read($, compactPercent)) ?? used
     const fragment = ({ text, tone }: LimitFragment, index: number) =>
       tone === 'label' || tone === 'unavailable' ? (
         <Text key={`fragment-${index}`} dimColor>{text}</Text>
@@ -114,7 +123,7 @@ export const register: Register = on => {
       <Box flexDirection="row" justifyContent="space-between" alignItems="center">
         <Text>
           <Text dimColor>Context </Text>
-          <Text color={TONE_COLORS[usageSeverity(used)]}>{used}%</Text>
+          <Text color={TONE_COLORS[usageSeverity(used)]}>{shown}%</Text>
           {segments.map((segment, index) => (
             <Text key={`limit-${index}`}>
               <Text dimColor> · </Text>

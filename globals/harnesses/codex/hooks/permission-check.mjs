@@ -2,11 +2,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 // Native prefix rules own command approval requests; PreToolUse cannot return "ask".
-// The approval event may approve only a verified generic push. Routine allows must not
-// approve unrelated filesystem/network escalations, and personal ask overrides must still prompt.
+// The approval event approves only two kinds of escalation: a generic push the push guard verified,
+// and a guarded `roborepo` command run in the trusted repository the session is in (see
+// guardedCommandApproved). Routine allows must not approve unrelated filesystem/network
+// escalations, and personal ask overrides must still prompt.
 
 // The state root resolves the way the CLI's own does. The manifest is read from the hook snapshot
 // there, which the CLI refreshes only in steps the developer approves (init, update, a package or
@@ -17,6 +19,7 @@ const stateDir =
   process.env.ROBOREPO_STATE_ROOT || path.join(os.homedir(), '.roborepo')
 
 const manifestPath = path.join(stateDir, 'hook-snapshot', 'manifests', 'inventory', 'agent-permissions.json')
+const commandApprovalModule = path.join(stateDir, 'hook-snapshot', 'modules', 'repositories', 'command-approval.mjs')
 const overridesPath = path.join(stateDir, 'command-overrides.json')
 const permissionManifestFound = fs.existsSync(manifestPath)
 
@@ -195,6 +198,95 @@ if (rule.bucket !== 'deny' && matches.some(genericPush)) {
     process.exit(0)
   }
 }
+// The behaviors whose commands this hook approves on an escalation request. Each command checks its
+// own target and refuses unsafe states, so once the repository checks below pass it may run outside
+// the sandbox's write limits, as it does on Claude. The renderer leaves these behaviors without an
+// allow rule, because Codex ignores an escalation request for a command a rule allows.
+// scripts/harnesses/codex/hook-approved-commands.mjs holds the same list;
+// codex-guarded-approval-check.mjs keeps the two equal.
+const HOOK_APPROVED_BEHAVIORS = ['plan-store-commands', 'plan-lifecycle', 'guarded-delivery']
+// `plans repair` takes any folder and writes the plan store of every repository below it.
+const NEVER_APPROVED = [['roborepo', 'plans', 'repair']]
+// A flag that names a worktree folder would let the command choose where it writes.
+const FOLDER_FLAGS = ['--worktree-root', '--repo-name']
+// Plain words only, where a word may start with `~/`: a quote, pipe, chain, expansion, redirection,
+// or variable could hide what runs from this word match.
+const BARE_WORDS = /^(?:~\/)?[A-Za-z0-9_./:@%+=-]+(?:[ \t]+(?:~\/)?[A-Za-z0-9_./:@%+=-]+)*$/
+
+async function guardedCommandApproved() {
+  if (!approvalRequest || rule.bucket !== 'allow' || !HOOK_APPROVED_BEHAVIORS.includes(rule.behaviorId)) return false
+  // A personal ask or deny that matches the call keeps its prompt.
+  if (matches.some((r) => r.bucket !== 'allow')) return false
+  if (commandTokens[0] !== 'roborepo' || !BARE_WORDS.test(command.trim())) return false
+  if (NEVER_APPROVED.some((tokens) => matchesPrefix(commandTokens, tokens))) return false
+  if (commandTokens.some((token) => FOLDER_FLAGS.some((flag) => token === flag || token.startsWith(`${flag}=`)))) return false
+  // Codex passes the command's folder as `cwd` and starts this hook in the session's folder.
+  const commandCwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : null
+  if (!commandCwd || !fs.existsSync(commandApprovalModule)) return false
+  const folders = [commandCwd]
+  if (typeof toolInput.workdir === 'string' && toolInput.workdir) folders.push(path.resolve(commandCwd, toolInput.workdir))
+  const { guardedCommandScope } = await import(pathToFileURL(commandApprovalModule).href)
+  const primaries = new Set()
+  for (const folder of folders) {
+    const scope = guardedCommandScope({ commandCwd: folder, sessionCwd: process.cwd(), stateRoot: stateDir })
+    if (!scope?.approved) return false
+    primaries.add(scope.primary)
+  }
+  return primaries.size === 1 && codexTrusts([...primaries][0])
+}
+
+// Whether Codex's own config, which sandboxed commands cannot write, lists `primary` as trusted. There
+// is no TOML parser among Node's built-ins, so this reads only `[projects."<path>"]` tables and their
+// `trust_level`; anything it cannot read counts as untrusted.
+function codexTrusts(primary) {
+  const configPath = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'config.toml')
+  let text
+  try {
+    text = fs.readFileSync(configPath, 'utf8')
+  } catch {
+    return false
+  }
+  let project = null
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim()
+    if (trimmed.startsWith('[')) {
+      project = projectTable(trimmed)
+      continue
+    }
+    if (!project) continue
+    const level = /^trust_level\s*=\s*"([^"]*)"\s*(?:#.*)?$/.exec(trimmed)
+    if (level && level[1] === 'trusted' && realpathOr(project) === primary) return true
+  }
+  return false
+}
+
+function projectTable(header) {
+  const match = /^\[\s*projects\.("(?:[^"\\]|\\.)*"|'[^']*')\s*\]\s*(?:#.*)?$/.exec(header)
+  if (!match) return null
+  try {
+    return match[1].startsWith("'") ? match[1].slice(1, -1) : JSON.parse(match[1])
+  } catch {
+    return null
+  }
+}
+
+function realpathOr(value) {
+  try {
+    return fs.realpathSync(value)
+  } catch {
+    return path.resolve(value)
+  }
+}
+
+try {
+  if (await guardedCommandApproved()) {
+    respond('allow', 'roborepo permissions: a guarded RoboRepo command in this trusted repository')
+    process.exit(0)
+  }
+} catch {
+  // Any doubt leaves the decision to Codex's own approval.
+}
+
 if (rule.bucket === 'allow' && /[;&|<>`\n]|\$\(/.test(command)) process.exit(0)
 
 // Defer confirmations to native prompt rules. An allow here cannot grant a pending escalation.

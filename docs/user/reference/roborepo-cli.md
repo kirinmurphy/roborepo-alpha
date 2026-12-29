@@ -52,7 +52,7 @@ run `roborepo harness refresh`.
 
 | Command | What it does |
 | --- | --- |
-| `roborepo update [--dry-run] [--verbose] [--on-conflict keep\|overwrite\|abort]` | Re-applies harness config on this machine: copied files, rendered rules, root config, command install, and shell wiring. Use after pulling repo changes or upgrading the package; `--verbose` includes unchanged items in the report. `--on-conflict` sets the [collision policy](../guides/install-workflows.md#collision-policy). |
+| `roborepo update [--dry-run] [--verbose] [--on-conflict keep\|overwrite\|abort] [--accept-repo]` | Re-applies harness config on this machine: copied files, rendered rules, root config, command install, and shell wiring. Use after pulling repo changes or upgrading the package; `--verbose` includes unchanged items in the report. With token tracking on, it records a [change marker](telemetry.md#markers) for each large rule or skill change it installs. `--on-conflict` sets the [collision policy](../guides/install-workflows.md#collision-policy). It records the GitHub repo the app folder's `origin` names, whose merged permission files then install without a prompt; when `origin` names another repo it refuses, and `--accept-repo` records the new one (the push guard asks you first). |
 | `roborepo version` | Prints the package version and the directories RoboRepo runs from. |
 | `roborepo config status` | Shows enabled behaviors and packages. |
 | `roborepo config root inspect` | Read-only report of each harness root config (`~/.claude/settings.json`, `~/.codex/config.toml`): baseline vs. active file and its drift state — `in sync`, `has local changes` (changed since RoboRepo's last write; the next update keeps them and adds RoboRepo's entries), or untracked — plus the last logged RoboRepo write to each file and what triggered it (`~/.roborepo/logs/config-writes.jsonl`). |
@@ -61,7 +61,7 @@ run `roborepo harness refresh`.
 | `roborepo maintenance repair [--dry-run] [--on-conflict ...]` | Repairs a moved or renamed checkout by relinking stale symlinks against the current path; it leaves copied config content alone. |
 | `roborepo maintenance repair local-config [--dry-run or --apply]` | Recovers safe local Claude/Codex settings from recent backups when `update` or `doctor --installed` reports local config repair candidates. |
 | `roborepo maintenance stores [list]` | Lists the local stores RoboRepo keeps on disk — telemetry spools, runtime history, capture logs, browser evidence, agent scratch folders — with each one's size against its bound. |
-| `roborepo maintenance stores reset <id> [--all] [--dry-run]` | Reclaims space in one store. Applies that store's own retention policy, or with `--all` clears it outright. `--dry-run` lists what the reset would remove, with sizes and ages, and removes nothing. Store ids come from `stores list`. |
+| `roborepo maintenance stores reset <id> [--all] [--dry-run]` | Reclaims space in one store. Applies that store's own retention policy, or with `--all` clears it outright. `--dry-run` lists what the reset would remove, with sizes and ages, and removes nothing. A store whose folder is a link is left alone, except that `--all` removes the link and keeps the folder it points to. Store ids come from `stores list`. |
 | `roborepo maintenance portal-pids [--reap]` | Lists `~/.roborepo/portal/server-<port>.pid` files and whether each one's process is still alive. `--reap` deletes only entries whose process is gone, never a running portal or one owned by another user. |
 
 From a development checkout, two more commands render generated files after you edit their sources:
@@ -206,16 +206,16 @@ includes it, and turns off with the last one.
 
 | Command | What it does |
 | --- | --- |
-| `roborepo web [--no-open] [--port <n>]` | Starts the local portal on `127.0.0.1` (default port `4317`) and opens it. `/agents` manages packages and permissions, `/plans` browses plan docs, `/runtime` lists local web apps, and `/tokens` shows token usage when telemetry has data. |
-| `roborepo web --detach [--no-open] [--port <n>]` | Starts the same portal in the background. A cold start warms its views before binding and can take ~30s. |
+| `roborepo web [--no-open] [--port <n>]` | Starts the local portal on `127.0.0.1` (default port `4317`) and opens it. `/agents` manages packages and permissions, `/plans` browses plan docs, `/runtime` lists local web apps, and `/settings` holds repos, harnesses, and token tracking. |
+| `roborepo web --detach [--no-open] [--port <n>]` | Starts the same portal in the background. A cold start can take ~30s. |
 | `roborepo web stop [--port <n>]` | Stops the detached portal. PID files are tracked per port, so pass the same `--port` used to start it. |
 | `roborepo runtime [--json] [--open]` | Lists active localhost HTTP apps, prints the portal snapshot as JSON, or opens `/runtime`. |
 
 If a portal is already running on the port, `roborepo web` reuses it when it runs current code and
 restarts it when the code has changed since it started.
 
-See [Plan Suite Walkthrough](../guides/plan/lifecycle/plan-suite.md),
-[Telemetry Walkthrough](../guides/telemetry.md), and [Runtime](runtime.md) for the pages.
+See [Plan Suite Walkthrough](../guides/plan/lifecycle/plan-suite.md) and
+[Runtime](runtime.md) for the pages.
 
 The `roborepo plans` commands the plan suite runs are listed in the
 [Plans page reference](plans-portal.md#cli). Two of them are hooks rather than commands you type.
@@ -226,15 +226,16 @@ until the running plan command's always-required skills are loaded.
 
 ## Telemetry
 
-Telemetry is local and opt-in. See [Telemetry](telemetry.md) for what is captured.
+Telemetry is local and opt-in. See [Telemetry](telemetry.md) for what is captured, and the
+[Telemetry Audit Guide](../guides/telemetry.md) for `/telemetry-audit`, which reads the report for you.
 
 | Command | What it does |
 | --- | --- |
 | `roborepo telemetry enable` / `disable` | Turns capture on or off. |
 | `roborepo telemetry status` | Shows capture state. |
-| `roborepo telemetry report [--deep]` | Prints findings, spikes, sessions, and cost breakdowns. `--deep` adds an LLM summary of the computed findings. |
+| `roborepo telemetry report [--format text\|json] [--deep] [--conditions]` | Prints ranked actions, spikes, sessions, and cost breakdowns. `--format json` prints one JSON document. `--deep` adds an LLM summary of the computed findings. |
 | `roborepo telemetry oracle [--json]` | Checks the report's calculations against an independent implementation over local telemetry. Exits 0 when they agree, 1 on a disagreement, and 2 when the check is inconclusive. |
-| `roborepo telemetry mark --type <type> --title <title> [...]` | Records a marker, such as a change you want to measure. |
+| `roborepo telemetry mark --type <type> --title <title> [...]` | Records a marker, such as a change you want to measure. `--action-kind` ties it to an action from the report; `--scope all` says it reached every repo; `--sessions-using <skill>` compares only the sessions that loaded one skill. `/telemetry-marker` composes it for you in an agent session. |
 | `roborepo telemetry experiment start\|end\|status [<id>]` | Starts, ends, or inspects an experiment. |
 | `roborepo telemetry export` | Prints the raw capture data as JSON. |
 | `roborepo telemetry backup` | Snapshots telemetry data to `~/.roborepo/telemetry-backups/`. |
@@ -352,6 +353,7 @@ See [RoboRepo Skills Interface](roborepo-skills.md) for the managed/native bound
 | Command | What it does |
 | --- | --- |
 | `roborepo scratch <name>` | Prints `~/.roborepo/scratch/<name>/`, creating it if needed. `<name>` is a plan id or a short topic: one path segment of letters, digits, `.`, `_`, and `-`. |
+| `roborepo scratch <name> --fresh` | Prints a new, empty folder inside `~/.roborepo/scratch/<name>/`, under a name no other call used. Use it instead of `mktemp -d` or emptying a folder: it deletes nothing, and the store's cleanup removes it with `<name>`. |
 
 Agents write temporary files that are not throwaway files in Claude here: throwaway files in Codex,
 notes handed between sessions, a long investigation's intermediate results. Both harness sandboxes
@@ -364,6 +366,16 @@ kept. A folder's age is the newest change anywhere inside it. The store appears 
 When the printed folder is outside what `roborepo delivery pr-body` reads (an overridden `HOME` or
 `ROBOREPO_STATE_ROOT` moved it), the command also prints a note on stderr: write a pull request body
 in the system temp folder instead.
+
+## Development checkout helpers
+
+These run only from a development checkout, inside the harness's shell sandbox, and write only under
+the scratch store. Each refuses a scratch store that sits inside a Git checkout.
+
+| Command | What it does |
+| --- | --- |
+| `roborepo dev git-fixture <name> [--bare-remote] [--default-branch <branch>] [--branch <branch>] [--commits <n>]` | Creates a throwaway Git repo in a new folder under `~/.roborepo/scratch/<name>/` and prints its path: `--commits` commits (1 by default) on the default branch (`main`), then with `--bare-remote` a bare clone wired up as `origin`, then `--branch` checked out. User and system Git config, hooks included, do not apply |
+| `roborepo dev sandbox-home run <name> -- <init\|setup> [<args>…]` | Runs `init` or `setup` with `HOME`, the state root, and the working folder under `~/.roborepo/scratch/<name>/`, with no terminal attached, so `init` does not open the portal. Variables that name a harness home (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, the XDG folders) are cleared. Any other subcommand is refused: a moved `HOME` does not isolate the current repo. A reused folder whose workspace, or a folder `setup` writes into, leads outside it through a link is refused |
 
 ## Case Studies
 
@@ -381,6 +393,16 @@ commands set that folder and save into it. They work inside a repo that has a pl
 ```sh
 roborepo case-study config --destination "~/notes/content/posts/{repo}"
 ```
+
+Turning the package on asks for the folder while none is set. `roborepo package enable
+case-study-pack`, or accepting it as `plan-suite`'s recommendation, asks `Case study folder (blank to
+skip):` in a terminal, asks again after a refused folder, and saves it. The folder above `{repo}`
+(for `~/notes/posts/{repo}`, `~/notes/posts`) must exist; without `{repo}`, the folder's parent must.
+Blank skips: the package stays on with no folder, and the next enable asks again. A pipe, a script,
+or an agent is asked nothing and sees `Case study folder not set. Set it with:` and the command
+above; so does the setup wizard when it turned the package on. A `--dry-run` enables nothing and
+says nothing about it. The portal asks in a dialog instead; see the
+[Agents page reference](config-control-panel.md#case-study-folder).
 
 The settings live in `~/.roborepo/case-study/settings.json`, on this machine only:
 
@@ -421,10 +443,11 @@ See [worktree states and cleanup](repositories.md#worktree-states-and-cleanup) f
 
 | Command | Behavior |
 | --- | --- |
+| `roborepo git worktrees cleanup [--apply] [--json]` | Check every linked worktree and say what would free each one it keeps; with `--apply`, remove those whose work landed more than a day ago with their local branches, delete landed branches that have no worktree (never the base branch), clear registrations whose folder is gone, and delete empty leftover folders |
 | `roborepo git worktrees cleanup --remove <branch-or-name> --confirm --apply [--json]` | Remove only proven-preserved work, or retry recorded branch retirement |
-| `roborepo git worktrees discard <branch-or-name> --scope leftovers\|all [--base <branch>] [--json]` | Preview complete loss and issue a one-use receipt |
-| `roborepo git worktrees discard --plan <id> [--base <branch>] [--json]` | Preview leftovers for a completed plan whose committed work is landed |
-| `roborepo git worktrees discard <branch-or-name> --receipt <receipt> --apply [--json]` | Apply the reviewed receipt; also accepts `--plan <id>` instead of the selector |
+| `roborepo git worktrees discard-preview <branch-or-name> --scope leftovers\|all [--base <branch>] [--keep-branch] [--json]` | Preview complete loss, issue a one-use receipt, and print the exact `discard` command that applies it. Deletes nothing and runs without a prompt. With `--keep-branch`, the receipt removes only the checkout: the branch and its commits stay |
+| `roborepo git worktrees discard-preview --plan <id> [--base <branch>] [--keep-branch] [--json]` | Preview leftovers for a completed plan whose committed work is landed |
+| `roborepo git worktrees discard <branch-or-name> --receipt <receipt> --apply [--json]` | Apply the reviewed receipt; also accepts `--plan <id>` instead of the selector. Refuses without a receipt, naming `discard-preview`, and keeps its prompt. The receipt decides the scope, base, and whether the branch is kept |
 | `roborepo git worktrees legacy-recovery [--discard <ref>]... [--json]` | Inventory legacy refs and propose resolutions |
 | `roborepo git worktrees legacy-recovery [--discard <ref>]... --approve <digest> --apply [--json]` | Apply the exact reviewed migration inventory |
 | `roborepo git worktrees archives [--json]` | List existing snapshots and committed-tip backups |
@@ -470,27 +493,47 @@ every rule in it:
 | `roborepo-main-integrity` | Default branch | Block deletion, block force pushes | No one | Deleting or rewriting the default branch, even by an admin |
 | `roborepo-main-merge` | Default branch | Require a pull request with 1 approval, including approval of the last push; require the CI checks to pass | Repo admins | Direct pushes, unapproved merges, and merges while a check is failing or pending |
 
-The required CI checks are the checks that report on pull requests: for each active workflow, the
-jobs that passed in its newest successful pull-request run, combined. They are read each time the
-command runs. A workflow that never runs on pull requests, such as a release or docs workflow, adds
-no check.
+The required CI checks are the checks that report on pull requests: for each active workflow whose
+file on the default branch names the `pull_request` event, the jobs that passed in its newest
+successful pull-request run, combined. GitHub runs only the `.yml` and `.yaml` files directly in
+`.github/workflows/`, so a workflow file deleted or moved elsewhere (into a subfolder, say) no longer
+counts. A mention of `pull_request` on a comment line does not count; one anywhere else in the file
+does, a job condition included. Code
+scanning's default setup (CodeQL) runs from a repo setting rather than a file, and counts whenever
+it is on. GitHub's other built-in workflows, such as Pages and Dependabot updates, never run on pull
+requests and do not count. The checks are read each time the command runs. A workflow that
+never runs on pull requests, such as a release or docs workflow, adds no check and keeps none.
 
-When no workflow has a successful pull-request run (old runs expired, or Actions is turned off), an
-existing `roborepo-main-merge` keeps the checks it already requires, and the report says they were
-kept. A repo with no such ruleset gets the merge ruleset without required checks, and the report
-says so.
+CI that runs only on `push` or `pull_request_target` does not count either, even though its checks can
+show on a pull request, so `roborepo protect` drops them from `roborepo-main-merge`. To require one,
+add it to a ruleset you make by hand, which the command never edits.
+
+The report says where the list came from:
+
+| Situation | Required checks |
+| --- | --- |
+| A workflow that counts has a successful pull-request run with a passing job | Those job names |
+| Workflows count, but none has such a run (old runs expired, every job was skipped, or Actions is turned off) | An existing `roborepo-main-merge` keeps the checks it already requires, and the report says they were kept and why. Without one, none |
+| No workflow file on the default branch names `pull_request`, and code scanning's default setup is off | None. An existing `roborepo-main-merge` that requires checks reads `drifted`, and `roborepo protect` removes its status-check rule |
 
 After a CI job is renamed, the state reads `drifted` as soon as a pull request with the new name has
 a successful run, even before it merges. Running `roborepo protect` then requires the new name on
 every pull request, so wait until the rename has merged.
 
+A pull request that removes or renames a required job is held by the old check name, which nothing
+will report: GitHub waits for a required check forever. Either merge it as a repo admin with the
+bypass, then run `roborepo protect`; or run `roborepo protect --skip main-merge` first, merge it, then
+run `roborepo protect --unskip main-merge`. A plain `roborepo protect` leaves a skipped merge
+ruleset turned off.
+
 The command writes only rulesets named `roborepo-*`. It never edits or deletes a ruleset you made by
 hand. Managed and hand-made rulesets stack, so adding the managed ones never loosens protection.
 The report lists each hand-made ruleset and marks it **covered** when the managed rulesets apply
-every one of its rules at least as strictly, on the same branches, with no wider bypass. A covered
-ruleset is safe to delete in GitHub; the command leaves that to you. GitHub shows bypass lists only
-to accounts that can manage rulesets, so for anyone else no ruleset is marked covered, and a
-hand-made rule counts toward the policy without its bypass list being compared.
+every one of its rules at least as strictly, on the same branches, with no wider bypass, and still
+will after the next `roborepo protect`. A covered ruleset is safe to delete in GitHub; the command
+leaves that to you. GitHub shows bypass lists only to accounts that can manage rulesets, so for
+anyone else no ruleset is marked covered, and a hand-made rule counts toward the policy without its
+bypass list being compared.
 
 Only the merge rules can be skipped. The plans and integrity rulesets have no opt-out.
 
@@ -555,15 +598,69 @@ main after it merges.
 
 | Command | Operation |
 | --- | --- |
+| `roborepo delivery next [--remote <name>] [--base <branch>] [--branch <name>] [--title <title>] [--body-file <file>] [--timeout <seconds>] [--retry-run <run-id>] [--base-result <check>=<fails\|passes>]... [--reset-fixes] [--resolved] [--json]` | Do every delivery step that needs no judgment, then print the one next action as the last line, `next:`. See [The next delivery step](#the-next-delivery-step) |
+| `roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json]` | Report what CI says about the current branch's open PR at the local commit, or with `--wait` wait until it has a result |
+| `roborepo delivery commit --message-file <file> [--json] -- <path>...` | Commit exactly the named paths on the current feature branch (a named folder commits every non-ignored file under it, new files included, each checked like a named file), with the message read from a file in a temp directory or the scratch folder. Other staged changes stay staged and out of the commit. Refuses a protected branch (`main`, `master`, the remote's default branch, `ROBOREPO_PROTECTED_BRANCHES`, the plans branch), a detached HEAD, a merge or rebase in progress, a path outside the checkout or in `.git`, a credential file, and a file with a Git filter set in the repo's own config, which RoboRepo turns off. The repo's commit hooks do not run; the report lists each one with the `git hook run` command to run it |
 | `roborepo delivery fetch <remote>` | Refresh heads under `refs/remotes/<remote>/` using a configured remote name |
+| `roborepo delivery move-edits --to <worktree> [--json] -- <path>…` | Move uncommitted edits to the named paths into another linked worktree of this repo: stash only those paths, apply them there, and drop the stash entry only after a clean apply. A failed apply keeps the entry and prints its id. When another session's stash push lands just before the drop, so the drop removes that session's entry, the command stores it back and keeps its own entry for you to drop. Refuses a path with no changes, a target that is not a linked worktree, a target with its own uncommitted edits to a named path, and staged changes outside the named paths, which a stash would carry along |
 | `roborepo delivery pr-body <body-file>` | Replace the current branch's open PR body with a UTF-8 file in a temp directory or the scratch folder |
+| `roborepo delivery pr-open [--title <title>] [--body-file <file>] [--base <branch>] [--json]` | After a plain `git push -u`, check that the remote branch is at the local head, then open a draft PR into the default branch (or `--base`). The title defaults to the first commit's subject and the body to the list of commit subjects. Refuses a remote head that differs, a PR already open for the branch, a base the branch has no commits beyond or no history with, and a protected branch. It never pushes. When the host opens the PR at another commit (a push that arrived meanwhile), or the opened PR cannot be read back, it prints the PR's link with what it could not confirm and exits 1 |
 | `roborepo delivery pr-ready` | Mark that PR ready for review |
-| `roborepo delivery retry-ci <run-id>` | Rerun failed jobs in a completed, failed run at that PR head |
+| `roborepo delivery retry-ci <run-id>` | Rerun failed jobs in a completed, failed or timed-out run at that PR head |
 | `roborepo delivery request-review` | Ask each automated reviewer installed on that PR (CodeRabbit today) for a review, once per head commit or again when the last request did not start one, and print how it answered |
+| `roborepo delivery review-threads list [--json]` | List that PR's unresolved review threads, reviews, and comments from trusted authors, and only count the rest |
+| `roborepo delivery review-threads reply <thread-id> --body-file <file> [--json]` | Reply in one thread, by the id `list` prints, as the agent account. The body file follows the `pr-body` rule. Refuses without an agent account and for a thread that is not on this PR |
+| `roborepo delivery review-threads resolve <thread-id> [--json]` | Resolve one thread as the agent account. Refuses without an agent account and for a thread that is not on this PR |
 | `roborepo delivery update-main [<remote>] [--base <branch>] [--json]` | Fast-forward the local default branch, or the branch `--base` names, to `<remote>/<branch>` (remote `origin` by default), from any worktree of the repo |
-| `roborepo delivery worktree <branch> [<remote>] [--json]` | Create `<branch>` in a new worktree at `<worktree folder>/<branch>`, started from `<remote>/<default>` with no upstream (remote `origin` by default), and print its path and Git worktree name. Refuses a branch that exists locally or on the remote, and a folder that exists |
+| `roborepo delivery worktree <branch> [<remote>] [--json]` | Create `<branch>` in a new worktree at `<worktree folder>/<branch>`, started from `<remote>/<default>` with no upstream (remote `origin` by default), and print its path, its Git worktree name, and how to open it as a new session. Refuses a branch that exists locally or on the remote, and a folder that exists. Just before it creates the worktree, it [sweeps the other worktrees](repositories.md#when-the-sweep-runs), starting no landing proof or removal after 3 seconds, and prints an `Other worktrees` row (`otherWorktrees` in JSON); a sweep that fails or cannot write never stops it |
 | `roborepo delivery post-merge (--plan <id> \| --branch <name>) [--remote <name>] [--base <branch>] [--json]` | After a pull request merges and `update-main` ran: prove the merge landed, check CI, and run the repo's post-merge commands |
-| `roborepo delivery wrap-up [--branch <name> \| --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]` | After a pull request merges: update main, prove the merge landed, check CI, stop the worktree's dev servers, and remove the remote branch, worktree, and local branch |
+| `roborepo delivery wrap-up [--branch <name> \| --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]` | After a pull request merges: update main, prove the merge landed, check CI, stop the worktree's dev servers, remove the remote branch, worktree, and local branch, and sweep the repo's other worktrees |
+
+Under a harness sandbox that keeps `.git` read-only (Codex), the commands that write Git data
+(`commit`, `fetch`, `move-edits`, `worktree`, `update-main`, `wrap-up`, and the `roborepo plans` commands that
+write the store) first check they can. If they cannot, they change nothing and print one message
+(with `--json`, the same facts under the error code `SANDBOX_BLOCKED`):
+
+```text
+Blocked by the Codex sandbox. Nothing was changed.
+Repo:     example-app (~/projects/example-app)
+Blocked:  .git/refs, .git/worktrees
+Next:     Agent: Run this exact command again with require_escalated. RoboRepo approves it. ...
+```
+
+`Next` names who acts: the agent reruns with escalation, or you change one thing (the network,
+an SSH remote, an untrusted repo, an "always allow" rule, approvals turned off). An SSH remote on
+GitHub needs no change while the GitHub agent identity is on, because agents reach it over HTTPS.
+
+`ci` describes one commit: the local head, at the branch's one open PR. `--wait` reads every 30
+seconds and ends at the first final state, or after `--timeout` (90 minutes by default). It ends at
+the first failure; `--all` waits for every check instead. A pass or a conflict counts only once a
+second read agrees. Checks an automated reviewer posts, such as CodeRabbit's, are left out.
+
+| State | Meaning | Exit |
+| --- | --- | --- |
+| `passed` | At least one check passed and none failed, at this commit | 0 |
+| `pending` | CI was still running when the timeout ended, or when `ci` looked without `--wait` | 2 |
+| `failed` | A check failed. Each one comes with its link, whether the base branch fails it too (`failsOnBase`, `null` when that could not be told), how many commits in a row it has failed on (`failedHeads`), and the end of its log | 1 |
+| `base-failure` | Every check that failed also fails on the base branch | 1 |
+| `conflicting` | The PR conflicts with its base branch | 1 |
+| `no-checks` | Two minutes after GitHub showed the commit, no check had started or every one was skipped | 1 |
+| `moved` | The branch or the PR is no longer at the commit the command started with | 1 |
+| `closed` | The PR merged or closed | 1 |
+
+A log excerpt is the last 60 lines before the failure, for at most five failed checks. It is
+untrusted output from the build. When a log cannot be read, the report says so and the failure still
+counts. That is the case in Codex's managed workspace: GitHub keeps logs on `blob.core.windows.net`
+servers, and RoboRepo's network rules for Codex open only `github.com` and `api.github.com`.
+
+`review-threads list` returns the text of a comment only when its author is the repo's owner, a member
+of its organization, a collaborator, the PR's author, or an automated reviewer RoboRepo knows
+(CodeRabbit today). For anyone else it prints a count and links, because an agent may read the result
+with no person choosing the comment first. Each HTML comment is replaced by a note that it was removed,
+even one shown inside code. A post that holds nothing else is left out, as are a reviewer's own status
+posts. `answered` marks a thread the agent replied to last. The command needs the
+[GitHub agent identity](#github-agent-identity) and refuses without it: when agents act as you, your
+comments and their replies look the same.
 
 `request-review` applies a reviewer only when it has already commented on the PR, so a repo turns
 one on by installing it; on a PR opened under a minute ago it waits up to 20 seconds for that first
@@ -605,11 +702,14 @@ the base branch and cleans nothing up. Its steps, in order:
 | Merge evidence, Landing, CI | The same proof as `wrap-up`, against `<remote>/<base>` | As in `wrap-up`; also when a plan in review has no readable branch and no recorded absorbing commit that is in the base |
 | Post-merge commands | Runs them from the primary checkout | The local base has commits the remote lacks, or the primary checkout has another branch out, since its files are not the merged base |
 
-Agents run `post-merge` without a prompt, with one exception. When the merge changed agent permission
-rules or hooks, Claude asks you first, and Codex refuses so that you run the command yourself. The
-check compares files once, before a shell call starts, so `post-merge` is also stopped when it shares
-a call with any other command, and `roborepo update` when it shares one with a command that updates
-the base branch: `update-main`, `wrap-up`, or `roborepo plans sync-base`.
+Agents run `post-merge` without a prompt, with one exception. When agent permission rules or hooks
+differ from what the last update applied, and are not exactly the files on the default branch of the
+GitHub repo `roborepo update` recorded, Claude asks you first, and Codex refuses so that you run the
+command yourself. A change you merged therefore installs without a prompt; a local edit, a link, a
+checkout of another repo, or no answer from GitHub still asks. The check compares files once, before a
+shell call starts, so `post-merge` is also stopped when it shares a call with any other command, and
+`roborepo update` and `roborepo web` when they share one with anything beyond a `cd`, an output
+redirect, or a `head`, `tail`, `cat`, or `grep` reading their output.
 
 `wrap-up` cleans up after a merged pull request, in one command. It does not run the post-merge
 commands. `--branch` names a quick change's branch (the default is the current
@@ -621,10 +721,11 @@ worktree's), and `--plan` a closed plan. Its steps, in order:
 | Update main | Runs `update-main` | Never: a refusal is reported and the rest is checked against `<remote>/<base>` |
 | Merge evidence | Branch mode: the merged pull request for the branch, into the base, at the branch's own commit or a later one (a local branch behind the head holds nothing the merge lacks) | No merged pull request, another base, local commits after its head, or the host could not be asked |
 | Landing | Proves the branch's work is in the base, after a squash or rebase too; plan mode verifies the plan's recorded absorbing commit | Not landed |
-| CI | Reads the base branch's runs for the merge or absorbing commit | A run failed, or CI could not be read from the Git host |
-| Dev servers | Sends `SIGTERM` to servers listening from the worktree | One keeps running |
+| CI | Reads the base branch's runs for the merge or absorbing commit | A run failed, or CI could not be read from the Git host. A job the host never started (it had no machine free) does not count when the same job passed on the pull request and the merge changed no files. A cancelled run is not a failure; the row says it was cancelled |
+| Dev servers | Sends `SIGTERM` to servers listening from the worktree, never to an agent session | One keeps running, or another agent session is listening from the worktree. The row names the session, and no server is stopped: leave the worktree there or close that session, then rerun |
 | Remote branch | Deletes the branch on the Git host when it still exists, and only while it is at the commit wrap-up checked (one atomic step on the host) | Never: one holding commits that did not land is kept, and so is one pushed to after the check (`refused`) |
 | Worktree and branch | The guarded cleanup; untracked leftovers move to a new `<repo>-<time>` subfolder of `roborepo scratch wrapup-<worktree>` (deleted 14 days after its last change; never overwritten), then cleanup runs once more | Tracked edits never reached the base. By plan, also when the remote branch was not deleted: a plan records only its worktree, so the worktree and local branch stay for a rerun to find the branch |
+| Other worktrees | [Sweeps the repo's other worktrees](repositories.md#when-the-sweep-runs), and names what would free each one it keeps | Never. It runs only once the step above is `ok` or `skipped`, and a sweep that fails reports `skipped` |
 
 A step whose work is already done reports `skipped`, so a rerun is safe. `--dry-run` runs every
 check and reports what each changing step would do; it refreshes the remote's tracking refs so its
@@ -653,8 +754,10 @@ not stop the ones after it, but the session is then not safe to archive. A missi
 nothing; an invalid one is reported and runs nothing. Commands run on every `post-merge`, so list only
 commands that are safe to repeat.
 
-A normal workflow refreshes the configured remote, pushes the feature branch with its upstream,
-writes the finished PR description to a file, and updates the existing PR. The body file must
+A normal workflow runs `roborepo delivery next` and does what it says. The commands it is built
+from stay available on their own: push the feature branch with its upstream
+(`git push -u origin <branch>`), open the draft PR with `pr-open`, write the finished PR description
+to a file, and update the PR. The body file must
 resolve, after symlinks, to a regular file under a fixed system temp location (`/tmp`,
 `/var/tmp`, macOS `/var/folders`, or a Windows per-user `AppData\Local\Temp`) or under the
 scratch folder (`~/.roborepo/scratch/`), and the `read-secrets` credential denylist must not
@@ -665,16 +768,91 @@ file and refuses a path swapped mid-check; on macOS and Windows it narrows that 
 close it.
 
 ```sh
-roborepo delivery fetch origin
+roborepo delivery pr-open --body-file /tmp/pr-body.md
+roborepo delivery ci --wait
 roborepo delivery pr-body /tmp/pr-body.md
 roborepo delivery pr-ready
 ```
+
+#### The next delivery step
+
+`roborepo delivery next` is the one command an agent runs to deliver finished work: before the first
+edit, after each commit, and after each push. Each run reads where the branch stands, does the steps
+that need no judgment, and ends on one line that says what to do next. A second run at the same
+state changes nothing.
+
+| Where the branch stands | What the run does itself |
+| --- | --- |
+| Primary checkout, protected branch, or detached HEAD | Nothing, unless `--branch <name>` is given: then it creates that branch in a new worktree, as `delivery worktree` does |
+| Feature branch, not pushed | Nothing: it lists the uncommitted paths, or the target repo, base, and outgoing commits |
+| Pushed, no pull request | Opens the draft pull request (`--title`, `--body-file`, `--base`) and asks its automated reviewers for a review |
+| Pushed, pull request open | Updates the body when `--body-file` differs, then waits for CI, up to 90 minutes or `--timeout` seconds |
+| CI failed because a first attempt ran out of time, or the host had no machine for it | Waits for every check, restarts that run once, and waits again. When someone also cancelled the whole run, nothing is restarted and it ends on `stop` with cause `retry-spent` |
+| The pull request conflicts with its base | Fetches and merges the base in. A merge with conflicts is left in progress |
+| Only the remote branch has new commits | Fast-forwards the local branch, once per run, then waits at the new commit |
+
+It never pushes, never rebases, never merges into the base, and never aborts a merge. It makes no
+Git write over uncommitted edits to tracked files, and none once the checkout is on another branch
+than the one the run began on. The paths it lists are relative to the folder it ran in. A run that
+restarts a check near its `--timeout` can end up to about a minute and a half after it, so pass a
+timeout that leaves that much room below the harness's command limit.
+
+| `next:` action | Meaning | Exit |
+| --- | --- | --- |
+| `continue` | CI passed at the pushed commit. Also printed, with exit 1, when the only failures are ones the base branch has too, or when no check started: neither is a pass | 0 or 1 |
+| `wait-again` | CI is still running, the branch moved twice in one run, a restarted run has not shown as started yet, or the host reports a conflict that merging the base here does not show: run the command again | 2 |
+| `start-worktree` | Run it again with `--branch <name>` to create a worktree | 1 |
+| `enter-worktree` | The worktree exists: work from the folder it prints | 1 |
+| `edit-here` | This worktree is ready for the work | 1 |
+| `commit` | Uncommitted paths are listed: commit your own. On a pushed branch only edits to tracked files and staged paths hold the run here; untracked files are listed and left alone | 1 |
+| `push` | The target repo, base, and outgoing commits are listed: push with a plain `git push -u` | 1 |
+| `fix` | A check failed: its log excerpt is printed above | 1 |
+| `check-on-base` | The host cannot say whether a failed check fails on the base branch too: run it there and answer with `--base-result <check>=<fails\|passes>` | 1 |
+| `resolve-conflict` | The base merge stopped on the listed paths: resolve them, then run with `--resolved`, which stages those paths and concludes the merge | 1 |
+| `sync-head` | The local and remote branches each have commits the other lacks | 1 |
+| `stop` | Report and end. Its cause is one of `closed`, `cancelled`, `retry-spent`, `fixes-spent`, `ci-timeout`, `other-wait`, `host-refused` | 1 |
+
+A refusal (no remote, an unknown remote, a host that does not answer) also exits 1, with
+`Refused: <reason>` and no `next:` line. With `--json` a refusal prints
+`{ "ok": false, "status": "error", "reason": "<reason>" }` instead, with none of a result's other fields.
+
+A check that fails on four commits in a row ends on `stop` with cause `fixes-spent`; the count
+survives sessions, and `--reset-fixes` clears it when the user says to try again. A wait that has
+lasted three hours at one commit, counted from the first wait after the last result CI gave there, ends on `stop` with cause `ci-timeout`. `--retry-run <run-id>`
+restarts a failed first attempt the agent judges to be a runner or network error. `--remote`,
+`--base` and `--timeout` are carried into every `roborepo delivery next` command the run prints; the
+`--branch <name>` command carries `--remote` alone. `check-on-base` prints a check's bare name
+where that names one failing check and needs no quoting, and its `workflow / name` label, quoted,
+otherwise; a quoted command is one Codex asks the user to approve.
+
+`--json` prints one object in place of the text. Programs may rely on these names and values:
+
+| Field | Value |
+| --- | --- |
+| `stage` | `primary`, `not-pushed`, or `pushed` |
+| `ciState` | `null` when CI was not read, else `passed`, `failed`, `base-failure`, `conflicting`, `no-checks`, `pending`, `moved`, or `closed` |
+| `action` | An action from the table above |
+| `cause` | `null`, a `stop` cause, `base-failure` or `no-checks` on a `continue` that is not a pass, or `name-in-use` on `start-worktree` |
+| `next` | The sentence the `next:` line prints |
+| `commands` | The commands that sentence names, in order |
+| `head` | The local commit |
+| `pullRequest` | `null`, or `{ number, url }` |
+| `reviewers` | One entry per automated reviewer asked in this run |
+| `failing` | The failed checks, each `{ check, workflow, runId, attempt, failsOnBase, failedHeads }` |
+| `worktree` | `null`, or `{ path, name, branch }` for a worktree the run created or found; `name` is its Git worktree name |
 
 GitHub operations require one matching HTTPS or SSH GitHub fetch and push repository on the
 current branch's configured upstream remote. Its upstream branch must match the current local
 branch. The branch must differ from GitHub's default branch, and exactly one open PR must match
 the local head commit, branch, and repository. Fork PRs fail validation. A retry also verifies the
-run ID, repository URL, branch, head commit, completion state, and failure result.
+run ID, repository URL, branch, head commit, completion state, and that the run failed or a job in it
+ran out of time. It exits once GitHub shows the new attempt, or after a minute with a message that it
+has not appeared yet.
+
+GitHub shows a job it had no free machine for as cancelled. `delivery ci` marks that job `never
+started: the host had no machine for it` (`noMachine` in JSON), so it can be retried once, while a job
+a person or a newer push stopped is only reported. When someone also stopped the run that job was in,
+`retry-ci` refuses it and starts no new attempt.
 
 Fetch accepts a configured remote name that forms a valid tracking-ref namespace. Its
 explicit refspec and empty refmap keep updates within that remote's tracking namespace. Tags

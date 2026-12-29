@@ -121,8 +121,8 @@ sight did not happen as far as they can tell, so the report has to show it.
 
 ## Completion responses
 
-The closing report's shape from the response output rules: the status line, the evidence under
-What changed, then the Record, with the check lines last. Use the user's words for the feature,
+The closing report's shape: the status line, the needs-you line, the evidence under What changed,
+then the Record, with the check lines last. Use the user's words for the feature,
 not file or function names they have not seen. Code-level detail waits until asked.
 
 ```text

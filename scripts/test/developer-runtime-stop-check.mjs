@@ -41,19 +41,26 @@ const listeners = [
 // `cwdAtSignal` answers the re-read stop.mjs makes just before signalling; discovery always sees
 // the listener's original working directory.
 // `stat` is the `ps` state per PID; "Z" marks an exited process its parent has not reaped.
-function fakeLsof({ cwdAtSignal = {}, stat = {} } = {}) {
+function fakeLsof({ cwdAtSignal = {}, stat = {}, extra = [], psError = null } = {}) {
+  const all = [...listeners, ...extra];
   const calls = [];
   const lookups = new Map();
   const runCommand = async (command, args) => {
     calls.push([command, ...args].join(" "));
-    if (command === "ps") return { stdout: `${stat[Number(args.at(-1))] || "S"}\n` };
+    if (command === "ps" && args[1] === "stat=") return { stdout: `${stat[Number(args.at(-1))] || "S"}\n` };
+    if (command === "ps") {
+      if (psError) throw psError;
+      const field = args[1] === "pid=,comm=" ? "comm" : "args";
+      const rows = args.at(-1).split(",").map(Number).map((pid) => all.find((item) => item.pid === pid)).filter(Boolean);
+      return { stdout: rows.map((item) => `${String(item.pid).padStart(6)} ${item[field] ?? item.comm ?? item.command}`).join("\n") };
+    }
     assert.equal(command, "lsof");
     if (args.includes("-iTCP")) {
-      return { stdout: listeners.flatMap((item) => [`p${item.pid}`, `c${item.command}`, ...item.ports.map((port) => `n127.0.0.1:${port}`)]).join("\n") };
+      return { stdout: all.flatMap((item) => [`p${item.pid}`, `c${item.command}`, ...item.ports.map((port) => `n127.0.0.1:${port}`)]).join("\n") };
     }
     const pid = Number(args[args.indexOf("-p") + 1]);
     lookups.set(pid, (lookups.get(pid) || 0) + 1);
-    const cwd = lookups.get(pid) > 1 && pid in cwdAtSignal ? cwdAtSignal[pid] : listeners.find((item) => item.pid === pid)?.cwd;
+    const cwd = lookups.get(pid) > 1 && pid in cwdAtSignal ? cwdAtSignal[pid] : all.find((item) => item.pid === pid)?.cwd;
     if (!cwd) throw new Error(`no such process ${pid}`);
     return { stdout: `p${pid}\nfcwd\nn${cwd}\n` };
   };
@@ -163,6 +170,62 @@ const base = { platform: "darwin", resolveTopLevel, callerPids: [SELF, AGENT], s
   const racedResult = await stopCheckoutServers(worktree, { ...base, runCommand: fakeLsof().runCommand, signal: raced.signal });
   assert.equal(racedResult.servers[0].result, "gone", "ESRCH on the signal means it already exited");
   assert.equal(racedResult.ok, true);
+}
+
+// ── Another agent session is never signalled ────────────────────────────────────────────────────
+{
+  const desktop = "/Users/dev/Library/Application Support/Claude/claude-code/2.1.0/claude.app/Contents/MacOS/claude";
+  const session = { pid: 301, command: "claude", comm: desktop, args: `${desktop} --args-from-env`, ports: [61345, 61339], cwd: worktree };
+  const found = await findCheckoutServers(worktree, { ...base, runCommand: fakeLsof({ extra: [session] }).runCommand });
+  assert.deepEqual(found.servers.map((server) => server.pid), [101, 102], "a session is not a server");
+  assert.deepEqual(found.sessions, [{ pid: 301, command: "claude", cwd: worktree, ports: [61339, 61345], agent: "Claude Code" }]);
+
+  // Before a removal, a session holding the checkout leaves everything in it running.
+  for (const dryRun of [false, true]) {
+    const { signal, sent } = fakeSignals({ alive: new Set([101, 102, 301]) });
+    const result = await stopCheckoutServers(worktree, { ...base, runCommand: fakeLsof({ extra: [session] }).runCommand, signal, dryRun, forRemoval: true });
+    assert.equal(result.ok, false, "the checkout cannot be removed under the session");
+    assert.deepEqual(sent, []);
+    assert.deepEqual(result.servers.map((server) => server.result), ["kept", "kept"]);
+    assert.deepEqual(result.sessions.map((item) => item.pid), [301]);
+  }
+
+  // Asked only to stop servers, it stops those and spares the session.
+  const { signal, sent } = fakeSignals({ alive: new Set([101, 102, 301]) });
+  const result = await stopCheckoutServers(worktree, { ...base, runCommand: fakeLsof({ extra: [session] }).runCommand, signal });
+  assert.equal(result.ok, true);
+  assert.deepEqual(sent.map(([pid]) => pid), [101, 102]);
+
+  // How each harness can look to `ps`, and commands that only mention one.
+  const agentOf = async (process) => (await findCheckoutServers(worktree, { ...base, runCommand: fakeLsof({ extra: [{ pid: 302, command: "node", ports: [7000], cwd: worktree, ...process }] }).runCommand }))
+    .sessions.find((item) => item.pid === 302)?.agent ?? null;
+  assert.equal(await agentOf({ comm: "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex" }), "Codex");
+  assert.equal(await agentOf({ comm: "/Users/dev/Library/Application Support/ai.opencode.desktop/cli/2.5.1-arm64/opencode-cli" }), "OpenCode");
+  assert.equal(await agentOf({ comm: "node", args: "claude" }), "Claude Code", "a CLI on Node that renamed itself");
+  assert.equal(await agentOf({ comm: "/opt/homebrew/bin/node", args: "/opt/homebrew/bin/node --no-warnings /opt/homebrew/bin/codex exec" }), "Codex", "a CLI script Node runs");
+  assert.equal(await agentOf({ comm: "node", args: "node server.js --home /Users/dev/.claude/claude" }), null, "an argument is not the program");
+  assert.equal(await agentOf({ comm: "/Users/dev/cursor-app/node_modules/.bin/vite" }), null, "a folder is not the program");
+}
+
+// ── A process that cannot be identified is left alone ───────────────────────────────────────────
+{
+  const { signal, sent } = fakeSignals({ alive: new Set([101, 102]) });
+  const result = await stopCheckoutServers(worktree, { ...base, runCommand: fakeLsof({ psError: new Error("ps unavailable") }).runCommand, signal });
+  assert.deepEqual(sent, [], "it could be an agent session");
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.servers.map((server) => server.result), ["failed", "failed"]);
+  assert.match(result.servers[0].error, /could not tell whether it is an agent session/);
+}
+
+// ── A checkout named in another letter case is the same folder ──────────────────────────────────
+{
+  const typed = path.join(tmp, "Worktrees", "feature");
+  if (fs.existsSync(typed)) { // Only on a disk that ignores letter case.
+    const { runCommand } = fakeLsof();
+    const { signal, sent } = fakeSignals({ alive: new Set([101, 102]) });
+    await stopCheckoutServers(typed, { ...base, runCommand, signal });
+    assert.deepEqual(sent.map(([pid]) => pid), [101, 102]);
+  }
 }
 
 // ── Unsupported platforms run nothing ───────────────────────────────────────────────────────────

@@ -1,4 +1,5 @@
 import { evaluateCondition, CONDITIONS_POLICY } from "./telemetry-observations.mjs";
+import { sessionsForMarker } from "./telemetry-skill-use.mjs";
 
 // Ordering evidence must come from one persisted sequence domain. Independent log
 // offsets and ID sort order are useful for display, never for boundary placement.
@@ -24,12 +25,14 @@ export function splitObservationBoundary(observations, marker) {
   return result;
 }
 
-export function compareObservationBoundary(observations, marker, affectedIds, { condition = null, snapshots = [], policy = CONDITIONS_POLICY } = {}) {
+// `useOf` comes from sessionSkillUse and is needed only for a marker that names a `session_skill`.
+export function compareObservationBoundary(observations, marker, affectedIds, { condition = null, snapshots = [], policy = CONDITIONS_POLICY, useOf = null } = {}) {
   const scopeKnown = marker.repository_id || marker.scope === "all";
-  const inScope = scopeKnown ? observations.filter((item) => !marker.repository_id || item.repository_id === marker.repository_id) : [];
+  const { sessions: inScope, unknown: unknownSkillUse } = sessionsForMarker(
+    scopeKnown ? observations.filter((item) => !marker.repository_id || item.repository_id === marker.repository_id) : [], marker, useOf);
   const scoped = condition ? inScope.filter((item) => evaluateCondition(item, condition, snapshots).state === "present") : inScope;
-  // Unknown condition data is excluded, never treated as absence; say how much was left out.
-  const unknownCondition = condition ? inScope.filter((item) => evaluateCondition(item, condition, snapshots).state === "unknown").length : 0;
+  // Unknown skill use and condition data are excluded, never treated as absence; say how much was left out.
+  const unknownCondition = unknownSkillUse + (condition ? inScope.filter((item) => evaluateCondition(item, condition, snapshots).state === "unknown").length : 0);
   const split = splitObservationBoundary(scoped, marker);
   const cohort = (items) => ({ observations: items.length, affected: items.filter((item) => affectedIds.has(item.id)).length,
     rate: items.length ? items.filter((item) => affectedIds.has(item.id)).length / items.length : null });
@@ -38,7 +41,9 @@ export function compareObservationBoundary(observations, marker, affectedIds, { 
   return { marker_id: marker.marker_id, observation_unit: "session", before, after,
     ambiguous_boundary: split.ambiguous.length, spanning_boundary: split.spanning.length, unknown_condition: unknownCondition,
     state: !scopeKnown ? "can't compare fairly" : !scoped.length ? "recorded" : (!before.observations || !after.observations) && (split.ambiguous.length || split.spanning.length) ? "can't compare fairly" : enough ? "comparison available" : "collecting",
-    relative_delta: enough && before.rate > 0 && Math.min(before.affected, after.affected) >= policy.minimum_events ? (after.rate - before.rate) / before.rate : null,
+    // Only the before side needs affected sessions: a change that removes the problem leaves none
+    // after it, and that reads as fewer problems.
+    relative_delta: enough && before.affected >= policy.minimum_events ? (after.rate - before.rate) / before.rate : null,
     condition, policy, correlation_only: true };
 }
 

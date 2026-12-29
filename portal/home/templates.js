@@ -157,7 +157,7 @@ function noCheckoutRow() {
 function homeMenuItems(repository) {
   const checkouts = repository.domains.runtime.data?.checkouts || [];
   const knownCheckout = checkouts.length > 0;
-  // The page links (Plans, Agents, Tokens) sit beside this menu as icons; see repository-shortcuts.js.
+  // The page links (Plans, Agents) sit beside this menu as icons; see repository-shortcuts.js.
   return [
     { key: "pin", label: repository.pinned ? "Unpin" : "Pin", icon: "pin" },
     ...(supportsProtectionPanel(repository) ? [{ key: "protection", label: "Branch protection", icon: "git-branch" }] : []),

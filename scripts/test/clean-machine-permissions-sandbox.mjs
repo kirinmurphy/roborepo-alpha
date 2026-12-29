@@ -103,7 +103,13 @@ fi
 
 assert_contains '[permissions.managed-workspace.filesystem]' "$codex_config"
 assert_contains '"~/.ssh/**" = "deny"' "$codex_config"
-assert_contains '"/**/.env" = "deny"' "$codex_config"
+# The container is Linux, where Codex refuses root-anchored globs: each lands under ~ and /tmp.
+assert_contains '"~/**/.env" = "deny"' "$codex_config"
+assert_contains '"/tmp/**/.env" = "deny"' "$codex_config"
+if grep -F '"/**/' "$codex_config" >/dev/null; then
+  echo "FAIL: Codex permissions kept a root-anchored glob, which Codex on Linux refuses" >&2
+  exit 1
+fi
 cp "$codex_config" "/tmp/codex-before-reapply.toml"
 roborepo config permissions
 cmp "$codex_config" "/tmp/codex-before-reapply.toml"
@@ -120,7 +126,8 @@ renderPermissionsTo(process.env.HOME, options);
 const text = fs.readFileSync(target, "utf8");
 assert.ok(text.includes('extends = ":read-only"'));
 assert.ok(text.includes('"~/.ssh/**" = "deny"'));
-assert.ok(text.includes('"/**/.env" = "deny"'));
+assert.ok(text.includes('"~/**/.env" = "deny"'));
+assert.ok(!text.includes('"/**/'));
 assert.ok(!text.includes("workspace_roots"));
 assert.ok(!text.includes(process.env.HOME));
 renderPermissionsTo(process.env.HOME, options);

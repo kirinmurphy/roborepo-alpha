@@ -31,8 +31,8 @@
 #                  (renderHomeRules / reclaim_rendered_rules_target)
 #   hook_fragment  a hooks file packages also merge into: the source's `hooks` map merges
 #                  through the provider's hooks.merge and unmerges on removal, entry by entry.
-#   managed_files  a directory packages also copy into: each source file is copied and
-#                  tracked by hash; only unedited copies are updated or removed.
+#   managed_files  a directory packages also copy into, or one file: each source file is copied
+#                  and tracked by hash; only unedited copies are updated or removed.
 #                  (both: scripts/cli/shared-target-rows.mjs)
 #
 # harness	kind	src_rel	home_sub	home_root	flags
@@ -73,4 +73,4 @@ opencode	managed_files	globals/harnesses/opencode/plugin	roborepo/plugin	opencod
 opencode	managed_files	globals/system/git-hooks	roborepo/git-hooks	opencode	-
 opencode	managed_files	globals/system/safeguards	roborepo/safeguards	opencode	-
 opencode	hook_fragment	generated/opencode/hooks.json	roborepo/hooks.json	opencode	-
-opencode	managed_copy	globals/harnesses/codex/hooks/minimize-bash-output.mjs	roborepo/hooks/minimize-bash-output.mjs	opencode	-
+opencode	managed_files	globals/harnesses/codex/hooks/minimize-bash-output.mjs	roborepo/hooks/minimize-bash-output.mjs	opencode	-

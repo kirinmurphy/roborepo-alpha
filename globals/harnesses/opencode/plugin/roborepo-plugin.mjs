@@ -79,6 +79,10 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 //   platform       the operating system, for checks
 //   home           the home folder
 //   runHook        (command, inputText, { cwd }) => Promise<stdout text>; a failure rejects
+//   putInstruction, removeInstruction   OpenCode's calls that set or take back one session
+//                  instruction entry, or null where this release has none
+//   continueSession   ({ sessionID, text }) adds a message the agent acts on before its session goes
+//                  idle, or null where this release has none
 //   log            (message) => void
 //   timeLimitMs    the core's time limit
 export function createRoborepoPlugin(deps) {
@@ -508,6 +512,7 @@ export function createRoborepoPlugin(deps) {
     if (!sessions.has(sessionID)) {
       sessions.set(sessionID, { started: Date.now() })
       if (sessions.size > 500) sessions.delete(sessions.keys().next().value)
+      await removeOldNote(sessionID)
       await addRepoInstructions(sessionID, cwd)
       await runSidecar('SessionStart', { session_id: sessionID, cwd, source: 'startup' }, { matcher: 'startup', cwd })
     }
@@ -524,11 +529,37 @@ export function createRoborepoPlugin(deps) {
     }
   }
 
+  // Earlier releases gave the follow-up note as a session instruction, which outlives a restart, so a
+  // resumed session could still be told to follow up before it answers.
+  async function removeOldNote(sessionID) {
+    try {
+      await deps.removeInstruction?.({ sessionID, key: 'roborepo-note' })
+    } catch (error) {
+      log(`roborepo: could not remove an old follow-up note (${error?.message ?? error})`)
+    }
+  }
+
+  // Runs when a session finishes its turn. A Stop hook's text continues the turn: OpenCode picks up a
+  // message added here before it lets the session go idle, and does not report it as a prompt.
   async function sessionIdle(event) {
     const sessionID = event?.sessionID
     if (typeof sessionID !== 'string' || event.background === true) return
-    const cwd = (await sessionDirectory(sessionID)) ?? undefined
-    await runSidecar('Stop', { session_id: sessionID, cwd }, { cwd })
+    const info = await sessionInfo(sessionID)
+    const cwd = info?.location?.directory ?? info?.directory ?? undefined
+    const outputs = await runSidecar('Stop', {
+      session_id: sessionID,
+      cwd,
+      background_tasks: Array.isArray(event.background) ? event.background : [],
+      ...(info?.parentID ? { agent_id: sessionID } : {}),
+    }, { cwd })
+    const text = outputs.map((output) => output?.hookSpecificOutput?.additionalContext).filter((value) => typeof value === 'string' && value).join('\n\n')
+    if (!text) return
+    try {
+      if (!deps.continueSession) throw new Error('this OpenCode release has no call for it')
+      await deps.continueSession({ sessionID, text })
+    } catch (error) {
+      log(`roborepo: could not hand the agent its follow-up (${error?.message ?? error})`)
+    }
   }
 
   // Each folder from the repo root down to the session's folder: its AGENTS.md, or CLAUDE.md where

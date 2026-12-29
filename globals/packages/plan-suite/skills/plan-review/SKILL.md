@@ -160,7 +160,7 @@ of it. The human's review is the independent check; this step makes sure they re
   a clean pass nor a loop that ended at a pass limit was submitted without validation; record that.
 - Read the repository's CI result for the reviewed commit, from its forge when available. Run the
   canonical completion gate locally, once, only when no CI result exists for that commit; a CI run
-  still in progress is waited for, not reproduced locally. Run the
+  still in progress is waited for with `roborepo delivery ci --wait`, not reproduced locally. Run the
   plan's own tests. Record each command or CI run and its result.
 - For each failure, read the base branch's CI result for the base commit; when it has none, rerun
   the failing check on the base branch. A failure is a **base failure** only when that evidence
@@ -172,7 +172,10 @@ of it. The human's review is the independent check; this step makes sure they re
   the gate output if the gate has finished, never an account of the work. It loads
   `implementation-review` and applies its rubric, with the plan's acceptance criteria and
   `## Documentation impact` as the requirements and `git diff <base>...HEAD` as the scope; issues
-  the plan did not cause go under `Outside this scope` in its report, never into the plan.
+  the plan did not cause go under `Outside this scope` in its report, never into the plan. It also
+  reports any comment, test name, or error message in the diff that cites a plan file, plan id,
+  phase, milestone, or plan decision ("Code outlives plans" in `/plan-write`'s
+  `references/plan-schema.md`).
 - Each finding carries the rubric's severity and class, as `implementation-review` defines them,
   with the plan's requirements and specified contracts as the scope. A `blocking` or `actionable`
   finding is recorded with its class; a `note` stays in the pass's report. A **fix** finding is
@@ -221,7 +224,8 @@ findings; earlier findings may stay for readable history.
 
 Record only what is specific to this plan. `Outside this scope` items, and any general issue this
 review runs into, such as a lifecycle command refusing over an unrelated file, go in the review
-packet instead.
+packet instead. The Review rules in `/plan-write`'s `references/plan-schema.md` name the two cases
+that stay in the plan.
 
 Keep each finding to one line a fixer can act on: what is wrong and where. Record evidence itself,
 never a path under `/tmp` or another temporary folder: the OS deletes those within days and the
@@ -428,7 +432,8 @@ On agreement:
 
 Every review run that commits to the feature branch (the base merge or fixes) pushes it as each
 commit lands, so the work never lives only on this machine and CI runs on what the
-human is asked to approve. Push, open the draft, watch CI, and mark ready exactly as the shared
+human is asked to approve. Once CI is green, finish the review and present it without waiting to be
+told. Push, open the draft, watch CI, and mark ready exactly as the shared
 reference [`../plan-execute/references/handoff.md`](../plan-execute/references/handoff.md) describes in its Push, Watch CI, and Mark ready sections; its Hand off section is
 `/plan-execute`'s, since this skill synchronizes the base in step 2. The review lifecycle stands
 when a push is refused: report the exact command under Needs you.

@@ -11,6 +11,6 @@ export const UNSUPPORTED_PROTECTION_HEADLINE = "RoboRepo cannot manage protectio
 export function emptyProtectionReport({ repo, state, headline }) {
   return {
     state, headline, reason: null, repository: repo, defaultBranch: null, login: null, admin: false, bypassVisible: false, bypassVerified: false,
-    policies: [], conflicts: [], requiredChecks: [], checksSource: "none", handMade: [],
+    policies: [], conflicts: [], requiredChecks: [], checksSource: "none", checksReason: null, handMade: [],
   };
 }

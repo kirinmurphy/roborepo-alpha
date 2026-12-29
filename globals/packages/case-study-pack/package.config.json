@@ -4,6 +4,15 @@
   "label": "Case study skill",
   "description": "Write a long-form architecture case study about a real design decision. With the planning lifecycle on, plans marked for one get it when they close.",
   "lifecycle": "optional",
+  "setup": {
+    "kind": "folder",
+    "setting": "case-study.destination",
+    "label": "Case study folder",
+    "reason": "Closing a plan marked for a case study saves its article here, in a folder named after each repo.",
+    "suffix": "{repo}",
+    "example": "~/notes/case-studies/{repo}",
+    "command": "roborepo case-study config --destination \"<folder>/{repo}\""
+  },
   "presentation": {
     "category": "skills-writing",
     "order": 10

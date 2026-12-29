@@ -1,5 +1,7 @@
 # RoboRepo
 
+<!-- Maintained in the roborepo repo; edit here, not in installed copies. -->
+
 **Admin panel for your local dev environment.**
 
 RoboRepo sits at the intersection of **Git**, **runtime activity**, **agent configuration**, **development planning**, and **token/session telemetry**.
@@ -44,12 +46,9 @@ The first `roborepo web` also runs one-time machine setup. After that, use eithe
 
 ## Portal
 
-
 ```sh
 roborepo web
 ```
-
-![The portal home page: navigation and the four areas — Agents, Plans, Tokens, and Runtime](docs/images/portal-home.png)
 
 ---
 
@@ -65,7 +64,7 @@ Repository-aware data can include:
 | Branch         | Running apps | Plans               |
 | Commit         | Ports / URLs | Plan lifecycle      |
 | Dirty state    | Health       | Agent configuration |
-| Ahead / behind | Docker       | Token activity      |
+| Ahead / behind | Docker       | Branch protection   |
 | Worktrees      | CPU / memory | Sessions            |
  
 ---
@@ -121,6 +120,7 @@ Automatic helpers:
 | `test-harness`                 | Choosing and validating test runs    |
 | `feature-verification`         | Showing real evidence that work runs |
 | `implementation-review`        | Code reviews in the plan commands    |
+| `pr-followup`                  | Settling CI and review comments      |
 | `merged-pr-wrapup`             | Cleanup after a pull request merges  |
 
 ![A package section on the Agents page: slash-command skills with token costs and on/off toggles](docs/images/agents-config.png)
@@ -136,8 +136,10 @@ Telemetry is **local and opt-in**.
 
 ```sh
 roborepo telemetry enable
-roborepo web
 ```
+
+Then, in an agent session, run `/telemetry-audit`. It reports where your tokens go, whether your last
+changes helped, and how your setups compare, then helps you fix the problem you pick.
 
 Track:
 
@@ -152,15 +154,13 @@ Track:
 flowchart LR
   Session["Agent Session"] -->|hooks record| Capture["Local Telemetry"]
   Capture -->|aggregates into| Metrics["Tokens / Tools / Time"]
-  Metrics -->|feed| Portal["Tokens Portal"]
+  Metrics -->|feed| Audit["/telemetry-audit"]
 
-  Marker["Change Marker"] -->|splits| Portal
-  Portal -->|shows| Compare["Before / After"]
+  Marker["Change Marker"] -->|splits| Metrics
+  Audit -->|shows| Compare["Before / After"]
 ```
 
-![The Tokens page: identifiable waste this week and all time, and a ranked action item](docs/images/tokens.png)
-
-[Tokens page user guide →](docs/user/guides/telemetry.md)
+[Telemetry audit guide →](docs/user/guides/telemetry.md)
 
 ---
 

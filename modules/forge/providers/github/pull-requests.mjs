@@ -3,7 +3,10 @@
 // `github.com/<owner>/<name>`, so GH_HOST cannot send it to another instance. The answers keep gh's
 // field names, which the contract (modules/forge/contract.mjs) documents as the shared shape.
 import { normalizeGitRemote } from "../../../repositories/identity.mjs";
-import { describeGhFailure, githubClient, runGh } from "./client.mjs";
+import { githubCommitChecks, githubJobLog, githubPullRequestChecks, githubRunJobs, githubStoppedJobs } from "./checks.mjs";
+import { describeGhFailure, githubClient, readJson, runGh } from "./client.mjs";
+import { githubDefaultBranchFiles } from "./default-branch-files.mjs";
+import { githubReplyToThread, githubResolveThread, githubReviewThread, githubReviewThreads } from "./review-threads.mjs";
 
 // Only the transports agents' Git is routed through: HTTPS, and SSH, which the package rewrites.
 const GITHUB_TRANSPORT = /^(?:https:\/\/github\.com\/|ssh:\/\/(?:git@)?github\.com\/|git@github\.com:)[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?$/;
@@ -22,6 +25,7 @@ export const githubRepository = {
   parseRemote,
   repository: (context, repo) => githubClient.repository(context, repo),
   fileUrl: ({ host, repo }, ref, filePath) => `https://${host}/${repo}/blob/${encodeSegments(ref)}/${encodeSegments(filePath)}`,
+  defaultBranchFiles: githubDefaultBranchFiles,
 };
 
 // Escapes each `/`-separated part on its own, so a `#` or `?` in a name stays part of the path
@@ -60,7 +64,7 @@ async function deleteBranchAt(cwd, host, owner, name, branch, encoded, expectedO
   }
 }
 
-const PULL_REQUEST_STATUS_FIELDS = "number title url state isDraft isCrossRepository statusCheckRollup { state }";
+const PULL_REQUEST_STATUS_FIELDS = "number title url state isDraft isCrossRepository updatedAt closedAt statusCheckRollup { state }";
 const STATUS_BRANCHES_PER_QUERY = 50;
 const CHECK_STATES = { SUCCESS: "success", FAILURE: "failure", ERROR: "failure", PENDING: "pending", EXPECTED: "pending" };
 
@@ -85,6 +89,8 @@ function branchPullRequest(nodes) {
     checksUrl: `${found.url}/checks`,
     state: found.state === "OPEN" && found.isDraft ? "draft" : found.state.toLowerCase(),
     checks: CHECK_STATES[found.statusCheckRollup?.state] ?? null,
+    updatedAt: found.updatedAt ?? null,
+    closedAt: found.closedAt ?? null,
   };
 }
 
@@ -95,22 +101,37 @@ export const githubPullRequests = {
   checkRunUrl: (repo, id) => `https://${repo}/actions/runs/${id}`,
 
   async repositoryInfo(cwd, repo) {
-    const info = await json(cwd, ["repo", "view", repo, "--json", "defaultBranchRef,nameWithOwner,url"]);
+    const info = await readJson(cwd, ["repo", "view", repo, "--json", "defaultBranchRef,nameWithOwner,url"]);
     return { url: info.url, fullName: info.nameWithOwner, defaultBranch: info.defaultBranchRef?.name ?? null };
   },
-  findPullRequests: (cwd, repo, branch) => json(cwd, [
-    "pr", "list", "--repo", repo, "--head", branch, "--state", "open",
-    "--json", "number,headRefName,headRefOid,baseRefName,isCrossRepository,state,url",
-  ]),
+  async findPullRequests(cwd, repo, branch, options = {}) {
+    const found = await readJson(cwd, [
+      "pr", "list", "--repo", repo, "--head", branch, "--state", "open",
+      "--json", "number,headRefName,headRefOid,baseRefName,isCrossRepository,state,url,author,body",
+    ], options);
+    return found.map((pr) => ({ ...pr, author: pr.author?.login ?? null }));
+  },
   async checkRun(cwd, repo, id) {
-    const run = await json(cwd, ["run", "view", id, "--repo", repo, "--json", "databaseId,headBranch,headSha,status,conclusion,url"]);
-    return { id: run.databaseId, headBranch: run.headBranch, headSha: run.headSha, status: run.status, conclusion: run.conclusion, url: run.url };
+    const run = await json(cwd, ["run", "view", id, "--repo", repo, "--json", "databaseId,headBranch,headSha,status,conclusion,url,attempt"]);
+    return { id: run.databaseId, headBranch: run.headBranch, headSha: run.headSha, status: run.status, conclusion: run.conclusion, url: run.url, attempt: run.attempt };
+  },
+  // `gh pr create` prints the new pull request's URL; the number is read from it.
+  async createPullRequest(cwd, repo, { head, base, title, body, draft }) {
+    const url = (await runGh(cwd, ["pr", "create", "--repo", repo, "--head", head, "--base", base, "--title", title, "--body-file", "-",
+      ...(draft ? ["--draft"] : [])], body)).trim().split("\n").at(-1);
+    const number = Number(/\/pull\/([0-9]+)$/.exec(url)?.[1]);
+    if (!Number.isSafeInteger(number)) throw new Error("gh did not print the new pull request's URL");
+    return { number, url };
   },
   editBody: (cwd, repo, number, body) => runGh(cwd, ["pr", "edit", String(number), "--repo", repo, "--body-file", "-"], body),
   markReady: (cwd, repo, number) => runGh(cwd, ["pr", "ready", String(number), "--repo", repo]),
   rerunFailedChecks: (cwd, repo, id) => runGh(cwd, ["run", "rerun", id, "--repo", repo, "--failed"]),
   async readConversation(cwd, repo, number) {
-    const view = await json(cwd, ["pr", "view", String(number), "--repo", repo, "--json", "comments,commits,createdAt"]);
+    // The projection drops review bodies, which nothing reads and which could take a much-reviewed
+    // pull request past runGh's output limit.
+    // readJson, so a failure is a ForgeError that says whether GitHub was unavailable.
+    const view = await readJson(cwd, ["pr", "view", String(number), "--repo", repo, "--json", "comments,commits,createdAt,reviews",
+      "--jq", "{comments, commits, createdAt, reviews: [.reviews[]? | {author, commit, submittedAt}]}"]);
     return {
       createdAt: view.createdAt,
       commits: (view.commits || []).map((commit) => ({ oid: commit.oid, committedAt: commit.committedDate })),
@@ -120,6 +141,11 @@ export const githubPullRequests = {
         body: comment.body ?? "",
         createdAt: comment.createdAt,
         viewerDidAuthor: comment.viewerDidAuthor === true,
+      })),
+      reviews: (view.reviews || []).map((review) => ({
+        author: review.author?.login ?? null,
+        commit: review.commit?.oid ?? null,
+        submittedAt: review.submittedAt ?? null,
       })),
     };
   },
@@ -148,6 +174,15 @@ export const githubPullRequests = {
     }
     return statuses;
   },
+  pullRequestChecks: githubPullRequestChecks,
+  commitChecks: githubCommitChecks,
+  jobLog: githubJobLog,
+  stoppedJobs: githubStoppedJobs,
+  runJobs: githubRunJobs,
+  reviewThreads: githubReviewThreads,
+  reviewThread: githubReviewThread,
+  replyToThread: githubReplyToThread,
+  resolveThread: githubResolveThread,
   async deleteBranch(cwd, repo, branch, { expectedOid = null } = {}) {
     const [host, owner, name] = repo.split("/");
     const ref = branch.split("/").map(encodeURIComponent).join("/");

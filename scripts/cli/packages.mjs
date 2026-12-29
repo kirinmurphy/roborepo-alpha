@@ -24,6 +24,7 @@ import { getHarnessProvider } from "../harnesses/registry.mjs";
 import { hasClaudeCli } from "../harnesses/claude/mcp-claude-cli.mjs";
 import { assertHarnessWriteAllowed } from "./harness-write-guard.mjs";
 import { confirmYesNo, makePrompter } from "./prompts.mjs";
+import { askPackageSetups, mergePackageSetups, pendingPackageSetups } from "./package-setup.mjs";
 import { harnessInstalled } from "../harnesses/installed.mjs";
 
 
@@ -84,12 +85,34 @@ export function packageCommand(args = []) {
 // exits with its error's code, a blocked apply exits 1, a partial apply still exits 0 after its
 // warning). Portal and onboarding changes report their own way, so this sits on the command, not
 // inside enablePackage, which they also call.
-export function enablePackageCommand(rest) {
+//
+// An interactive terminal is asked about each recommendation, then for each setup the enabled
+// packages still need. `prompter` stands in for the terminal in checks.
+export function enablePackageCommand(rest, { prompter = null } = {}) {
+  const dryRun = rest.includes("--dry-run");
+  const interactive = !dryRun && (prompter !== null || (process.stdin.isTTY && process.stdout.isTTY));
+  const ask = interactive ? (prompter ?? lazyPrompter()) : null;
   return withHookReviewHint(rest, async (changed) => {
-    const result = await enablePackage(rest, changed);
-    await offerRecommendations(result, rest, changed);
-    return result;
+    try {
+      const result = await enablePackage(rest, changed);
+      await offerRecommendations(result, changed, ask);
+      // A dry run enabled nothing, so it has nothing to set up. A partly blocked enable still asks:
+      // result.setup lists only packages that did turn on.
+      if (!dryRun) await askPackageSetups(result.setup, loadPackageCatalog(), { prompter: ask });
+      return result;
+    } finally {
+      if (ask !== prompter) ask?.close();
+    }
   });
+}
+
+// Opens the terminal only once a question is asked, so an enable that asks nothing leaves stdin alone.
+function lazyPrompter() {
+  let prompter = null;
+  return {
+    ask: (question) => (prompter ??= makePrompter()).ask(question),
+    close: () => prompter?.close(),
+  };
 }
 
 export function disablePackageCommand(rest) {
@@ -116,25 +139,21 @@ async function withHookReviewHint(rest, run) {
 }
 
 // Interactive terminals are asked about each recommendation the enable left off; a pipe, a script,
-// or --dry-run only lists them. A blocked enable offers nothing, as the portal does. The package
+// or --dry-run (no prompter) only lists them. A blocked enable offers nothing, as the portal does.
+// An accepted recommendation's setups join the result's, so they are asked for too. The package
 // engine itself never prompts.
-async function offerRecommendations(result, rest, changed) {
+async function offerRecommendations(result, changed, prompter) {
   if (!result.ok || !result.recommendations?.length) return;
-  const interactive = process.stdin.isTTY && process.stdout.isTTY && !rest.includes("--dry-run");
-  if (!interactive) {
+  if (!prompter) {
     console.log(`recommended (not enabled): ${result.recommendations.map((rec) => rec.id).join(", ")}`);
     return;
   }
-  const prompter = makePrompter();
-  try {
-    for (const rec of result.recommendations) {
-      if (!(await confirmYesNo(prompter, `Also enable recommended package ${rec.label} (${rec.id})?`, false))) continue;
-      const next = await enablePackage([rec.id], changed);
-      result.outcomes.push(...next.outcomes);
-      result.ok &&= next.ok;
-    }
-  } finally {
-    prompter.close();
+  for (const rec of result.recommendations) {
+    if (!(await confirmYesNo(prompter, `Also enable recommended package ${rec.label} (${rec.id})?`, false))) continue;
+    const next = await enablePackage([rec.id], changed);
+    result.outcomes.push(...next.outcomes);
+    result.setup = mergePackageSetups(result.setup, next.setup);
+    result.ok &&= next.ok;
   }
 }
 
@@ -580,11 +599,27 @@ async function applyInOrder(ids, catalog, run) {
   return blocked;
 }
 
-// Enable records one selected root, then applies every package in its required closure,
-// dependencies first. Dependencies become effective without being recorded as roots, so they
-// turn off with the last selected package that requires them. Re-applying an already-effective
-// dependency is idempotent and repairs a missing resource. Returns:
-//   { ok, outcomes[], recommendations[], changedPackageIds[] }
+// The telemetry audit reads what telemetry captures, so the two turn on together and telemetry
+// turns the audit off with it; the audit alone can be off. Its manifest `requires` telemetry, which
+// by itself would leave telemetry on only as a dependency and turn it off with the audit.
+const TELEMETRY = "telemetry";
+const TELEMETRY_AUDIT = "telemetry-audit";
+
+// The package to select along with `pkgId`, or null. Re-enabling a telemetry that is already
+// selected keeps an audit the user turned off off.
+function pairedSelection(pkgId, catalog, registry = readEnabledPackagesRegistry()) {
+  const partner = { [TELEMETRY]: TELEMETRY_AUDIT, [TELEMETRY_AUDIT]: TELEMETRY }[pkgId];
+  if (!partner || !catalog.some((pkg) => pkg.id === partner && pkg.selectable)) return null;
+  const keptOff = pkgId === TELEMETRY && selectedRootIds(catalog, registry).includes(TELEMETRY) && registry.disabled.includes(partner);
+  return keptOff ? null : partner;
+}
+
+// Enable records one selected root (two for telemetry and its audit), then applies every package in
+// the required closure, dependencies first. Dependencies become effective without being recorded as
+// roots, so they turn off with the last selected package that requires them. Re-applying an
+// already-effective dependency is idempotent and repairs a missing resource. Returns:
+//   { ok, outcomes[], recommendations[], setup[], changedPackageIds[] }
+// `setup` lists the setup steps (package-setup.mjs) that the enabled packages still need.
 // `changed` (optional) collects the ids whose resources were applied.
 export async function enablePackage(rest, changed = new Set()) {
   const [pkgId, ...flags] = rest;
@@ -599,20 +634,24 @@ export async function enablePackage(rest, changed = new Set()) {
     migrateBareIdPackageStateWithReport();
   }
 
-  const order = requiredClosure(catalog, [pkg.id]);
+  const paired = pairedSelection(pkg.id, catalog);
+  const selected = [pkg.id, ...(paired ? [paired] : [])];
+  const order = requiredClosure(catalog, selected);
   warnUnavailableRequirements(order, catalog);
   if (dryRun) {
     console.log(`[dry-run] would enable: ${pkg.label}`);
     console.log(`  [dry-run] mark package selected in registry`);
+    if (paired) console.log(`  [dry-run] mark ${paired} selected in registry`);
     for (const id of order) {
       if (id !== pkg.id) console.log(`  [dry-run] would enable included package: ${id}`);
       await applyPackageComponents(catalog.find((p) => p.id === id), { dryRun: true });
     }
-    return { ok: true, outcomes: [], recommendations: disabledRecommendations(pkg, catalog, order), changedPackageIds: [] };
+    return { ok: true, outcomes: [], recommendations: disabledRecommendations(pkg, catalog, order), setup: [], changedPackageIds: [] };
   }
 
   console.log(`enabling: ${pkg.label}`);
-  setPackageEnabled(pkg.id, true, loadPackageCatalog({ includeUnavailable: true }));
+  const fullCatalog = loadPackageCatalog({ includeUnavailable: true });
+  for (const id of selected) setPackageEnabled(id, true, fullCatalog);
   const blocked = await applyInOrder(order, catalog, async (target) => {
     if (target.id !== pkg.id) console.log(`enabling included package: ${target.label}`);
     changed.add(target.id);
@@ -625,6 +664,7 @@ export async function enablePackage(rest, changed = new Set()) {
     ok: blocked.size === 0,
     outcomes,
     recommendations: disabledRecommendations(pkg, catalog, effectiveEnabledIds(catalog)),
+    setup: pendingPackageSetups(catalog, order.filter((id) => !blocked.has(id))),
     changedPackageIds: [...changed],
   };
 }
@@ -855,7 +895,7 @@ export async function reconcileEnabledPackages(rest = []) {
     migrateBareIdPackageStateWithReport();
   }
   const catalog = loadPackageCatalog({ includeUnavailable: true });
-  const enabledIds = effectiveEnabledIds(catalog);
+  const enabledIds = effectiveEnabledIds(catalog, selectAuditForExistingTelemetry(catalog, { dryRun }));
   const known = new Set(catalog.map((pkg) => pkg.id));
   // A retired or renamed package can sit in either registry list or the applied record. All are
   // dropped, not moved to `disabled`: the catalog no longer has the package, so there is nothing
@@ -910,6 +950,18 @@ export async function reconcileEnabledPackages(rest = []) {
     for (const id of retired) removeLockRecord(id);
   }
   return [...changedPackageIds];
+}
+
+// An install that selected telemetry before the audit package existed gets the audit, once: it is
+// then selected, and someone who turns it off is in `disabled`. Returns the registry to reconcile.
+function selectAuditForExistingTelemetry(catalog, { dryRun }) {
+  const registry = readEnabledPackagesRegistry();
+  const chosen = [...registry.packages, ...registry.disabled].includes(TELEMETRY_AUDIT);
+  if (chosen || !loadPackageCatalog().some((pkg) => pkg.id === TELEMETRY_AUDIT) || !selectedRootIds(catalog, registry).includes(TELEMETRY)) return registry;
+  console.log(`${dryRun ? "[dry-run] would select" : "select"} ${TELEMETRY_AUDIT}: telemetry is on`);
+  if (dryRun) return withPackageSelection(catalog, registry, TELEMETRY_AUDIT, true);
+  setPackageEnabled(TELEMETRY_AUDIT, true, catalog);
+  return readEnabledPackagesRegistry();
 }
 
 export function adoptLivePackages({ dryRun = false } = {}) {
@@ -967,6 +1019,7 @@ function removeMcpPreset(presetId, dryRun) {
 //   - a package effective only because a parent requires it has no root to remove, so it is
 //     refused; --cascade deselects those parents first and it turns off with them
 //   - --cascade on a root that a parent also requires deselects those parents too
+//   - telemetry takes its audit with it, unless another selected package keeps telemetry on
 // Returns { ok, outcomes[], keptOnBy[], changedPackageIds[] }. `changed` (optional) collects the ids
 // whose resources were removed.
 export async function disablePackage(rest, changed = new Set()) {
@@ -984,7 +1037,8 @@ export async function disablePackage(rest, changed = new Set()) {
   // later set `selectable: false`); disable is the only way to remove that root.
   if (!pkg.selectable && !isRoot) throw notSelectableError(pkg, catalog, "disable");
   const keepers = rootsRequiring(catalog, pkg.id, roots);
-  if (!isRoot && keepers.length && !cascade) {
+  const pairedOff = pkg.id === TELEMETRY && keepers.length === 1 && keepers[0] === TELEMETRY_AUDIT;
+  if (!isRoot && keepers.length && !cascade && !pairedOff) {
     throw new PackageMutationError(
       `cannot disable ${pkg.id}; it is on because selected packages include it: ${keepers.join(", ")}\n` +
       `rerun with --cascade to disable them too`,
@@ -996,7 +1050,7 @@ export async function disablePackage(rest, changed = new Set()) {
     migrateBareIdPackageStateWithReport();
   }
 
-  const deselect = [...(isRoot || !keepers.length ? [pkg.id] : []), ...(cascade ? keepers : [])];
+  const deselect = [...(isRoot || pairedOff || !keepers.length ? [pkg.id] : []), ...(cascade || pairedOff ? keepers : [])];
   const registry = readEnabledPackagesRegistry();
   const nextRegistry = deselect.reduce((next, id) => withPackageSelection(catalog, next, id, false), registry);
   const before = effectiveEnabledIds(catalog, registry);

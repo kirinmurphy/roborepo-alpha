@@ -10,7 +10,6 @@ import { harnessWarningElement } from "/portal/shared/harness-warning.js";
 import {
   resolveDriftChip,
   harnessChipSpec,
-  rulesChipSpec,
   isBulkInFlight,
   packageNeedsInstall,
 } from "./state.js";
@@ -29,14 +28,6 @@ export function applyTokenChip(chipEl, spec) {
   chipEl.detail = spec.detail || null;
   chipEl.breakdown = spec.breakdown || [];
   chipEl.legend = spec.legend || null;
-}
-
-function applyWarningTokenChip(chipEl, spec) {
-  if (!spec || !["medium", "high"].includes(spec.level)) {
-    applyTokenChip(chipEl, null);
-    return;
-  }
-  applyTokenChip(chipEl, spec);
 }
 
 // Builds a "Label: [chip]" pair for the popup cost row / row-level warning chips.
@@ -81,7 +72,7 @@ export function modalDefaults(rules, harnesses, onDefaultClick) {
   const slot = defaults.querySelector("[data-slot=\"per-harness\"]");
   for (const harness of harnesses || []) {
     const btn = tpl("tpl-modal-defaults-harness-button");
-    wireDefaultButton(btn, harness.id, `globals/system/rules/${harness.id}`, `${harness.displayName} specifics`, rules, onDefaultClick);
+    wireDefaultButton(btn, harness.id, (rules[harness.id]?.sources || []).join(", "), `${harness.displayName} specifics`, rules, onDefaultClick);
     slot.append(btn);
   }
   return defaults;
@@ -251,7 +242,7 @@ export function configItemElement(item, actions) {
 // render, so individual and group selections can never disagree (bidirectional by construction:
 // any mutation re-renders from the fresh server snapshot). All-on => on + "Deselect All";
 // anything else (mixed or all-off) => off + "Select All".
-export function standardSection(section, { onInspectClick, onToggle, onBulkToggle, onDependency, onPackageAction, contextCost }) {
+export function standardSection(section, { onInspectClick, onToggle, onBulkToggle, onDependency, onPackageAction, onSetup, contextCost }) {
   const panel = tpl("tpl-section-packages");
   panel.classList.toggle("wide", !!section.wide);
   toggleSlot(panel, "heading", true, section.category);
@@ -260,7 +251,7 @@ export function standardSection(section, { onInspectClick, onToggle, onBulkToggl
 
   const itemsSlot = panel.querySelector('[data-slot="items"]');
   itemsSlot.replaceChildren(
-    ...section.items.map((item) => configItemElement(item, { onInspect: onInspectClick, onToggle, onDependency, onPackageAction, contextCost })),
+    ...section.items.map((item) => configItemElement(item, { onInspect: onInspectClick, onToggle, onDependency, onPackageAction, onSetup, contextCost })),
   );
 
   const bulkWrap = panel.querySelector('[data-slot="bulk"]');
@@ -298,7 +289,7 @@ export function standardSection(section, { onInspectClick, onToggle, onBulkToggl
 }
 
 // The "install a supported harness" warning banner — rendered from the SHARED module
-// (harness-warning.js + tpl-harness-notice) so /agents and /tokens can never drift. Null when
+// (harness-warning.js + tpl-harness-notice) so Agents and Home can never drift. Null when
 // the machine has at least one active harness.
 export function harnessWarning(snap, options) {
   return harnessWarningElement(snap, options);
@@ -625,10 +616,9 @@ function configUsageCell(harness, snap) {
   return cell;
 }
 
-function configRulesCell(harness, snap, onInspectClick) {
+function configRulesCell(harness, onInspectClick) {
   const cell = tpl("tpl-config-rules-cell");
   wireInspectButton(cell.querySelector("[data-slot=button]"), "live-rules", "agent-rules", harness.id, harness.rulesFile, onInspectClick);
-  applyWarningTokenChip(cell.querySelector("[data-slot=chip]"), rulesChipSpec(snap.contextCost, harness.id));
   return cell;
 }
 
@@ -661,7 +651,7 @@ export function configFiles(snap, { onInspectClick }) {
     const row = fill(tpl("tpl-config-harness-row"), { label: harness.displayName });
     row.append(
       configUsageCell(harness, snap),
-      configRulesCell(harness, snap, onInspectClick),
+      configRulesCell(harness, onInspectClick),
       configConfigCell(harness, snap, onInspectClick),
       configHooksCell(harness, onInspectClick),
     );

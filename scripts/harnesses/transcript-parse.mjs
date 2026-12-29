@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { readAppendedLines } from "../cli/jsonl-tail.mjs";
+import { claudeSkillLoads, hasUnreadableClaudeSkillLoad } from "./claude/skill-loads.mjs";
+import { codexSkillLoads, namesSkillFile, skillFileIn } from "./codex/skill-loads.mjs";
 
 // Reads a harness transcript (JSONL) and derives the session-level context that explains token
 // spikes: cumulative token usage, turn/tool counts, and which tools/MCP servers were exercised.
@@ -58,6 +60,8 @@ function emptyCounters() {
     // tool_use ids seen but not yet matched to a tool_result — carried forward so a result landing
     // in the NEXT chunk can still resolve back to the tool that produced it.
     pendingToolNameById: {},
+    // Skills loaded so far, in the order first seen; null when that cannot be known.
+    skillsLoaded: [],
   };
 }
 
@@ -81,7 +85,9 @@ function saveCursor(collectorDir, sessionId, transcriptPath, cursor) {
   }
 }
 
-export function transcriptStats(transcriptPath, { sessionId, collectorDir } = {}) {
+// `skillFolders` returns the absolute folders installed skills are read from, or null when they are not
+// known. Called only when a Codex tool call names a SKILL.md.
+export function transcriptStats(transcriptPath, { sessionId, collectorDir, skillFolders = () => null } = {}) {
   if (typeof transcriptPath !== "string" || !transcriptPath) return null;
 
   const cursor = loadCursor(collectorDir, sessionId, transcriptPath);
@@ -95,6 +101,7 @@ export function transcriptStats(transcriptPath, { sessionId, collectorDir } = {}
   if (!ok) return null; // No transcript yet (e.g. SessionStart) or unreadable; capture metadata only.
   const counters = cursor && !rebuilt && cursor.byteOffset > 0 ? hydrateCounters(cursor) : emptyCounters();
 
+  const loads = skillLoadReader(skillFolders);
   let lastResult = null;
   let lastResultFailureText = null;
   for (const line of lines) {
@@ -102,8 +109,12 @@ export function transcriptStats(transcriptPath, { sessionId, collectorDir } = {}
     try {
       entry = JSON.parse(line);
     } catch {
-      continue; // Skip partial/corrupt lines; a half-written tail must not break capture.
+      // A corrupt line must not break capture, but it may have held a skill load. A half-written tail
+      // never gets here: readAppendedLines holds it back.
+      counters.skillsLoaded = null;
+      continue;
     }
+    recordSkillLoads(counters, loads(entry));
     const message = entry.message;
     const codexResult = applyCodexEntry(counters, entry);
     if (codexResult?.last_result) {
@@ -171,6 +182,8 @@ export function transcriptStats(transcriptPath, { sessionId, collectorDir } = {}
     mcp_calls: counters.mcpCalls,
     tools: { ...counters.toolCounts },
     mcp_servers: { ...counters.mcpServers },
+    // Every skill loaded so far on this transcript; null when unknown, which is not the same as none.
+    skills_loaded: counters.skillsLoaded,
     details: {
       token_schema_seen: counters.tokenSchemaSeen,
       unsupported_usage_seen: counters.unsupportedUsageSeen,
@@ -209,7 +222,30 @@ function hydrateCounters(cursor) {
     model: cursor.model || null,
     biggestResult: cursor.biggestResult || null,
     pendingToolNameById: { ...cursor.pendingToolNameById },
+    // A cursor saved before loads were kept says nothing about the part of the transcript it covers.
+    skillsLoaded: Array.isArray(cursor.skillsLoaded) ? [...cursor.skillsLoaded] : null,
   };
+}
+
+// Reads the skills a record loads, in either harness's shape; null when a Claude skill call has no
+// readable name, or a Codex call reads a SKILL.md and the installed skills' folders are unknown.
+function skillLoadReader(skillFolders) {
+  let skillFile;
+  return (entry) => {
+    if (hasUnreadableClaudeSkillLoad(entry)) return null;
+    if (!namesSkillFile(entry)) return [...claudeSkillLoads(entry), ...codexSkillLoads(entry)];
+    if (skillFile === undefined) {
+      const folders = skillFolders();
+      skillFile = folders ? skillFileIn(folders) : null;
+    }
+    return skillFile ? codexSkillLoads(entry, { skillFile }) : null;
+  };
+}
+
+function recordSkillLoads(counters, skills) {
+  if (skills === null) counters.skillsLoaded = null;
+  if (counters.skillsLoaded === null) return;
+  for (const skill of skills) if (!counters.skillsLoaded.includes(skill)) counters.skillsLoaded.push(skill);
 }
 
 // Size a tool_result's content without retaining it: results are either a plain string or an array

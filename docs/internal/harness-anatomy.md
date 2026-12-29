@@ -28,7 +28,7 @@ section links the matching step in [the teaching doc](harnesses-explained.md).
 | Hooks | Scripts the harness runs on lifecycle/tool events. | System hooks: `globals/system/hooks/claude/*.mjs` + `settings.json` wiring, `globals/harnesses/codex/hooks/*.mjs` + `hooks.json`. Package-owned hooks (e.g. telemetry capture) live under `globals/packages/<package>/hooks*` and are composed in only when that package is enabled | edit source, then `roborepo update` |
 | MCP servers | External tool servers registered with every enabled harness. | Claude: native live store<br>Codex: active `~/.codex/config.toml`, fully owned by each package's `mcp` components and Codex `config-patch` tool approvals | `roborepo mcp add <name-or-url>` |
 | Permissions | Allowed, denied, and ask-before-run behavior for commands, tools, and network defaults. | Claude: `settings.json` `permissions.*`<br>Codex: `config.toml` + `rules/roborepo.rules` + runtime ask hook | `roborepo config permissions [--render\|--check]` |
-| Telemetry | Local capture + analysis of sessions, tools, MCP, and token usage; spike detection + cause attribution + dashboard; backup/reset. | Package-owned hooks (`globals/packages/telemetry/hooks-{claude,codex}.json`) feed `~/.roborepo/telemetry`. | `roborepo telemetry enable\|disable\|status\|report\|backup\|purge` |
+| Telemetry | Local capture + analysis of sessions, tools, MCP, and token usage; spike detection + cause attribution + ranked actions; backup/reset. | Package-owned hooks (`globals/packages/telemetry/hooks-{claude,codex}.json`) feed `~/.roborepo/telemetry`. | `roborepo telemetry enable\|disable\|status\|report\|backup\|purge` |
 | Repo agent files (read-only) | The instructions, skills, and settings a repo carries for each harness, shown on the scoped Agents page. RoboRepo reads them and never writes them. | Each repo's own checkout. Native patterns per provider: `scripts/harnesses/{claude,codex}/project-inventory.mjs` (optional `projectInventory` adapter group) | Nothing to maintain; see [Config Control Panel Internals](config-panel-internals.md#repo-inspector-endpoints) |
 | Root config | Mutable, machine-local settings (model, trust, hook approvals). | Claude: `generated/claude/settings.json` (baseline)<br>Codex: `generated/codex/config.toml` (baseline) | `roborepo update` (export/merge) |
 
@@ -39,11 +39,12 @@ see [Config Collision Handling → Per-Element Persistence](../user/reference/co
 ## Global rules (`CLAUDE.md` / `AGENTS.md`)
 
 **What they do:** the always-loaded behavior defaults — code/doc exploration policy,
-verification discipline, temp-file hygiene. (The inline chat-note behaviors — convention capture,
-impact awareness, skill visibility — moved out of base rules into default-on Chat-Time Output rules
+verification discipline, temp-file hygiene. (The inline chat-note behaviors — convention capture and
+impact awareness — moved out of base rules into default-on Chat-Time Output rules
 packages; see [rules-parity-and-layering.md](rules-parity-and-layering.md).)
 
 **Parity model:** generated from shared fragments under `globals/system/rules/shared/`, plus
+fragments for each capability a harness declares (`globals/system/rules/capabilities/<capability>/`) and
 harness-only fragments under `globals/system/rules/claude/` and `globals/system/rules/codex/`.
 Claude and Codex have tracked snapshots. Edit the source fragments, not the rendered files. (Why a generator:
 [explained.md Step 2](harnesses-explained.md#step-2--bridging-a-cosmetic-gap-global-rules).)

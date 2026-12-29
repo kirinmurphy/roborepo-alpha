@@ -5,6 +5,9 @@
 // State file fields (see `fakeGitHubState` for defaults):
 //   failure   null | "not-signed-in" | "unreachable" | "tls" | "hang" | "rulesets-refused"
 //             | "actions-off" (runs endpoint answers 404) | "runs-error" (runs endpoint answers 502)
+//             | "workflows-rate-limited" (the workflow folder read answers 403 for a rate limit)
+//             | "workflows-error" (the workflow folder read answers 502)
+//             | "workflow-text-error" (reading one workflow file answers 502; the folder still lists)
 //             | "classic-refused" (classic protection answers 403 with the upgrade message)
 //             | "classic-rate-limited" (classic protection answers 403 for a rate limit)
 //             | "user-unauthorized" (calls as the user, without GH_CONFIG_DIR, answer 401)
@@ -30,7 +33,15 @@
 //   rulesets  full ruleset objects; `source_type` other than "Repository" marks an inherited one
 //   runs      workflow runs, newest first: { id, conclusion, jobs: [{ name, conclusion }] }, plus optional
 //             `event` (default "pull_request") and `workflow` (workflow id, default 1)
-//   workflows optional [{ id, state }]; by default every workflow a run names, all "active"
+//   workflows optional [{ id, state, path }]; by default every workflow a run names, all "active";
+//             `path` defaults to ".github/workflows/<id>.yml"
+//   goneRuns  optional run ids whose jobs answer 404, as for a run deleted between reads
+//   workflowFiles  optional repo paths in the default branch's `.github/workflows/` folder, served by
+//             the contents endpoint (default: every workflow's path). A path in a subfolder lists as
+//             that folder; an empty list answers 404, as GitHub does for a missing folder
+//   workflowTexts  optional { [workflow path]: its text }, served base64-encoded by the blob endpoint
+//             under the `sha` the folder listing gives the file (default: "on: pull_request"). null
+//             answers 404, for a file GitHub cannot find; "" answers with empty content
 import fs from "node:fs";
 import path from "node:path";
 
@@ -62,6 +73,13 @@ export function createFakeGh(root) {
   fake.clearCalls();
   fake.setState(fakeGitHubState());
   return fake;
+}
+
+// `env` without the caller's own gh sign-in. Agent shells export one, and the fake honors it ahead of
+// the fixture's account, as gh does.
+export function withoutGhSignIn(env) {
+  const { GH_CONFIG_DIR, GH_TOKEN, GITHUB_TOKEN, ...rest } = env;
+  return rest;
 }
 
 // The state and log helpers for a fake created elsewhere, located by the `env` it was given. A
@@ -250,12 +268,41 @@ if (classic) {
   reply(settings);
 }
 
+const workflowOf = (run) => run.workflow ?? 1;
+const workflowsFolder = ".github/workflows";
+const workflowList = () => (state.workflows || [...new Set(state.runs.map(workflowOf))].map((id) => ({ id, state: "active" })))
+  .map((workflow) => ({ path: workflowsFolder + "/" + workflow.id + ".yml", ...workflow }));
+const workflowPaths = () => state.workflowFiles || workflowList().map((workflow) => workflow.path);
+// Stands in for a file's content hash: unique per path, and readable back from a blob request.
+const blobSha = (file) => Buffer.from(file, "utf8").toString("hex");
+// The contents endpoint lists a folder's direct children, with a subfolder as one "dir" entry.
+if (route === "contents/" + workflowsFolder && method === "GET") {
+  if (state.failure === "workflows-rate-limited") httpError(403, "API rate limit exceeded for user ID 1.");
+  if (state.failure === "workflows-error") httpError(502, "Server Error");
+  const entries = new Map();
+  for (const file of workflowPaths().filter((file) => file.startsWith(workflowsFolder + "/"))) {
+    const [name, ...rest] = file.slice(workflowsFolder.length + 1).split("/");
+    entries.set(name, { name, path: workflowsFolder + "/" + name, type: rest.length ? "dir" : "file", sha: blobSha(workflowsFolder + "/" + name) });
+  }
+  if (entries.size === 0) httpError(404, "Not Found");
+  reply([...entries.values()]);
+}
+const blob = route.match(/^git\\/blobs\\/([0-9a-f]+)$/);
+if (blob && method === "GET") {
+  if (state.failure === "workflow-text-error") httpError(502, "Server Error");
+  const file = workflowPaths().find((file) => blobSha(file) === blob[1]);
+  const text = (state.workflowTexts || {})[file];
+  if (text === null || !file) httpError(404, "Not Found");
+  // GitHub wraps the base64 text in lines of 60 characters.
+  const encoded = Buffer.from(text ?? "on: pull_request", "utf8").toString("base64").replace(/(.{60})/g, "$1\\n");
+  reply({ sha: blob[1], encoding: "base64", content: encoded });
+}
+
 const actionsRoute = /^actions\\//.test(route);
 if (actionsRoute && state.failure === "actions-off") httpError(404, "Not Found");
 if (actionsRoute && state.failure === "runs-error") httpError(502, "Server Error");
-const workflowOf = (run) => run.workflow ?? 1;
 if (route === "actions/workflows") {
-  const workflows = state.workflows || [...new Set(state.runs.map(workflowOf))].map((id) => ({ id, state: "active" }));
+  const workflows = workflowList();
   reply({ total_count: workflows.length, workflows: paged(workflows) });
 }
 const workflowRuns = route.match(/^actions\\/workflows\\/(\\d+)\\/runs$/);
@@ -267,6 +314,7 @@ if (workflowRuns) {
   reply({ workflow_runs: runs.slice(0, Number(params.get("per_page") || 30)).map((run) => ({ id: run.id, conclusion: run.conclusion, status: "completed", event: run.event || "pull_request", workflow_id: workflowOf(run) })) });
 }
 const jobs = route.match(/^actions\\/runs\\/(\\d+)\\/jobs$/);
+if (jobs && (state.goneRuns || []).includes(Number(jobs[1]))) httpError(404, "Not Found");
 if (jobs) reply({ jobs: paged((state.runs.find((run) => run.id === Number(jobs[1])) || { jobs: [] }).jobs) });
 
 httpError(404, "Not Found");

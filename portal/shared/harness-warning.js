@@ -1,4 +1,4 @@
-// Shared harness setup banner — the SAME banner Agents (/agents), Tokens (/tokens), and Home render
+// Shared harness setup banner — the SAME banner Agents (/agents) and Home render
 // about installing and setting up a harness. Single source of truth for the message text and the
 // rendered <portal-notice> element; pages must not re-implement either. Running the check and
 // remembering its outcome live in harness-setup-flow.js.
@@ -11,7 +11,7 @@ import { portalTpl as tpl } from "./api.js";
 import { finishSetupOnce, readRecentOutcome, runSetupCheck, watchWhileVisible } from "./harness-setup-flow.js";
 
 const CHECK_LABEL = "Check for harnesses";
-const GENERIC_BODY = "Install a supported harness to add agent tools and enable token tracking.";
+const GENERIC_BODY = "Install a supported harness to add agent tools and enable token tracking and /telemetry-audit.";
 
 // What the banner says, from the setup snapshot and the last check's outcome. Null when nothing
 // needs saying. States:
@@ -52,7 +52,7 @@ export function harnessSetupPromptElement(snap, { onRefreshed } = {}) {
   return buildNotice(snap, { quiet: true, onRefreshed, watch: true });
 }
 
-// Agents and Tokens. Pages that already re-read setup state on a poll pass watch: false.
+// Agents. A page that already re-reads setup state on a poll passes watch: false.
 export function harnessWarningElement(snap, { onRefreshed, watch = true } = {}) {
   return buildNotice(snap, { quiet: false, onRefreshed, watch });
 }
@@ -117,7 +117,7 @@ function setLinkedHarnessCopy(panel, body, busy) {
   const copy = panel.querySelector("[data-slot=copy]");
   const links = [
     { label: "agent tools", href: "/agents" },
-    { label: "token tracking", href: "/tokens" },
+    { label: "token tracking", href: "/settings" },
   ];
   const fragment = document.createDocumentFragment();
   if (busy) fragment.append(spinner());

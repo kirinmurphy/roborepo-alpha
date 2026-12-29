@@ -1,4 +1,4 @@
-// Whole percent of the context window in use; null until the session's first response.
+// Whole percent of a context window in use; null until the session's first response.
 export type ContextPercent = number | null
 
 // Index of the color level the person closed the row at; null while the row is open.
@@ -13,6 +13,13 @@ export type LimitSegments = LimitFragment[][] | null
 
 declare module 'claude-code' {
   interface PluginState {
-    'context-row': { percent: ContextPercent; closedLevel: ClosedLevel; limits: LimitSegments }
+    'context-row': {
+      // Share of the model's full window: decides the row's color and whether it shows.
+      percent: ContextPercent
+      // Share of the auto-compact window, which can be smaller: the figure the row prints.
+      compactPercent: ContextPercent
+      closedLevel: ClosedLevel
+      limits: LimitSegments
+    }
   }
 }

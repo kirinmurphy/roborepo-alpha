@@ -97,9 +97,10 @@ done or blocked by an open question or external blocker.
 9. Refuse to reuse a dirty, ambiguous, unrelated, or conflicting worktree.
 10. Otherwise create one with `roborepo delivery worktree <branch>`, never `git worktree add` by
     hand: it resolves the folder, refuses an existing branch or folder, starts from the remote
-    default branch, and prints the path and Git administrative worktree name. When repository
-    policy names a base other than the remote default branch, the command cannot start from it:
-    stop and ask the human before creating the worktree.
+    default branch, and prints the path and Git administrative worktree name. Show the user its
+    `Other worktrees` row whole, and run none of the steps the row names. When repository policy
+    names a base other than the remote default branch, the command cannot start from it: stop and
+    ask the human before creating the worktree.
 11. Keep absolute worktree paths out of repository plan documents.
 12. Record the worktree path, Git administrative worktree name, branch, base branch, and starting
     commit.
@@ -171,7 +172,7 @@ way, the run then proceeds without questions.
    - a `next_action` that names the next concrete step, written for a cold reader as
      `/plan-write`'s `references/completion-report.md` describes.
 8. Do not silently omit objectives.
-9. Do not expand into unrelated cleanup.
+9. Do not expand into unrelated cleanup, and never cite the plan in code: no plan file, id, phase, milestone, or decision in a comment, test name, or error message ("Code outlives plans" in `/plan-write`'s `references/plan-schema.md`).
 10. Perform a final comparison between:
     - the plan;
     - the implementation diff;
@@ -273,7 +274,8 @@ reason. It does not block completion; the user settles it in `/plan-review`, bef
 Push and hand off as [references/handoff.md](references/handoff.md) describes, from the worktree and
 without asking: push only the feature branch, never with force; the first push opens a draft pull
 request; the handoff merges the base in, pushes, updates the body, requests a review, and watches
-CI. Invoking `/plan-execute` authorizes this merge of the base into the plan's own feature branch.
+CI with `roborepo delivery ci --wait`. Once CI is green, carry on through reviewer feedback, Mark
+ready, the submit, and the final report without waiting for the user. Invoking `/plan-execute` authorizes this merge of the base into the plan's own feature branch.
 Merging the feature branch into the base stays forbidden. The pull request leaves draft only by the
 Mark ready rule, after [references/pr-feedback.md](references/pr-feedback.md) handles reviews.
 

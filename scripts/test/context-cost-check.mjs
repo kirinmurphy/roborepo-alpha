@@ -33,6 +33,7 @@ const REPO = "/fixture-repo";
 function makeFixture() {
   const files = new Map([
     [`${REPO}/globals/system/rules/shared/00-base.md`, "# Base rules\n\nAlways be sensible.\n"],
+    [`${REPO}/globals/system/rules/capabilities/background-wake/50-wait.md`, "# Waiting\n\nA rule for harnesses that wake.\n"],
     [`${REPO}/globals/system/rules/claude/10-claude.md`, "# Claude extras\n\nClaude-only rule.\n"],
     [`${REPO}/globals/system/rules/codex/10-codex.md`, "# Codex extras\n\nCodex-only rule with more words in it.\n"],
     [`${REPO}/pkgs/alpha/rules.md`, "## Alpha\n\nAlpha rule fragment shared by both harnesses.\n"],
@@ -54,7 +55,8 @@ function makeFixture() {
     // Mirrors renderContent: preamble + system fragments + enabled package fragments.
     renderRules(harness, enabledIds) {
       const parts = ["# Generated Harness Rules", ""];
-      const dirs = [`${REPO}/globals/system/rules/shared`, `${REPO}/globals/system/rules/${harness}`];
+      const capabilityDirs = harness === "claude" ? [`${REPO}/globals/system/rules/capabilities/background-wake`] : [];
+      const dirs = [`${REPO}/globals/system/rules/shared`, ...capabilityDirs, `${REPO}/globals/system/rules/${harness}`];
       for (const dir of dirs) {
         for (const file of deps.listDir(dir)) parts.push(files.get(`${dir}/${file}`).trimEnd(), "");
       }
@@ -122,14 +124,14 @@ check("estimator: deterministic, empty, unicode, ceil", () => {
   assert.equal(estimateTokens("abcd").method, ESTIMATOR.method);
 });
 
-check("levels: boundaries at 7999/8000/20000/20001", () => {
-  assert.equal(classifyStartupLevel(7999), "low");
-  assert.equal(classifyStartupLevel(8000), "medium");
+check("levels: boundaries at 11999/12000/20000/20001", () => {
+  assert.equal(classifyStartupLevel(11999), "low");
+  assert.equal(classifyStartupLevel(12000), "medium");
   assert.equal(classifyStartupLevel(20000), "medium");
   assert.equal(classifyStartupLevel(20001), "high");
-  assert.equal(CONTEXT_LEVEL_THRESHOLDS.mediumAt, 8000);
+  assert.equal(CONTEXT_LEVEL_THRESHOLDS.mediumAt, 12000);
   assert.equal(CONTEXT_LEVEL_THRESHOLDS.highAbove, 20000);
-  assert.equal(CONTEXT_COST_THRESHOLDS.startupPayload.mediumAt, 8000);
+  assert.equal(CONTEXT_COST_THRESHOLDS.startupPayload.mediumAt, 12000);
 });
 
 check("rule fragment levels: separate small-snippet scale", () => {

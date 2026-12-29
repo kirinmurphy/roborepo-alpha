@@ -1,15 +1,12 @@
 #!/usr/bin/env node
-// Reusable hermetic-portal capture utility — boots a disposable portal, optionally seeds the
-// /tokens mock spool, captures full-page screenshots (dark + light), and stops the server.
+// Reusable hermetic-portal capture utility — boots a disposable portal, captures full-page
+// screenshots (dark + light), and stops the server.
 //
 // Usage:
-//   node scripts/test/portal-ui/capture.mjs [--seed-tokens] [--page /tokens] [--out /tmp/rr-shots]
+//   node scripts/test/portal-ui/capture.mjs [--page /plans] [--out /tmp/rr-shots]
 //
 // Flags:
-//   --seed-tokens   Copy portal/tokens/mock-spool.jsonl into the hermetic spool dir so
-//                    /tokens renders its full mock report (spikes, loops, reads, testing,
-//                    marker comparison). Without it the page renders its empty/no-data state.
-//   --page <path>    Page path to capture (default /tokens).
+//   --page <path>    Page path to capture (default /).
 //   --out <dir>      Output directory for PNGs (default /tmp/rr-shots).
 //
 // Gotchas it encapsulates:
@@ -24,21 +21,17 @@ import { startHermeticPortal } from "../lib/portal-cleanup.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const require = createRequire(import.meta.url);
 
 // ── Args ──
 const args = process.argv.slice(2);
-const flag = (name) => args.includes(name);
 const value = (name, fallback) => {
   const i = args.indexOf(name);
   return i !== -1 && args[i + 1] && !args[i + 1].startsWith("--") ? args[i + 1] : fallback;
 };
-const seedTokens = flag("--seed-tokens");
-const pagePath = value("--page", "/tokens");
+const pagePath = value("--page", "/");
 const outDir = path.resolve(value("--out", "/tmp/rr-shots"));
 
 fs.mkdirSync(outDir, { recursive: true });
@@ -46,16 +39,6 @@ fs.mkdirSync(outDir, { recursive: true });
 // ── Hermetic boot (server process gets a temp HOME + state dir) ──
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rr-capture-"));
 const stateDir = path.join(tmp, ".roborepo");
-
-if (seedTokens) {
-  const spoolDir = path.join(stateDir, "telemetry", "spool");
-  fs.mkdirSync(spoolDir, { recursive: true });
-  fs.copyFileSync(
-    path.join(repoRoot, "portal", "tokens", "mock-spool.jsonl"),
-    path.join(spoolDir, "claude.jsonl"),
-  );
-  console.log(`seeded /tokens mock spool → ${spoolDir}/claude.jsonl`);
-}
 
 const serverEnv = { ...process.env, HOME: tmp, ROBOREPO_STATE_ROOT: stateDir };
 process.on("exit", () => {

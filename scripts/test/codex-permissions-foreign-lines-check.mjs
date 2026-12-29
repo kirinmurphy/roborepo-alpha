@@ -103,4 +103,34 @@ for (let update = 2; update <= 3; update += 1) {
   assert.doesNotMatch(after(live), /\[permissions\./, `update ${update} leaves no block-owned table below the block`);
   assert.match(after(live), /\[tui\]\nstatus_line/, `update ${update} keeps the user's own table`);
 }
+// Earlier renders granted each managed repo's Git folders and marked protected branch refs read-only.
+// The profile no longer grants either, so an update drops those lines and keeps the user's own.
+const withGrants = `model = "x"
+# BEGIN GENERATED AGENT PERMISSIONS
+approval_policy = "on-request"
+default_permissions = "managed-workspace"
+
+[permissions.managed-workspace]
+extends = ":workspace"
+
+[permissions.managed-workspace.filesystem]
+"/Users/you/app/.git/refs/**" = "write"
+"/Users/you/app/.git/objects/**" = "write"
+"/Users/you/app/.git/worktrees/**" = "write"
+"/Users/you/app/.git/refs/heads/main" = "read"
+"/Users/you/.worktrees/app/**" = "write"
+
+[permissions.managed-workspace.network]
+enabled = false
+
+[projects."/Users/you/app"]
+trust_level = "trusted"
+# END GENERATED AGENT PERMISSIONS
+`;
+const updated = render(withGrants);
+assert.doesNotMatch(updated, /\.git\/|\.worktrees\/app/, "an update removes the old Git folder and worktree grants");
+assert.doesNotMatch(between(updated), /= "read"/, "the block marks nothing read-only");
+assert.match(after(updated), /\[projects\."\/Users\/you\/app"\]\ntrust_level = "trusted"/, "the user's own table inside the old block is kept below it");
+assert.equal(render(updated), updated, "rendering the updated config again changes nothing");
+
 console.log("codex-permissions-foreign-lines ok");

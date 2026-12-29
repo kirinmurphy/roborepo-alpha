@@ -54,3 +54,24 @@ assert.equal(reviewer.classifyReply(unmarked, "2026-11-27T19:25:50Z"), "pending"
 const fromSomeoneElse = pr(95).comments.map((comment) => ({ ...comment, author: comment.author === "coderabbitai" ? "mallory" : comment.author }));
 assert.equal(reviewer.classifyReply(fromSomeoneElse, "2026-11-27T19:25:50Z"), "pending", "a marker posted by anyone else is ignored");
 console.log("✓ Replies classify as started, rate-limited, refused, or pending.");
+
+// The title badge: a CodeRabbit review submitted on any commit, or one of this identity's requests
+// answered with Action performed, at any time. A request still waiting, rate-limited, or refused,
+// someone else's request or review, and no CodeRabbit show none.
+const reviewed = (comments, reviews = []) => reviewer.reviewed({ comments, reviews });
+const reviewOn = (commit, author = "coderabbitai") => ({ author, commit, submittedAt: "2026-11-29T15:00:00Z" });
+const ownStarted = pr(95).comments.map((comment) => ({ ...comment, viewerDidAuthor: comment.author !== "coderabbitai" }));
+assert.equal(reviewer.badge, "🐇");
+assert.equal(reviewed(asPerson), true, "a request answered with Action performed");
+assert.equal(reviewed(ownStarted), true, "a started review older than the head commit still counts");
+assert.equal(reviewed(pr(94).comments), false, "a rate-limited request");
+assert.equal(reviewed(refusedReply), false, "a refused request");
+assert.equal(reviewed(unanswered), false, "a request with no reply yet");
+assert.equal(reviewed(pr(84).comments), false, "a request someone else posted");
+assert.equal(reviewed([]), false, "CodeRabbit absent");
+assert.equal(reviewed(unanswered, [reviewOn("1111111111111111111111111111111111111111")]), true, "a submitted review, with the request unanswered");
+assert.equal(reviewed(pr(94).comments, [reviewOn("2222222222222222222222222222222222222222")]), true,
+  "a review on an older commit, with the newest request rate-limited");
+assert.equal(reviewed(pr(97).comments, [reviewOn("1111111111111111111111111111111111111111", "mallory")]), false, "someone else's review");
+assert.equal(reviewer.reviewed({ comments: asPerson }), true, "a conversation without reviews still reads the requests");
+console.log("✓ The badge shows once CodeRabbit has reviewed the pull request at any commit: submitted, or an accepted request.");

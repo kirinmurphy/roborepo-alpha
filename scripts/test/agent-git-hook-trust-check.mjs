@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { DELIVERY_RECORD_FOLDERS } from "../harnesses/delivery-records.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const sourceHooks = path.join(repoRoot, "globals/system/git-hooks");
@@ -247,7 +248,8 @@ const notRun = (dir, why) => {
   }
 }
 
-// The chain's fixed list covers every temporaryLocations folder in the manifest. A `*` in a manifest
+// The chain's fixed list covers every temporaryLocations folder in the manifest and the delivery
+// record folders, which sandboxed Claude and Codex shells may write too. A `*` in a manifest
 // path stands for one folder name.
 const inTemporaryFolder = (target, homeDir) => spawnSync("sh", ["-c", '. "$1/chain.sh"; roborepo_in_temporary_folder "$2" "$3"', "sh", agentHooks, target, homeDir]).status === 0;
 for (const location of manifest.temporaryLocations) {
@@ -256,6 +258,10 @@ for (const location of manifest.temporaryLocations) {
     assert.ok(inTemporaryFolder(path.join(folder, "repo"), home), `chain.sh covers ${entry} (${location.id})`);
   }
 }
+for (const folder of DELIVERY_RECORD_FOLDERS) {
+  assert.ok(inTemporaryFolder(path.join(folder.replace(/^~(?=\/)/, home), "repo"), home), `chain.sh covers the delivery records in ${folder}`);
+}
+assert.ok(!inTemporaryFolder(path.join(home, ".roborepo", "repo"), home), "the rest of ~/.roborepo is not temporary");
 assert.ok(!inTemporaryFolder(path.join(home, "projects", "repo"), home), "a project folder is not temporary");
 {
   // ~/.roborepo/scratch may be a link to another disk: a path under its target is temporary too.
