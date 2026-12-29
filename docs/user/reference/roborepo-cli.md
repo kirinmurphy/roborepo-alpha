@@ -838,7 +838,7 @@ otherwise; a quoted command is one Codex asks the user to approve.
 | `head` | The local commit |
 | `pullRequest` | `null`, or `{ number, url }` |
 | `reviewers` | One entry per automated reviewer asked in this run |
-| `failing` | The failed checks, each `{ check, workflow, runId, attempt, failsOnBase, failedHeads }` |
+| `failing` | The failed checks, each `{ check, workflow, runId, attempt, failsOnBase, failedHeads, logError }`; `logError` is `null`, or why the check's log excerpt could not be shown |
 | `worktree` | `null`, or `{ path, name, branch }` for a worktree the run created or found; `name` is its Git worktree name |
 
 GitHub operations require one matching HTTPS or SSH GitHub fetch and push repository on the

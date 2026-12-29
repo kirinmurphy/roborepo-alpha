@@ -683,7 +683,8 @@ function result({ cwd, checkout, run }, facts, decision) {
     ok: true, stage: checkout.stage, ciState: baseJudged ? "base-failure" : report?.state ?? run.lastCiState, action: decision.action, cause: decision.cause,
     next: decision.next, commands: decision.commands, head: facts.head, pullRequest: report?.pullRequest ?? run.pullRequest ?? facts.pullRequest ?? null,
     reviewers: run.reviewers, worktree: run.worktree,
-    failing: (report?.failing ?? []).map(({ check, workflow, runId, attempt, failsOnBase, failedHeads }) => ({ check, workflow, runId, attempt, failsOnBase, failedHeads })),
+    // `logError` is why a check's log excerpt is missing, so a reader of --json knows the failure's output was not seen.
+    failing: (report?.failing ?? []).map(({ check, workflow, runId, attempt, failsOnBase, failedHeads, logError }) => ({ check, workflow, runId, attempt, failsOnBase, failedHeads, logError: logError ?? null })),
     // The summary line names the state the run judged, as `ciState` does.
     text: { report: report && baseJudged ? { ...report, state: "base-failure" } : report, notes: run.notes, lists },
   };
