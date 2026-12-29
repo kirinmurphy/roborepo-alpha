@@ -753,6 +753,12 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
 - Review pass 1 at e53731fa (fresh-context subagent): 1 blocking (escalate), 2 actionable, 4 notes. One note corrected in 35b51da6 (the `fix` sentence offered a restart the run had already tried). Three left: no test for a branch name taken between the check and the worktree call; `--reset-fixes` is dropped without a note by a run that ends before the pull request step; two fields of the run's state are set without being declared with the rest
 - Review pass 2 at 35b51da6 (fresh-context subagent): clean, 0 blocking, 0 actionable, 2 notes, both left (the new test asserts one check, not a mixed pair; the already-restarted test is written in two places)
 - At 35b51da6, all passed: `node scripts/test/delivery-next-check.mjs`, `agent-workflow-rules-check.mjs`, `codex-guarded-approval-check.mjs`, `agent-permission-defaults-check.mjs`, `cli-command-catalog-check.mjs`, `run-prose-checks.mjs`
+- CI at 35b51da6: `check (ubuntu-latest)`, `check (macos-latest)`, and `windows-installer` passed
+
+### Result
+- Status: pending
+- Reviewed implementation commit: 35b51da632baf67d9fe3a055f80e96cd441af2f7
+- Base commit: 681443b8cd0ec5b810ca7fb851bfd3093f0d7a1b
 
 ## Risks
 
