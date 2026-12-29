@@ -420,6 +420,8 @@ None.
 - [x] `node --import 'data:…'` and `--loader` values were skipped as module names, though a `data:` URL is code — fixed in review (counts as a file run)
 - [x] Inline code stopped at the first `-e`, so Perl's and Ruby's later `-e` went unsearched — fixed in review (only Python stops)
 - [x] `pipesOn`, set by `splitCommands` and `launchedCommands`, lost its only reader — fixed in review (removed)
+- [x] Program-running options were matched by one spelling only: `rg --hostname-bin`, `sort --co=`, `ag --pag=`, `git grep --open=`, and `git grep -nO` skipped the closed list — fixed in review (per-program option table with accepted abbreviations)
+- [x] `test -v` and `[ -v ]` evaluate a subscript as `[[` does, but stayed judged — fixed in review
 
 ### Verification
 
