@@ -175,7 +175,7 @@ when the provider charges for it, the `source` page and the date `checked`. `val
 incomplete entry when the table loads. There is no family match: a new model starts unpriced.
 
 `rollupSessions` prices each counter's captures in time order, so a session cost covers the same usage as
-its `total_tokens`. Captures a filter dropped are priced by their own models (`previous_in_counter`).
+its `total_tokens`. Captures a filter dropped are priced by their own models (`previous_in_counter`), up to the highest total kept.
 `tokenComposition` prices each row's own growth, as it does for tokens. Each finding carries its cost as a **stake**: `{ cost, unpriced_tokens,
 unpriced_models }`.
 
@@ -206,7 +206,7 @@ How each action is sized:
 | Action | Tokens at stake | Cost at stake |
 | --- | --- | --- |
 | `long_sessions` | Over sessions with a trusted `tokens_per_tool_call`: for each above the median per-call cost, `total_tokens - tool_calls × median` | The same over `cost_per_tool_call`, which leaves out sessions with unpriced usage. Their tokens at stake count as unpriced in full |
-| `startup_context` | `startup_context × model_calls`, summed over sessions that measured both | `startup_context × (write + reread × (model_calls - 1))`: the session's average price for new text, and the reread price of its first capture's model |
+| `startup_context` | `startup_context × model_calls`, summed over sessions that measured both | `startup_context × (write + reread × (model_calls - 1))`: the session's average price for new text, and the reread price of its first capture's model, up to the session's own cost |
 | `oversized_tool_output` | `total_delta` of the spike causes in `OVERSIZED_RESULT_CAUSES` | The cost of those captures |
 | `document_reads`, `redundant_test_runs`, `repeated_failing_runs` | The waste ledger's `reads`, `testing` and `failing_reruns` categories | The cost of the same captures. For reads, the estimated tokens at the capture's average price for new text |
 | `repeated_commands` | `wasted_tokens` summed over the loops | The cost of the repeats |

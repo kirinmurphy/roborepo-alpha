@@ -228,8 +228,8 @@ than guessed.
 ## Cohorts, metrics, and comparisons
 
 **Metrics registry** is the single source of truth for every metric formula, unit, and
-directionality used by the report, markers, and experiments. 31 metrics across seven groups: tokens,
-context, time, calls, testing, outcome, reliability. Each metric declares `direction_good`
+directionality used by the report, markers, and experiments. 31 metrics across eight groups: tokens,
+cost, context, time, calls, testing, outcome, reliability. Each metric declares `direction_good`
 (`lower`/`higher`/`neutral`) and a `minimum_sample` below which a value is technically computable but
 should be treated as low-confidence. Robust summaries (trimmed mean, median, percentile) are used for heavy-tailed
 token/duration distributions rather than plain averages.

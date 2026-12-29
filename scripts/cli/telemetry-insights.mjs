@@ -492,7 +492,7 @@ export const COST_UNIT = "1 = the price of one fresh input token on the same mod
 // One line naming an action and its size, shared by every text rendering of the list.
 export function actionLine(item) {
   const tokens = `~${formatCount(item.tokens_at_stake)} tokens`;
-  if (item.status === "not_measured" && item.tokens_at_stake > 0 && !item.cost_at_stake) return `${item.title}: ${tokens}, with no known price`;
+  if (!item.measured && item.tokens_at_stake > 0 && !item.cost_at_stake) return `${item.title}: ${tokens}, with no known price`;
   return `${item.title}: ${shareLabel(item.cost_share)} of cost (~${formatCount(item.cost_at_stake)} cost units; ${tokens})`;
 }
 

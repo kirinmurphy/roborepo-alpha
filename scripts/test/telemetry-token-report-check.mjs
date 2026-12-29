@@ -96,6 +96,10 @@ testAModelNamedOnlyByADroppedCaptureCounts();
 testOversizedOutputListsWhatEachSessionCost();
 testCostRanksAProblemWithFewerTokensFirst();
 testStartupCostsOneWriteAndARereadPerLaterCall();
+testStartupNeverCostsMoreThanItsSession();
+testAFilterKeepsTheModelThatWroteTheStartup();
+testADroppedPeakAddsNoCost();
+testTryingAnUnpricedProblemShowsNoZeroCost();
 testDocumentReadsCostTheirCapturesNewTextPrice();
 testUnpricedSessionsStayOutOfTheMedian();
 testAMostlyUnpricedProblemIsNotMeasured();
@@ -705,6 +709,43 @@ function testStartupCostsOneWriteAndARereadPerLaterCall() {
   const action = actionOf(analyzeTelemetry(events), "startup_context");
   assert.equal(action.cost_at_stake, 10_000 * (2 + 11 * 0.05), "the first capture's model, at the session's price for new text");
   assert.equal(action.tokens_at_stake, 120_000);
+}
+
+// Later calls on a cheaper model, or on one without a price, cost less than the first model's rereads.
+function testStartupNeverCostsMoreThanItsSession() {
+  for (const [model, cost] of [[UNPRICED, 100_000], [CHEAP_REREADS, 350_000]]) {
+    const action = actionOf(analyzeTelemetry([
+      capture("s", onHour({ cache_creation: 50_000 }), { counter: "a", session: { context_tokens: 50_000, model_calls: 1 } }),
+      capture("s", onHour({ cache_creation: 50_000, cache_read: 10_000_000 }), { counter: "a", session: { context_tokens: 50_000, model_calls: 201, model } }),
+    ]), "startup_context");
+    assert.deepEqual([action.cost_at_stake, action.cost_share], [cost, 1]);
+  }
+}
+
+function testAFilterKeepsTheModelThatWroteTheStartup() {
+  const report = analyzeTelemetry([
+    capture("s", { input: 5000 }, { counter: "a", session: { context_tokens: 5000, model_calls: 1 } }),
+    capture("s", { input: 9000 }, { counter: "a", session: { context_tokens: 5000, model_calls: 2, model: CHEAP_REREADS } }),
+  ], { cohortFilter: { models: [CHEAP_REREADS] } });
+  assert.equal(sessionOf(report, "s").startup_model, MODEL);
+}
+
+// A counter can restart lower. Without the capture that held its peak, neither its tokens nor its
+// cost reach that high.
+function testADroppedPeakAddsNoCost() {
+  const step = (input, model) => capture("restarted", { input }, { counter: "one", session: { model } });
+  for (const peakModel of [CHEAP_REREADS, UNPRICED]) {
+    const report = analyzeTelemetry([step(1000, MODEL), step(10_000, peakModel), step(3000, MODEL)], { cohortFilter: { models: [MODEL] } });
+    const { total_tokens, cost, cost_state } = sessionOf(report, "restarted");
+    assert.deepEqual([total_tokens, cost, cost_state], [3000, 3000, "complete"]);
+  }
+}
+
+// While a change to it is being tried, a problem without a price still has none.
+function testTryingAnUnpricedProblemShowsNoZeroCost() {
+  const sessions = ["a", "b", "x"].map((id) => perCallSession(id, id === "x" ? 900_000 : 100_000, 10, null, UNPRICED));
+  const action = { ...actionOf(analyzeTelemetry(sessions), "long_sessions"), status: "trying" };
+  assert.match(actionLine(action), /: ~8,000,000 tokens, with no known price$/);
 }
 
 function testDocumentReadsCostTheirCapturesNewTextPrice() {

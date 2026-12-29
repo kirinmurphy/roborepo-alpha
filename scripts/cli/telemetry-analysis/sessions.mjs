@@ -140,12 +140,13 @@ function trackCounter(states, event) {
 
 // The cost of the usage behind a counter's highest total: its captures in time order, the first
 // priced on its full split and each later one on what it added, each by its own model. The total also
-// holds the usage of captures a filter dropped before the last kept one, so those are priced too.
-function priceCounter({ captures }) {
+// holds the usage of captures a filter dropped before the last kept one, so those are priced too, except
+// one above that total: the counter restarted lower after it, and the total does not reach it.
+function priceCounter({ captures, peak }) {
   const priced = emptyPriced();
   const unpricedModels = new Set();
   let previous = null;
-  for (const event of withEarlier(captures).filter((capture) => capture.tokens?.total > 0).sort(spoolOrder)) {
+  for (const event of withEarlier(captures).filter(({ tokens }) => tokens?.total > 0 && tokens.total <= (peak.tokens?.total ?? 0)).sort(spoolOrder)) {
     if (previous && event.tokens.total <= previous.total) continue;
     const { usage, cacheWrites } = counterGrowth(event.tokens, previous);
     const added = priceUsage(usage, cacheWrites, pricedModel(event));
@@ -186,12 +187,15 @@ function sessionCost(states) {
 }
 
 // The startup block is written once and re-read on every later model call. It is priced by the
-// first capture's model, at the session's average price for new text. Null when that is unknown.
+// first capture's model, at the session's average price for new text. Null when that is unknown. Later
+// calls on a cheaper or unpriced model can bring that above the session's own cost, which bounds it.
 function startupCost(first, modelCalls, priced) {
   if (!(first?.startup > 0) || !(modelCalls > 0)) return { startup_model: null, startup_cost: null };
-  const model = pricedModel([...first.captures].sort(spoolOrder)[0]);
+  const model = pricedModel(withEarlier(first.captures).sort(spoolOrder)[0]);
   const write = newTextPrice(priced, model);
-  return { startup_model: model, startup_cost: write == null ? null : first.startup * (write + cacheReadPrice(model) * (modelCalls - 1)) };
+  if (write == null) return { startup_model: model, startup_cost: null };
+  const cost = first.startup * (write + cacheReadPrice(model) * (modelCalls - 1));
+  return { startup_model: model, startup_cost: Math.min(cost, priced.cost.total) };
 }
 
 function counterTotals(states) {
