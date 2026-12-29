@@ -534,29 +534,17 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "roborepo --no-presets-onboard update",
       // An edit script read from a heredoc, or edit lines that are only substitutions, run nothing it guards.
       "python3 - <<'EOF'\nimport pathlib\nbody = 'Then run `roborepo update`; then cp the notes'\npathlib.Path('pr.md').write_text(body)\nEOF",
-      "perl -0pi -e 's/old step/Run `roborepo update` here/' README.md\nperl -0pi -e 's/older/roborepo update then/' docs/a.md",
-      "perl -pi -e 's{old}{Run `roborepo update` here}' README.md\nperl -pi -e 's{a}{b}' docs/a.md",
       "python3 - <<'EOF'\nimport re, pathlib\nr = re.compile('x')\npathlib.Path('a.md').write_text(r.sub('Run `roborepo update`', 'x'))\nEOF",
       "python3 - <<'EOF'\nimport re, pathlib; p = pathlib.Path('globals/system/rules/a.md')\np.write_text('Run `roborepo update`')\nEOF",
       "git add docs/a.md\ngit commit -m \"Run roborepo update after merge\"",
-      "sed -i '' 's/old/roborepo update/' a.md\nsed -i '' 's/x/y/' b.md",
       "python3 - <<'EOF'\nt = 'Agents import the plan and execute it, then roborepo update'\nEOF",
-      "sed -i '/roborepo update/d' README.md\ngit diff",
-      "sed -ne 's/old/roborepo update/p' a.md\ngit diff",
-      "sed -i -e 's/old/roborepo update/g' a.md\nsed -i -e 's/x/y/' b.md",
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",
       "awk '$1==\"roborepo\" || $2==\"update\" {print}' docs/x.md\nwc -l docs/x.md",
-      "sed -i '' 's/roborepo update/x/' tests/e2e/setup.md\ngit diff",
       "awk '{print}' system.log # roborepo update\necho done",
       "awk '/roborepo (update|web)/' docs/x.md",
-      "perl -ne 'open(my $f, \"<\", \"x\") || die; print if /roborepo update/' a.md\ngit diff",
       "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('docs/x.md')\np.write_text(p.read_text().replace('old', 'Run `roborepo update` after the hook system (see below) changes.'))\nEOF",
       "echo 'roborepo update' | tee -a notes.md\ngit diff",
       "awk '$1 ~ /roborepo|update/ { n++ } END { print n / 2 }' docs/x.md\necho done",
-      "sed -i '' \"s/roborepo update/$NEW/\" docs/x.md\nsed -n 1p docs/x.md",
-      "perl -0pi -e 's/roborepo update/x/' docs/a.md\nperl -0pi -e 's/(a)/${1}b/' docs/b.md",
-      "perl -0pi -e 's/a/b/g; s{c}{roborepo update}' docs/a.md\nsed -i '' -e '1,5s/x/`roborepo update`/' -e '$s/y/z/' b.md",
-      "perl -0pi -e 's/\\$s/roborepo update/' a.md\ngit diff",
     ]) assert.equal(decision(command), "defer", `a mention of a guarded command needs no prompt: ${command}`);
     // With nothing changed since the last update, a mention needs no lookup, so a failed one cannot
     // make it ask; a run still asks, because only the lookup reads the origin.
@@ -708,16 +696,32 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "cat > e.py <<'EOF'\nprint('roborepo update')\nEOF\ncat > f.py <<'EOF'\nx = 1\nEOF\npython3 e.py 2>&1 | tail -5",
       "D=/private/tmp/x; cat > $D/edit.py <<'E'\nimport pathlib\nlines = '''\nroborepo delivery wrap-up --plan x\nroborepo update\n'''\npathlib.Path('notes.md').write_text(lines)\nE\npython3 $D/edit.py",
       "cp tool.py e.py; chmod a-w e.py\ncat > e.py <<'EOF'\nprint('roborepo update')\nEOF\npython3 e.py",
-      // A later `<` replaces the heredoc `python3 -` reads.
+      // A later `<` replaces the heredoc `python3 -` reads, a heredoc on another descriptor leaves it
+      // reading the pipe, and output piped on may be run by what reads it.
       "python3 - <<'EOF' < tool.py\nprint('roborepo update')\nEOF",
+      "cat tool.py | python3 - 3<<'EOF'\nroborepo update\nEOF",
+      "python3 - <<'EOF' | at now\nprint('roborepo update; cp a b')\nEOF",
+      "perl -M'5;system(\"roborepo update; cp a b\")' - <<'EOF'\nprint 1\nEOF",
       // A letter may delimit a sed substitution or address, so an `e` after one still counts.
       "printf 'roborepo update; cp a b\\n' > c.txt\nsed 'sxQxQxe' c.txt",
       "printf 'roborepo update; cp a b\\n' > c.txt\nsed -n '\\cxce' c.txt",
       // A bracket expression holds a `/` without ending the address or substitution.
       "sed -n '/[/]/e roborepo update; cp a b; echo /' f.txt\necho done",
       "sed 's/[/]/x/;1e roborepo update; cp a b; echo /' f.txt\necho done",
-      // Perl or sed code is a pattern only when all of it is substitutions; text around one, or an
-      // interpolation inside one, is searched as code.
+      // Perl and sed code on a call that spans lines counts, whatever it holds: an edit line that is
+      // only a substitution asks too.
+      "perl -0pi -e 's/old step/Run `roborepo update` here/' README.md\nperl -0pi -e 's/older/roborepo update then/' docs/a.md",
+      "perl -pi -e 's{old}{Run `roborepo update` here}' README.md\nperl -pi -e 's{a}{b}' docs/a.md",
+      "sed -i '' 's/old/roborepo update/' a.md\nsed -i '' 's/x/y/' b.md",
+      "sed -i '/roborepo update/d' README.md\ngit diff",
+      "sed -ne 's/old/roborepo update/p' a.md\ngit diff",
+      "sed -i -e 's/old/roborepo update/g' a.md\nsed -i -e 's/x/y/' b.md",
+      "sed -i '' 's/roborepo update/x/' tests/e2e/setup.md\ngit diff",
+      "perl -ne 'open(my $f, \"<\", \"x\") || die; print if /roborepo update/' a.md\ngit diff",
+      "sed -i '' \"s/roborepo update/$NEW/\" docs/x.md\nsed -n 1p docs/x.md",
+      "perl -0pi -e 's/roborepo update/x/' docs/a.md\nperl -0pi -e 's/(a)/${1}b/' docs/b.md",
+      "perl -0pi -e 's/a/b/g; s{c}{roborepo update}' docs/a.md\nsed -i '' -e '1,5s/x/`roborepo update`/' -e '$s/y/z/' b.md",
+      "perl -0pi -e 's/\\$s/roborepo update/' a.md\ngit diff",
       "perl -e 'print \" s/\"; system(\"roborepo update; cp a b\"); print \"/x/\"'\necho done",
       "perl - <<'EOF'\n# fix s/old\nsystem(\"roborepo update; cp a b\");\n# /new/\nEOF",
       "perl -pe 's/x/$a[system(\"roborepo update; cp a b\")]/' f\necho done",

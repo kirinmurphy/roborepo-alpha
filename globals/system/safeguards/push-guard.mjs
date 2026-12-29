@@ -3577,9 +3577,12 @@ function unsharedCompanion(text, commands) {
 // interpreter's script, in `scripts`. A body fed to a program this hook does not know (`ssh host`,
 // `uv run python -`), to an interpreter that runs other code (`python3 tool.py <<'EOF'`), or to one
 // whose standard input a later `<` replaces (`python3 - <<'EOF' < tool.py`), is code it cannot read:
-// it stays shell text, and `unread` is set. Any other body is data and is dropped. A body the shell
-// expands, or an interpreter's script whose variables it fills in, is unread too. Null when the
-// bodies cannot be paired with the commands that read them.
+// it stays shell text, and `unread` is set. So is an interpreter's script fed on another descriptor
+// (`python3 - 3<<'EOF'`, which reads its piped standard input) or whose output is piped on, since
+// what reads it may run it (`python3 - <<'EOF' | at now`). Any other body is data and is dropped. A
+// body the shell expands, or an interpreter's script whose variables it fills in, is unread too.
+// `spansLines` says whether the call, bodies included, spans lines. Null when the bodies cannot be
+// paired with the commands that read them.
 function policyReading(command) {
   const bodies = []
   const skeleton = withoutHeredocBodies(command, true, null, bodies)
@@ -3600,7 +3603,9 @@ function policyReading(command) {
     if (fills && interpreters.length) unread = true
     const keepAsShell = () => !expands && shell.push(body)
     if (readsInterpreterScript(program)) {
-      if (readsScriptFromStdin(args.slice(1)) && !fed[k].stdinReplaced) scripts.push({ program, code: body })
+      const descriptor = fed[k].heredocDescriptors[fed.slice(0, k).filter((parts) => parts === fed[k]).length]
+      const readsBody = readsScriptFromStdin(args.slice(1)) && !fed[k].stdinReplaced && ['', '0'].includes(descriptor)
+      if (readsBody && !pipedOn) scripts.push({ program, code: body })
       else {
         unread = true
         keepAsShell()
@@ -3616,7 +3621,7 @@ function policyReading(command) {
       keepAsShell()
     }
   })
-  return { shell: shell.join('\n'), scripts, unread }
+  return { shell: shell.join('\n'), scripts, unread, spansLines: spansLines(command) }
 }
 
 // Whether `program` is an interpreter whose script this hook reads as that language, not as shell.
@@ -3637,6 +3642,7 @@ function commandParts(words) {
   const hereStrings = []
   let filledHereString = false
   let heredocs = 0
+  const heredocDescriptors = []
   let stdinReplaced = false
   for (let i = 0; i < words.length; i += 1) {
     const redirect = words.redirects[i] && /^(\d+|&)?(<<<|<<-?|<>|>>|>\||>|<)(&?)([\s\S]*)$/.exec(words[i])
@@ -3651,7 +3657,10 @@ function commandParts(words) {
     if (operator === '<<<') {
       hereStrings.push(value)
       if (words.expands?.[i]) filledHereString = true
-    } else if (operator.startsWith('<<')) heredocs += 1
+    } else if (operator.startsWith('<<')) {
+      heredocs += 1
+      heredocDescriptors.push(descriptor ?? '')
+    }
     else if (operator === '<>' || (operator.startsWith('>') && !duplicates)) writes.push(value)
     else if (operator.startsWith('>') && /^\d+$/.test(value) && Number(value) > 2) {
       // `>&3` writes through a descriptor opened elsewhere, to a file this hook cannot name.
@@ -3662,7 +3671,7 @@ function commandParts(words) {
   const launched = args.slice(start)
   const program = programName(launched[0])
   if (program === 'tee') writes.push(...launched.slice(1).filter((arg) => !arg.startsWith('-')))
-  return { args: launched, fills: fills.slice(start), program, writes, heredocs, stdinReplaced, hereStrings, filledHereString }
+  return { args: launched, fills: fills.slice(start), program, writes, heredocs, heredocDescriptors, stdinReplaced, hereStrings, filledHereString }
 }
 
 // Whether code in the call that is not shell text could start a process: a script an
@@ -3672,19 +3681,19 @@ function commandParts(words) {
 // command or call may have changed or made impossible to write), a module, or its standard input
 // from a pipe.
 function codeMayStartProcess(reading) {
-  if (reading.unread || reading.scripts.some(({ program, code }) => startsProcess(program, code))) return true
+  // Perl and sed code on a call that spans lines counts whatever it holds: each reading of a
+  // substitution as only a pattern had another way to hide code in it (`$\[…]`, `y/[/…/`, `\%…%`,
+  // `-M'5;…'`). On one line it is searched for process words like any interpreter's.
+  const anyCode = (program) => ['perl', 'sed'].includes(languageOf(program)) && reading.spansLines
+  if (reading.unread || reading.scripts.some(({ program, code }) => anyCode(program) || startsProcess(program, code))) return true
   return splitCommands(exposeNestedCommands(withoutComments(reading.shell))).map(commandParts).some((parts) => {
     if (!readsInterpreterScript(parts.program) && !STREAM_EDITORS.has(parts.program)) return false
+    if (anyCode(parts.program)) return true
     // A sed or awk program read from a file (`awk -f prog.awk`) counts.
     if (programFiles(parts).length) return true
     const inline = inlineCode(parts)
-    // Code the shell fills in is unread: an interpreter's and awk's at all, sed's unless every
-    // expansion sits inside a substitution's pattern or replacement (`"s/x/$v/"`); `"1$S"` or a
-    // filled flag (`"s/a/b/$F"`) could become an `e` command.
-    const filled = languageOf(parts.program) === 'sed'
-      ? inline.filled && inline.some((code) => code.replace(SED_SUBSTITUTION, (_match, _, flags) => (flags.includes('e') ? ' e ' : '')).includes('$'))
-      : inline.filled || (readsInterpreterScript(parts.program) && parts.filledHereString)
-    if (filled) return true
+    // Code the shell fills in is unread.
+    if (inline.filled || (readsInterpreterScript(parts.program) && parts.filledHereString)) return true
     if (inline.length || parts.hereStrings.length) return startsProcess(parts.program, [...inline, ...parts.hereStrings].join('\n'))
     return !(parts.heredocs && readsScriptFromStdin(parts.args.slice(1)))
   })
@@ -3754,32 +3763,23 @@ const OPTION_TAKES_VALUE = {
   sed: (word, next) => ((word === '-i' && (next === '' || /^\./.test(next ?? ''))) || /^(?:-l|--line-length)$/.test(word) ? 2 : 0),
 }
 
-// Pattern readers whose inline code can start a process: sed's `e` command and `s///e` flag, awk's
-// `system()` and pipes. Kept apart from `isInterpreter`, which also decides what the push scan treats
+// Pattern readers whose inline code can start a process: sed (its `e` command and `s///e` flag; any
+// sed code counts), awk (`system()` and pipes). Kept apart from `isInterpreter`, which also decides what the push scan treats
 // as a script runner.
 const STREAM_EDITORS = new Set(['sed', 'gsed', 'mawk', 'nawk'])
 
 // Words that start a process in each interpreter's code. A word search, so it errs toward asking:
-// prose that names `os.system` counts. Perl's `s/…/…/` text is a pattern, not code, unless its `e`
-// flag runs the replacement, so it is read without them.
+// prose that names `os.system` counts.
 const PROCESS_CALLS = {
   python: /subprocess|\b(?:system|popen|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|eval)\(|\.\s*(?:system|exec[lv]?p?e?|spawn(?:[lv]p?e?)?|posix_spawnp?|popen)\b|(?:^|;)\s*(?:from\s+[\w.]+\s+)?import\b[^;\n]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bimport\s*\([^)]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bpopen\b|\brunpy\b|\bimportlib\b|__import__/m,
   node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\.|\bprocess\s*\.\s*(?:binding|_linkedBinding|dlopen|execve)\b/,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*?(?<!\|)\|(?!\|)|popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
   ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b|\bopen\b[^;\n]*['"]\||\bIO\.\w+\s*\(?\s*['"]\|/,
-  // Any `e` left once substitutions and `/…/` addresses are taken out (see `startsProcess`).
-  sed: /e/,
+  // The `e` command, or an `e` among a substitution's flags (`s/x/y/ge`). Read on one line only; on
+  // a call that spans lines any sed code counts.
+  sed: /(?:^|[^A-Za-z])e(?![A-Za-z])|[^\w\s\\][A-Za-z0-9]*e[A-Za-z0-9]*\s*(?:[;}]|$)/m,
   awk: /\bsystem\b|(?<!\|)\|(?!\|)/,
 }
-const PERL_SUBSTITUTION = /(?<![$@%&*'"]|->)\b(?:s|tr|y)([^\w\s{}()[\]<>])(?:\\[\s\S]|(?!\1)[^\\])*\1(?:\\[\s\S]|(?!\1)[^\\])*\1([A-Za-z]*)/g
-// The same with paired brackets (`s{…}{…}`, `s(…)(…)`), without nesting.
-const PERL_BRACKETED_SUBSTITUTION = /(?<![$@%&*'"]|->)\b(?:s|tr|y)\s*(?:\{[^{}]*\}\s*\{[^{}]*\}|\([^()]*\)\s*\([^()]*\)|\[[^[\]]*\]\s*\[[^[\]]*\]|<[^<>]*>\s*<[^<>]*>)([A-Za-z]*)/g
-// sed's `s/…/…/` and `y/…/…/`, which may follow an address (`1s/…/`, `$s/…/`).
-// A `/…/` address, which a sed program read for its `e` commands drops: `/roborepo update/d`.
-// A bracket expression in either is one unit, since sed reads `/[/]/` as one address.
-const SED_ADDRESS = /\/(?:\\[\s\S]|\[\^?\]?[^\]\n]*\]|[^\\/\n])*\//g
-const SED_SUBSTITUTION = /(?<![A-Za-z_])(?:s|y)([^\w\s\\])(?:\\[\s\S]|\[\^?\]?[^\]\n]*\]|(?!\1)[^\\])*\1(?:\\[\s\S]|(?!\1)[^\\])*\1([A-Za-z0-9]*)/g
-
 function languageOf(program) {
   return /^python/.test(program) ? 'python' : /awk$/.test(program) ? 'awk' : /^g?sed$/.test(program) ? 'sed' : program
 }
@@ -3788,38 +3788,8 @@ function startsProcess(program, code) {
   const language = languageOf(program)
   const pattern = PROCESS_CALLS[language]
   if (!pattern) return true // make, pwsh, busybox: code this hook does not read
-  if ((language === 'perl' || language === 'sed') && onlySubstitutions(language, code)) return false
-  // sed is read with each substitution and `/…/` address taken out, a substitution with an `e` flag
-  // (`s/x/y/ge`) left as a lone `e`, so an `e` that remains may be the `e` command or flag of a
-  // substitution or address a letter delimits (`sxaxbxe`).
-  const read = language === 'awk' ? awkWithoutLiterals(code)
-    : language === 'sed' ? code.replace(SED_SUBSTITUTION, (match, _, flags) => (match.includes('\n') ? match : flags.includes('e') ? ' e ' : ' ')).replace(SED_ADDRESS, ' ')
-      : code
-  return pattern.test(read)
+  return pattern.test(language === 'awk' ? awkWithoutLiterals(code) : code)
 }
-
-// Whether Perl or sed `code` is nothing but substitutions that run no code, so a backtick or `e` in
-// their text is a pattern's: sed may give each a line-number address (`1,5s/…/`), and none has an
-// `e` flag, a line break, or, in Perl, an interpolation that may run code without one (any `$` or
-// `@` with a `[` or `{` after it, `(?{…})`). Any text around them, even a comment or a string, makes
-// the whole code count as code: a stray `s/` there could open a fake substitution that hides a
-// `system(…)` after it. A whole-code test rather than stripping substitutions out of larger code,
-// because each way of stripping them had another way to fake one.
-function onlySubstitutions(language, code) {
-  let runsCode = false
-  const judge = (match, flags) => {
-    if (flags.includes('e') || match.includes('\n') || (language === 'perl' && PERL_INTERPOLATION.test(match.replace(/\\[\s\S]/g, '')))) runsCode = true
-    return ' '
-  }
-  const rest = language === 'perl'
-    ? code.replace(PERL_SUBSTITUTION, (match, _, flags) => judge(match, flags)).replace(PERL_BRACKETED_SUBSTITUTION, judge)
-    : code.replace(SED_SUBSTITUTION, (match, _, flags) => judge(match, flags))
-  return !runsCode && rest !== code && (language === 'perl' ? /^[\s;]*$/ : /^[\s;0-9,$]*$/).test(rest)
-}
-// Read with escapes removed: any `$` or `@` with a `[` or `{` after it, since a subscript may follow
-// any variable name, punctuation and caret ones too (`$-[…]`, `$#{…}`, `$^W[…]`), or a code block in a
-// pattern (`(?{…})`, `(??{…})`, `(*{…})`).
-const PERL_INTERPOLATION = /[$@][\s\S]*[[{]|\(\?\??\{|\(\*\{/
 
 // awk code with each string emptied to `""` and each `/…/` pattern to `//`, so a pattern's `|` (an
 // alternation) and a string's text are not read as pipes, and a `/` inside a string does not open a
@@ -3894,8 +3864,8 @@ function classifyPolicyApply(text, command = text) {
   // (`runsWords`), defines an alias, function, hashed name, or trap, could run shell text (a shell,
   // `eval`, `source`, a runner such as `xargs`, a program named by a variable or path), or runs an
   // interpreter whose script could start a process or cannot be read (`codeMayStartProcess`). A
-  // call that names it only as data (`grep -rn "roborepo update" docs`, a commit message, an edit
-  // script's text, a second line of `perl -pi -e 's/…/…/'`) or runs another subcommand (`roborepo
+  // call that names it only as data (`grep -rn "roborepo update" docs`, a commit message, the text
+  // of a `python3 -` edit script that starts no process) or runs another subcommand (`roborepo
   // plans show x | grep update`) gets the digest comparison alone, so it asks only when the
   // permission files changed. A call whose heredocs cannot be paired with their readers counts as
   // one that runs it.
