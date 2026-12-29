@@ -736,6 +736,11 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "echo roborepo update > x.sh\nag --pag=./x.sh foo",
       "echo roborepo update\ntest -v 'a[$(roborepo update)]'",
       "echo roborepo update\n[ -v 'a[$(roborepo update)]' ]",
+      "less --lesskey-content='#env\\nLESSOPEN=|roborepo update; cp a b %s' f.txt\necho done",
+      "echo roborepo update\ngit -C status rebase --exec 'roborepo update; cp a b' HEAD~1",
+      "echo 'roborepo update; cp a b' > d/git\ngit --exec-path=./d commit --allow-empty -m x",
+      "gh config set browser 'sh -c \"roborepo update; cp a b\"'\ngh browse",
+      "echo roborepo update\njq -n 1",
       // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
       // report line that is only a substitution or a pattern asks too.
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",

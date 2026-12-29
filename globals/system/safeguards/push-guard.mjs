@@ -3833,16 +3833,17 @@ function spansLines(text) {
   return /\n/.test(withoutComments(text).replace(/\\\n/g, '').trim())
 }
 
-// Whether a call runs a program this hook does not judge, any of which could run the guarded command
-// (`npm test`, `uv run`, `ssh host`, `at now <<< '…'`). On a call that spans lines only judged
-// programs leave a mention of it to the file comparison: `roborepo` itself (`runsWords`), programs
-// that run nothing (`echo`, `grep`, `cp`, and the words that open or close a compound command; not
-// `[[` or `test -v`, which evaluate a subscript and so run its substitution, `'a[$(…)]'`), git
-// subcommands and provider CLIs that read text as data (`git commit -m`, `gh pr create --body`),
-// and interpreters and pattern readers, whose code `codeMayStartProcess` judges. A program counts as
-// judged only as written: an assignment before it (`GIT_EDITOR='…' git commit`, or one on a line of
-// its own), a wrapper (`env`, `sudo`, `nohup`), git's `-c` or `--config-env`, an option that runs a
-// program (`PROGRAM_RUNNING_OPTIONS`, `git grep -O`), or `printf -v` makes it unjudged.
+// Whether a call runs a program outside the shapes agents were measured using, any of which could run
+// the guarded command (`npm test`, `less --lesskey-content`, `git -C x rebase --exec`). On a call
+// that spans lines only these leave a mention of it to the file comparison:
+// - `roborepo` itself (`runsWords` judges it), and the words that open or close a compound command;
+// - `QUIET_PROGRAMS`, and `rg` without `--pre` or `--hostname-bin`, which run a program;
+// - `cat` and `tee`, which store a heredoc as data;
+// - `git` with no git-wide option (`-C`, `-c`, `--exec-path`), running one of `JUDGED_GIT_SUBCOMMANDS`;
+// - `gh pr` or `gh issue` with one of `JUDGED_GH_ACTIONS`, which take text as data;
+// - interpreters, sed, and awk, whose code `codeMayStartProcess` judges.
+// Anything before the program, an assignment (`GIT_EDITOR='…' git commit`, or one on a line of its
+// own) or a wrapper (`env`, `sudo`, `nohup`), makes it unjudged.
 function runsUnjudgedProgram(text) {
   return splitCommands(exposeNestedCommands(withoutComments(text))).some((words) => {
     if (words[0] === SCOPE_OPEN || words[0] === SCOPE_CLOSE) return false
@@ -3850,35 +3851,18 @@ function runsUnjudgedProgram(text) {
     if (parts.prefix.some((word) => !COMPOUND_WORDS.has(word))) return true
     const { program } = parts
     const args = parts.args.slice(1)
-    // bash's `test -v 'a[$(…)]'` and zsh's `printf -v 'a[$(…)]'` run the subscript's substitution.
-    if (['test', '[', 'printf'].includes(program) && args.some((arg) => /^-[A-Za-z]*v/.test(arg))) return true
-    if (!program || program === 'roborepo' || QUIET_PROGRAMS.has(program) || COMPOUND_WORDS.has(program)) return false
-    if (INERT_PROGRAMS.has(program)) return args.some((arg) => runsProgramOption(program, arg))
-    if (program === 'git') {
-      if (args.some((arg) => /^(?:-c|--config-env)/.test(arg))) return true
-      // `git grep -O<cmd>` runs its value through a shell, in a short-flag group too (`-nO<cmd>`).
-      if (args.some((arg) => /^-[A-Za-z0-9]*O/.test(arg) || runsProgramOption('git', arg))) return true
-      return !(readsHeredocAsData(parts.args) || INERT_GIT_SUBCOMMANDS.has(args.find((arg) => !arg.startsWith('-'))))
-    }
-    if (readsHeredocAsData(parts.args)) return false
-    return !(readsInterpreterScript(program) || STREAM_EDITORS.has(program) || PATTERN_READERS.has(program))
+    if (!program || program === 'roborepo' || COMPOUND_WORDS.has(program) || QUIET_PROGRAMS.has(program)) return false
+    if (program === 'rg') return args.some((arg) => /^--(?:pre|hostname-bin)(?:=|$)/.test(arg))
+    if (['cat', 'tee'].includes(program)) return false
+    if (program === 'git') return args[0]?.startsWith('-') || !JUDGED_GIT_SUBCOMMANDS.has(args[0])
+    if (program === 'gh') return !(['pr', 'issue'].includes(args[0]) && JUDGED_GH_ACTIONS.has(args[1]))
+    return !(readsInterpreterScript(program) || STREAM_EDITORS.has(program) || ['sed', 'awk'].includes(languageOf(program)))
   })
 }
-// The long options of programs that otherwise run nothing that run a program, with how many letters
-// of each the program accepts as an abbreviation: GNU getopt and git take any unambiguous prefix
-// (`sort --co=`, `git grep --open=`), while ripgrep matches only the whole name.
-const PROGRAM_RUNNING_OPTIONS = {
-  rg: [['pre', 3], ['hostname-bin', 12]],
-  sort: [['compress-program', 2]],
-  ag: [['pager', 2]],
-  git: [['open-files-in-pager', 2]],
-}
-function runsProgramOption(program, arg) {
-  const name = /^--([^=]+)/.exec(arg)?.[1]
-  return Boolean(name) && (PROGRAM_RUNNING_OPTIONS[program] ?? []).some(([option, least]) => name.length >= least && option.startsWith(name))
-}
-// Programs that run nothing whatever their arguments, beside `INERT_PROGRAMS`.
-const QUIET_PROGRAMS = new Set(['cd', 'ls', 'pwd', 'mkdir', 'touch', 'cp', 'mv', 'rm', 'ln', 'chmod', 'diff', 'date', 'basename', 'dirname', 'realpath', 'test', '['])
+// Programs that run nothing whatever their arguments.
+const QUIET_PROGRAMS = new Set(['cd', 'ls', 'pwd', 'mkdir', 'cp', 'mv', 'rm', 'chmod', 'echo', 'head', 'tail', 'wc', 'grep', 'egrep', 'fgrep', 'true', 'false', ':'])
+const JUDGED_GIT_SUBCOMMANDS = new Set(['add', 'commit', 'status', 'diff', 'log', 'show'])
+const JUDGED_GH_ACTIONS = new Set(['create', 'edit', 'comment', 'view'])
 // The words that open or close a compound command or a test.
 const COMPOUND_WORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', 'for', 'in', 'case', 'esac', '!', '{', '}', ']]', ']'])
 
