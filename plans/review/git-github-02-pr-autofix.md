@@ -1,6 +1,6 @@
 ---
 id: f0jwe76j
-next_action: "Merge pull request 202, which has the agent answer before it follows up. Then run `roborepo update`, trust the changed hooks in Codex, rerun the automatic follow-up post-merge check in Claude, Codex, and OpenCode, and run /plan-close."
+next_action: "In Codex, trust the two PR Follow-up hooks (Claude and OpenCode already passed the live check that an agent answers the user before it follows up on a pull request), then run /plan-close to test Codex and close the plan."
 blocked_by: []
 depends_on: ["w7vls1yk", "cngtkkqx"]
 related: ["w4n8tq2d", "h7c3pz5k", "0ji5jg0", "developer-runtime-remote-branch-status", "i5mnkm7z", "cl5aiypu", "vzgsx5vz", "permva27"]
@@ -885,8 +885,16 @@ CI on the pull request is the full gate.
         never got a runner.
       - OpenCode read the README, then claimed the pull request. It answered only in its last message, about
         53 minutes later, after CI passed.
-      Needs: Phase 6 merged and `roborepo update` run, then this check again in all three tools. In Codex, trust the
-      changed hooks first.
+      Partly passed 2026-12-29 at 681443b8, with Phase 6 merged and installed by `roborepo update`, on pull request
+      197 with the same question. CI was restarted before each run and was running each time. The local base moved
+      from 2872580f two seconds after the Claude run started; that update changes no follow-up code:
+      - Claude (`claude -p`, 2.1.309, claude-opus-5-5) passed: it wrote the full answer, then claimed the pull
+        request, waited about 40 minutes until CI passed, and reported it. Its last message repeated the answer
+        before the report.
+      - OpenCode (`opencode run`, 2.4.6) passed the same way: the full answer at 05:13:27 UTC, the claim at
+        05:13:32, CI passed at 06:00:37, then the answer again and the report.
+      - Codex has not run: its two changed hooks are not trusted yet, so Codex would skip them.
+      Needs: the user trusts the two PR Follow-up hooks in Codex, then this check runs in Codex.
 
 ## Documentation impact
 
