@@ -1,11 +1,12 @@
 ---
 id: ip6scchd
-next_action: Run /plan-promote on this plan, ideally once "Large Rule and Skill Changes Get a Before-and-After Verdict Without Anyone Marking Them" (d460ure3) has merged, because both change the same telemetry files
+next_action: Implementation has not started; run /plan-execute on this plan, which begins with a small pull request that records how long Claude caches each write
 blocked_by: []
 depends_on: []
-related: ["d460ure3"]
-reviewed_commit:
+related: ["d460ure3", "57sy12d1"]
+reviewed_commit: 681443b8cd0ec5b810ca7fb851bfd3093f0d7a1b
 worktree:
+case_study: write
 ---
 
 # Token Audit Ranks Problems by Cost
@@ -32,7 +33,7 @@ without caching:
 | Fresh input | New text sent without caching | 1x |
 | Cache write | New text sent and stored for later calls | On Claude, 1.25x when stored for 5 minutes, 2x for 1 hour |
 | Cache read | Earlier conversation sent again: a reread | 0.025x to 0.1x |
-| Output | What the model writes | 5x or 6x on current models, 8x on some older GPT-5 ones |
+| Output | What the model writes | 5x to 6.25x on current models, 8x on some older GPT-5 ones |
 
 A **cost unit** in this plan is the price of one fresh input token on the same model. A session that sends
 1,000 fresh tokens and rereads 100,000 at 0.05x costs 6,000 cost units. Today it counts as 101,000 tokens.
@@ -47,7 +48,7 @@ The rest of the plan uses these terms:
 | Marker | A record that something changed at a given time. The report compares sessions before and after it and gives a verdict |
 | Setup | The packages, skills, harness and model a session ran with |
 | Spike, loop | A capture with unusually many tokens; the same command or file read 8 or more times in a row |
-| Trusted tool count | A session whose number of tool calls is reliable. Some old sessions with subagents have none, and the report already leaves them out of every per-call figure |
+| Trusted tool count | A session whose number of tool calls is reliable. Some old sessions with subagents have none, and the report already leaves them out of tokens per tool call |
 
 What prompted the work:
 
@@ -58,15 +59,19 @@ What prompted the work:
 
 ### Effect on today's ranking
 
-Measured on 2026-12-28 over 175 captured sessions, pricing each capture by its own model:
+Measured on 2026-12-29 over 180 captured sessions, pricing each capture by its own model:
 
 | Problem | Share of tokens, as reported | Share of cost, if Claude cached for 5 minutes | Share of cost, if Claude cached for 1 hour |
 | --- | --- | --- | --- |
-| Long sessions (`long_sessions`) | 50% | 11% | 19% |
-| Startup context (`startup_context`) | 19% | 10% | 10% |
+| Long sessions (`long_sessions`) | 56% | 20% | 27% |
+| Startup context (`startup_context`) | 15% | 10% | 10% |
 
 The order does not change, and both stay above the 1% floor that makes a problem "to do". The token column
-divides session totals by a report total that is about 16% smaller. On one common total it reads 42% and 16%.
+divides session totals by a report total that is about 16% smaller. On one common total it reads 47% and 13%.
+
+Treat these shares as estimates. A measurement on 2026-12-28, over 175 sessions, put long sessions at 11% to 19%
+of cost, and a recount on 2026-12-29 of the captures up to that night gave 18% to 26%. The reason for the
+difference was not found. The order was the same each time.
 
 ## Goals
 
@@ -80,7 +85,7 @@ divides session totals by a report total that is about 16% smaller. On one commo
 ## Non-goals
 
 - Dollar amounts.
-- A new problem kind for too much fresh context. Fresh input and cache writes are 41% to 50% of cost, so it
+- A new problem kind for too much fresh context. Fresh input and cache writes are 40% to 49% of cost, so it
   is possible later work.
 - Helper agents for fixes, or a different compaction limit.
 - Changing which captures count as spikes, loops, or large reads. Those rules keep using tokens.
@@ -94,6 +99,9 @@ divides session totals by a report total that is about 16% smaller. On one commo
 | --- | --- | --- |
 | Problem size | `tokens_at_stake` in raw tokens; `share` of `composition.all.total`; sorted by size | `sizeActions` and the rule functions in `scripts/cli/telemetry-insights.mjs` |
 | Verdict for `long_sessions` | `tokens.per_tool_call`, raw tokens over tool calls. `telemetry mark --action-kind` stores the metric on the marker | `scripts/cli/telemetry-metrics.mjs`; `actionFields` in `scripts/cli/telemetry.mjs` |
+| Sessions a verdict compares | Those in the marker's scope and, when it has a `session_skill`, only those that loaded that skill. Sessions whose skill use is unknown are counted in `unknown_condition` | `sessionsForMarker` in `scripts/cli/telemetry-skill-use.mjs`; `compareAcrossMarker` in `scripts/cli/telemetry-compare.mjs` |
+| Markers from `roborepo update` | Recorded for a large rule or skill change. They name no metric and no action, so they are judged by spikes, loops and read warnings | `recordUpdateMarkers` in `scripts/cli/update-markers.mjs` |
+| Other changes near a marker | `nearby_span` runs from the 10th compared session before the marker to the 10th after it. A change inside it makes the verdict mixed | `describeChanges` in `scripts/cli/telemetry-setups.mjs` |
 | Setup ranking | Raw tokens per tool call | `scripts/cli/telemetry-setups.mjs` |
 | Usage by kind | Each capture's own growth, split by kind (`delta_usage`), and its model (`session.model`) | `scripts/cli/telemetry-analysis/counters.mjs` |
 | Session rows | Token split per session. `model` is null when several were used | `rollupSessions` in `scripts/cli/telemetry-analysis/sessions.mjs` |
@@ -102,8 +110,8 @@ divides session totals by a report total that is about 16% smaller. On one commo
 
 Facts from the captured data that shape the design:
 
-- Five of 175 sessions used several models, but nearly every capture names one. Priced per capture, only
-  0.1% of tokens had no price.
+- On 2026-12-28, five of 175 sessions used several models, but nearly every capture names one. Priced per
+  capture, only 0.1% of tokens had no price.
 - Main Claude sessions write only the 1-hour cache and subagents only the 5-minute one: 26.2M against 7.2M
   tokens in 120 recent transcripts.
 - Codex captures contain no cache writes. None had a prompt above 272,000 tokens, where OpenAI charges more.
@@ -159,14 +167,14 @@ code never names a harness or a model family:
 without an entry, with the number of captures and tokens affected. The audit reads it out. Adding the model
 is then one new entry.
 
-The main current models, read on 2026-12-28:
+The main current models, read on 2026-12-28 and checked again on 2026-12-29:
 
 | Models | Cache write | Cache read | Output |
 | --- | --- | --- | --- |
 | Claude Opus and Sonnet 5.5, 5.6 | 1.25x (5 min), 2x (1 h) | 0.05x | 5x |
 | Claude Fable 5.1, 5.2 | 1.25x, 2x | 0.025x | 5x |
 | Claude Haiku 5.5; Opus, Sonnet and Fable 5 | 1.25x, 2x | 0.1x | 5x |
-| GPT-6.1 Sol, 6.2 Sol, 6.2 Astra, 6.3 Astra | 1.25x (30 min), 2.5x (12 h) | 0.05x | 5x |
+| GPT-6.1 Sol and Terra, 6.2 Sol and Astra, 6.3 Astra | 1.25x (30 min), 2.5x (12 h) | 0.05x | 5x |
 | GPT-6 Astra, Sol, Luna | 1.25x, 2.5x | 0.1x | 5x |
 | GPT-5.6 Sol, Terra, Luna | 1.25x, 2.5x | 0.1x | 6x |
 
@@ -243,6 +251,9 @@ The JSON report promises that existing fields keep their meaning, so cost gets n
 | None | `composition.session_cost`: the total that `cost_share` divides by |
 | `setups.ranked[].tokens_per_tool_call` | `cost_per_tool_call`, `cost_sessions` (the complete sessions behind it) |
 
+Under `long_sessions`, the listed sessions are chosen by cost above the median cost. `tokens` still holds a
+session's tokens above the median tokens, and is 0 for one that is not above it. Such a session stays listed.
+
 `composition.session_cost` differs from `composition.all.cost`, as the two token totals already do: session
 totals also hold usage from before the oldest capture kept.
 
@@ -266,8 +277,8 @@ Compact or hand off before each step gets expensive: 11% of cost (~11M cost unit
 A new metric, `cost.per_tool_call`, becomes the metric of `long_sessions`. `tokens.per_tool_call` stays
 registered with its present formula.
 
-Before the two sides are trimmed to equal size, the comparison keeps only sessions that can be compared
-fairly:
+The marker's scope and its `session_skill` choose sessions first, as they do for every metric. Before the two
+sides are then trimmed to equal size, a cost comparison keeps only sessions that can be compared fairly:
 
 1. Complete sessions with a trusted tool count and a single model.
 2. Of those, one model. Among the models with at least 10 sessions before the marker, it is the one with the
@@ -278,11 +289,27 @@ The second rule matters because a cost unit is relative to each model. Moving fr
 0.05x one would lower the figure with no change in habit. The verdict's detail names the model and how many
 sessions were left out. The minimum of 10 sessions on each side applies to what remains.
 
+Three existing parts of a verdict follow from that choice:
+
+- Sessions left out for cost get their own count. `unknown_condition` keeps meaning unknown skill use.
+- When every session is left out for cost, the reason says so. It must not read "no session is in this
+  change's scope".
+- `nearby_span` is taken from the sessions the cost verdict kept. Otherwise it could be too short and miss
+  another change that the compared sessions reach back to.
+
+`compareAcrossMarker` also serves experiments, so an experiment that names `cost.per_tool_call` follows the
+same rules. The 10 above is the comparison's minimum, which an experiment can set with `--minimum-sessions`;
+its own number then replaces 10 everywhere in these rules. `experimentStatus` prints data-quality issues and
+not a verdict's detail, so the comparison also adds the model and the count left out to
+`data_quality_issues`. That issue is information only and must not lower the confidence.
+
 | Marker | Result |
 | --- | --- |
 | New `long_sessions` marker | Judged by `cost.per_tool_call` |
 | Existing marker naming `tokens.per_tool_call` | Still judged by tokens, in `changes` |
 | Existing `long_sessions` marker | Same token verdict in `changes`, but it no longer sets that problem's status, because it measured something else |
+| Marker recorded by `roborepo update` | Unchanged. It names no metric |
+| Marker with `session_skill` and `cost.per_tool_call` | Judged by cost over the sessions that loaded the skill |
 | `startup_context` marker | Unchanged. `context.startup` measures the size of one block, so a smaller block also costs less |
 
 The owner's machine has no marker of the second or third kind.
@@ -307,7 +334,7 @@ pricing module gets its own checks with hand-worked numbers.
 - **Claude comparisons start empty.** A Claude setup has no cost figure until 10 complete sessions have run
   with it. A marker recorded before one model has 10 comparable sessions in the marker's scope stays "can't
   judge", because later sessions cannot add to its "before" side. OpenCode sessions with cache writes
-  never become complete.
+  never become complete, and neither would Codex ones, if Codex starts to report cache writes.
 
 ## Defaults the owner can change
 
@@ -348,7 +375,12 @@ recorded with it.
 - [ ] Size, sort, and set status by cost in `scripts/cli/telemetry-insights.mjs`, including its text lines
       and the `--deep` summary.
 - [ ] Register `cost.per_tool_call` with a new unit, `cost_units`, and make it the `long_sessions` metric. In
-      `scripts/cli/telemetry-compare.mjs`, apply its session rules before `equalizeCohorts`.
+      `scripts/cli/telemetry-compare.mjs`, apply its session rules after the scope and skill selection and
+      before `equalizeCohorts`, using the caller's minimum. Return the model, the count left out for cost, and
+      the sessions kept, and add the first two to `data_quality_issues`.
+- [ ] Name that model and count in the verdict's detail and reason (`metricStatus` and `metricDetail` in
+      `scripts/cli/telemetry-insights.mjs`), and build `nearby_span` from the sessions kept in
+      `scripts/cli/telemetry-setups.mjs`.
 - [ ] Rank setups by cost per tool call within each model. A setup with fewer than 10 complete sessions has no figure and comes
       last in its model.
 - [ ] Build the `unpriced_model` warning from the priced captures, in the shape of the other warnings, and add
@@ -367,6 +399,14 @@ recorded with it.
 | An unpriced session does not move the median; a problem mostly on unpriced models is `not_measured` and keeps its token size, unless its priced part alone reaches 1% | `telemetry-token-report-check.mjs` |
 | Fewer tokens at a higher cost gives "got worse"; a token marker is still judged by tokens | `telemetry-compare-check.mjs`, `telemetry-token-report-check.mjs` |
 | An unchanged habit gets no "worked" or "got worse" from a model switch or from old captures without a lifetime; the 10-session minimum holds after trimming; a marker just recorded reads "collecting" when some model has 10 sessions before it | `telemetry-compare-check.mjs` |
+| A cost verdict on a `session_skill` marker uses only sessions that loaded the skill, and counts unknown skill use and sessions left out for cost separately; when cost leaves out every session, the reason says so | `telemetry-compare-check.mjs` |
+| Another change is reported as an overlap when it falls among the sessions a cost verdict kept | `telemetry-setups-check.mjs` |
+| A turn counted once in the waste ledger carries the cost of the problem that kept it | `telemetry-waste-check.mjs` |
+| An experiment on the new metric uses its own minimum and names the model and the sessions left out | `telemetry-compare-check.mjs`, `telemetry-marker-cli-check.mjs` |
+| Each harness and model without a price gives one `unpriced_model` warning with its captures and tokens | `telemetry-token-report-check.mjs` |
+| `composition` reports cost by kind, unpriced tokens, assumed writes and the session total; startup context costs one write plus a reread per later call | `telemetry-token-report-check.mjs` |
+| A session listed under `long_sessions` with no tokens above the median stays listed with `tokens` 0 | `telemetry-token-report-check.mjs` |
+| An existing `long_sessions` marker judged by tokens no longer sets that problem's status | `telemetry-token-report-check.mjs` |
 | The new metric and its unit are registered | `telemetry-metrics-check.mjs` |
 | Setups are ordered by cost within each model, and thin ones have no figure | `telemetry-setups-check.mjs` |
 | Existing report fields keep their values | `telemetry-token-report-check.mjs` |
@@ -381,11 +421,11 @@ CI runs the full gate.
 - [ ] A new Claude session records its cache lifetime. Run `roborepo telemetry export` after it. Expected:
       its captures have `tokens.cache_creation_1h` above 0. Needs the merge: installed hooks run the merged
       code only once `roborepo update` has applied it.
-- [ ] The audit ranks by cost on real data. Run `/telemetry-audit` and compare it with "Effect on today's
-      ranking". Expected: `long_sessions` first with a `cost_share` of roughly 11% to 19%, `startup_context`
-      second with roughly 10%, both `todo`, and `composition.all.unpriced_tokens` under 1% of all tokens.
-      Trace a larger difference to the sessions captured since 2026-12-28 before accepting it. Needs the
-      merge: it must run on the version `roborepo update` installs.
+- [ ] The audit ranks by cost on real data. Run `/telemetry-audit`. Expected: `insights` in
+      descending `cost_at_stake`; `long_sessions` and `startup_context` both `todo`; and `composition.all.unpriced_tokens` under 1% of all tokens, or an `unpriced_model`
+      warning that names the models behind the rest. The shares in "Effect on today's ranking" are estimates, so
+      they are a reference and not a pass mark. Needs the merge: it must run on the version
+      `roborepo update` installs.
 
 This work records no change marker. It corrects the measurement and does not make long sessions cheaper.
 
@@ -404,18 +444,19 @@ This work records no change marker. It corrects the measurement and does not mak
 | Risk | Mitigation |
 | --- | --- |
 | A ratio goes out of date with no warning, because the model still has an entry | Each entry shows its source and date. A wrong ratio affects both sides of a comparison alike |
-| [[d460ure3]], in review, edits the transcript reader, capture schema, marker comparison, setups, ranking, and the audit skill | No design dependency. Start after it merges to avoid conflicts; otherwise whichever lands second merges the other in |
+| [[57sy12d1]], in the backlog, adds a permission-request field to the capture record and its schema, which step 1 also edits | The fields are independent. Whichever lands second merges the other in |
 | Readers take cost units for dollars | The report explains the unit once, and shows shares before unit counts |
 
-The backlog plan for content fingerprints (`f0j4j8y2`) changes configuration snapshots only, so it does not
-overlap.
+[[d460ure3]] is complete: skill loads, `--sessions-using` and the markers from `roborepo update` are in main,
+and this plan builds on them. The backlog plan for content fingerprints (`f0j4j8y2`) changes configuration
+snapshots only, so it does not overlap.
 
 ## Alternatives considered
 
 | Alternative | Result |
 | --- | --- |
-| One set of ratios for every model (0.1x reread, 5x output) | Simpler, with no table. On today's data it puts long sessions at 21% to 26% of cost instead of 11% to 19%, because most usage here is on models that charge 0.05x or less |
-| Leave out the cache lifetime | Saves step 1, but long sessions stay uncertain between 11% and 19% |
+| One set of ratios for every model (0.1x reread, 5x output) | Simpler, with no table. On the 2026-12-29 data it puts long sessions at 29% to 34% of cost instead of 20% to 27%, because most usage here is on models that charge 0.05x or less |
+| Leave out the cache lifetime | Saves step 1, but long sessions stay uncertain between 20% and 27% |
 | Change `tokens.per_tool_call` itself | No new metric, but existing markers would silently change meaning |
 | Compare sessions at one fixed cache-write ratio | No complete or assumed states, but a verdict could not see work moving between the 5-minute and 1-hour cache, as it does when subagents take it over |
 | Put cost into `tokens_at_stake` and `share` | Fewer fields, but it breaks the JSON report's promise that fields keep their meaning |
@@ -429,3 +470,9 @@ overlap.
   look like a regression.
 - 2026-12-28: Judge a cost verdict on one model, and rank setups within one model, so that
   switching models cannot pass for a changed habit.
+- 2026-12-29 (promotion): Cost rules apply after a marker's scope and `session_skill`, with their own count of
+  sessions left out, because skill selection reached main after this plan was written.
+- 2026-12-29 (promotion): Take `nearby_span` from the sessions a cost verdict kept, so that an overlapping change
+  is not missed.
+- 2026-12-29 (promotion): Judge the post-merge audit by order, status and unpriced share instead of fixed
+  percentages. Two measurements a day apart put long sessions at 11%-19% and 20%-27% of cost.
