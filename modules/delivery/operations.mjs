@@ -122,6 +122,10 @@ export async function createDeliveryWorktree(cwd, branch, { remote = "origin", s
   return { ...base, ok: true, status: "created", path: fs.realpathSync(target), name: path.basename(adminDir.stdout.trim()), startPoint };
 }
 
+// What `roborepo delivery worktree` prints for a worktree it created.
+export const formatWorktreeCreated = (report) => `Created worktree ${report.path}\nWorktree name: ${report.name}\nBranch: ${report.branch} from ${report.startPoint}, no upstream`;
+export const formatOtherWorktrees = (others) => `${others.status === "ok" ? "✓" : "–"} Other worktrees: ${others.summary}`;
+
 // Whether `target`'s nearest existing parent inside the worktree folder still resolves inside it, so a
 // symlinked parent (`<folder>/feat` linking elsewhere) cannot place `feat/new` outside the folder.
 function staysInFolder(target, folder) {
@@ -191,6 +195,14 @@ export async function localDeliveryTarget(cwd, options) {
   return { branch, head, remote, upstream, fetchUrls, pushUrls, repo, providerId: fetched.provider.id };
 }
 
+// The `<host>/<owner>/<name>` a remote's fetch URL names, or null when no forge provider with pull
+// requests parses it. For reports only: nothing is checked against the push URL here.
+export async function remoteRepository(cwd, remote, options) {
+  const urls = await runGitProcess(cwd, ["remote", "get-url", "--all", remote], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
+  const found = urls.ok ? pullRequestProvider(urls.stdout.trim(), options) : null;
+  return found ? `${found.host}/${found.repo}` : null;
+}
+
 export const pullRequestsOf = (target, options) => forgeProviderById(target.providerId, options).adapters.pullRequests;
 
 // Host reads can take long enough for another session to change the selected repository, so a
@@ -250,16 +262,18 @@ export async function currentPullRequest(cwd, { providers, checkHead = true } = 
 const RERUN_WAIT_MS = 60_000;
 const RERUN_POLL_MS = 2_000;
 
-// The CLI passes no options; tests pass short waits.
-export async function updatePullRequest(cwd, operation, value, { rerunWaitMs = RERUN_WAIT_MS, rerunPollMs = RERUN_POLL_MS } = {}) {
+// The CLI passes no options; tests pass short waits and their own `providers`. With `checkHead` false
+// a body is written to a pull request the host still shows at an older commit, as it does for a
+// while after a push.
+export async function updatePullRequest(cwd, operation, value, { rerunWaitMs = RERUN_WAIT_MS, rerunPollMs = RERUN_POLL_MS, providers, checkHead = true } = {}) {
   if (!["pr-body", "pr-ready", "retry-ci"].includes(operation)) throw new Error(`Disallowed delivery operation: ${JSON.stringify(operation)}`);
   if (operation === "retry-ci" && (!/^[1-9][0-9]*$/.test(value || "") || !Number.isSafeInteger(Number(value)))) {
     throw new Error("Expected a numeric workflow run ID");
   }
   if (operation === "pr-body" && typeof value !== "string") throw new Error("Expected a UTF-8 pull request body");
-  const { pr, target } = await currentPullRequest(cwd);
+  const { pr, target } = await currentPullRequest(cwd, { providers, checkHead: checkHead || operation !== "pr-body" });
   const { repo, branch, head } = target;
-  const host = pullRequestsOf(target);
+  const host = pullRequestsOf(target, { providers });
   let run;
   if (operation === "retry-ci") {
     run = await host.checkRun(cwd, repo, value);
@@ -275,7 +289,7 @@ export async function updatePullRequest(cwd, operation, value, { rerunWaitMs = R
       [run.conclusion === "failure" || timedOut, `run conclusion is ${run.conclusion}, expected failure or a time limit`],
     ]);
   }
-  await requireUnchangedTarget(cwd, target);
+  await requireUnchangedTarget(cwd, target, { providers });
   if (operation === "pr-body") {
     await host.editBody(cwd, repo, pr.number, value);
   } else if (operation === "pr-ready") {

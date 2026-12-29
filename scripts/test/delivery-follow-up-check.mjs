@@ -121,7 +121,7 @@ try {
       assert.match(note, words, label("the reason"));
       assert.match(note, /pull request 160/);
       assert.match(note, /The user has your answer to their message, so follow up now/, label("the note comes after the answer"));
-      assert.match(note, /while `roborepo delivery ci --wait` returns pending, run it again/, label("pending is not an end"));
+      assert.match(note, /while `roborepo delivery next` answers wait-again, run it again/, label("pending is not an end"));
       assert.match(note, /last message repeats that answer first, with any question you asked the user/, label("the final message keeps the answer"));
       assert.match(note, /Load the pr-followup skill/);
       assert.ok(codeIn(note), label("the claim code"));
@@ -382,6 +382,7 @@ try {
     const scene = await newScene({ checks: FAILED });
     const { plans, plan } = openPlan(scene, lifecycle);
     const note = await say(scene);
+    assert.match(note, lifecycle === "review" ? /while `roborepo delivery ci --wait` returns pending, run it again/ : /while `roborepo delivery next` answers wait-again, run it again/, `${lifecycle}: the wait that changes nothing, where nothing may change`);
     assert.match(note, lifecycle === "review" ? /open plan in review\/: push nothing\. Wait for CI if it is still running, then report a failure or conflict and name \/plan-review/ : /open plan in active\/: settle CI and conflicts only/);
     const inReview = path.join(plans, "plans", "review", "some-plan.md");
     fs.mkdirSync(path.dirname(inReview), { recursive: true });

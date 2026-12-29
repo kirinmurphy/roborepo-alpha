@@ -255,6 +255,7 @@
           "0e7740bdf3",
           "f0c1053e6c",
           "155f459cf9",
+          "4844516473",
           "0c40031e09",
           "01f255eb84",
           "3111844601",
@@ -1073,6 +1074,11 @@
       "action": "shell",
       "resource": "roborepo telemetry purge *",
       "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo delivery next *",
+      "effect": "allow"
     },
     {
       "action": "shell",

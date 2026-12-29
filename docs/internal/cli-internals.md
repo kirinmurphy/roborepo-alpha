@@ -184,7 +184,8 @@ These serve `roborepo delivery ci`, `retry-ci`, and `review-threads list`:
 | Module under `modules/delivery/` | Owns |
 | --- | --- |
 | `ci-status.mjs` | The states, the wait loop, the base comparison, and log excerpts. It keys a check by workflow, event, and job, so one job name run by two events is two checks. It takes its clock and providers as arguments, so tests run without waiting |
-| `ci-record.mjs` | One record per pull request: the last read of a live wait, and how many commits in a row each check has failed on |
+| `next-action.mjs` | `roborepo delivery next`. `nextAction(facts)` is a pure function from the facts of one read (the kind of checkout, how the local and remote branches relate, a merge in progress, the CI report, counts, elapsed time) to one action or one internal step; `deliveryNext` loops: read the facts, ask `nextAction`, perform a step (worktree, pull request and review request, CI wait, restart, base merge, fast-forward) and read again, or return the action. The sentence each action prints lives beside it in one table, `SENTENCES`, so changing what an agent is told is one line with a test (`scripts/test/delivery-next-check.mjs`), not a rule edit |
+| `ci-record.mjs` | One record per pull request: the last read of a live wait, how many commits in a row each check has failed on, when the wait at the current commit began, counted again after each result there (the three-hour stop), and an agent's answers about whether a check fails on the base, each kept with the base commit it was run on |
 | `review-threads.mjs` | The trust rule for comment text |
 | `agent-account.mjs` | The agent's own account, or null when agents act as the user |
 | `follow-up.mjs` | The turn hooks' decision and the claim ([Hooks Internals](hooks-internals.md#pull-request-follow-up--userpromptsubmit--stop)) |

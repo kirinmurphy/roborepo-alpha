@@ -302,7 +302,7 @@ each harness's `turn-end-context` adapter translates input and output.
   request. It exits 2, with `Could not write the follow-up record (<code>)`, when the record or its
   lock cannot be written (`EPERM`, `EACCES`, `EROFS`), so a sandbox refusal is never read as a taken
   pull request. Its answer says again what an open plan's branch allows, since the plan can have moved
-  since the note. A running `delivery ci --wait` holds the pull request too.
+  since the note. A running `delivery next` wait holds the pull request too, as a `delivery ci --wait` does.
 - **No host text.** The agent reads the note as an instruction, so it holds only RoboRepo's words, the
   pull request number, and a count.
 - **Records** are one file per branch, and one per session for its last message, under

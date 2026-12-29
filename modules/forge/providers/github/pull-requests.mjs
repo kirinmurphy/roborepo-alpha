@@ -105,7 +105,7 @@ export const githubPullRequests = {
   async findPullRequests(cwd, repo, branch, options = {}) {
     const found = await readJson(cwd, [
       "pr", "list", "--repo", repo, "--head", branch, "--state", "open",
-      "--json", "number,headRefName,headRefOid,baseRefName,isCrossRepository,state,url,author",
+      "--json", "number,headRefName,headRefOid,baseRefName,isCrossRepository,state,url,author,body",
     ], options);
     return found.map((pr) => ({ ...pr, author: pr.author?.login ?? null }));
   },

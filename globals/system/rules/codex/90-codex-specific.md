@@ -12,7 +12,8 @@
   follow its `Next:` line: rerun with escalation when it names the agent, otherwise tell the user
   the step it names.
 - Edit files in a feature worktree from a session opened in that worktree; after
-  `roborepo delivery worktree`, tell the user to open the folder it prints as a new session.
+  `roborepo delivery next --branch <name>` or `roborepo delivery worktree`, tell the user to open the
+  folder it prints as a new session.
 - Commit with `roborepo delivery commit --message-file <file> -- <paths>`, the message in a file in
   the scratch folder. Never escalate a raw `git add`, `git commit`, `git worktree add`, or
   `git fetch` that a RoboRepo command wraps.
