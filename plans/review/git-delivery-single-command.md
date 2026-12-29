@@ -595,16 +595,30 @@ removal, and the two delivery sections of `generated/claude/CLAUDE.md` total at 
       the commands it prints, with no permission prompt, and ends its turn on a background wait. Expected: a
       draft pull request, a reviewer line, and a closing report after CI passes. Needs the merge:
       `roborepo update` installs the new rule and allow rule from the merged base. Open at
-      `/plan-close` on 2026-12-29: not run. The run opens a real draft pull request on the remote and
-      asks its automated reviewers for a review, so it waits for the user's go-ahead. Already true
-      at 374f2922: `roborepo update` ran after the merge, and the installed Claude rules and allow
-      rules name `roborepo delivery next`.
+      `/plan-close` on 2026-12-29, run at 374f2922 and waiting for the user's decision. A fresh
+      Claude session in the app, in accept-edits mode, opened draft pull request 214, got the
+      reviewer line "CodeRabbit: no answer within 60 s", ended its turn on a background
+      `roborepo delivery next`, and wrote its closing report after CI passed; the pull request was
+      then closed unmerged. Two points differ from the entry: it committed with a chained
+      `git add … && git commit`, not the `roborepo delivery commit` the command prints, and "no
+      permission prompt" is the session's own account, with no independent record.
 - [ ] A fresh Codex session and a fresh OpenCode session each do the same, waiting in the turn.
       Expected: the same pull request state, with Codex asking the user for nothing beyond what
       `roborepo delivery ci` needs today. Needs the merge: both read rules installed from the merged
-      base. Open at `/plan-close` on 2026-12-29: not run. Each run opens a real draft pull request
-      on the remote, and what Codex asks the user is seen only by the person at that session, so it
-      waits for the user's go-ahead or their own run.
+      base. Open at `/plan-close` on 2026-12-29, both run headless at 374f2922, where a step
+      that would ask a person is refused or auto-reviewed, so neither run shows what a person is
+      asked. OpenCode (`opencode run`): draft pull request 215, CI passed, waited in the turn.
+      OpenCode refused the session move and every command run in the new worktree ("This path is
+      outside the repository you are working in"), so the agent edited in the primary checkout,
+      moved the edit with `roborepo delivery move-edits`, ran the rest through `env -C <worktree>`,
+      and after two `wait-again` answers waited with `roborepo delivery ci --wait`. Codex
+      (`codex exec --approvals-reviewer auto-review`, one session to create the worktree and a
+      second inside it): draft pull request 216, but not green: `check (macos-latest)` never got a
+      machine on either attempt, after the agent ran `roborepo delivery retry-ci` once. Of 84 shell
+      calls 29 asked for an escalation, and `roborepo delivery next` after the push was stopped
+      each time by Codex's network limits (localhost, GitHub log storage) even when escalated, so
+      the agent read CI with `gh`. Waits for the user's decision on OpenCode, and for an
+      interactive Codex run.
 - [ ] Seven days after the merge, run
       `node scripts/dev/count-permission-prompts.mjs --since <merge date> --until <merge date plus 6 days>`
       in the primary checkout and compare it with the week of 2026-12-20 under Context. Expected: no
