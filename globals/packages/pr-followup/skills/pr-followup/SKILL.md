@@ -13,7 +13,7 @@ settled, trusted review comments fixed or answered. The user merges it.
 | Started by | Before step 1 |
 | --- | --- |
 | The user's request, or the delivery rule after CI passed | Nothing. Do every step |
-| A RoboRepo note in the conversation | Answer the user's own message first, in a message of its own. Run the claim only after that message is written: `roborepo delivery follow-up --claim <code>` with the note's code, as a command by itself, and act on its exit |
+| A RoboRepo note in the conversation | The note arrives once you have answered the user's own message. Run the claim: `roborepo delivery follow-up --claim <code>` with the note's code, as a command by itself, and act on its exit |
 
 | The claim exits | It means | Then |
 | --- | --- | --- |
@@ -28,8 +28,8 @@ A refused claim prints its reason. Report that reason in one line and stop, with
   wait reported, at step 2.
 
 A run a note started is **automatic**, and does less on a branch that belongs to an open plan. The
-note says when it does, and which folder the plan is in. The plan can move while you do the user's
-request, so when the claim's answer names a folder, follow that one instead of the note's:
+note says when it does, and which folder the plan is in. The plan can move after the note,
+so when the claim's answer names a folder, follow that one instead of the note's:
 
 | The plan is in | An automatic run |
 | --- | --- |
