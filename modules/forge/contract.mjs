@@ -61,8 +61,10 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // lowercase, null while running), url, runId, jobId, startedAt }, with null for what a check
   // posted from outside the host's CI does not have. One check can be listed more than once.
   // jobLog(cwd, repo, jobId) -> one finished job's output as plain text, ending at its last error when
-  // it marks one; untrusted text. timedOutJobs(cwd, repo, runId) -> the ids of the run's jobs that
-  // the host stopped at their time limit, which a host may conclude no differently from a cancel.
+  // it marks one; untrusted text. stoppedJobs(cwd, repo, runId) -> { timedOut, noMachine }: the ids
+  // of the run's jobs the host stopped at their time limit, and of those it gave up on because no
+  // machine was free. A host may conclude either no differently from a cancel; a job a person or a
+  // newer push stopped is in neither list.
   // runJobs(cwd, repo, runId) -> the jobs of the run's latest attempt, [{ name, outcome, started }],
   // with `outcome` as in a check; `started` is false when the host never gave the job a machine.
   // reviewThreads(cwd, repo, number, { env, timeoutMs }) -> { author, threads: [{ id, url, path,
@@ -82,7 +84,7 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
     methods: [
       "repositoryUrl", "pullRequestUrl", "checkRunUrl", "repositoryInfo", "findPullRequests", "checkRun", "editBody", "markReady",
       "rerunFailedChecks", "readConversation", "comment", "findMergedPullRequests", "commitCheckRuns", "deleteBranch",
-      "branchStatuses", "pullRequestChecks", "commitChecks", "jobLog", "timedOutJobs", "runJobs", "reviewThreads",
+      "branchStatuses", "pullRequestChecks", "commitChecks", "jobLog", "stoppedJobs", "runJobs", "reviewThreads",
       "reviewThread", "replyToThread", "resolveThread", "createPullRequest",
     ],
   },

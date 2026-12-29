@@ -779,6 +779,11 @@ run ID, repository URL, branch, head commit, completion state, and that the run 
 ran out of time. It exits once GitHub shows the new attempt, or after a minute with a message that it
 has not appeared yet.
 
+GitHub shows a job it had no free machine for as cancelled. `delivery ci` marks that job `never
+started: the host had no machine for it` (`noMachine` in JSON), so it can be retried once, while a job
+a person or a newer push stopped is only reported. When someone also stopped the run that job was in,
+`retry-ci` refuses it and starts no new attempt.
+
 Fetch accepts a configured remote name that forms a valid tracking-ref namespace. Its
 explicit refspec and empty refmap keep updates within that remote's tracking namespace. Tags
 and local branches retain their existing values. Extra options, URLs, and refspec arguments fail
