@@ -1,6 +1,6 @@
 ---
 id: vttxofoy
-next_action: Implementation is committed on `git-delivery-single-command` and pull request 201 is open as a draft. Run /plan-execute to finish the validation loop and the handoff if they have not ended, then /plan-review.
+next_action: Pull request 201 merged on 2026-12-29 and the work is confirmed on `main`; four post-merge checks are still open, and the permission-prompt recount cannot run before 2027-01-05. Settle the three session checks, then run /plan-close on this plan on or after 2027-01-05.
 blocked_by: []
 depends_on: []
 related: [f0jwe76j, h7c3pz5k, w4n8tq2d, r7zlk6zh, dpgx0454]
@@ -594,22 +594,33 @@ removal, and the two delivery sections of `generated/claude/CLAUDE.md` total at 
 - [ ] A fresh Claude session delivers a one-file change using only `roborepo delivery next` and
       the commands it prints, with no permission prompt, and ends its turn on a background wait. Expected: a
       draft pull request, a reviewer line, and a closing report after CI passes. Needs the merge:
-      `roborepo update` installs the new rule and allow rule from the merged base.
+      `roborepo update` installs the new rule and allow rule from the merged base. Open at
+      `/plan-close` on 2026-12-29: not run. The run opens a real draft pull request on the remote and
+      asks its automated reviewers for a review, so it waits for the user's go-ahead. Already true
+      at 374f2922: `roborepo update` ran after the merge, and the installed Claude rules and allow
+      rules name `roborepo delivery next`.
 - [ ] A fresh Codex session and a fresh OpenCode session each do the same, waiting in the turn.
       Expected: the same pull request state, with Codex asking the user for nothing beyond what
       `roborepo delivery ci` needs today. Needs the merge: both read rules installed from the merged
-      base.
+      base. Open at `/plan-close` on 2026-12-29: not run. Each run opens a real draft pull request
+      on the remote, and what Codex asks the user is seen only by the person at that session, so it
+      waits for the user's go-ahead or their own run.
 - [ ] Seven days after the merge, run
       `node scripts/dev/count-permission-prompts.mjs --since <merge date> --until <merge date plus 6 days>`
       in the primary checkout and compare it with the week of 2026-12-20 under Context. Expected: no
       more push guard prompts than the 28 counted then; record both weeks' figures under Decisions, 2.
       Needs the merge: the count must come from sessions that run the installed command and rule.
-      This entry waits seven days, and the plan closes after it.
+      This entry waits seven days, and the plan closes after it. Open at `/plan-close` on
+      2026-12-29: the merge landed that day, so the command is
+      `node scripts/dev/count-permission-prompts.mjs --since 2026-12-29 --until 2027-01-04` and
+      it can run from 2027-01-05.
 - [ ] A live Codex session runs `roborepo delivery next` through an escalation with no prompt.
       Steps: in a signed-in Codex session in a feature worktree, run `roborepo delivery next --json`
       with `require_escalated`. Expected: no approval prompt, and a result object. Needs the merge:
       the installed `roborepo` and Codex's installed approval hook come from the base branch, and
-      before the merge the installed command answers `unknown command: delivery next`.
+      before the merge the installed command answers `unknown command: delivery next`. Needs a
+      person: only someone at a signed-in Codex session sees whether an approval prompt appears.
+      Open at `/plan-close` on 2026-12-29: waits for the user's report.
 
 ## Documentation impact
 
@@ -779,6 +790,34 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
 - Decision: approved
 - Reviewed implementation commit: 4bb54f9c027151195b6a438e40b0ac612419246e
 - Confirmed by: human
+
+## Verification
+
+Recorded by `/plan-close` on 2026-12-29. The plan is not closed: the four post-merge checks are open.
+
+- Absorbing commit: 374f2922dc4eaf2b38f422d7c051629c45f63532
+- Landing: `roborepo plans landed` found the branch absorbed at that commit, the squash merge of
+  pull request 201 into `main`. Its tree is identical to the approved commit
+  4bb54f9c027151195b6a438e40b0ac612419246e (`git diff --quiet` between the two).
+- Approval: `roborepo plans approval` reports `fresh`, with no authored commit after the approved one.
+- CI on `main` at 374f2922, run 52593344323: `check (ubuntu-latest)` and `windows-installer` passed.
+  `check (macos-latest)` never started: GitHub cancelled it with "The job was not acquired by Runner
+  of type hosted even after multiple attempts". It passed on the pull request at 4bb54f9c, which
+  has the same files. Not rerun.
+- Focused tests at 374f2922 in the primary checkout, all passed:
+  `node scripts/test/delivery-next-check.mjs`, `agent-workflow-rules-check.mjs`,
+  `pr-followup-skill-check.mjs`, `delivery-follow-up-check.mjs`, `delivery-ci-check.mjs`,
+  `delivery-pr-open-check.mjs`, `delivery-worktree-check.mjs`, `minimize-bash-output-check.mjs`,
+  `codex-guarded-approval-check.mjs`, `sandbox-preflight-check.mjs`, `plan-suite-skills-check.mjs`,
+  `cli-command-catalog-check.mjs`, `agent-permission-defaults-check.mjs`.
+- Acceptance: the delivery rule is 372 words and the background fragment 107 (`wc -w`), inside the
+  limits of 375, 110, and 485 together.
+- Post-merge command: `roborepo update` ran at 374f2922 and exited 0; the installed Claude rules
+  and allow rules name `roborepo delivery next`, and `roborepo delivery next --help` answers.
+- Docs of record: each doc under Documentation impact names `roborepo delivery next` at 374f2922.
+  They were read in full during review at the approved commit, not again here.
+- Not verified: no new implementation review pass ran at close, since the landed files are the
+  reviewed ones; and the four post-merge checks.
 
 ## Risks
 
