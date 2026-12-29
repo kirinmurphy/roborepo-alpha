@@ -517,9 +517,10 @@ snapshots only, so it does not overlap.
 - Every ratio in `token-price-ratios.json` matches Anthropic's and OpenAI's pricing pages, read on 2026-12-29.
 - Real data at 0ff80ab8: `long_sessions` to do at 18% of cost, `startup_context` to do at 9.9%. About 0.5% of tokens have no
   price; nearly all are OpenCode sessions whose captures name no model.
-- Main merged in cleanly at 8efe3e6d, with no files in common with this work. All 37 telemetry checks pass there.
+- Main merged in cleanly at 8efe3e6d, with no files in common with this work. All 37 telemetry checks pass there, and CI is
+  green there on Linux, macOS and Windows (pull request 209).
 
 ### Result
-- Status: pending
+- Status: complete
 - Reviewed implementation commit: 8efe3e6dbe8e64840da6166511f09699760e20d0
 - Base commit: 79eaa1d28f28c69a43a510cf32160a19c3bca13b
