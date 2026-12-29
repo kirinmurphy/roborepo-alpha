@@ -3837,12 +3837,12 @@ function spansLines(text) {
 // (`npm test`, `uv run`, `ssh host`, `at now <<< '…'`). On a call that spans lines only judged
 // programs leave a mention of it to the file comparison: `roborepo` itself (`runsWords`), programs
 // that run nothing (`echo`, `grep`, `cp`, and the words that open or close a compound command; not
-// `[[`, whose arithmetic runs a subscript's substitution, `'a[$(…)]'`), git
+// `[[` or `test -v`, which evaluate a subscript and so run its substitution, `'a[$(…)]'`), git
 // subcommands and provider CLIs that read text as data (`git commit -m`, `gh pr create --body`),
 // and interpreters and pattern readers, whose code `codeMayStartProcess` judges. A program counts as
 // judged only as written: an assignment before it (`GIT_EDITOR='…' git commit`, or one on a line of
 // its own), a wrapper (`env`, `sudo`, `nohup`), git's `-c` or `--config-env`, an option that runs a
-// program (`rg --pre`, `sort --compress-program`, `git grep -O`), or `printf -v` makes it unjudged.
+// program (`PROGRAM_RUNNING_OPTIONS`, `git grep -O`), or `printf -v` makes it unjudged.
 function runsUnjudgedProgram(text) {
   return splitCommands(exposeNestedCommands(withoutComments(text))).some((words) => {
     if (words[0] === SCOPE_OPEN || words[0] === SCOPE_CLOSE) return false
@@ -3850,20 +3850,32 @@ function runsUnjudgedProgram(text) {
     if (parts.prefix.some((word) => !COMPOUND_WORDS.has(word))) return true
     const { program } = parts
     const args = parts.args.slice(1)
+    // bash's `test -v 'a[$(…)]'` and zsh's `printf -v 'a[$(…)]'` run the subscript's substitution.
+    if (['test', '[', 'printf'].includes(program) && args.some((arg) => /^-[A-Za-z]*v/.test(arg))) return true
     if (!program || program === 'roborepo' || QUIET_PROGRAMS.has(program) || COMPOUND_WORDS.has(program)) return false
-    // zsh's `printf -v 'a[$(…)]'` runs the subscript's substitution.
-    if (program === 'printf' && args.some((arg) => /^-[A-Za-z]*v/.test(arg))) return true
-    // GNU long options may be cut short (`--compress-prog`).
-    if (INERT_PROGRAMS.has(program)) return args.some((arg) => /^--(?:pre(?:=|$)|compress-p|pager)/.test(arg))
+    if (INERT_PROGRAMS.has(program)) return args.some((arg) => runsProgramOption(program, arg))
     if (program === 'git') {
       if (args.some((arg) => /^(?:-c|--config-env)/.test(arg))) return true
-      // `git grep -O<cmd>` runs its value through a shell.
-      if (args.some((arg) => /^(?:-O|--open-files-in-pager)/.test(arg))) return true
+      // `git grep -O<cmd>` runs its value through a shell, in a short-flag group too (`-nO<cmd>`).
+      if (args.some((arg) => /^-[A-Za-z0-9]*O/.test(arg) || runsProgramOption('git', arg))) return true
       return !(readsHeredocAsData(parts.args) || INERT_GIT_SUBCOMMANDS.has(args.find((arg) => !arg.startsWith('-'))))
     }
     if (readsHeredocAsData(parts.args)) return false
     return !(readsInterpreterScript(program) || STREAM_EDITORS.has(program) || PATTERN_READERS.has(program))
   })
+}
+// The long options of programs that otherwise run nothing that run a program, with how many letters
+// of each the program accepts as an abbreviation: GNU getopt and git take any unambiguous prefix
+// (`sort --co=`, `git grep --open=`), while ripgrep matches only the whole name.
+const PROGRAM_RUNNING_OPTIONS = {
+  rg: [['pre', 3], ['hostname-bin', 12]],
+  sort: [['compress-program', 2]],
+  ag: [['pager', 2]],
+  git: [['open-files-in-pager', 2]],
+}
+function runsProgramOption(program, arg) {
+  const name = /^--([^=]+)/.exec(arg)?.[1]
+  return Boolean(name) && (PROGRAM_RUNNING_OPTIONS[program] ?? []).some(([option, least]) => name.length >= least && option.startsWith(name))
 }
 // Programs that run nothing whatever their arguments, beside `INERT_PROGRAMS`.
 const QUIET_PROGRAMS = new Set(['cd', 'ls', 'pwd', 'mkdir', 'touch', 'cp', 'mv', 'rm', 'ln', 'chmod', 'diff', 'date', 'basename', 'dirname', 'realpath', 'test', '['])

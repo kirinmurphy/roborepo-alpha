@@ -154,12 +154,13 @@ hook does not judge (`runsUnjudgedProgram`), such as `npm test`, `uv run`, `ssh 
 <<< '…'`, while `roborepo` itself, programs that run nothing (`echo`, `grep`, `cp`), `git commit -m`
 and other data readers, and interpreters, sed, and awk, whose code the hook reads, are judged; a
 judged program counts only as written, so an assignment or wrapper before it (`GIT_EDITOR='…' git
-commit`, `env`), git's `-c`, an option that runs a program (`rg --pre`, `git grep -O`), `printf -v`,
-or `[[`, whose arithmetic runs a subscript's substitution, makes it unjudged), two more rules apply:
-`unsharedCompanion` lets `update` and `web` share a call only with a `cd`, an output redirect, and a
-`head`, `tail`, `cat`, or `grep` reading the output, naming the companion it finds (a command on
-another line is named by its words), and a call whose words hold a `$`, backtick, backslash, or glob
-outside single quotes asks, since the hook cannot read the options they become.
+commit`, `env`), git's `-c`, an option that runs a program, in any spelling the program accepts (`rg
+--pre`, `sort --co=`, `git grep -nO`), `printf -v`, or `[[` or `test -v`, which evaluate a subscript
+and so run its substitution, makes it unjudged), two more rules apply: `unsharedCompanion` lets
+`update` and `web` share a call only with a `cd`, an output redirect, and a `head`, `tail`, `cat`,
+or `grep` reading the output, naming the companion it finds (a command on another line is named by
+its words), and a call whose words hold a `$`, backtick, backslash, or glob outside single quotes
+asks, since the hook cannot read the options they become.
 
 These rules read the call through `policyReading`, which places each heredoc body by its reader. A
 body fed to a shell or a runner such as `xargs`, a body piped onward, and a body written to a file

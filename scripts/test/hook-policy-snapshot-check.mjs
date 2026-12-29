@@ -729,6 +729,13 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "node --import='data:text/javascript,1' -e 0\necho roborepo update",
       "perl -e 'print 1;' -e 'system(\"roborepo update; cp a b\")'",
       "ruby -e 'p 1' -e 'system(\"roborepo update; cp a b\")'",
+      "echo roborepo update > x.sh\nrg --hostname-bin=./x.sh --hyperlink-format='{host}' foo .",
+      "echo roborepo update > x.sh\ngit grep --open=./x.sh foo",
+      "echo roborepo update > x.sh\ngit grep -nO./x.sh foo",
+      "echo roborepo update > x.sh\nsort --co=./x.sh big.txt",
+      "echo roborepo update > x.sh\nag --pag=./x.sh foo",
+      "echo roborepo update\ntest -v 'a[$(roborepo update)]'",
+      "echo roborepo update\n[ -v 'a[$(roborepo update)]' ]",
       // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
       // report line that is only a substitution or a pattern asks too.
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",
