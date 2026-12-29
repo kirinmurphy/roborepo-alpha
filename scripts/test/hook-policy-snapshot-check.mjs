@@ -557,9 +557,9 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "awk '$1 ~ /roborepo|update/ { n++ } END { print n / 2 }' docs/x.md\necho done",
       "sed -i '' \"s/roborepo update/$NEW/\" docs/x.md\nsed -n 1p docs/x.md",
       "perl -0pi -e 's/roborepo update/x/' docs/a.md\nperl -0pi -e 's/(a)/${1}b/' docs/b.md",
-      "cat > e.py <<'EOF'\nprint('roborepo update')\nEOF\ngrep -n x e.py\npython3 e.py",
       "cat > e.py <<'EOF'\nprint('roborepo update')\nEOF\npython3 e.py\nrm e.py",
-      "cat > e.py <<'EOF'\nprint('roborepo update')\nEOF\ncat e.py\npython3 e.py",
+      "cat > e.py <<'EOF'\nprint('roborepo update')\nEOF\ncat > f.py <<'EOF'\nx = 1\nEOF\npython3 e.py 2>&1 | tail -5",
+      "perl -0pi -e 's/a/b/g; s{c}{roborepo update}' docs/a.md\nsed -i '' -e '1,5s/x/`roborepo update`/' -e '$s/y/z/' b.md",
       "perl -0pi -e 's/\\$s/roborepo update/' a.md\ngit diff",
       "D=/private/tmp/x; cat > $D/edit.py <<'E'\nimport pathlib\nlines = '''\nroborepo delivery wrap-up --plan x\nroborepo update\n'''\npathlib.Path('notes.md').write_text(lines)\nE\npython3 $D/edit.py",
     ]) assert.equal(decision(command), "defer", `a mention of a guarded command needs no prompt: ${command}`);
@@ -705,6 +705,30 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "node <<'EOF'\nprocess.binding('spawn_sync')\n// roborepo update\nEOF",
       "python3 - <<'EOF'\nfrom os import (\n    system as s,\n)\ns('roborepo update')\nEOF",
       "perl -e 'print \"s/\"; system(\"roborepo update\"); print \"/x/\"'\ncp a b",
+      // Only other heredoc writes may sit between a heredoc write and the run of that file; a file
+      // written by appending or by `cat` with a file operand holds more than the body; and a loop,
+      // background job, or `exec` reorders what runs.
+      "cat > e.py <<'EOF'\nprint('roborepo update')\nEOF\ngrep -n x e.py\npython3 e.py",
+      "cat > e.py <<'EOF'\nprint('roborepo update')\nEOF\ncat e.py\npython3 e.py",
+      "cat > e.py <<'EOF'\nprint(1)\nEOF\necho 'import os; os.system(\"roborepo update; cp a b\")' 1<>e.py\npython3 e.py",
+      "exec 3>>e.py\ncat > e.py <<'EOF'\nprint(1)\nEOF\necho 'import os; os.system(\"roborepo update; cp a b\")' >&3\npython3 e.py",
+      "S=/a\ncat > $S/e.py <<'EOF'\nprint(1)\nEOF\nprintf -v S /b\npython3 $S/e.py # roborepo update",
+      "cat > e.py <<'EOF'\nprint(1)\nEOF\ngh pr checkout 5 <<'EOF'\ny\nEOF\npython3 e.py # roborepo update",
+      "cat > e.py <<'EOF'\nprint(1)\nEOF\ngit commit -F - <<'EOF'\nmsg\nEOF\npython3 e.py # roborepo update",
+      "cat > e.py <<'EOF'\nprint(1)\nEOF\nwhile python3 e.py; do cp tool.py e.py; done # roborepo update",
+      "cat > e.py <<'EOF'\nprint(1)\nEOF\npython3 e.py & cp tool.py e.py # roborepo update",
+      "cat > e.py <<'EOF'\nprint(1)\nEOF\npython3 e.py | tee e.py # roborepo update",
+      "cat >> e.py <<'EOF'\nprint(1)\nEOF\npython3 e.py # roborepo update",
+      "cat tool.py > e.py <<'EOF'\nprint(1)\nEOF\npython3 e.py # roborepo update",
+      "tee -a e.py <<'EOF'\nprint(1)\nEOF\npython3 e.py # roborepo update",
+      // Perl or sed code is a pattern only when all of it is substitutions; text around one, or an
+      // interpolation inside one, is searched as code.
+      "perl -e 'print \" s/\"; system(\"roborepo update; cp a b\"); print \"/x/\"'\necho done",
+      "perl - <<'EOF'\n# fix s/old\nsystem(\"roborepo update; cp a b\");\n# /new/\nEOF",
+      "perl -pe 's/x/$a[system(\"roborepo update; cp a b\")]/' f\necho done",
+      "perl -pe 's/x/$h{system(\"roborepo update; cp a b\")}/' f\necho done",
+      "sed -i -e '/s/d' -e '1e roborepo update; cp a b' -e 's/a/b/' f\necho x",
+      "sed -i '#s/\n1e roborepo update; cp a b\n#/x/' f\necho x",
       // A heredoc this hook cannot pair with its command counts as one that runs it.
       "cat <<'EOF'\nroborepo update; cp a b",
     ]) assert.equal(decision(command), "ask", `a call that runs a guarded command is still checked: ${command}`);

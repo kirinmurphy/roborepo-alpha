@@ -210,8 +210,8 @@ function ansiCEscape(text, i) {
 // sits outside single quotes (`'$x'` and `$'\x24x'` stay as written; `"$x"` and `$x` expand),
 // `redirects`: per word, whether bash reads it as a redirect: an unquoted `<` or `>` with nothing but
 // unquoted digits before it, or an unquoted `&>`/`&>>` (`2>`, `>out`, `&>out`; not `'<'` or `'2'>x`),
-// `quoted`: per word, whether a
-// quote or an escape appeared in it, and `pipesOn`: whether a pipe (`|`, not `||`) ends the list. Bash reads `a>b` as the argument `a` and the redirect `>b`; the
+// `quoted`: per word, whether a quote or an escape appeared in it, and `pipesOn`: whether a pipe
+// (`|`, not `||`) ends the list. Bash reads `a>b` as the argument `a` and the redirect `>b`; the
 // splitter keeps `a>b` whole and unflagged, so the argument stays in place and a reader that sees
 // the `>` declines the word.
 // With `dropRedirects`, unquoted redirects and their targets are left out of the words, and a list
@@ -3579,13 +3579,14 @@ function unsharedCompanion(text, commands) {
 // it cannot read: it stays shell text, and `unread` is set. Any other body is data and is dropped. A
 // file is matched by its path word as written, so the body of `cat > $D/e.py` is the script
 // `python3 $D/e.py` runs, and `written` lists every file a heredoc wrote that an interpreter runs
-// while it still holds that body: nothing between the write and the run may write files, change
-// the directory, or set a variable. A body the shell expands, or an interpreter's script whose variables it fills
-// in, is unread too. Null when the bodies cannot be paired with the commands that read them.
+// while it still holds that body, in the shapes the allowlist below names. A body the shell
+// expands, or an interpreter's script whose variables it fills in, is unread too. Null when the
+// bodies cannot be paired with the commands that read them.
 function policyReading(command) {
   const bodies = []
   const skeleton = withoutHeredocBodies(command, true, null, bodies)
-  const commands = splitCommands(exposeNestedCommands(withoutComments(skeleton))).map(commandParts)
+  const split = splitCommands(exposeNestedCommands(withoutComments(skeleton)))
+  const commands = split.map(commandParts)
   const fed = commands.flatMap((parts) => Array(parts.heredocs).fill(parts))
   if (fed.length !== bodies.length || fed.some((parts, k) => parts.program !== bodies[k].program)) return null
   const shell = [skeleton]
@@ -3610,7 +3611,7 @@ function policyReading(command) {
     } else if (readsHeredocAsData(args)) {
       if (pipedOn) keepAsShell()
       for (const file of writes) {
-        written.add(scriptPath(file))
+        if (writesBodyAlone(fed[k], file)) written.add(scriptPath(file))
         if (shellReader) keepAsShell()
         for (const reader of interpreters) scripts.push({ program: reader, code: body })
       }
@@ -3619,24 +3620,56 @@ function policyReading(command) {
       keepAsShell()
     }
   })
-  // A file the interpreter runs holds the body only if the call's last heredoc write of it comes
-  // first and every command between leaves files and the directory alone: a `cd`, a variable set,
-  // `cp`, `rsync`, `tar x`, or code (`node -e 'fs.copyFileSync(…)'`) could make the path name
-  // other code. Commands after the run do not count, so `python3 e.py; rm e.py` keeps it.
-  const leavesFilesAlone = (parts) => (fed.includes(parts) && readsHeredocAsData(parts.args))
-    || (!parts.writes.length && FILE_QUIET_PROGRAMS.has(parts.program))
+  // A file the interpreter runs holds the body only in shapes on an allowlist, since every list of
+  // commands that could change it in between had another entry missing (`1<>`, `printf -v`,
+  // `gh pr checkout`). The call's last heredoc write of the file comes first; only other `cat` or
+  // `tee` heredoc writes sit between it and the run; anything the run pipes into writes no file. A
+  // loop, function, alias, trap, background job, or `exec` (which can open a descriptor that later
+  // writes the file) in the call could run something between the write and the run that the text
+  // places after it, so none of its files is trusted. Commands after the run do not count, so
+  // `python3 e.py; rm e.py` keeps it.
+  const fixedOrder = !split.some((words) => words.slice(0, programIndex(words) + 1).some((word) => REORDERING_WORDS.has(word)))
+    && !definesDeferredCommand(skeleton) && !runsInBackground(skeleton)
+  const writesOtherBody = (parts) => fed.includes(parts) && parts.writes.length > 0 && parts.writes.every((file) => writesBodyAlone(parts, file))
+  const pipesIntoWriter = (run) => {
+    for (let j = run; split[j]?.pipesOn && commands[j + 1]; j += 1) {
+      if (commands[j + 1].writes.length || !FILE_QUIET_PROGRAMS.has(commands[j + 1].program)) return true
+    }
+    return false
+  }
   commands.forEach((parts, run) => {
     if (fed.includes(parts) || !readsInterpreterScript(parts.program)) return
     const file = scriptPath(scriptOperand(parts))
     if (!written.has(file)) return
     const write = commands.findLastIndex((other, k) => k < run && fed.includes(other) && other.writes.some((w) => scriptPath(w) === file))
-    if (write === -1 || !commands.slice(write + 1, run).every(leavesFilesAlone)) written.delete(file)
+    if (!fixedOrder || write === -1 || !commands.slice(write + 1, run).every(writesOtherBody) || pipesIntoWriter(run)) written.delete(file)
   })
   return { shell: shell.join('\n'), scripts, written, unread }
 }
 // Programs that change no file's content and not the directory, whatever their options. Not all of
 // `INERT_PROGRAMS`: `sort -o e.py` and `uniq tool.py e.py` write a file without a redirect.
 const FILE_QUIET_PROGRAMS = new Set(['echo', 'printf', 'cat', 'grep', 'egrep', 'fgrep', 'head', 'tail', 'wc', 'cut', 'tr', 'jq', 'true', 'false', ':', 'chmod', 'mkdir', 'ls', 'pwd'])
+// Words that run a command again or out of the order the text shows (`while python3 e.py; do cp …;
+// done`), or open a descriptor that writes a file later (`exec 3>>e.py`).
+const REORDERING_WORDS = new Set(['while', 'until', 'for', 'select', 'exec'])
+
+// Whether `parts`, a heredoc-fed command, leaves `file` holding the heredoc body and nothing else:
+// `cat` with no file operand (`cat tool.py > e.py` writes tool.py) or `tee` without `-a`, writing it
+// with `>` rather than appending.
+function writesBodyAlone(parts, file) {
+  if (parts.appends.includes(file)) return false
+  const operands = parts.args.slice(1).filter((arg) => arg !== '-')
+  if (parts.program === 'cat') return operands.length === 0
+  if (parts.program === 'tee') return !operands.some((arg) => /^-(?:-append$|[^-]*a)/.test(arg))
+  return false
+}
+
+// Whether a command line runs something in the background with a lone `&`: `a && b`, `2>&1`, `&>f`,
+// and `<&3` do not.
+function runsInBackground(text) {
+  const masked = withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, 'Q')
+  return /(?<![&<>|])&(?![&>])/.test(masked.replace(/[<>]&|&>>?/g, ' '))
+}
 
 // Whether `program` is an interpreter whose script this hook reads as that language, not as shell.
 function readsInterpreterScript(program) {
@@ -3644,13 +3677,16 @@ function readsInterpreterScript(program) {
 }
 
 // A simple command's launched words without redirects (`args`, program first), its program's name,
-// the files it writes with `>`, `>>`, or `tee`, how many heredocs it reads, and its here-strings.
+// the files it writes with `>`, `>>`, `<>`, a descriptor above 2 (`>&3`, as `&3`), or `tee`, the
+// ones of those it adds to rather than replaces (`appends`), how many heredocs it reads, and its
+// here-strings.
 // `fills` says, per launched word, whether the shell fills it in (`"$C"`); `filledHereString`,
 // whether any here-string is filled in.
 function commandParts(words) {
   const args = []
   const fills = []
   const writes = []
+  const appends = []
   const hereStrings = []
   let filledHereString = false
   let heredocs = 0
@@ -3667,13 +3703,20 @@ function commandParts(words) {
       hereStrings.push(value)
       if (words.expands?.[i]) filledHereString = true
     } else if (operator.startsWith('<<')) heredocs += 1
-    else if (operator.startsWith('>') && !duplicates) writes.push(value)
+    else if (operator === '<>' || (operator.startsWith('>') && !duplicates)) {
+      writes.push(value)
+      if (operator === '>>' || operator === '<>') appends.push(value)
+    } else if (operator.startsWith('>') && /^\d+$/.test(value) && Number(value) > 2) {
+      // `>&3` writes through a descriptor opened elsewhere, to a file this hook cannot name.
+      writes.push(`&${value}`)
+      appends.push(`&${value}`)
+    }
   }
   const start = programIndex(args)
   const launched = args.slice(start)
   const program = programName(launched[0])
   if (program === 'tee') writes.push(...launched.slice(1).filter((arg) => !arg.startsWith('-')))
-  return { args: launched, fills: fills.slice(start), program, writes, heredocs, hereStrings, filledHereString }
+  return { args: launched, fills: fills.slice(start), program, writes, appends, heredocs, hereStrings, filledHereString }
 }
 
 // The file a command's first operand names, if any: the script `python3 e.py` or `bash x.sh` runs.
@@ -3811,16 +3854,34 @@ function startsProcess(program, code) {
   const language = languageOf(program)
   const pattern = PROCESS_CALLS[language]
   if (!pattern) return true // make, pwsh, busybox: code this hook does not read
-  // A Perl substitution stays code when its `e` flag runs the replacement, or when it interpolates
-  // code without one: `@{[ system(…) ]}`, `${\ …}`, `(?{ … })`. A backtick there is text: Perl runs it
-  // only under `e`.
-  const keepsPerlCode = (match, flags) => flags.includes('e') || /@\{|\$\{|\(\?\??\{/.test(match)
-  const read = language === 'perl' ? code.replace(PERL_SUBSTITUTION, (match, _, flags) => (keepsPerlCode(match, flags) ? match : ''))
-    .replace(PERL_BRACKETED_SUBSTITUTION, (match, flags) => (keepsPerlCode(match, flags) ? match : ''))
-    : language === 'sed' ? code.replace(SED_SUBSTITUTION, (_match, _, flags) => (flags.includes('e') ? ' e ' : ''))
-      : language === 'awk' ? awkWithoutLiterals(code) : code
+  if ((language === 'perl' || language === 'sed') && onlySubstitutions(language, code)) return false
+  // sed's `e` flag joins other flags (`s/x/y/ge`), so each substitution holding one also gets a lone
+  // `e` that sed's pattern finds.
+  const read = language === 'awk' ? awkWithoutLiterals(code)
+    : language === 'sed' ? code.replace(SED_SUBSTITUTION, (match, _, flags) => (flags.includes('e') ? `${match} e ` : match))
+      : code
   return pattern.test(read)
 }
+
+// Whether Perl or sed `code` is nothing but substitutions that run no code, so a backtick or `e` in
+// their text is a pattern's: sed may give each a line-number address (`1,5s/…/`), and none has an
+// `e` flag, a line break, or, in Perl, an interpolation that runs code without one (`$a[…]`,
+// `$h{…}`, `@{[…]}`, `${\…}`, `(?{…})`). Any text around them, even a comment or a string, makes
+// the whole code count as code: a stray `s/` there could open a fake substitution that hides a
+// `system(…)` after it. A whole-code test rather than stripping substitutions out of larger code,
+// because each way of stripping them had another way to fake one.
+function onlySubstitutions(language, code) {
+  let runsCode = false
+  const judge = (match, flags) => {
+    if (flags.includes('e') || match.includes('\n') || (language === 'perl' && PERL_INTERPOLATION.test(match))) runsCode = true
+    return ' '
+  }
+  const rest = language === 'perl'
+    ? code.replace(PERL_SUBSTITUTION, (match, _, flags) => judge(match, flags)).replace(PERL_BRACKETED_SUBSTITUTION, judge)
+    : code.replace(SED_SUBSTITUTION, (match, _, flags) => judge(match, flags))
+  return !runsCode && rest !== code && (language === 'perl' ? /^[\s;]*$/ : /^[\s;0-9,$]*$/).test(rest)
+}
+const PERL_INTERPOLATION = /[$@][\w:]+\s*(?:->\s*)?[[{]|[$@]\{|\(\?\??\{/
 
 // awk code with each string emptied to `""` and each `/…/` pattern to `//`, so a pattern's `|` (an
 // alternation) and a string's text are not read as pipes, and a `/` inside a string does not open a

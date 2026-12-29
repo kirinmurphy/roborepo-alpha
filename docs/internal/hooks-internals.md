@@ -168,29 +168,35 @@ while the call runs an interpreter, a body with an unquoted delimiter whose vari
 fills in (`$C`), is code the hook cannot read, which counts as running the command. A body an
 interpreter reads as its script, or written to a file while the call runs an interpreter (a script
 may load another file the call wrote), is that interpreter's script. Any other body is data. A
-file a heredoc wrote counts as written only when every command between that write and the run
-leaves files, the directory, and variables alone (`echo`, `grep`, `cat`, `chmod`, `mkdir`, another
-heredoc write); a `cd`, `S=…`, `cp`, `rsync`, `tar x`, `sort -o`, `uniq in out`, or code that copies
-a file means it may no longer hold the body. Commands after the run do not count, so `python3 e.py` then `rm e.py` keeps it. A
-call whose bodies cannot be paired with their commands, such as an unclosed heredoc, counts as one
-that runs the command.
+file a heredoc wrote counts as written only in shapes on an allowlist. The write is `cat` with no
+file operand or `tee` without `-a`, with `>` rather than `>>`; only other such heredoc writes sit
+between it and the run; whatever the run pipes into writes no file; and the call has no loop,
+function, alias, trap, background job, or `exec`, which could run something between the write and
+the run that the text places after it. Any other command in between, even `grep` or `printf -v`,
+means the file may no longer hold the body. Commands after the run do not count, so `python3 e.py`
+then `rm e.py` keeps it. A call whose bodies cannot be paired with their commands, such as an
+unclosed heredoc, counts as one that runs the command.
 
 An interpreter's script (a heredoc body, `-c`/`-e` inline code, a here-string) could start a
 process when it holds a word from `PROCESS_CALLS` for its language: Python, Node, Perl, Ruby, awk
 (any of `awk`, `gawk`, `mawk`, `nawk`), or sed (its `e` command or `s///e` flag). The words cover
 process calls such as `subprocess`, `os.system`, a process call imported by name, `child_process`,
 `execSync`, `process.execve`, Perl's `system`, backticks, and `qx`, awk's `system` and pipes (not the
-`|` of a `/…/` pattern, a string, or `||`), and code loaded from elsewhere such as `exec(`, `runpy`, `importlib`, a relative
-`require('./…')`, Perl's `do './…'` and `eval`, and Ruby's `require_relative` and `load`. Perl's
-and sed's `s/…/…/` text (and Perl's `s{…}{…}`) is read as a pattern unless its `e` flag is set, or,
-for Perl, it interpolates code (`@{[…]}`, `${…}`, `(?{…})`); a Perl variable such as `$s` starts no
-pattern. A heredoc whose delimiter is unquoted fills in `$1`, `$@`, and the other parameters too. An interpreter running a file no heredoc in the call
-wrote, a module, or a pipe, an `awk -f` (gawk `-E`) or `sed -f` program file, interpreter code, awk code, or
-a here-string the shell fills in (`python3 -c "$C"`), and sed code with an expansion outside a
-substitution's pattern and replacement (`sed "1$S"`, `"s/a/b/$F"`), count as code that could start a process. Only code is searched: a code
-option's value, glued (`-e'…'`, `--eval=…`) or not, or sed's and awk's first operand, never a file
-operand (a file named `e` is not sed's `e` command) or another option's value such as `awk -F'|'`,
-`gawk -i inplace`, or `perl -Mre`. Combined flags such as `node -pe` read the next word as the code. A plain
+`|` of a `/…/` pattern, a string, or `||`), and code loaded from elsewhere such as `exec(`,
+`runpy`, `importlib`, a relative `require('./…')`, Perl's `do './…'` and `eval`, and Ruby's
+`require_relative` and `load`. Perl or sed code is read as a pattern only when all of it is
+substitutions (`s/…/…/`, Perl's `s{…}{…}`, sed's with line-number addresses such as `1,5s/…/`),
+none with an `e` flag, a line break, or, in Perl, an interpolation (`$a[…]`, `$h{…}`, `@{[…]}`,
+`${…}`, `(?{…})`); any other code, even a comment or a string beside a substitution, is searched
+whole. A heredoc whose delimiter is unquoted fills in `$1`, `$@`, and the other parameters too. An
+interpreter running a file no heredoc in the call wrote, a module, or a pipe, an `awk -f` (gawk
+`-E`) or `sed -f` program file, interpreter code, awk code, or a here-string the shell fills in
+(`python3 -c "$C"`), and sed code with an expansion outside a substitution's pattern and
+replacement (`sed "1$S"`, `"s/a/b/$F"`), count as code that could start a process. Only code is
+searched: a code option's value, glued (`-e'…'`, `--eval=…`) or not, or sed's and awk's first
+operand, never a file operand (a file named `e` is not sed's `e` command) or another option's value
+such as `awk -F'|'`, `gawk -i inplace`, or `perl -Mre`. Combined flags such as `node -pe` read the
+next word as the code. A plain
 `import tool` of a local module holds no such word, so that script relies on the file comparison
 and the sandbox. When the rules above find no other companion, the shared-call ask names that
 unread code. A call that only names the command, such as `grep -rn "roborepo update" docs`,
