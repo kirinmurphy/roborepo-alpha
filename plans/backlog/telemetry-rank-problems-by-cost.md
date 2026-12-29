@@ -301,7 +301,8 @@ Three existing parts of a verdict follow from that choice:
 same rules. The 10 above is the comparison's minimum, which an experiment can set with `--minimum-sessions`;
 its own number then replaces 10 everywhere in these rules. `experimentStatus` prints data-quality issues and
 not a verdict's detail, so the comparison also adds the model and the count left out to
-`data_quality_issues`. That issue is information only and must not lower the confidence.
+`data_quality_issues`. That issue is information only and must not lower the
+confidence, which `confidenceLabel` does today for any issue whose text contains "excluded" or "dominates".
 
 | Marker | Result |
 | --- | --- |
@@ -402,7 +403,7 @@ recorded with it.
 | A cost verdict on a `session_skill` marker uses only sessions that loaded the skill, and counts unknown skill use and sessions left out for cost separately; when cost leaves out every session, the reason says so | `telemetry-compare-check.mjs` |
 | Another change is reported as an overlap when it falls among the sessions a cost verdict kept | `telemetry-setups-check.mjs` |
 | A turn counted once in the waste ledger carries the cost of the problem that kept it | `telemetry-waste-check.mjs` |
-| An experiment on the new metric uses its own minimum and names the model and the sessions left out | `telemetry-compare-check.mjs`, `telemetry-marker-cli-check.mjs` |
+| An experiment on the new metric uses its own minimum and names the model and the sessions left out; that note alone does not lower its confidence or stop it from being ready | `telemetry-compare-check.mjs`, `telemetry-marker-cli-check.mjs` |
 | Each harness and model without a price gives one `unpriced_model` warning with its captures and tokens | `telemetry-token-report-check.mjs` |
 | `composition` reports cost by kind, unpriced tokens, assumed writes and the session total; startup context costs one write plus a reread per later call | `telemetry-token-report-check.mjs` |
 | A session listed under `long_sessions` with no tokens above the median stays listed with `tokens` 0 | `telemetry-token-report-check.mjs` |
