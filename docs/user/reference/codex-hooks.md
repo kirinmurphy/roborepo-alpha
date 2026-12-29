@@ -117,7 +117,7 @@ place while preserving commands, handler positions, and unrelated hooks.
 | PostToolUse | Skill reference observer | Tells Codex which skill reference files it just read. Codex does not yet deliver this event after shell reads, so Codex reads are under-counted | `skill-visibility` |
 | SessionStart, PreToolUse, PostToolUse, UserPromptSubmit, Stop | Telemetry capture | Records token and tool usage locally | `telemetry`, once token tracking is enabled in the portal or CLI |
 | PreToolUse (shell) | Plan skill gate | Denies a plan-store write while a plan command loaded in the session has not had its always-required skills loaded, as on Claude (see [Claude Hooks](claude-hooks.md#what-runs)). Codex has no skill tool, so a skill counts as loaded when a person picks it by name (`$<name>`) or when any earlier tool call names its `skills/<name>/SKILL.md` path | `plan-suite` |
-| UserPromptSubmit | Pull request follow-up | Adds a note to your message when the branch's pull request needs attention, as on Claude (see [Claude Hooks](claude-hooks.md#what-runs)). Turn it off with `roborepo package disable pr-followup`. Like every hook here, Codex runs it only once you [trust it](#trusting-roborepos-hooks) | `pr-followup` |
+| UserPromptSubmit, Stop | Pull request follow-up | Once Codex has answered your message, hands it a note when the branch's pull request needs attention, as on Claude (see [Claude Hooks](claude-hooks.md#what-runs)). Codex does not tell the hook about background work. Turn it off with `roborepo package disable pr-followup`. Like every hook here, Codex runs them only once you [trust them](#trusting-roborepos-hooks) | `pr-followup` |
 
 Codex has no write guard.
 

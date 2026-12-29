@@ -61,7 +61,7 @@ missing or broken.
 | `session-title-rename` | The agent renames its own session to put a plan report's outcome mark on its title (plan-suite; Claude desktop app only) | ✅ | — | — |
 | `paired-skill-gate` | A shell hook that holds a plan-store write until the plan command's always-required skills are loaded (plan-suite) | ✅ | ✅ | — |
 | `background-wake` | An idle session resumes when a background command it started ends, so agents wait for CI in the background; elsewhere they wait in the turn | ✅ | — | — |
-| `prompt-context` | A message hook that adds a note for the agent, such as a pull request that needs a follow-up (pr-followup) | ✅ | ✅ | ✅ |
+| `turn-end-context` | A hook that gives the agent more to do once it has answered, such as a pull request that needs a follow-up (pr-followup) | ✅ | ✅ | ✅ |
 
 Only Codex reports rate-limit windows. OpenCode keeps no Claude-style transcript of loaded skills,
 so it has no paired-skill gate.
@@ -82,8 +82,8 @@ when the result is in. Codex and OpenCode wait inside the turn.
 
 The optional [PR Follow-up](../../reference/config-control-panel.md#pr-follow-up) package adds review
 comments, and an automatic start: when you message a session whose branch's pull request needs
-attention, the agent follows up after doing what you asked. The automatic start never runs by itself; it
-begins only from your message. Codex runs the package's hook only after
+attention, the agent answers you, then follows up. The automatic start never runs by itself; it
+begins only from your message. Codex runs the package's hooks only after
 [you trust it](../../reference/codex-hooks.md#trusting-roborepos-hooks).
 
 Each vendor also has features of its own for pull requests. RoboRepo does not turn them on. Their docs

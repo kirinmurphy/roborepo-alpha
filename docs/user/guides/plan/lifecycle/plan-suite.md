@@ -379,7 +379,7 @@ Once CI passes, the command finishes its remaining steps without waiting for a m
 stops at your decisions: approval in `/plan-review`, and the merge.
 
 With the [PR Follow-up](../../../reference/config-control-panel.md#pr-follow-up) package on, a message
-you send on a plan's branch can also start a follow-up when its pull request needs one. While the plan
+you send on a plan's branch can also start a follow-up, once it is answered, when its pull request needs one. While the plan
 is in `active/`, that follow-up settles CI and conflicts only. While it is in `review/`, it pushes
 nothing, so the commit you are reviewing stays the same, and names `/plan-review` for the fix.
 
