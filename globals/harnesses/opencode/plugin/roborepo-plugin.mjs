@@ -81,6 +81,8 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 //   runHook        (command, inputText, { cwd }) => Promise<stdout text>; a failure rejects
 //   putInstruction, removeInstruction   OpenCode's calls that set or take back one session
 //                  instruction entry, or null where this release has none
+//   continueSession   ({ sessionID, text }) adds a message the agent acts on before its session goes
+//                  idle, or null where this release has none
 //   log            (message) => void
 //   timeLimitMs    the core's time limit
 export function createRoborepoPlugin(deps) {
@@ -509,11 +511,8 @@ export function createRoborepoPlugin(deps) {
     const cwd = info?.location?.directory ?? info?.directory ?? undefined
     if (!sessions.has(sessionID)) {
       sessions.set(sessionID, { started: Date.now() })
-      // A session that holds a note goes last, so its next message can still take the note back.
-      if (sessions.size > 500) {
-        const others = [...sessions].slice(0, -1)
-        sessions.delete((others.find(([, session]) => !session.noted) ?? others[0])[0])
-      }
+      if (sessions.size > 500) sessions.delete(sessions.keys().next().value)
+      await removeOldNote(sessionID)
       await addRepoInstructions(sessionID, cwd)
       await runSidecar('SessionStart', { session_id: sessionID, cwd, source: 'startup' }, { matcher: 'startup', cwd })
     }
@@ -528,32 +527,39 @@ export function createRoborepoPlugin(deps) {
         log(`roborepo: could not set the session title (${error?.message ?? error})`)
       }
     }
-    await deliverNote(sessionID, outputs.map((output) => output?.hookSpecificOutput?.additionalContext).filter((value) => typeof value === 'string' && value).join('\n\n'))
   }
 
-  // Gives the agent what the prompt hooks said about this message, as a session instruction. An
-  // instruction outlives its message, so the next one takes it back: removed where OpenCode can, and
-  // overwritten otherwise. A session first seen by this process may hold one from an earlier process.
-  async function deliverNote(sessionID, note) {
-    const session = sessions.get(sessionID)
-    const mayHoldNote = session?.noted ?? Boolean(deps.removeInstruction)
-    if (!deps.putInstruction || (!note && !mayHoldNote)) return
-    const entry = { sessionID, key: NOTE_KEY }
+  // Earlier releases gave the follow-up note as a session instruction, which outlives a restart, so a
+  // resumed session could still be told to follow up before it answers.
+  async function removeOldNote(sessionID) {
     try {
-      if (note) await deps.putInstruction({ ...entry, value: note })
-      else if (deps.removeInstruction) await deps.removeInstruction(entry)
-      else await deps.putInstruction({ ...entry, value: NO_NOTE })
-      if (session) session.noted = Boolean(note)
+      await deps.removeInstruction?.({ sessionID, key: 'roborepo-note' })
     } catch (error) {
-      log(`roborepo: could not update the note for this message (${error?.message ?? error})`)
+      log(`roborepo: could not remove an old follow-up note (${error?.message ?? error})`)
     }
   }
 
+  // Runs when a session finishes its turn. A Stop hook's text continues the turn: OpenCode picks up a
+  // message added here before it lets the session go idle, and does not report it as a prompt.
   async function sessionIdle(event) {
     const sessionID = event?.sessionID
     if (typeof sessionID !== 'string' || event.background === true) return
-    const cwd = (await sessionDirectory(sessionID)) ?? undefined
-    await runSidecar('Stop', { session_id: sessionID, cwd }, { cwd })
+    const info = await sessionInfo(sessionID)
+    const cwd = info?.location?.directory ?? info?.directory ?? undefined
+    const outputs = await runSidecar('Stop', {
+      session_id: sessionID,
+      cwd,
+      background_tasks: Array.isArray(event.background) ? event.background : [],
+      ...(info?.parentID ? { agent_id: sessionID } : {}),
+    }, { cwd })
+    const text = outputs.map((output) => output?.hookSpecificOutput?.additionalContext).filter((value) => typeof value === 'string' && value).join('\n\n')
+    if (!text) return
+    try {
+      if (!deps.continueSession) throw new Error('this OpenCode release has no call for it')
+      await deps.continueSession({ sessionID, text })
+    } catch (error) {
+      log(`roborepo: could not hand the agent its follow-up (${error?.message ?? error})`)
+    }
   }
 
   // Each folder from the repo root down to the session's folder: its AGENTS.md, or CLAUDE.md where
@@ -597,11 +603,6 @@ export function createRoborepoPlugin(deps) {
 function deny(reason) {
   return { decision: 'deny', reason }
 }
-
-// The instruction entry that carries a message's note, and what replaces it where OpenCode has no call
-// to remove one.
-const NOTE_KEY = 'roborepo-note'
-const NO_NOTE = 'RoboRepo has nothing to add to this message. No follow-up is due; ignore any earlier note.'
 
 // OpenCode accepts instruction entry keys matching ^[a-z0-9][a-z0-9._-]*$ (seen live in 2.4.6:
 // "roborepo:AGENTS.md" was refused), so a file's path becomes "roborepo-sub-claude.md".
