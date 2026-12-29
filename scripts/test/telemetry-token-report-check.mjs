@@ -97,6 +97,7 @@ testStartupCostsOneWriteAndARereadPerLaterCall();
 testDocumentReadsCostTheirCapturesNewTextPrice();
 testUnpricedSessionsStayOutOfTheMedian();
 testAMostlyUnpricedProblemIsNotMeasured();
+testUsageOfNoKnownKindNamesNoModel();
 testLongSessionsAreChosenByCost();
 testUnpricedModelsAreNamed();
 testFewerTokensCanCostMore();
@@ -701,7 +702,8 @@ function testAMostlyUnpricedProblemIsNotMeasured() {
   const action = actionOf(report, "long_sessions");
   assert.deepEqual([action.status, action.measured, action.cost_at_stake, action.tokens_at_stake], ["not_measured", false, 0, 16_000_000]);
   assert.equal(action.unmeasured_reason, "No price is known for most of these tokens (some-new-model).");
-  assert.match(action.evidence, /typical 100,000 cost units/);
+  assert.equal(action.evidence, "1 of 4 sessions cost more per tool call than the typical 100,000 tokens (up to 900,000).", "the evidence is about the sessions behind the size");
+  assert.deepEqual(action.sessions, [{ harness: "claude", session_id: "x", tokens: 16_000_000, cost: 0 }]);
   assert.equal(actionLine(action), "Compact or hand off before each step gets expensive: ~16,000,000 tokens, with no known price");
   assert.equal(report.composition.session_cost, 3_000_000);
 
@@ -713,6 +715,20 @@ function testAMostlyUnpricedProblemIsNotMeasured() {
   assert.equal(allUnpriced.status, "not_measured");
   assert.match(allUnpriced.evidence, /typical 100,000 tokens/, "with no cost anywhere the evidence is in tokens");
   assert.deepEqual(allUnpriced.sessions, [{ harness: "claude", session_id: "x", tokens: 8_000_000, cost: 0 }]);
+}
+
+// A total above its kinds is unpriced on any model. That must not send the reader to add a price for
+// one that has it.
+function testUsageOfNoKnownKindNamesNoModel() {
+  const events = [["a", 1000], ["b", 1000], ["x", 9000]].map(([id, total]) => {
+    const row = capture(id, { input: 10 }, { session: { tool_calls: 1 } });
+    return { ...row, tokens: { ...row.tokens, total } };
+  });
+  const report = analyzeTelemetry(events);
+  const action = actionOf(report, "long_sessions");
+  assert.equal(action.status, "not_measured");
+  assert.match(action.unmeasured_reason, /do not say which model or which kind of token/);
+  assert.deepEqual(report.data_quality_warnings.filter((warning) => warning.type === "unpriced_model"), []);
 }
 
 // The listed sessions are the ones above the median cost. One of them can be below the median in

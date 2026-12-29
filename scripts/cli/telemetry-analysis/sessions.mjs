@@ -147,9 +147,8 @@ function priceCounter({ captures }) {
   for (const event of captures.filter((capture) => capture.tokens?.total > 0).sort(spoolOrder)) {
     if (previous && event.tokens.total <= previous.total) continue;
     const { usage, cacheWrites } = counterGrowth(event.tokens, previous);
-    const model = pricedModel(event);
-    const added = priceUsage(usage, cacheWrites, model);
-    if (added.unpriced_tokens > 0 && model) unpricedModels.add(model);
+    const added = priceUsage(usage, cacheWrites, pricedModel(event));
+    if (added.unpriced_tokens > 0 && added.unpriced_model) unpricedModels.add(added.unpriced_model);
     addPriced(priced, added);
     previous = event.tokens;
   }

@@ -197,7 +197,8 @@ rule has data is read from `report.action_evidence`, counts `analyzeRows` takes 
 `sizeActions` gives each action its `cost_share` of `composition.session_cost`, its `share` of the
 report's tokens, and a first status: `todo` when `cost_share` is at or above `ACTION_MIN_SHARE`
 (`telemetry-analysis/policy.mjs`), otherwise `checked`, or `not_measured`. An action that would be `checked`
-is `not_measured` when more than half its tokens at stake are unpriced. The list is sorted by
+is `not_measured` when more than half its tokens at stake are unpriced, and then shows its
+`when_unpriced` evidence and sessions if it has them. The list is sorted by
 `cost_at_stake` and not capped.
 
 How each action is sized:

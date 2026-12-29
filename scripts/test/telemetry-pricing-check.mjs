@@ -56,6 +56,7 @@ function testUnpricedUsage() {
 
   const extra = priceUsage({ input: 10, unattributed: 5 }, {}, OPUS);
   assert.deepEqual([extra.cost.total, extra.unpriced_tokens], [10, 5], "growth no kind explains");
+  assert.deepEqual([unknown, noWrites, extra].map((priced) => priced.unpriced_model), [UNKNOWN, NO_WRITE_PRICE, null], "a model is named only when its price is missing");
 }
 
 function testModelIdMatching() {

@@ -51,7 +51,7 @@ export function deriveInsights(report) {
 // rule without data reads Not measured. Highest cost first. `periodCost` is what all sessions cost.
 export function sizeActions(candidates, periodTokens, periodCost) {
   return candidates
-    .map(({ stake, ...action }) => {
+    .map(({ stake, when_unpriced: whenUnpriced, ...action }) => {
       const share = action.tokens_at_stake / periodTokens;
       const costShare = periodCost > 0 ? stake.cost / periodCost : 0;
       const sized = { ...action, cost_at_stake: Math.round(stake.cost), cost_share: costShare, share, attempt: null, note: null };
@@ -59,7 +59,7 @@ export function sizeActions(candidates, periodTokens, periodCost) {
       if (stake.cost > 0 && costShare >= ACTION_MIN_SHARE) return { ...sized, status: "todo" };
       // Below the floor only because most of it has no price: that is not the same as nothing to do.
       if (stake.unpriced_tokens > action.tokens_at_stake / 2) {
-        return { ...sized, status: "not_measured", measured: false, unmeasured_reason: noPriceReason(stake.unpriced_models) };
+        return { ...sized, ...whenUnpriced, status: "not_measured", measured: false, unmeasured_reason: noPriceReason(stake.unpriced_models) };
       }
       return { ...sized, status: "checked" };
     })
@@ -68,7 +68,7 @@ export function sizeActions(candidates, periodTokens, periodCost) {
 
 function noPriceReason(models) {
   return models.length ? `No price is known for most of these tokens (${[...models].sort().join(", ")}).`
-    : "No price is known for most of these tokens, because their captures name no model.";
+    : "No price is known for most of these tokens: their captures do not say which model or which kind of token they are.";
 }
 
 function candidateActions(report) {
@@ -93,10 +93,10 @@ function action(fields) {
   return { metric: null, watching_kinds: [], measured: true, unmeasured_reason: null, sessions: [], ...fields };
 }
 
-// The sessions behind an action, highest cost first, at most five: rows of
-// { harness, session_id, tokens, cost }, merged when one session appears more than once.
+// The sessions behind an action, highest cost first (or most tokens first, by "tokens"), at most five:
+// rows of { harness, session_id, tokens, cost }, merged when one session appears more than once.
 const ACTION_SESSION_LIMIT = 5;
-function topSessions(rows) {
+function topSessions(rows, by = "cost") {
   const merged = new Map();
   for (const row of rows) {
     if (!(row.tokens > 0) && !(row.cost > 0)) continue;
@@ -106,7 +106,7 @@ function topSessions(rows) {
     entry.cost += row.cost;
     merged.set(key, entry);
   }
-  return [...merged.values()].sort((a, b) => b.cost - a.cost || b.tokens - a.tokens).slice(0, ACTION_SESSION_LIMIT)
+  return [...merged.values()].sort((a, b) => b[by] - a[by] || b.tokens - a.tokens).slice(0, ACTION_SESSION_LIMIT)
     .map((entry) => ({ ...entry, tokens: Math.round(entry.tokens), cost: Math.round(entry.cost) }));
 }
 
@@ -145,14 +145,17 @@ function longSessions(report) {
     const models = session.unpriced_models.length ? session.unpriced_models : [null];
     for (const model of models) addStake(stake, unpricedStake(excess / models.length, model));
   }
-  // With no cost at all, the sessions and the evidence fall back to tokens.
-  const shown = priced.length ? inCost : inTokens;
+  const sessionsAbove = ({ above }, by) => topSessions(above.map((session) => ({
+    ...session, tokens: inTokens.excess(session), cost: session.cost_per_tool_call == null ? 0 : inCost.excess(session),
+  })), by);
+  const byTokens = { sessions: sessionsAbove(inTokens, "tokens"), evidence: longSessionEvidence(inTokens, trusted.length, "tokens") };
   return action({
     ...base,
     tokens_at_stake: Math.round(inTokens.total),
     stake,
-    sessions: topSessions(shown.above.map((session) => ({ ...session, tokens: inTokens.excess(session), cost: priced.length ? inCost.excess(session) : 0 }))),
-    evidence: longSessionEvidence(shown, priced.length ? priced.length : trusted.length, priced.length ? "cost units" : "tokens"),
+    ...(priced.length ? { sessions: sessionsAbove(inCost, "cost"), evidence: longSessionEvidence(inCost, priced.length, "cost units") } : byTokens),
+    // The priced sessions say nothing about a size that comes mostly from the others.
+    when_unpriced: byTokens,
   });
 }
 

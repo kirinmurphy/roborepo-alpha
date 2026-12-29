@@ -6,8 +6,8 @@ it; the report's own `evidence` supplies the numbers.
 The idea behind all of them: a model keeps no memory between calls. Each step of a session sends the
 whole conversation so far again, so anything that enters the context is paid for once when it arrives
 and again on every later call. A reread costs far less than new text: 2.5% to 10% of its price, by
-model. Storing new text for rereading costs a little more than sending it once, and what the model writes
-costs five times as much or more. Rereads are most of the tokens and a smaller part of the cost, so fewer
+model. Storing new text for rereading costs more than sending it once: on Claude, a quarter more when it is
+kept for 5 minutes and twice as much for 1 hour. What the model writes costs five times as much or more. Rereads are most of the tokens and a smaller part of the cost, so fewer
 tokens is not always cheaper.
 
 ## long_sessions
@@ -24,7 +24,7 @@ pays off once the rereads it avoids cost more than that, so not every split save
 Rules, skill descriptions, tool definitions and memory load before the first message. They are not
 paid for once per session: they sit at the front of the context and go out with every call. A
 thousand tokens of rules in a session with 200 calls is 200,000 tokens, stored once and then reread 199
-times. At 5% per reread, that costs as much as about 10,000 to 12,000 new tokens. Trimming pays back in every
+times. At 5% per reread, that costs as much as 11,000 to 12,000 new tokens. Trimming pays back in every
 session, even short ones.
 
 ## oversized_tool_output

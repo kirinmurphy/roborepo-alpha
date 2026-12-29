@@ -62,6 +62,8 @@ const PRICED_KINDS = ["input", "cache_creation", "cache_read", "output"];
 //   unpriced_tokens       tokens with no known price
 //   assumed_write_tokens  cache writes of unknown lifetime, priced at the model's lowest write ratio
 //   new_text              fresh input and cache writes, as priced and unpriced tokens
+// priceUsage adds `unpriced_model`: the model whose price is missing, or null. Usage of no known kind
+// is unpriced on any model, so it names none.
 export function emptyPriced() {
   return {
     cost: { input: 0, cache_creation: 0, cache_read: 0, output: 0, total: 0 },
@@ -89,7 +91,7 @@ export function priceUsage(usage, cacheWrites, model) {
   if (!ratios) {
     priced.unpriced_tokens += PRICED_KINDS.reduce((sum, kind) => sum + tokens(kind), 0);
     newText.unpriced = input + writes;
-    return priced;
+    return { ...priced, unpriced_model: model ?? null };
   }
   cost.input = input;
   cost.cache_read = tokens("cache_read") * ratios.cache_read;
@@ -110,7 +112,7 @@ export function priceUsage(usage, cacheWrites, model) {
     newText.unpriced = writes;
   }
   cost.total = PRICED_KINDS.reduce((sum, kind) => sum + cost[kind], 0);
-  return priced;
+  return { ...priced, unpriced_model: newText.unpriced > 0 ? model : null };
 }
 
 // What one capture added, priced by its model.
@@ -151,8 +153,8 @@ export function unpricedStake(tokens, model) {
 
 // A share of what one capture added: all of it, or the part above a threshold.
 export function captureStake(capture, share = 1) {
-  const { cost, unpriced_tokens: unpriced } = priceCapture(capture);
-  return { ...unpricedStake(unpriced * share, pricedModel(capture)), cost: cost.total * share };
+  const { cost, unpriced_tokens: unpriced, unpriced_model: model } = priceCapture(capture);
+  return { ...unpricedStake(unpriced * share, model), cost: cost.total * share };
 }
 
 // `tokens` of text that entered context with a capture, at the price of the capture's new text.
