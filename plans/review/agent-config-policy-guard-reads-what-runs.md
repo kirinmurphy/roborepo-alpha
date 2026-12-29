@@ -329,6 +329,13 @@ None.
   its `e` command or flag. Only `python3 -` heredoc bodies with no process call now skip the
   shared-call ask. Alternative: keep the deferral and patch the four, which every pass so far had
   found new gaps in.
+- 2026-12-29 (plan-review, third): awk follows the same rule as Perl and sed, since its literal
+  stripping can be fooled the same way (`/[/]"/`). Owner's decision: accept that a program that runs
+  nothing (`echo`, `printf`, `grep`) or a `python3 -` body may write a file a later command in the
+  call runs without a shell reader (`> .git/hooks/pre-commit` then `git commit`, `npm run`,
+  `PATH=. r`), with only the file comparison checking it. The same write through `cat > hook <<'EOF'`
+  already gets the file comparison alone on main. Alternative: ask whenever such output is
+  redirected into a file on a call that spans lines, which closes only the `echo` spelling.
 
 ## Review
 
@@ -395,6 +402,9 @@ None.
 - [x] A path an earlier call left as a folder or read-only file makes the heredoc write fail, and the run reads what was there — settled by the 2026-12-29 decision
 - [x] A sed `y/[/…/` transliteration, a `\%…%` address, Perl's `$\[…]`, and code in `perl -M'5;…'` or `PERL5OPT` hid code in Perl/sed text read as substitutions — settled by the second 2026-12-29 decision: Perl/sed code on a call that spans lines always counts
 - [x] `python3 - 3<<'EOF'` read the heredoc as the script while the interpreter read its piped standard input, and a `python3 -` script piped to `at`, `batch`, or `ssh` was not seen as shell — fixed in review (both now count as unread code)
+- [x] awk code on a call that spans lines was still read through its literal stripper, which `/[/]"/` can fool — fixed in review (awk follows the Perl and sed rule)
+- [x] `echo`/`awk` output redirected into a hook or script a later command runs without a shell reader skipped main's ask (an `escalate` finding) — settled by the third 2026-12-29 decision: accepted
+- [x] The `STREAM_EDITORS` comment, three snapshot comments about substitution parsing, and the hooks doc's "an edit script whose text names it" no longer matched the code — fixed in review
 
 ### Verification
 
