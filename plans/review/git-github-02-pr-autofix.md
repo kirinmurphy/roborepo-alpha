@@ -1,6 +1,6 @@
 ---
 id: f0jwe76j
-next_action: "Every post-merge check has passed. Run /plan-close to do the final review and close the plan."
+next_action: "Merge pull request 210, which fixes a weak test and two wording gaps the closing review found, then run /plan-close. Every post-merge check has passed."
 blocked_by: []
 depends_on: ["w7vls1yk", "cngtkkqx"]
 related: ["w4n8tq2d", "h7c3pz5k", "0ji5jg0", "developer-runtime-remote-branch-status", "i5mnkm7z", "cl5aiypu", "vzgsx5vz", "permva27"]
