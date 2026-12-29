@@ -22,8 +22,8 @@ each commit, and after each push. Each run does every step that needs no judgmen
 checks the worktree, opens or updates the draft pull request, requests automated reviews, waits for
 CI, restarts a timed-out run, merges the base branch in, fast-forwards to a newer remote commit) and ends with exactly one `next:` line that says what the agent does now.
 
-The rule then shrinks to the sentences only a model can act on, at most 360 words, and the
-background variant to at most 60. A table in this plan maps every row and instruction of today's
+The rule then shrinks to the sentences only a model can act on, at most 375 words, and the
+background variant to at most 110. A table in this plan maps every row and instruction of today's
 rule to a command behavior or a kept sentence, and tests enforce that table.
 
 It serves project goal 6 in `docs/internal/project-goals.md`: a step with a defined procedure is a
@@ -156,7 +156,7 @@ That is 136 refused calls. The counter does not say which task a call belonged t
 - Every decision with a checkable answer moves from rule text into code: which worktree, whether to
   push, open or update, when to request a review, how to read a CI state, when to restart a run,
   when to stop.
-- The delivery rule is at most 360 words and the background fragment at most 60, measured by
+- The delivery rule is at most 375 words and the background fragment at most 110, measured by
   `wc -w` on the fragment files, down from 1,090 and 106. A test enforces both limits.
 - Each row of the mapping in this plan has a passing test or a pinned sentence before any rule text
   is removed.
@@ -454,9 +454,12 @@ what you will do next, then end the turn. A headless session, or a shell tool wi
 
 | Text | Words today | Target text here | Limit the test enforces |
 | --- | --- | --- | --- |
-| Delivery rule | 1,090 | 358 | 360 |
-| Background fragment | 106 | 60 | 60 |
-| Total on Claude | 1,196 | 418 | 420 |
+| Delivery rule | 1,090 | 358 | 375 |
+| Background fragment | 106 | 60 | 110 |
+| Total on Claude | 1,196 | 418 | 485 |
+
+The delivered text is longer than the target text above: the rule is 372 words and the fragment
+107. The Decision Log entry of 2026-12-29 on the word limits says what was added and why.
 
 ### Where each piece of today's rule goes
 
@@ -576,7 +579,7 @@ user asked for starts its own count" becomes "passes `--reset-fixes`".
 | Check | Proves |
 | --- | --- |
 | `node scripts/test/delivery-next-check.mjs` | Every Test row of the mapping: the action, the exit code, and that a second run at the same state writes nothing to the host. The `--json` field names and value lists match the table under What a run prints |
-| `node scripts/test/agent-workflow-rules-check.mjs` | Every Pinned sentence renders for each harness; the delivery rule is at most 360 words and the fragment at most 60; the fragment reaches only providers that declare `background-wake` |
+| `node scripts/test/agent-workflow-rules-check.mjs` | Every Pinned sentence renders for each harness; the delivery rule is at most 375 words and the fragment at most 110; the fragment reaches only providers that declare `background-wake` |
 | `node scripts/test/pr-followup-skill-check.mjs`, `node scripts/test/delivery-follow-up-check.mjs` | The skill's step 2 and the follow-up note name the new command |
 | `node scripts/test/delivery-ci-check.mjs`, `node scripts/test/delivery-pr-open-check.mjs`, `node scripts/test/delivery-worktree-check.mjs` | The commands the new one is built from behave as before |
 | `node scripts/test/minimize-bash-output-check.mjs` | The `next:` line survives both output-trimming hooks |
@@ -584,7 +587,7 @@ user asked for starts its own count" becomes "passes `--reset-fixes`".
 | CI's full gate | The change touches shared code, permission rules, and generated outputs |
 
 Acceptance: the mapping table has no row without a passing test, a pinned sentence, or a stated
-removal, and the two delivery sections of `generated/claude/CLAUDE.md` total at most 420 words.
+removal, and the two delivery sections of `generated/claude/CLAUDE.md` total at most 485 words.
 
 ## Post-merge checks
 
@@ -689,6 +692,13 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
   `roborepo delivery request-review`".** The request is now made inside the run that opens the pull
   request, so the pin moved to the two sentences that replace it. Not in the plan's file list; the
   check would fail otherwise.
+- **The word limits are 375 for the delivery rule, 110 for the background fragment, and 485
+  together, not 360, 60, and 420.** User decision, 2026-12-29, in the review: "Accept 375 / 110".
+  The delivered rule is 372 words: it gained one sentence from pull request review, how to start a
+  new task on a branch that is already pushed. The fragment is 107: it keeps the instruction to set
+  the shell tool's own timeout to 2 hours, which the base branch gained after this plan was written
+  and without which a background wait can be stopped after 10 minutes. Alternatives turned down:
+  trim both to 360 and 60, which drops that sentence and that instruction; trim only the rule.
 - **A first attempt the host never found a machine for is restarted once, like one that hit its
   time limit.** Decided 2026-12-29, when the base branch's change to `roborepo delivery ci` was
   merged in: it reports such a job as `noMachine`, and the delivery rule on the base branch already
@@ -737,7 +747,7 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
 - [x] `pr-followup` cannot settle CI for a branch checked out in the primary checkout — decided and fixed (5aeff213), see Decision Log
 - [x] A failed read of merged pull requests opens a second pull request — fixed (5aeff213)
 - [x] Paths listed from a subfolder do not work in the printed `delivery commit` — fixed (5aeff213)
-- [ ] The word limits are not met: the delivery rule is 372 words (goal 360), the background fragment 107 (goal 60), 479 together (acceptance 420), and `scripts/test/agent-workflow-rules-check.mjs` holds 375 and 110 — escalated to the human
+- [x] The word limits are not met: the delivery rule is 372 words (goal 360), the background fragment 107 (goal 60), 479 together (acceptance 420), and `scripts/test/agent-workflow-rules-check.mjs` holds 375 and 110 — decided by the user: the limits are 375, 110, and 485, see Decision Log
 - [x] The `cause` table and the `stop` row describe `cancelled` and `retry-spent` without the no-machine case the code handles, and no decision records it (`modules/delivery/next-action.mjs`, `failedAction`) — fixed in review, in this plan: see Decision Log
 - [x] Three descriptions say the command restarts only a timed-out run; it also restarts a first attempt that never got a machine (`next.command.json`, the `guarded-delivery` description in `agent-permissions.json`, `docs/internal/rules-parity-and-layering.md`) — fixed in review (211001c8)
 
