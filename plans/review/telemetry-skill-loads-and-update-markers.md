@@ -365,6 +365,8 @@ Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
 - [x] Step 3: a rule section was listed as changed when it only became the last one — fixed (7a3abc22)
 - [x] Step 1, after reviewer fixes: a renamed message id column in OpenCode lost all token and tool counts —
       fixed (93574698)
+- [x] Review: the marker docs did not say that a replacement marker copies only the time, so its scope and
+      skill must be passed again — fixed in review (f0660173)
 
 ### Verification
 
@@ -375,3 +377,13 @@ Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
 - Local checks at 7a3abc22: telemetry group 36 of 36, prose 5 of 5, all 16 `roborepo update` cases, doctor.
 - CI: Linux and the Windows installer run on every pull request. The macOS job was cancelled each time
   because GitHub had no macOS runner to give it; the same happened on main at 0e94a20c.
+- Review validation: a full pass at 08d82d1e was clean apart from one optional docs note, which was fixed.
+  Follow-up passes over the later changes were clean at f0660173 and d3cb1093. Each ran in a fresh-context
+  subagent.
+- Review, local checks at d3cb1093 with main at aa174035 merged in: 40 suites (telemetry, update markers,
+  OpenCode provider, harness manifest, plan skill gate), prose 5 of 5, orphan tests and doctor passed.
+
+### Result
+- Status: pending
+- Reviewed implementation commit: d3cb1093220b4053eb3a5ca88e0f0628a6687a8f
+- Base commit: aa17403550ee727368d476f948e651b488b9b2c0
