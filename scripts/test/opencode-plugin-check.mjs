@@ -85,12 +85,12 @@ function writeSidecar(hooks) {
 const minimizer = `node "${path.join(repoRoot, "globals/harnesses/codex/hooks/minimize-bash-output.mjs")}"`;
 
 let putCalls = [];
-let continued = [];
+const continued = [];
 let removed = [];
 let titleUpdates = [];
 let sessionTitle;
 const rendered = JSON.parse(fs.readFileSync(path.join(repoRoot, "generated/opencode/opencode.json"), "utf8")).plugins[0].options;
-function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safeguards, timeLimitMs = 60000, cwd = work, parentID, canContinue = true, runHook } = {}) {
+function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safeguards, timeLimitMs = 60000, cwd = work, parentID, continueSession = async (input) => { continued.push(input); }, log, runHook } = {}) {
   return createRoborepoPlugin({
     options: { ...rendered, env, repoWriteBoundary: boundary, temporaryLocations: ["~/scratch"], ...options },
     bridgeDecision,
@@ -108,7 +108,8 @@ function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safe
       removed.push(input);
       throw new Error("no such entry");
     },
-    continueSession: canContinue ? async (input) => { continued.push(input); } : null,
+    continueSession,
+    log,
     runHook,
   }).hooks;
 }
@@ -535,9 +536,13 @@ try {
       "running shells are reported");
     await plugin({ cwd: home, runHook: speaking, parentID: "s3" })["session.experimental.idle"]({ sessionID: "s4", background: [] });
     assert.equal(stopInputs.at(-1).agent_id, "s4", "a child session's turn is a subagent's");
-    continued = [];
-    await plugin({ cwd: home, runHook: speaking, canContinue: false })["session.experimental.idle"]({ sessionID: "s5", background: [] });
-    assert.deepEqual(continued, [], "a release without the call is left alone");
+    // A follow-up that cannot be sent never fails the turn, and the log says it was lost.
+    const refuses = async () => { throw new Error("session is gone"); };
+    for (const [continueSession, reason] of [[null, "this OpenCode release has no call for it"], [refuses, "session is gone"]]) {
+      const logged = [];
+      await plugin({ cwd: home, runHook: speaking, continueSession, log: (line) => logged.push(line) })["session.experimental.idle"]({ sessionID: "s5", background: [] });
+      assert.deepEqual(logged, [`roborepo: could not hand the agent its follow-up (${reason})`], "an unsent follow-up is logged");
+    }
     if (process.platform !== "win32") {
       // An instruction file swapped for a pipe would block a read until something writes to it, and a
       // huge one takes long to read: both are read in the child, and left out.

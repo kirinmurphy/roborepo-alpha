@@ -71,7 +71,8 @@ function readTurn(stateRoot, sessionId) {
 }
 
 // Remembers whether the user's message runs a plan command, which does its own wait, and allows one
-// note for it. A turn the harness started itself (`wake`) still belongs to the message before it.
+// note for it. A turn the harness started itself (`wake`) still belongs to the message before it,
+// unless it starts with a plan command: a person typed that, and only quoted the harness's own text.
 // Writes only a session's first message and a change, so most messages touch no file.
 export function recordTurnStart({ prompt, wake, sessionId, stateRoot }) {
   const planCommand = Boolean(leadingPlanCommand(prompt));
