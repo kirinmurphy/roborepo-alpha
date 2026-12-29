@@ -210,8 +210,7 @@ function ansiCEscape(text, i) {
 // sits outside single quotes (`'$x'` and `$'\x24x'` stay as written; `"$x"` and `$x` expand),
 // `redirects`: per word, whether bash reads it as a redirect: an unquoted `<` or `>` with nothing but
 // unquoted digits before it, or an unquoted `&>`/`&>>` (`2>`, `>out`, `&>out`; not `'<'` or `'2'>x`),
-// `quoted`: per word, whether a quote or an escape appeared in it, and `pipesOn`: whether a pipe
-// (`|`, not `||`) ends the list. Bash reads `a>b` as the argument `a` and the redirect `>b`; the
+// `quoted`: per word, whether a quote or an escape appeared in it. Bash reads `a>b` as the argument `a` and the redirect `>b`; the
 // splitter keeps `a>b` whole and unflagged, so the argument stays in place and a reader that sees
 // the `>` declines the word.
 // With `dropRedirects`, unquoted redirects and their targets are left out of the words, and a list
@@ -255,9 +254,9 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
     redirecting = false
     quotedSoFar = false
   }
-  const endCommand = (pipesOn = false) => {
+  const endCommand = () => {
     endWord()
-    if (words.length) commands.push(Object.assign(words, { expands, redirects, quoted, pipesOn }, dropRedirects ? { hereStrings } : {}))
+    if (words.length) commands.push(Object.assign(words, { expands, redirects, quoted }, dropRedirects ? { hereStrings } : {}))
     words = []
     expands = []
     redirects = []
@@ -321,7 +320,7 @@ function splitCommands(text, { parens = false, dropRedirects = false } = {}) {
         redirecting = true
       }
     } else if (ch === ';' || ch === '&' || ch === '|' || ch === '\n') {
-      endCommand(ch === '|' && text[i + 1] !== '|')
+      endCommand()
     } else if (ch === ' ' || ch === '\t') {
       endWord()
     } else if (parens && (ch === '(' || ch === ')')) {
@@ -3499,8 +3498,7 @@ function launchedCommands(text) {
     if (words[0] === SCOPE_OPEN || words[0] === SCOPE_CLOSE) return []
     const at = launchedProgram(words)
     const scripts = launchScripts([...words, ...words.hereStrings.map((script) => `<<<${script}`)], at)
-    const launched = Object.assign([programName(words[at]), ...words.slice(at + 1)], { pipesOn: words.pipesOn })
-    return [launched, ...scripts.flatMap(launchedCommands)]
+    return [[programName(words[at]), ...words.slice(at + 1)], ...scripts.flatMap(launchedCommands)]
   })
 }
 
@@ -3739,6 +3737,11 @@ function inlineCode(parts) {
       continue
     }
     const interpreter = !['sed', 'awk'].includes(language)
+    // Node's `--import` and `--loader` load a URL, and a `data:` URL is code this hook does not read.
+    if (language === 'node' && /^--(?:import|(?:experimental-)?loader)(?:=|$)/.test(rest[i])) {
+      code.runsFile = true
+      break
+    }
     if (interpreter && (!rest[i].startsWith('-') || (language === 'python' && /^-[A-Za-z]*m/.test(rest[i])))) {
       // The first operand ends the interpreter's options: a script, or the arguments after code.
       if (!code.length) code.runsFile = true
@@ -3748,8 +3751,9 @@ function inlineCode(parts) {
     if (match) {
       if (match[1]) take(i, match[1])
       if (/^[A-Za-z]*$/.test(match[1]) && i + 1 < rest.length) take(++i)
-      // An interpreter's code option ends its options too: `python3 -c '…' -c` passes `-c` on.
-      if (interpreter) break
+      // Python's `-c` ends its options (`python3 -c '…' -c` passes `-c` on); Perl, Ruby, and Node
+      // read every `-e`, so their later ones are code too.
+      if (language === 'python') break
     } else if (!rest[i].startsWith('-') && operand === undefined) operand = i
   }
   if (!code.length && ['sed', 'awk'].includes(language) && operand !== undefined) take(operand)
@@ -3770,7 +3774,7 @@ const CODE_OPTION = {
 const gluedOrNext = (word) => (word.length === 2 ? 2 : 1)
 const OPTION_TAKES_VALUE = {
   python: (word) => (/^-[WX]/.test(word) ? gluedOrNext(word) : 0),
-  node: (word) => (/^(?:-r|--require|--import|--loader)$/.test(word) ? 2 : 0),
+  node: (word) => (/^(?:-r|--require)$/.test(word) ? 2 : 0),
   perl: (word) => (/^-[MmI]/.test(word) ? gluedOrNext(word) : 0),
   ruby: (word) => (/^-[rI]/.test(word) ? gluedOrNext(word) : 0),
   // gawk's `-i`/`--include` and `-l`/`--load` name a library: `gawk -i inplace '…'`.
@@ -3832,12 +3836,13 @@ function spansLines(text) {
 // Whether a call runs a program this hook does not judge, any of which could run the guarded command
 // (`npm test`, `uv run`, `ssh host`, `at now <<< '…'`). On a call that spans lines only judged
 // programs leave a mention of it to the file comparison: `roborepo` itself (`runsWords`), programs
-// that run nothing (`echo`, `grep`, `cp`, and the words that open or close a compound command), git
+// that run nothing (`echo`, `grep`, `cp`, and the words that open or close a compound command; not
+// `[[`, whose arithmetic runs a subscript's substitution, `'a[$(…)]'`), git
 // subcommands and provider CLIs that read text as data (`git commit -m`, `gh pr create --body`),
 // and interpreters and pattern readers, whose code `codeMayStartProcess` judges. A program counts as
 // judged only as written: an assignment before it (`GIT_EDITOR='…' git commit`, or one on a line of
-// its own), a wrapper (`env`, `sudo`, `nohup`), git's `-c` or `--config-env`, or a search option that
-// runs a program (`rg --pre`, `sort --compress-program`) makes it unjudged.
+// its own), a wrapper (`env`, `sudo`, `nohup`), git's `-c` or `--config-env`, an option that runs a
+// program (`rg --pre`, `sort --compress-program`, `git grep -O`), or `printf -v` makes it unjudged.
 function runsUnjudgedProgram(text) {
   return splitCommands(exposeNestedCommands(withoutComments(text))).some((words) => {
     if (words[0] === SCOPE_OPEN || words[0] === SCOPE_CLOSE) return false
@@ -3846,9 +3851,14 @@ function runsUnjudgedProgram(text) {
     const { program } = parts
     const args = parts.args.slice(1)
     if (!program || program === 'roborepo' || QUIET_PROGRAMS.has(program) || COMPOUND_WORDS.has(program)) return false
-    if (INERT_PROGRAMS.has(program)) return args.some((arg) => /^--(?:pre|compress-program)(?:=|$)/.test(arg))
+    // zsh's `printf -v 'a[$(…)]'` runs the subscript's substitution.
+    if (program === 'printf' && args.some((arg) => /^-[A-Za-z]*v/.test(arg))) return true
+    // GNU long options may be cut short (`--compress-prog`).
+    if (INERT_PROGRAMS.has(program)) return args.some((arg) => /^--(?:pre(?:=|$)|compress-p|pager)/.test(arg))
     if (program === 'git') {
       if (args.some((arg) => /^(?:-c|--config-env)/.test(arg))) return true
+      // `git grep -O<cmd>` runs its value through a shell.
+      if (args.some((arg) => /^(?:-O|--open-files-in-pager)/.test(arg))) return true
       return !(readsHeredocAsData(parts.args) || INERT_GIT_SUBCOMMANDS.has(args.find((arg) => !arg.startsWith('-'))))
     }
     if (readsHeredocAsData(parts.args)) return false
@@ -3856,7 +3866,7 @@ function runsUnjudgedProgram(text) {
   })
 }
 // Programs that run nothing whatever their arguments, beside `INERT_PROGRAMS`.
-const QUIET_PROGRAMS = new Set(['cd', 'ls', 'pwd', 'mkdir', 'touch', 'cp', 'mv', 'rm', 'ln', 'chmod', 'diff', 'date', 'basename', 'dirname', 'realpath', 'test', '[', '[['])
+const QUIET_PROGRAMS = new Set(['cd', 'ls', 'pwd', 'mkdir', 'touch', 'cp', 'mv', 'rm', 'ln', 'chmod', 'diff', 'date', 'basename', 'dirname', 'realpath', 'test', '['])
 // The words that open or close a compound command or a test.
 const COMPOUND_WORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', 'for', 'in', 'case', 'esac', '!', '{', '}', ']]', ']'])
 
@@ -3896,7 +3906,7 @@ function classifyPolicyApply(text, command = text) {
   const unseenCodeRuns = Boolean(reading) && codeMayStartProcess(reading)
   const runsGuarded = !reading || unseenCodeRuns || definesDeferredCommand(shellText)
     || mayRunShellText(shellText, { interpreters: false }) || launchedCommands(shellText).some((words) => runsWords(words, guardedWords))
-    || (spansLines(shellText) && runsUnjudgedProgram(shellText))
+    || ((reading ? reading.spansLines : spansLines(shellText)) && runsUnjudgedProgram(shellText))
   if (runsGuarded) {
     const shared = classifySharedCall(shellText, guarded)
     if (shared) return shared

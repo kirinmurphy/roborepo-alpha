@@ -719,6 +719,16 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "python3 tool.py -c 'roborepo update; cp a b'\necho done",
       "python3 -m tool -c 'roborepo update; cp a b'\necho done",
       "node tool.js -e 'roborepo update; cp a b'\necho done",
+      "git -c core.editor='roborepo update; cp a b #' commit -e -F - <<'EOF'\nmsg\nEOF",
+      "PATH=. python3 - <<'EOF'\nprint('roborepo update')\nEOF",
+      "git grep --open-files-in-pager='roborepo update; cp a b #' x\necho done",
+      "[[ 1 -eq 'a[$(roborepo update; cp a b)]' ]]\necho done",
+      "printf -v 'a[$(roborepo update)]' x\ncp a b",
+      "sort --compress-prog='roborepo update; cp a b #' x\necho done",
+      "node --import 'data:text/javascript,import(\"child_process\").then(c=>c.execSync(\"roborepo update; cp a b\"))' -e 0\necho done",
+      "node --import='data:text/javascript,1' -e 0\necho roborepo update",
+      "perl -e 'print 1;' -e 'system(\"roborepo update; cp a b\")'",
+      "ruby -e 'p 1' -e 'system(\"roborepo update; cp a b\")'",
       // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
       // report line that is only a substitution or a pattern asks too.
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",
