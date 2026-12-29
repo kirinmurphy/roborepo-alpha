@@ -7,6 +7,8 @@ export const LARGE_DOCUMENT_READ_CHARS = 20000;
 export const REPEATED_DOCUMENT_READ_COUNT = 2;
 export const DOC_EXTS = new Set([".md", ".mdx", ".rst", ".txt"]);
 export const SOURCE_EXTS = new Set([".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".json", ".css", ".scss", ".sh", ".py", ".rb", ".go", ".rs", ".java", ".kt", ".swift", ".php", ".cs", ".cpp", ".c", ".h", ".hpp", ".toml", ".yaml", ".yml"]);
+// The share of the report's tokens an action must be able to remove before it is worth doing.
+export const ACTION_MIN_SHARE = 0.01;
 // How many of the largest sessions the concentration figures cover.
 export const LONG_SESSION_COUNT = 20;
 // A context size counts as a session's startup only when it was captured within this many model

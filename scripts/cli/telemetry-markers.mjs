@@ -15,18 +15,24 @@ import {
 import { compareAcrossMarker } from "./telemetry-compare.mjs";
 import { filterSessionsByTaskCategory } from "./telemetry-cohort.mjs";
 
-// Shared marker/experiment domain functions, used by both the CLI (telemetry.mjs) and — in later
-// phases — the portal's marker/experiment endpoints. Keeps repo/branch/sha resolution, snapshot
-// creation, and validation in one place so CLI and portal never disagree on what a marker looks like.
+// Marker and experiment domain functions behind the `roborepo telemetry` commands. Keeps
+// repo/branch/sha resolution, snapshot creation, and validation in one place.
 
 function git(cwd, args) {
   const result = spawnSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   return result.status === 0 ? result.stdout.trim() : "";
 }
 
+// Whether `dir` is itself the top of a Git checkout, not only somewhere inside one.
+export function isGitRoot(dir) {
+  const root = git(dir, ["rev-parse", "--show-toplevel"]);
+  return Boolean(root) && fs.realpathSync(root) === fs.realpathSync(dir);
+}
+
 // Best-effort: a marker created outside a git repo (or with git unavailable) still gets created,
 // just with repo/branch/sha left null rather than the command failing.
 function resolveGitIdentity(cwd) {
+  if (cwd == null) return { repo: null, repository_id: null, branch: null, sha: null };
   const branch = git(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]);
   const sha = git(cwd, ["rev-parse", "--short", "HEAD"]);
   const root = git(cwd, ["rev-parse", "--show-toplevel"]);
@@ -53,29 +59,43 @@ function resolveConfigSnapshotId() {
 }
 
 // A supersede must retire a real, still-active change marker; anything else would leave both
-// markers active (the conditions superseded-filter silently no-ops on an unknown id).
+// markers active (the conditions superseded-filter silently no-ops on an unknown id). Returns it.
 export function assertSupersedable(targetId, markers) {
   const target = markers.find((marker) => marker.marker_id === targetId);
   if (!target) throw new Error(`cannot supersede unknown marker: ${targetId}`);
   if (target.type !== "change") throw new Error(`cannot supersede a ${target.type} marker; only change markers can be superseded`);
   if (markers.some((marker) => marker.supersedes === targetId)) throw new Error(`marker ${targetId} is already superseded`);
+  return target;
 }
 
 // Builds, validates, and persists a marker from CLI-supplied fields. Machine-derived identity
 // (repo/branch/sha/timestamp/snapshot) is always resolved here, never accepted from the caller,
-// so automatic metadata is always correct.
+// so automatic metadata is always correct. A null `cwd` leaves the Git identity empty.
 export function createMarker(fields, { cwd = process.cwd() } = {}) {
-  if (fields.supersedes != null) assertSupersedable(fields.supersedes, readMarkers());
+  // Any other type would retire the change and leave nothing in its place to judge.
+  if (fields.supersedes != null && fields.type !== "change") {
+    throw new Error(`only a change marker can supersede another; got ${fields.type}`);
+  }
+  const superseded = fields.supersedes != null ? assertSupersedable(fields.supersedes, readMarkers()) : null;
   const identity = resolveGitIdentity(cwd);
-  const marker = {
+  // A repo-scoped marker with no repo could never get a verdict.
+  if (fields.scope === "repository" && !identity.repository_id) {
+    throw new Error("--scope repo needs a Git repo: run this inside the repo, or use --scope all");
+  }
+  const ts = new Date().toISOString();
+  return appendMarker({
     schema: 2,
     marker_id: generateMarkerId(),
-    ts: new Date().toISOString(),
-    effective_at: fields.effective_at ?? new Date().toISOString(),
+    ts,
+    // A correction judges the same change differently; it does not move when the change happened.
+    effective_at: superseded?.effective_at ?? superseded?.ts ?? ts,
     scope: fields.scope ?? (identity.repository_id ? "repository" : "unknown"),
-    repository_id: fields.scope === "all" ? null : fields.repository_id ?? identity.repository_id,
+    repository_id: fields.scope === "all" ? null : identity.repository_id,
     watching_kinds: fields.watching_kinds ?? ["spike", "loop", "read-warning"],
-    finding_id: fields.finding_id ?? null,
+    finding_id: null,
+    // Only set when the change was recorded from an action; older markers carry no such field.
+    ...(fields.action_kind != null ? { action_kind: fields.action_kind } : {}),
+    ...(fields.session_skill != null ? { session_skill: fields.session_skill } : {}),
     type: fields.type,
     title: fields.title,
     description: fields.description ?? null,
@@ -93,9 +113,7 @@ export function createMarker(fields, { cwd = process.cwd() } = {}) {
     phase: fields.phase ?? null,
     status: fields.status ?? null,
     ...taskFields(fields),
-  };
-  if (fields.effective_at == null) marker.effective_at = marker.ts;
-  return appendMarker(marker);
+  });
 }
 
 // Task category/scale are explicit-only when set through the CLI (see telemetry.mjs's
@@ -200,7 +218,7 @@ function readSpoolEventsForStatus() {
 }
 
 // Cohort sizing/readiness: resolves the experiment's start marker, splits sessions into
-// before/after cohorts via the same marker-relative comparison engine the portal and CLI report use
+// before/after cohorts via the same marker-relative comparison engine the report uses
 // (telemetry-compare.mjs), and reports whether the eligibility threshold is met — not merely a
 // lifecycle summary. `ready` means: primary_metric is computable for both cohorts, both cohorts meet
 // eligibility.minimum_sessions_per_cohort, and no serious data-quality issue was flagged. This never

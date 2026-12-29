@@ -1,6 +1,8 @@
 // Everything said on one GitHub pull request, for the `pull-requests` capability's reviewThreads:
 // inline review threads, reviews, and conversation comments, each with its author's standing in the
 // repo. It filters nothing: who may be listened to is decided in modules/delivery/review-threads.mjs.
+// Also the writes on one thread (reviewThread, replyToThread, resolveThread), each made as whatever
+// account `options.env` signs in.
 import { GitHubError, graphql, unreadable } from "./client.mjs";
 
 const REMARK = "id body createdAt url authorAssociation viewerDidAuthor author { login }";
@@ -63,4 +65,38 @@ export async function githubReviewThreads(cwd, repo, number, options = {}) {
     reviews: reviewNodes.map(remark).filter((review) => review.body.trim() !== ""),
     comments: commentNodes.map(remark),
   };
+}
+
+const THREAD = "query($thread: ID!) { node(id: $thread) { ... on PullRequestReviewThread { id isResolved pullRequest { number repository { nameWithOwner } } } } }";
+const REPLY = "mutation($thread: ID!, $body: String!) { addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $thread, body: $body }) { comment { url } } }";
+const RESOLVE = "mutation($thread: ID!) { resolveReviewThread(input: { threadId: $thread }) { thread { isResolved } } }";
+
+// { id, number, repo: "owner/name" (lowercased), resolved } for a review thread, or null when the id
+// names anything else or nothing.
+export async function githubReviewThread(cwd, repo, threadId, options = {}) {
+  const [host] = repo.split("/");
+  let node;
+  try {
+    node = (await graphql(cwd, host, THREAD, { thread: threadId }, options))?.node;
+  } catch (error) {
+    // GitHub answers an id that names nothing with a NOT_FOUND GraphQL error.
+    if (/could not resolve to a node/i.test(error.ghStderr ?? error.message)) return null;
+    throw error;
+  }
+  if (!node?.id || !node.pullRequest) return null;
+  return { id: node.id, number: node.pullRequest.number, repo: String(node.pullRequest.repository?.nameWithOwner ?? "").toLowerCase(), resolved: node.isResolved === true };
+}
+
+export async function githubReplyToThread(cwd, repo, threadId, body, options = {}) {
+  const [host] = repo.split("/");
+  const url = (await graphql(cwd, host, REPLY, { thread: threadId, body }, options))?.addPullRequestReviewThreadReply?.comment?.url;
+  if (!url) throw unreadable();
+  return { url };
+}
+
+export async function githubResolveThread(cwd, repo, threadId, options = {}) {
+  const [host] = repo.split("/");
+  const resolved = (await graphql(cwd, host, RESOLVE, { thread: threadId }, options))?.resolveReviewThread?.thread?.isResolved;
+  if (resolved !== true) throw unreadable();
+  return { resolved };
 }

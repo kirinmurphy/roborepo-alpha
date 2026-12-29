@@ -15,7 +15,7 @@ import { commentsFor, lineAt } from "./lib/comment-scan.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 const SCANNED_ROOTS = ["bin", "globals", "local", "modules", "portal", "scripts"];
-const SKIPPED = /(?:^|\/)vendor\/|^portal\/mockups\//;
+const SKIPPED = /(?:^|\/)vendor\//;
 const SOURCE_FILE = /\.(?:mjs|cjs|js|sh|bash|ps1|html|css)$/;
 
 const CITATIONS = [

@@ -673,4 +673,98 @@ for (const pkgId of packageIds) {
   }
 }
 
+// Token tracking and its audit: they turn on together, telemetry takes the audit off with it, and
+// the audit can be off alone. An update selects the audit for an install that already had telemetry.
+{
+  const tmp = makeHome();
+  const workspace = path.join(tmp, "workspace");
+  const stateRoot = path.join(tmp, ".roborepo");
+  const registryFile = path.join(stateRoot, "enabled-packages.json");
+  const env = { ...process.env, HOME: tmp, ROBOREPO_STATE_ROOT: stateRoot, ROBOREPO_WORKSPACE_ROOT: workspace, SKIP_MCP: "1" };
+  const run = (...args) => spawnSync(process.execPath, args, { env, cwd: repoRoot, encoding: "utf8", input: "" });
+  const ok = (...args) => {
+    const result = run(...args);
+    assert.equal(result.status, 0, `${args.join(" ")} should succeed\n${result.stdout}${result.stderr}`);
+    return result.stdout;
+  };
+  const packageCli = (verb, ...args) => ok(cli, "package", verb, ...args);
+  const mutate = (id, enabled) => ok("--input-type=module", "-e", `
+    const { mutatePackage } = await import(${JSON.stringify(path.join(repoRoot, "scripts/cli/config-mutate.mjs"))});
+    const result = await mutatePackage(${JSON.stringify(id)}, ${enabled});
+    if (!result.ok) { console.error(result.message); process.exit(1); }
+  `);
+  const registry = () => JSON.parse(fs.readFileSync(registryFile, "utf8"));
+  const writeState = (packages, disabled = []) => fs.writeFileSync(registryFile, JSON.stringify({ schemaVersion: 2, packages, disabled }));
+  const selected = () => registry().packages.filter((id) => id.startsWith("telemetry")).sort();
+  const applied = () => JSON.parse(fs.readFileSync(path.join(stateRoot, "applied-packages.json"), "utf8")).packages.filter((id) => id.startsWith("telemetry")).sort();
+  const auditSkill = path.join(tmp, ".claude", "skills", "telemetry-audit", "SKILL.md");
+  const BOTH = ["telemetry", "telemetry-audit"];
+  const turn = {
+    package: { on: (id) => packageCli("enable", id), off: (id) => packageCli("disable", id) },
+    portal: { on: (id) => mutate(id, true), off: (id) => mutate(id, false) },
+  };
+  try {
+    for (const [route, { on, off }] of Object.entries(turn)) {
+      on("telemetry");
+      assert.deepEqual([selected(), applied()], [BOTH, BOTH], `${route}: telemetry brings its audit`);
+      assert.ok(fs.existsSync(auditSkill), `${route}: the audit skill is installed`);
+      off("telemetry-audit");
+      assert.deepEqual([selected(), applied()], [["telemetry"], ["telemetry"]], `${route}: the audit goes off alone`);
+      assert.ok(!fs.existsSync(auditSkill), `${route}: and takes its skill`);
+      on("telemetry");
+      assert.deepEqual(selected(), ["telemetry"], `${route}: re-enabling telemetry that is on keeps the audit off`);
+      on("telemetry-audit");
+      off("telemetry");
+      assert.deepEqual([selected(), applied()], [[], []], `${route}: telemetry takes the audit with it`);
+      on("telemetry-audit");
+      assert.deepEqual([selected(), applied()], [BOTH, BOTH], `${route}: the audit selects telemetry itself`);
+      off("telemetry-audit");
+      assert.deepEqual(selected(), ["telemetry"], `${route}: so telemetry outlives it`);
+      off("telemetry");
+      on("telemetry");
+      assert.deepEqual(selected(), BOTH, `${route}: turning telemetry on again brings the audit back`);
+      off("telemetry");
+    }
+
+    const preview = packageCli("enable", "telemetry", "--dry-run");
+    assert.match(preview, /mark telemetry-audit selected in registry/);
+    packageCli("enable", "telemetry");
+    const before = fs.readFileSync(registryFile, "utf8");
+    assert.match(packageCli("disable", "telemetry", "--dry-run"), /mark telemetry-audit deselected in registry/);
+    assert.equal(fs.readFileSync(registryFile, "utf8"), before, "a dry run changes nothing");
+
+    // Another selected package keeps telemetry on, and the audit with it.
+    const keeper = path.join(workspace, "packages", "telemetry-keeper");
+    fs.mkdirSync(keeper, { recursive: true });
+    fs.writeFileSync(path.join(keeper, "package.config.json"), JSON.stringify({ schemaVersion: 1, id: "telemetry-keeper", label: "Fixture keeper",
+      description: "Requires telemetry", requires: ["telemetry"], resources: [], presentation: { category: "integrations" } }));
+    packageCli("enable", "telemetry-keeper");
+    assert.match(packageCli("disable", "telemetry"), /telemetry stays on: included in/);
+    assert.deepEqual(applied(), ["telemetry", "telemetry-audit", "telemetry-keeper"]);
+    assert.deepEqual(selected(), ["telemetry-audit", "telemetry-keeper"]);
+    packageCli("disable", "telemetry-keeper");
+    packageCli("disable", "telemetry");
+    assert.deepEqual(applied(), [], "with only the audit requiring it, telemetry turns off although nothing selects it directly");
+
+    // Updating an existing install, twice over each state it can be in.
+    for (const [label, packages, disabled, expected] of [
+      ["telemetry on, audit never chosen", ["telemetry"], [], BOTH],
+      ["audit turned off", ["telemetry"], ["telemetry-audit"], ["telemetry"]],
+      ["telemetry off", [], ["telemetry"], []],
+    ]) {
+      writeState(packages, disabled);
+      const dry = packageCli("reconcile", "--dry-run");
+      assert.equal(/would select telemetry-audit/.test(dry), expected === BOTH, `${label}: the dry run says what it would select`);
+      assert.deepEqual(selected(), packages, `${label}: and selects nothing`);
+      const first = packageCli("reconcile");
+      assert.deepEqual([selected(), applied()], [expected, expected], label);
+      assert.equal(/^select telemetry-audit/m.test(first), expected === BOTH, label);
+      assert.doesNotMatch(packageCli("reconcile"), /^select telemetry-audit/m, `${label}: once`);
+      assert.deepEqual([selected(), applied()], [expected, expected], `${label}, again`);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 console.log(`ok: package lifecycle contract (${packageIds.length} packages, a several-skill package, derived dependencies, and reconcile cleanup)`);

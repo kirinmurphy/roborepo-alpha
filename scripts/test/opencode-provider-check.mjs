@@ -386,7 +386,7 @@ if (!sqlite) {
   db.close();
   assert.equal(locateOpencodeSession("ses_1", { dbPath }), dbPath, "locate finds the session's database");
   assert.equal(locateOpencodeSession("ses_missing", { dbPath }), null);
-  const { stats, title } = parseOpencodeSession(dbPath, { sessionId: "ses_1", mcpServers: ["docs"] });
+  const { stats } = parseOpencodeSession(dbPath, { sessionId: "ses_1", mcpServers: ["docs"] });
   assert.deepEqual(stats.tokens, { input: 1000, output: 250, cache_creation: 40, cache_read: 300, total: 1590 }, "tokens come from session_v2, reasoning counted as output");
   assert.equal(stats.model, "opencode/big-pickle");
   assert.equal(stats.details.cost_usd, 0.25, "with the session's cost");
@@ -396,7 +396,60 @@ if (!sqlite) {
   assert.equal(stats.context_tokens, 1300, "the latest reported call's input, cache reads, and cache writes");
   assert.deepEqual(stats.tools, { Bash: 1, mcp__docs__find: 1 }, "tools are counted under the names captures use");
   assert.deepEqual([stats.mcp_calls, stats.mcp_servers], [1, { docs: 1 }], "and MCP calls by server");
-  assert.equal(title, "Fix the thing");
+
+  // Skill loads: the agent's completed skill calls, a person's picks kept in their own message, and a
+  // load through OpenCode's API. Each record keeps the skill's id, which its display name can differ from.
+  assert.deepEqual(stats.skills_loaded, [], "a session with no load has an empty list");
+  let skillDatabases = 0;
+  const skillsIn = (messages, parts = []) => {
+    const file = path.join(tmp, `skills-${skillDatabases++}.db`);
+    const s = new sqlite.DatabaseSync(file);
+    s.exec(`CREATE TABLE session_v2 (id text PRIMARY KEY, model text, cost real, tokens_input integer, tokens_output integer,
+      tokens_reasoning integer, tokens_cache_read integer, tokens_cache_write integer);
+      CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, data text NOT NULL);
+      CREATE TABLE session_part (message_id text NOT NULL, session_id text NOT NULL, ordinal integer NOT NULL, type text NOT NULL, data text NOT NULL);
+      INSERT INTO session_v2 VALUES ('ses_1', null, 0, 1, 1, 0, 0, 0);`);
+    for (const [id, type, data] of messages) s.prepare("INSERT INTO session_message VALUES (?, 'ses_1', ?, ?)").run(id, type, JSON.stringify(data));
+    parts.forEach(([messageId, data], ordinal) => s.prepare("INSERT INTO session_part VALUES (?, 'ses_1', ?, 'tool', ?)").run(messageId, ordinal, JSON.stringify(data)));
+    s.close();
+    return parseOpencodeSession(file, { sessionId: "ses_1" }).stats.skills_loaded;
+  };
+  const skillPart = (status, input) => ({ type: "tool", name: "skill", state: { status, input } });
+  assert.deepEqual(skillsIn([
+    ["u1", "user", { text: "go", skills: [{ id: "picked", name: "Picked Skill" }] }],
+    ["a1", "assistant", { content: [] }],
+    ["k1", "skill", { skill: "by-api", name: "By API", text: "x" }],
+  ], [
+    ["a1", skillPart("completed", { id: "by-agent" })],
+    ["a1", skillPart("completed", { id: "by-agent" })],
+    ["a1", skillPart("running", {})],
+    ["a1", skillPart("error", { id: "refused" })],
+  ]), ["picked", "by-agent", "by-api"], "each completed load once, by id, in the order of the conversation");
+  assert.equal(skillsIn([["a1", "assistant", {}]], [["a1", skillPart("completed", { name: "no-id" })]]), null, "a skill call without an id is an unknown format");
+  assert.equal(skillsIn([["u1", "user", { skills: [{ name: "no-id" }] }]]), null, "so is a picked skill without one");
+  assert.equal(skillsIn([["k1", "skill", { name: "no-id" }]]), null, "and a skill message without one");
+  assert.deepEqual(skillsIn([], [["missing", skillPart("completed", { id: "by-agent" })]]), ["by-agent"], "a call whose message is gone still counts");
+  assert.equal(skillsIn([["u1", "user", 5]]), null, "a message that is no record is an unknown format");
+
+  // A session_part table that cannot be read may hold a skill; the session's tokens are still known.
+  const changed = path.join(tmp, "changed.db");
+  const c = new sqlite.DatabaseSync(changed);
+  c.exec(`CREATE TABLE session_v2 (id text PRIMARY KEY, model text, cost real, tokens_input integer, tokens_output integer,
+    tokens_reasoning integer, tokens_cache_read integer, tokens_cache_write integer);
+    CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, data text NOT NULL);
+    CREATE TABLE session_part (renamed_id text NOT NULL, session_id text NOT NULL, type text NOT NULL, data text NOT NULL);
+    INSERT INTO session_v2 VALUES ('ses_1', null, 0, 1, 1, 0, 0, 0);`);
+  for (const part of [{ type: "tool", name: "shell" }, skillPart("completed", { id: "by-agent" })]) c.prepare("INSERT INTO session_part VALUES ('a1', 'ses_1', 'tool', ?)").run(JSON.stringify(part));
+  const renamed = parseOpencodeSession(changed, { sessionId: "ses_1" }).stats;
+  assert.deepEqual([renamed.tool_calls, renamed.skills_loaded], [2, ["by-agent"]], "calls count without the column that names their message");
+  c.exec("ALTER TABLE session_message RENAME COLUMN id TO renamed_id");
+  c.prepare("INSERT INTO session_message VALUES ('a1', 'ses_1', 'assistant', ?)").run(JSON.stringify({ tokens: { input: 3 } }));
+  const renamedMessages = parseOpencodeSession(changed, { sessionId: "ses_1" }).stats;
+  assert.deepEqual([renamedMessages.tokens.total, renamedMessages.model_calls, renamedMessages.tool_calls, renamedMessages.skills_loaded], [2, 1, 2, ["by-agent"]]);
+  c.exec("ALTER TABLE session_part RENAME COLUMN session_id TO renamed_session");
+  c.close();
+  const unreadableParts = parseOpencodeSession(changed, { sessionId: "ses_1" }).stats;
+  assert.deepEqual([unreadableParts.skills_loaded, unreadableParts.tokens.total], [null, 2]);
 
   // A database without session_part counts tool parts the messages' content keeps.
   const older = path.join(tmp, "older.db");
@@ -411,6 +464,29 @@ if (!sqlite) {
   assert.deepEqual(olderStats.tools, { Bash: 1 }, "an older database counts tools from message content");
   assert.deepEqual([olderStats.model_calls, olderStats.context_tokens], [0, null], "and a message without input tokens is no reported call");
 
+  assert.deepEqual(olderStats.skills_loaded, [], "with no skill call among them");
+  for (const data of ["{", "5", '{"content":"damaged"}', '{"content":[5]}', '{"content":[[]]}', '{"content":[{}]}', '{"content":[{"name":"shell"}]}']) {
+    const damaged = new sqlite.DatabaseSync(older);
+    damaged.prepare("INSERT OR REPLACE INTO session_message VALUES ('m2', 'ses_1', 'assistant', ?)").run(data);
+    damaged.close();
+    assert.equal(parseOpencodeSession(older, { sessionId: "ses_1" }).stats.skills_loaded, null, `content that cannot be read may hold a load: ${data}`);
+  }
+
+  // Without message ids, each message keeps the calls in its own content, so the order still holds.
+  const unnamed = path.join(tmp, "unnamed.db");
+  const n = new sqlite.DatabaseSync(unnamed);
+  n.exec(`CREATE TABLE session_v2 (id text PRIMARY KEY, model text, cost real, tokens_input integer, tokens_output integer,
+    tokens_reasoning integer, tokens_cache_read integer, tokens_cache_write integer);
+    CREATE TABLE session_message (renamed_id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, data text NOT NULL);
+    INSERT INTO session_v2 VALUES ('ses_1', null, 0, 1, 1, 0, 0, 0);`);
+  for (const [id, type, data] of [
+    ["a1", "assistant", { content: [{ type: "text", text: "x" }, skillPart("completed", { id: "early" })] }],
+    ["u1", "user", { skills: [{ id: "picked" }] }],
+    ["a2", "assistant", { content: [skillPart("completed", { id: "late" })] }],
+  ]) n.prepare("INSERT INTO session_message VALUES (?, 'ses_1', ?, ?)").run(id, type, JSON.stringify(data));
+  n.close();
+  assert.deepEqual(parseOpencodeSession(unnamed, { sessionId: "ses_1" }).stats.skills_loaded, ["early", "picked", "late"]);
+
   // A schema without a column the reader needs gives empty stats, never a throw.
   const drifted = path.join(tmp, "drifted.db");
   const d = new sqlite.DatabaseSync(drifted);
@@ -418,7 +494,7 @@ if (!sqlite) {
   d.close();
   const empty = parseOpencodeSession(drifted, { sessionId: "ses_1" });
   assert.equal(empty.stats.tokens.total, 0, "a missing column gives empty stats");
-  assert.equal(empty.title, null);
+  assert.equal(empty.stats.skills_loaded, null, "and unknown skill loads");
   assert.equal(parseOpencodeSession(path.join(tmp, "missing.db"), { sessionId: "ses_1" }).stats.tokens.total, 0, "a missing database gives empty stats");
 
   // A capture hook the plugin runs names no transcript file; capture reads the session's tokens
@@ -443,6 +519,7 @@ if (!sqlite) {
   const records = fs.readFileSync(path.join(telemetryDir, "spool", "opencode.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
   assert.equal(records.at(-1).tokens.total, 1590, "an OpenCode capture records the session's tokens");
   assert.equal(records.at(-1).details.cost_usd, 0.25, "and its cost");
+  assert.deepEqual(records.at(-1).session.skills_loaded, [], "and its skill loads");
   assert.ok(records.every((record) => typeof record.counter === "string" && record.counter === records[0].counter), "every capture names the session's one running total");
   assert.deepEqual(records.map((record) => record.delta_tokens), [1590, 0, 0, 0], "so the session's tokens count once");
   assert.equal(records[0].tool.file_ext, "js", "an edit records its file type");

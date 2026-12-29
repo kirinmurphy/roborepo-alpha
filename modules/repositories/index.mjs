@@ -64,11 +64,7 @@ export {
   repositoryUrl,
 } from "./url-key.mjs";
 
-export {
-  OUTSIDE_ACTIVITY_SCOPE,
-  resolveRepositoryScope,
-  listedRepositoryIds,
-} from "./scope.mjs";
+export { resolveRepositoryScope } from "./scope.mjs";
 
 export {
   isFixtureRepository,

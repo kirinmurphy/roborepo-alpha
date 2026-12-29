@@ -1,0 +1,10 @@
+{
+  "path": [
+    "dev",
+    "sandbox-home"
+  ],
+  "kind": "namespace",
+  "title": "Sandbox home",
+  "description": "Run first-use setup against a throwaway home under the scratch folder",
+  "order": 30
+}

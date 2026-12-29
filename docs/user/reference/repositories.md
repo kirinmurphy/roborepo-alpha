@@ -75,7 +75,7 @@ temporary folder while it runs.
 
 ### Manage repositories
 
-**Manage repositories** opens one dialog from Settings, Home's heading, the repo selector's **Manage Repos** row on Plans, Tokens, and Agents, and the empty states. Top to bottom it shows:
+**Manage repositories** opens one dialog from Settings, Home's heading, the repo selector's **Manage Repos** row on Plans and Agents, and the empty states. Top to bottom it shows:
 
 1. **Auto-discovery** — the Enable button with a sentence explaining that it permits observation of
    active apps and automatic repository enrollment, or, when on, a status line such as
@@ -150,7 +150,7 @@ competes with a source that would find the repository again.
 
 ### Home card menu
 
-A repo card's ⋮ menu lists **All Plans**, **Agent Config**, and **Token Activity** (each opens that page already
+A repo card's ⋮ menu lists **All Plans** and **Agent Config** (each opens that page already
 filtered to the repo, as `?repo=<key>`), then **Pin**/**Unpin**, **Branch protection** for a repo
 with a Git remote, **Agent GitHub account** for a repo on github.com, and **Ignore Repo** (**Forget This Repo** for a repo with no known checkout).
 
@@ -313,9 +313,6 @@ Each card combines a compact view of several domains:
     **all plans** link, and says so when Plans coverage is partial. A repository with no active
     plans, or one Plans has not scanned, lists its worktrees as plain checkout rows with no plan
     rows or counts. Completed plans never appear.
-- **Tokens** — recent repository-associated session warnings appear while token tracking is on and a
-  cached Tokens analysis is available. With tracking off, Home shows no warnings, even if earlier
-  captures are still on disk, which matches the Tokens page.
 - **Agents** — repository-scoped agent configuration is currently unavailable and is labeled that
   way.
 
@@ -332,14 +329,14 @@ applies:
 
 `roborepo delivery worktree <branch>` creates a new branch in a new worktree there, from the
 remote's default branch, and agents run it without asking you. An agent entering a worktree of
-the current repo in that folder needs no permission prompt in Claude or Codex. In Claude, another
-repo's worktree and the plan store worktree still ask, even inside that folder. Codex grants the
-whole folder as a workspace root, so it does not make those two exceptions. Entering any other
-folder still asks in both.
+the current repo in that folder needs no permission prompt in Claude. Another repo's worktree and
+the plan store worktree still ask, even inside that folder, and entering any other folder asks too.
 
-Codex's sandbox lets agents create worktrees and commit in them only in the repo you last ran
-`roborepo update` from. In another repo, the agent asks you to run `roborepo update` there first.
-In every repo, Codex's sandbox can't move `main`, `master`, or the remote's default branch.
+In Codex, the agent asks you to open the new worktree as a new session and edits there. Codex runs
+RoboRepo's plan and delivery commands in any repo you trust in Codex, with no update first: its
+approval hook approves them for the repo the session is in. Commits go through
+`roborepo delivery commit`, which refuses `main`, `master`, the remote's default branch, and your
+other protected branches.
 
 ### Worktree states and cleanup
 
@@ -366,13 +363,14 @@ Files Git ignores, such as `.env` or build output, are not checked: editing one 
 worktree hidden.
 
 A merged row adds a note only when there is something to act on: the reason a guard keeps it (such
-as **plan not closed** or **not in worktree folder**), or **removed on next pull** when the
-cleanup hook is installed.
+as **not in worktree folder**), or **removed on next pull** when the cleanup hook is installed. An
+open plan and the day that cleanup waits after landing add no note.
 
 **Stop Server** stops the dev servers listening from that worktree, as `/plan-close` does.
 Cleanup and discard never count the process that runs them, or its parents, as a server: an agent
-session can clean up the worktree it works in. Another session still listening there keeps the
-worktree.
+session can clean up the worktree it works in. Another agent session still listening there is never
+stopped and keeps the worktree, along with any servers running in it: leave the worktree in that
+session or close it, then try again. **Stop Server** stops the servers and leaves the session alone.
 **Delete Worktree** previews the folder, local branch, unmerged commit subjects, tracked changes,
 untracked and ignored files, and disposable generated directories. The confirmation warns when a
 plan still uses the worktree or servers are running. Confirming permanently removes the displayed
@@ -396,6 +394,81 @@ verifies its recorded absorbing commit against local `main` (or `--base <branch>
 landing uses `origin/HEAD` when available. `--remove <branch-or-name> --confirm --apply` also requires
 proof of preservation; confirmation alone cannot discard unmerged commits.
 
+Without `--plan` or `--remove`, cleanup is the automatic sweep of every linked worktree.
+
+#### When the sweep runs
+
+| Runs from | Limit | Landed branches with no worktree |
+| --- | --- | --- |
+| `roborepo delivery wrap-up`, after its own cleanup succeeds or finds nothing to do | None | Left alone |
+| `roborepo delivery worktree`, just before it creates the new worktree | Starts no landing proof or removal after 3 seconds | Left alone |
+| `roborepo git worktrees cleanup --apply`, and the `post-merge` hook | None | Deleted, except the base branch and one being rebased or bisected |
+
+The two delivery commands print the result as one **Other worktrees** row:
+
+```text
+✓ Other worktrees: removed plans-close-case-study; kept 2 —
+    git-github-02-pr-autofix: landed, waiting on /plan-close f0jwe76j (A post-merge check failed)
+    portal-harness-setup-banners: never used, or already merged; to free it, run roborepo git worktrees discard-preview portal-harness-setup-banners --scope all
+```
+
+- **A day's wait.** The sweep keeps a worktree whose work landed less than 24 hours ago, because the
+  session that did the work may still be open. It also keeps one created,
+  switched to another branch, or committed to less than 24 hours ago. A removal you name
+  (`--remove`, `--plan`, a wrap-up's own target, or a discard) does not wait.
+- **The base branch.** A worktree that has `main`, `master`, or the repo's default branch checked out is
+  always kept, and so is that branch when no worktree has it. The default branch is the one `origin/HEAD` names; without
+  `origin/HEAD`, only `main` and `master` are kept. When Git cannot say which it is, cleanup removes no
+  worktree or branch. Another long-lived branch, such as `develop`, is not: lock its worktree
+  (`git worktree lock`) to keep it.
+- **Fast-forwarded branches.** An unused branch fast-forwarded past a merge commit counts as landed, so
+  its worktree is removed after the day's wait. The base holds every commit it had.
+- **The time limit.** A proof or removal already started finishes, and
+  [leftovers](#leftover-registrations-and-folders) are always tidied first. Worktrees checked longest ago go first, so later runs reach the rest. The row
+  says how many it did not check; `roborepo git worktrees cleanup` checks them all.
+- **Pull requests.** The sweep asks the Git host about branches that have not landed, and lists the ones
+  that look forgotten: a pull request closed without merging, or one with no activity for the
+  [stale interval](#worktree-states-and-cleanup) (7 days by default). A commit on the local branch counts
+  as activity. It removes none of them. `roborepo delivery worktree` skips this, so creating a worktree
+  never waits on the host. When the host cannot be read, the row says so.
+- **Dev servers.** The sweep looks for running dev servers only when a worktree is about to be removed.
+- **No worktree folder.** In a repo whose folder neither the plans config nor Home names, the sweep
+  removes no worktree. The row lists what it would remove if one named the folder they sit in. It
+  leaves out worktrees kept beside the main checkout, whose folder can never be the worktree folder.
+- **No write access.** When a sandbox blocks a path the sweep must write, it changes nothing, and the
+  row says so.
+
+| A kept worktree | What frees it |
+| --- | --- |
+| Landed, but its plan is not closed | `/plan-close <id>`, or `/plan-review <id>` while the plan is still active |
+| Named by an archived plan, with a branch checked out | `discard-preview <name> --scope all --keep-branch` |
+| Holds no commits the base lacks | `discard-preview <name> --scope all` |
+| Landed, with local files the base lacks | `discard-preview <name> --scope leftovers` |
+| Its pull request is idle | Merging or closing the pull request, which the row links |
+| Its pull request was closed without merging, and no open plan names it | `discard-preview <name> --scope all --keep-branch` |
+| Holds other commits that have not landed | Finishing the work; the row only counts it |
+| Has a submodule, holds another repo, or has files that cannot be read | Nothing here: a discard refuses it, and the row says why |
+| Could not be checked, such as a repo with a Git filter configured | Nothing automatic; the row gives the reason |
+
+#### Leftover registrations and folders
+
+The sweep also tidies what Git has lost track of, in the worktree folder and `.claude/worktrees/`:
+
+- **A registration whose folder is gone, or holds only empty folders,** is cleared, and its branch kept. The row says when that
+  branch holds commits the base lacks. It is then a branch with no worktree, which the
+  same `cleanup --apply` run deletes if it landed. A locked or detached registration stays, and so does one
+  whose folder cannot be read, one an unfinished plan names, or one outside those two folders, which
+  may be on an unplugged disk.
+  When the folder was only moved within them, and not into another worktree, the row gives the `git worktree repair` command. Moved
+  by hand to anywhere else, it looks deleted and is disconnected from Git; use `git worktree move`.
+- **An unregistered folder that holds only empty folders** is deleted. An unregistered folder with any
+  file is reported and kept whole, including empty folders inside it.
+
+Removing a worktree deletes the empty folders left behind, including an empty `fix/` parent inside the
+worktree folder. A file another program wrote there meanwhile is kept and named.
+
+#### What cleanup requires
+
 Cleanup never removes the main checkout, and the automatic sweep never removes the worktree it runs
 from. A worktree named with `--remove` and `--confirm` may be that one: an agent session can clean up
 its own merged worktree as its last step. The command moves to the main checkout before removing the
@@ -410,8 +483,10 @@ never turns on automatic removal. Home neither proposes nor accepts a folder tha
 itself, such as the parent of a checkout whose worktrees sit beside it: keep worktrees in a folder
 of their own.
 When the plans worktree can't be read, is missing a lifecycle folder, or holds an active or review
-plan whose frontmatter names no worktree, automatic cleanup removes nothing, because it can't tell
-which worktrees active plans claim. The plans worktree itself is locked, never a cleanup candidate, and
+plan whose frontmatter names no worktree, automatic cleanup removes no worktree and clears no
+registration, because it can't tell which worktrees active plans claim. It still deletes unregistered
+folders that hold only empty folders, and `roborepo git worktrees cleanup --apply` still deletes landed
+branches that have no worktree. The plans worktree itself is locked, never a cleanup candidate, and
 never listed on Home. Proofs compare both local layers against one historical base commit,
 within 500 first-parent commits and a 30-second budget. Unsupported Git behavior or unavailable
 history keeps the worktree. No backup or snapshot is created.
@@ -450,9 +525,17 @@ stays protected. An ignored parent is searched for artifacts; the entire parent 
 Preview exactly what would be lost before approving removal:
 
 ```sh
-roborepo git worktrees discard <branch-or-name> --scope all --json
+roborepo git worktrees discard-preview <branch-or-name> --scope all --json
 roborepo git worktrees discard <branch-or-name> --receipt <receipt> --apply --json
 ```
+
+The preview deletes nothing, so agents run it without a prompt; it prints the `discard` command
+that applies its receipt. `discard` itself deletes, refuses without a receipt, and still prompts.
+
+Add `--keep-branch` to the preview to remove only the checkout: the receipt then leaves the branch and
+its commits, and `git worktree add <path> <branch>` restores it. A detached worktree has no branch to
+keep, so the preview refuses it. `discard` takes the choice from the receipt and refuses the flag.
+`/plan-archive` uses this when you ask it to remove an archived plan's worktree.
 
 Use `--scope leftovers` to require landed committed work, or `--plan <id>` to select that scope
 for a closed plan. `/plan-close` and `/quick-change-close` never discard: through
@@ -552,6 +635,8 @@ path; until then each run logs its failure to `hook.log`.
 The removal log is `<state root>/worktree-cleanup/removals.jsonl`, bounded to 30 days and 2 MiB.
 Transaction records live under `worktree-cleanup/transactions/`, bounded to seven days and 5 MiB.
 The log records outcomes, not permission to delete or recover work.
+When each worktree's landing was last checked is kept under `worktree-cleanup/landing-proofs/`, bounded
+to 30 days and 1 MiB; losing it only changes which worktrees the next time-limited sweep checks first.
 
 Cards with more than five checkouts put the additional rows in an expandable section. An open
 section and a focused control are not rebuilt during polling, so keyboard position and expanded
@@ -566,9 +651,8 @@ bookmarkable and browser Back/Forward navigation works normally. The detail page
 - all known checkouts, Git state, and promoted application links;
 - repository-level Git warnings;
 - backlog, ready, active, and review plan counts, and plans changed in the last seven days;
-- recent Tokens warnings and their severity;
 - the current Agents availability state;
-- links to the full Runtime, Plans, Tokens, and Agents pages.
+- links to the full Runtime, Plans, and Agents pages.
 
 Those domain links are currently unscoped. Repository-scoped domain navigation can be added without
 changing the detail URL or its stable `urlKey`.
@@ -577,7 +661,7 @@ An unknown or hidden key renders an explicit unavailable page and the overview A
 
 ## Status and freshness
 
-Runtime, Plans, and Tokens refresh independently. Each domain therefore carries its own status:
+Runtime and Plans refresh independently. Each domain therefore carries its own status:
 
 | Status | Meaning |
 | --- | --- |
@@ -587,8 +671,8 @@ Runtime, Plans, and Tokens refresh independently. Each domain therefore carries 
 | `unavailable` | No usable data is currently cached for that domain. |
 
 One unavailable domain does not remove the repository or block the other sections. Home and detail
-poll cached summaries every ten seconds; those polls do not start Runtime discovery, a Plans scan,
-or Tokens analysis.
+poll cached summaries every ten seconds; those polls do not start Runtime discovery or a
+Plans scan.
 
 ## Privacy boundary
 

@@ -15,10 +15,10 @@ them. Turn a package's hooks off by disabling the package in `/agents` or with
 | PreToolUse `Bash` | Output minimizer | Trims noisy build, lint, and typecheck output; denies `--watch`, `--verbose`, and `--debug`, and points `gh pr checks --watch` to `roborepo delivery ci --wait`; auto-allows a short list of safe read-only commands, alone or piped into read-only filters such as `head` or `wc`, never with anything chained or redirected | always |
 | PreToolUse `Read`, `Write`, `Edit` | Repository scope | Reads across the repository and its worktrees are quiet, and so is any access in a temporary location; writes anywhere else outside the checkout in use prompt. See [Config Control Panel](config-control-panel.md#changing-path-scopes) | always |
 | PreToolUse `Write`, `Edit` | Write guard | When Claude edits under `~/.claude` or `~/.codex`, adds a reminder about which files RoboRepo manages. `settings.local.json` is exempt | always |
-| PostToolUse `Read` | Skill reference observer | Tells Claude which skill reference files it just read, for the skills-loaded line | `skill-visibility` |
+| PostToolUse `Read` | Skill reference observer | Tells Claude which skill reference files it just read | `skill-visibility` |
 | SessionStart, PreToolUse, PostToolUse, UserPromptSubmit, Stop | Telemetry capture | Records token and tool usage locally | `telemetry`, once token tracking is enabled in the portal or CLI |
 | UserPromptSubmit | Session stage title (`roborepo plans session-title --harness claude`) | When a prompt opens with a plan command for a plan it can find (or `/plan-write` for a new one) or carries a `Session title:` line, sets the session title to the stage and plan, such as `/plan-review: <plan title>`. Leaves a title you wrote yourself alone, prints nothing for other prompts, and never blocks a prompt | `plan-suite` |
-| UserPromptSubmit | Pull request follow-up (`roborepo delivery follow-up --harness claude`) | When the branch's own pull request has a failed check, a conflict, a check still running, or review threads waiting for an answer, adds a note that has the agent follow up after your request. The note holds only RoboRepo's words, never text from GitHub. Prints nothing otherwise, and nothing when GitHub takes over three seconds. Turn it off with `roborepo package disable pr-followup`. See [PR follow-up](config-control-panel.md#pr-follow-up) | `pr-followup` |
+| UserPromptSubmit, Stop | Pull request follow-up (`roborepo delivery follow-up --harness claude --turn start` and `--turn end`) | When Claude has answered your message and the branch's own pull request has a failed check, a conflict, a check still running, or review threads waiting for an answer, hands Claude a note, and it follows up in the same turn. The note holds only RoboRepo's words, never text from GitHub. Prints nothing otherwise: after a plan command, in a subagent, while background work runs, or when GitHub takes over three seconds. The message hook only remembers whether you ran a plan command. Turn it off with `roborepo package disable pr-followup`. See [PR follow-up](config-control-panel.md#pr-follow-up) | `pr-followup` |
 | PreToolUse `Bash` | Plan skill gate (`plan-skill-gate.mjs`, then `roborepo plans skill-gate --harness claude`) | Denies a plan-store write (`roborepo plans save`, `approve`, `promote`, `start`, `submit`, `reopen`, `close`, `archive`) while a plan command loaded in the session has not had every skill its Paired Skills table marks `requires` and `Always` loaded too. The reason names the plan command and each missing skill. A `Skill` call or a typed slash command counts as a load. A session that ran no plan command, and any error, passes. The command is found after `&&`, `;`, or a pipe, in a subshell or `$(...)`, and in a script given to `sh`, `bash`, or `zsh` with `-c`; text inside quotes, a `#` comment, or a heredoc body is not a command. Limits: a plans command is not seen when a script file runs it, inside a double-quoted `$(...)`, more than three `-c` scripts deep, or on a line after a `<<` shift in shell arithmetic. Commands that do not name `roborepo plans` pass after one Node start | `plan-suite` |
 
 ## Protected Branches
@@ -81,6 +81,9 @@ nothing in it (a quoted delimiter such as `<<'EOF'`, or no `$(…)` or backticks
 commit message, pull request body, or written file that mentions `git push` asks nothing, and every
 other body is read like the rest of the command.
 
+A heredoc body that unbalances the quotes the hook reads, in a command that could also push, delete,
+or merge (`cat > f.mjs <<'EOF'` … `node f.mjs && gh pr view 1`), is denied: the denial says to write
+the file with the harness's file-writing tool, then run the rest of the command on its own.
 A script fed to an interpreter or shell through a heredoc (`python3 - <<'EOF'`, `node <<EOF`,
 `bash <<EOF`) is denied when its body mentions a push the hook cannot check, or unbalances the
 quotes the hook reads in a command that could also push, delete, or merge. The denial says to write the script to a file in the scratch
@@ -88,8 +91,15 @@ folder and run it by path (`python3 <file>`), or to make a file edit with the Ed
 any push out of the script as a `git push` command of its own. A heredoc script that does neither
 still runs as before. Only the command's one heredoc counts, read as the
 script by an interpreter given no script path and no inline code: a body read as input
-(`python3 tool.py <<EOF`, `python3 -c … <<EOF`), or a command with a second heredoc, asks about
-unbalanced quotes and gets the general denial for a push it mentions.
+(`python3 tool.py <<EOF`, `python3 -c … <<EOF`), or a command with a second heredoc, gets the
+write-the-file denial for unbalanced quotes and the general denial for a push it mentions.
+
+A pattern a program other than a shell reads (`awk`, `sed`, `grep`, `jq`, `python3 -c`,
+`node -e`) counts as a spelled push only when it holds a literal letter of `git` and of `push` where
+those names would match (letters inside brackets and brace lists count), so `awk '/^## Non-goals/'`
+or `grep -E '^[a-z]+:'` asks nothing. When the same command also runs a shell, `eval`, `source`,
+`xargs`, or a script file, every glob or brace that could match `git` and `push` counts, as before:
+`echo '[g][i][t] [p][u][s][h]' | bash` is still denied.
 
 These denials replace prompts, so an agent restates the push instead of waiting for you:
 
@@ -255,7 +265,8 @@ which on `main` is the one you most want intact. The same hook adds that check:
 | A checkout or worktree on a feature branch | Runs, no prompt |
 | A checkout with a protected branch checked out, including its `.git` folder | Asks (Codex: denied) |
 | A folder holding such a checkout up to two levels down | Asks (Codex: denied) |
-| A path the shell expands | Judged by its literal part: `$TMPDIR/x` is temp, `/repo/src/*` is `/repo/src`; a word that starts with an expansion (`"$f"`, `*.log`) is judged by the folder the command runs in |
+| A path the shell expands | Judged by its literal part: `$TMPDIR/x` is temp, `/repo/src/*` is `/repo/src`; a word that starts with a glob (`*.log`) is judged by the folder the command runs in |
+| A path that starts with a variable the hook cannot read (`rm -rf "$S"`, `rm "$f"` in a loop) | Runs in a checkout on a feature branch. Denied where it would otherwise ask (a checkout with a protected branch checked out, or outside the sandbox), with the fix: write the path out, or take an empty folder from `roborepo scratch <name> --fresh` and skip the delete |
 
 It recognizes `rm`, `rmdir`, `unlink`, `find … -delete` or `-exec rm`, `xargs rm`, `git rm`,
 `git clean -f`, `git reset --hard`, `git restore` of the working tree, and `git stash drop` or
@@ -356,14 +367,15 @@ read is not recognized, such as one built from a variable, an alias, or another 
 The workflow an agent should follow:
 
 1. Push the branch on its own: `git push -u origin <branch>`. The protected-branch hook approves it.
-2. Open the pull request as a separate command:
-   `gh pr create --base main --head <branch> --title "…" --body-file <file>`. `--head` stops `gh`
-   from pushing or forking by itself.
+2. Open the pull request as a separate command: `roborepo delivery pr-open --body-file <file>`. It
+   opens a draft only once the remote branch equals the local head, and never pushes.
 
-A push chained to anything else (`git push … && gh pr create …`) goes to the permission prompt
-as a whole. To read review comments, use `gh pr view --comments`. Without the identity, `gh api` is
-denied even for reads. With it, agents can also read review threads and whether each is resolved,
-reply, and resolve them through `gh api`.
+A push chained to anything else (`git push … && roborepo delivery pr-open …`) goes to the permission
+prompt as a whole. With the identity, agents read a pull request's review threads with
+`roborepo delivery review-threads list`, and answer and resolve them with
+`roborepo delivery review-threads reply|resolve <thread id>`, which first check that the thread is on
+this pull request. Without the identity, `gh api` is denied even for reads, so read review
+comments with `gh pr view --comments`.
 
 ### Acting as a GitHub bot
 

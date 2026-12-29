@@ -34,13 +34,6 @@
       "note": "ALREADY DE-BRANDED (phase 1b): the portal token meta name + X-Cli-Portal-Token header are now name-agnostic. Rule kept as a claim-only guard for any stragglers."
     },
     {
-      "id": "theme-event",
-      "match": "{{lowercaseName}}:themechange",
-      "replace": "{{lowercaseName}}:themechange",
-      "classification": "explicit",
-      "note": "Custom DOM event fired by portal/shared/theme.js."
-    },
-    {
       "id": "theme-key",
       "match": "{{lowercaseName}}-theme",
       "replace": "{{lowercaseName}}-theme",
@@ -95,8 +88,7 @@
     "paths": [".git/", "node_modules/", "test-results/", ".worktrees/", "rename/"],
     "historical": [
       "docs/plans/",
-      "sketches/",
-      "portal/mockups/"
+      "sketches/"
     ],
     "historicalNote": "Dated records and design artifacts stay as-written, like git history. Per user decision (Sep 2026): ALL of docs/plans is excluded, active plans included — the rename tool ignores it entirely.",
     "generated": ["generated/"],

@@ -11,7 +11,7 @@
 // same way the "Show all repos" action clears it. Scope-aware pages then re-read for All repos instead
 // of showing the unavailable notice for a repo the user just removed or ignored.
 import { portalGetJson } from "/portal/shared/api.js";
-import { OUTSIDE_ACTIVITY_SCOPE, clearRepositoryScope, currentRepositoryScope } from "/portal/shared/repository-scope.js";
+import { clearRepositoryScope, currentRepositoryScope } from "/portal/shared/repository-scope.js";
 
 // Every page load builds the header selector from scratch and the repo list is a request away, so
 // the last list seen in this tab is kept for its first paint. The list is path-free summaries.
@@ -60,9 +60,8 @@ function cacheRepositories(list) {
   }
 }
 
-// Activity outside listed repos is not a repo, so no list change can remove it.
 function clearUnlistedScope(repositories) {
   const scope = currentRepositoryScope();
-  if (!scope || scope === OUTSIDE_ACTIVITY_SCOPE) return;
+  if (!scope) return;
   if (!repositories.some((repository) => repository.urlKey === scope)) clearRepositoryScope();
 }

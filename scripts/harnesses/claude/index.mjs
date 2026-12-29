@@ -22,14 +22,14 @@ import { withdrawJsonConfig } from "../config-withdraw.mjs";
 import { mergeClaudeSettings, normalizeRootConfigContent } from "../../cli/root-config-merge.mjs";
 import { claudeManagedRules, renderClaudeSettings, resolveBehaviors } from "../permissions-render.mjs";
 import { claudeSandboxSettings } from "./sandbox-settings.mjs";
-import { promptContextAdapter } from "../prompt-context.mjs";
+import { turnEndContextAdapter } from "../turn-end-context.mjs";
 import { claudeSessionTitle } from "./session-title.mjs";
 import { claudePairedSkillGate } from "./paired-skill-gate.mjs";
 import { mcpRemove, mcpAddServer, mcpRemoveServer, mcpList } from "./mcp.mjs";
 import { hooksWriteRemove } from "./hooks-withdraw.mjs";
 import { transcriptStats } from "../transcript-parse.mjs";
 import { jsonConfigEdit } from "../config-edit/json.mjs";
-import { locateTranscriptIn, extractHeavyTurns, transcriptTitle } from "../transcript-locate.mjs";
+import { locateTranscriptIn } from "../transcript-locate.mjs";
 
 const PACKAGES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "globals", "packages");
 
@@ -93,17 +93,9 @@ function locate(sessionId) {
 // transcriptStats tolerates either harness's entry shape by design (a session's transcript should
 // only ever contain its own harness's shape, but the shared parser stays format-tolerant as a
 // safety net rather than trusting the caller's harness id blindly) — both providers share this
-// same parser rather than each owning a harness-pure copy. includeHeavyTurns is opt-in: the hot
-// capture path (every PreToolUse/PostToolUse) never sets it, since extractHeavyTurns/transcriptTitle
-// do a full non-incremental re-read that only the on-demand session drill-down needs.
-function parse(transcriptPath, { sessionId, collectorDir, includeHeavyTurns = false } = {}) {
-  const stats = transcriptStats(transcriptPath, { sessionId, collectorDir });
-  if (!includeHeavyTurns) return { stats, heavyTurns: null, title: null };
-  return {
-    stats,
-    heavyTurns: extractHeavyTurns(transcriptPath, { limit: 8 }),
-    title: transcriptTitle(transcriptPath),
-  };
+// same parser rather than each owning a harness-pure copy.
+function parse(transcriptPath, { sessionId, collectorDir } = {}) {
+  return { stats: transcriptStats(transcriptPath, { sessionId, collectorDir }) };
 }
 
 const stubGroups = stubAdapterGroups("claude", {
@@ -140,7 +132,12 @@ export const claudeProvider = defineHarnessProvider({
     },
     projectInventory: claudeProjectInventory,
     sessionTitle: claudeSessionTitle,
-    promptContext: promptContextAdapter(),
+    // Claude runs the message hook when a finished background task or another session wakes it. The tag
+    // may follow a line of text. A message that quotes one costs a note at most; a missed wake-up
+    // would let a follow-up start another.
+    turnEndContext: turnEndContextAdapter({
+      isWake: (prompt) => /<(task-notification|agent-message|cross-session-message|side-sessions-event|ci-monitor-event)\b/.test(prompt),
+    }),
     pairedSkillGate: claudePairedSkillGate,
     mcp: {
       ...stubGroups.mcp,

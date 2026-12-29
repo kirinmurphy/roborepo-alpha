@@ -8,6 +8,7 @@ import { checkWorktreeRemoval } from "./worktree-guards.mjs";
 import { inspectBranchLanding, defaultLandingBase } from "./worktree-landed.mjs";
 import { removeWorktree } from "./worktree-removal.mjs";
 import { withCleanupLock } from "./worktree-cleanup-lock.mjs";
+import { describeSessions, freeSessions } from "../developer-runtime/agent-sessions.mjs";
 import { saveTransaction, readTransaction } from "./worktree-transactions.mjs";
 
 const DAY = 86400000;
@@ -103,11 +104,12 @@ export async function previewWorktreeDiscard(options) {
     try {
       const assessment = await assessDiscard(options);
       if (!assessment.eligible) return assessment;
+      if (options.keepBranch && !assessment.target.branch) return kept("detached worktree has no branch to keep");
       const now = Date.now();
-      const record = { id: randomUUID(), state: "previewed", target: assessment.target, scope: assessment.scope, createdAt: new Date(now).toISOString(), expiresAt: new Date(now + DAY).toISOString(), digest: assessment.inventory.digest, warnings: assessment.warnings, identities: compactIdentities(assessment.inventory.identities) };
+      const record = { id: randomUUID(), state: "previewed", target: assessment.target, scope: assessment.scope, createdAt: new Date(now).toISOString(), expiresAt: new Date(now + DAY).toISOString(), digest: assessment.inventory.digest, ...(options.keepBranch ? { keepBranch: true } : {}), warnings: assessment.warnings, identities: compactIdentities(assessment.inventory.identities) };
       await saveTransaction(stateRoot, record);
       const { inventory, ...preview } = assessment;
-      return { ...preview, receipt: record.id, expiresAt: record.expiresAt };
+      return { ...preview, keepBranch: Boolean(options.keepBranch), receipt: record.id, expiresAt: record.expiresAt };
     } catch (error) { return kept(error.message); }
   }, { repositoryPath: mainPath });
   return locked.locked ? kept("cleanup already running") : locked.result;
@@ -126,26 +128,40 @@ export async function applyWorktreeDiscard(options) {
       let fresh = await assess();
       let difference = compareAssessment(record, fresh);
       if (difference) return difference;
-      const stopped = await stop(record.target.path);
+      const stopped = await stop(record.target.path, { forRemoval: true });
+      if (stopped.sessions?.length) return kept(sessionsHold(stopped.sessions));
       if (!stopped.ok) return kept("selected checkout servers did not stop");
       fresh = await assess();
       difference = compareAssessment(record, fresh);
       if (difference) return difference;
       // The lock serializes cleanup commands, not arbitrary editor writes after this last check.
-      const result = await removeWorktree(mainPath, options.worktree, { kind: "confirmed", stateRoot, tip: record.target.tip, transaction: record, authority: { scope: record.scope, digest: record.digest } });
+      const result = await removeWorktree(mainPath, options.worktree, { kind: "confirmed", stateRoot, tip: record.target.tip, transaction: record, worktreeRoot: options.worktreeRoot ?? null, authority: { scope: record.scope, digest: record.digest } });
       return removalResult(result, options.worktree);
     } catch (error) { return kept(error.message); }
   }, { repositoryPath: mainPath });
   return locked.locked ? kept("cleanup already running") : locked.result;
 }
 
+// Why a discard preview of `worktree` would refuse it, whatever the scope (submodules, a nested repo), or
+// null when nothing says it would. It reads every file and writes nothing. The preview has far longer,
+// so running out of time here is no refusal, and neither is a file that changed or went meanwhile.
+export async function discardBlocker({ worktree, mainPath, currentPath, timeoutMs = 3000 }) {
+  const deadline = Date.now() + timeoutMs;
+  try { await readDiscardable({ worktree, mainPath, currentPath, timeoutMs }); return null; }
+  catch (error) { return Date.now() >= deadline || error.code === "ENOENT" || error.message.startsWith("entry changed during inventory") ? null : error.message; }
+}
+
+async function readDiscardable({ worktree, mainPath, currentPath, activePlan = false, ...options }) {
+  const guard = await checkWorktreeRemoval({ worktree, kind: "confirmed", consent: true, mainPath, currentPath, activePlan });
+  if (!guard.ok) throw new Error(guard.reason);
+  return { guard, inventory: await inventoryDiscard(worktree.path, options) };
+}
+
 async function assessDiscard({ mainPath, repositoryId, worktree, scope = "all", base = null, currentPath = mainPath, activePlans = () => new Set(), servers = [], runGit = runGitProcess }) {
   if (!["all", "leftovers"].includes(scope)) throw new Error("scope must be leftovers or all");
   const fresh = linkedWorktrees(path.join(mainPath, ".git")).find((item) => item.name === worktree.name);
   if (!fresh || fresh.path !== worktree.path || fresh.branch !== worktree.branch || fresh.detachedCommit !== worktree.detachedCommit) throw new Error("worktree identity changed");
-  const guard = await checkWorktreeRemoval({ worktree: fresh, kind: "confirmed", consent: true, mainPath, currentPath, activePlan: activePlans().has(fresh.name) });
-  if (!guard.ok) throw new Error(guard.reason);
-  const inventory = await inventoryDiscard(fresh.path, { runGit });
+  const { guard, inventory } = await readDiscardable({ worktree: fresh, mainPath, currentPath, activePlan: activePlans().has(fresh.name), runGit });
   const { baseRef, baseCommit } = await resolveDiscardBase(mainPath, fresh.branch, base, scope, runGit);
   const reachable = scope === "leftovers" && fresh.branch
     && (await runGit(mainPath, ["merge-base", "--is-ancestor", inventory.tip, baseCommit])).ok;
@@ -190,7 +206,7 @@ function compareAssessment(record, fresh) {
 }
 
 export function removalResult(result, worktree) {
-  return { action: result.ok ? "removed" : result.kept ? "kept" : "failed", eligible: !result.kept, reason: result.reason || null, path: worktree.path, name: worktree.name, branch: worktree.branch, outcomes: result.outcomes || [], ...(result.entry?.branchDeleted === false ? { retryCommand: `roborepo git worktrees cleanup --remove ${worktree.name} --confirm --apply` } : {}) };
+  return { action: result.ok ? "removed" : result.kept ? "kept" : "failed", eligible: !result.kept, reason: result.reason || null, path: worktree.path, name: worktree.name, branch: worktree.branch, outcomes: result.outcomes || [], leftoverPaths: result.leftoverPaths || [], ...(result.entry?.branchKept ? { branchKept: true } : result.entry?.branchDeleted === false ? { retryCommand: `roborepo git worktrees cleanup --remove ${worktree.name} --confirm --apply` } : {}) };
 }
 function compactIdentities(identities) {
   return Buffer.byteLength(JSON.stringify(identities)) <= RECEIPT_DETAIL_LIMIT ? identities : Object.fromEntries(Object.entries(identities).map(([group, values]) => [group, typeof values === "string" ? values : digest(values)]));
@@ -208,4 +224,6 @@ function differences(before, after = {}) {
   return result;
 }
 function digest(value) { return createHash("sha256").update(JSON.stringify(value)).digest("hex"); }
+// Why a discard refuses while agent sessions work in the worktree.
+export function sessionsHold(sessions) { return `${describeSessions(sessions)}; ${freeSessions(sessions)}, then try again`; }
 function kept(reason) { return { action: "kept", eligible: false, reason, blockers: [reason] }; }

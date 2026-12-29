@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveBehaviors, claudePermissions } from "../harnesses/permissions-render.mjs";
-import { safeguardCoverageError } from "../harnesses/safeguard-floor.mjs";
+import { applySafeguardFloor, safeguardCoverageError } from "../harnesses/safeguard-floor.mjs";
 import { listHarnessProviders, getHarnessProvider } from "../harnesses/registry.mjs";
 import { validateCapabilityAdapters } from "../harnesses/contract.mjs";
 
@@ -144,8 +144,21 @@ for (const provider of listHarnessProviders().filter((p) => p.id === "claude" ||
     const floored = resolveBehaviors(manifest, {}, { agentIdentityProviders, provider });
     const plain = resolveBehaviors(manifest, {}, { agentIdentityProviders });
     assert.deepEqual(bucketsOf(floored), bucketsOf(plain), `${provider.id} defaults are untouched by the floor`);
-    assert.ok(floored.every((row) => !row.safeguardNote), `${provider.id} defaults carry no floor note`);
+    // A provider's own row note (Codex's credential list) is the only note a default row carries.
+    const noted = floored.filter((row) => row.safeguardNote);
+    assert.deepEqual(noted.map((row) => row.id), provider.id === "codex" ? ["read-secrets"] : [], `${provider.id} defaults carry no floor note`);
+    assert.ok(noted.every((row) => !row.floorFrom), "a provider note never changes a bucket");
   }
+}
+
+// A provider note joins the row's other reasons and never moves its bucket.
+{
+  const rows = resolveBehaviors(manifest);
+  const facts = { push: "shell-hook", writeScope: "shell-hook", nativeWriteBoundary: true, staticAsk: true, osSandbox: true, agentShell: true, notes: { "read-secrets": "it reads differently" } };
+  const noted = applySafeguardFloor(rows, facts, { harness: "Stub", unlifted: (row) => row.bucket });
+  const row = rowOf(noted, "read-secrets");
+  assert.equal(row.safeguardNote, "Stub: it reads differently.");
+  assert.equal(row.bucket, rowOf(rows, "read-secrets").bucket);
 }
 
 // Never looser: every row, every combination of safeguard facts, every bucket a person can set,

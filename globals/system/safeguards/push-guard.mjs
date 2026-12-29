@@ -1547,13 +1547,28 @@ function classifyDelete(cwd, command, targets) {
   for (const word of targets.length ? targets : ['.']) {
     const target = operandPath(cwd, word)
     if (inTemp(target)) continue
+    // A path that starts with a variable is judged by the folder the command runs in, which is
+    // rarely where it points (`S=$(mktemp -d); rm -rf "$S"`). Asking there stops the owner for a
+    // delete the agent can restate, so where it would ask it refuses with the restated form.
+    // Evaluating the assignment instead would mean modelling shell state, where a mistake allows a
+    // delete.
+    // A substitution's placeholder looks like a variable but stands for a command's output.
+    const variable = /^\$\{?([A-Za-z_]\w*)/.exec(expandTmpdir(word))?.[1]?.replace(/^__(?:JOINED_)?SUBSTITUTION$/, '')
     const checkout = protectedCheckout(target)
+    if (variable && (checkout || unsandboxed)) return refuseVariableDelete(command, variable, checkout ? `in ${checkout.top}, which has protected branch "${checkout.branch}" checked out` : 'outside the harness\'s shell sandbox')
     if (checkout) return askDelete(command, checkout)
     if (unsandboxed) {
       return { decision: 'ask', reason: `roborepo: \`${command}\` deletes ${target} outside the harness's shell sandbox, which would otherwise limit it to the checkout and temp folders. Confirm this delete.` }
     }
   }
   return null
+}
+
+function refuseVariableDelete(command, variable, where) {
+  return {
+    decision: 'deny',
+    reason: `roborepo: \`${command}\` deletes a path held in \`$${variable}\`, which this hook does not read, so it judges the delete by the folder the command runs in: ${where}. Write the path out in the command instead. For an empty working folder, run \`roborepo scratch <name> --fresh\` and use the folder it prints: it needs no delete, and the scratch store removes it later.`,
+  }
 }
 
 // The path operands of rm, rmdir, or unlink: every word after the options, or after `--`.
@@ -2814,14 +2829,27 @@ function mayPush(words, mentionsOnly = false) {
 // run; a leading `^` (zsh: anything but the rest) matches everything; a `(#` flag such as `(#i)`
 // makes the match ignore case; and a word too long to read cheaply may match. A match only costs a
 // refusal of an unusual spelling. Runs of `.*` collapse to one, so the match takes linear time.
-function mayExpandTo(word, name) {
+//
+// `strict` is the reading for a word that a program other than a shell reads (awk's pattern, a
+// `python3 -c` string): there the word only becomes a command if that program hands it to a shell, so
+// it counts only when the match uses at least one literal letter of `name`. A letter in a bracket or a
+// brace list counts; a run that matches anything (`*`, a group, a leading `^`) supplies none, so
+// `/^## Risks/` and `{k:d.get(k)}` no longer match. A brace list is read as its items.
+function mayExpandTo(word, name, strict = false) {
   const base = path.basename(word.startsWith('=') ? word.slice(1) : word)
   if (base === name) return word !== name
   if (!/[*?[(){}^~#]/.test(base)) return false
-  if (base.startsWith('^') || base.length > 256) return true
+  // Too long to read cheaply: the yes-on-doubt reading may match; the strict one needs a letter.
+  if (base.length > 256) return !strict || [...name].some((letter) => base.includes(letter))
+  if (!strict && base.startsWith('^')) return true
   let pattern = ''
+  let letters = 0 // literal letters of `name` the pattern holds, which any match must use
   const any = () => {
     if (!pattern.endsWith('.*')) pattern += '.*'
+  }
+  const literal = (ch) => {
+    if (name.includes(ch)) letters += 1
+    return ch.replace(/[.+$|\\()[\]{}^*?]/g, '\\$&')
   }
   for (let i = 0; i < base.length; i += 1) {
     const ch = base[i]
@@ -2835,16 +2863,55 @@ function mayExpandTo(word, name) {
         if (close !== -1 && base[close] === ':') close += 2
       }
       if (close >= base.length) close = -1
+      if (close !== -1 && [...base.slice(i + 1, close)].some((letter) => name.includes(letter))) letters += 1
       pattern += close === -1 ? '\\[' : '.'
       if (close !== -1) i = close
+    } else if (ch === '{' && strict && /^\{[^{}]*\}/.test(base.slice(i))) {
+      // One brace list without nesting, as the alternatives it expands to.
+      const close = base.indexOf('}', i + 1)
+      const items = base.slice(i + 1, close).split(',').map((item) =>
+        [...item].map((c) => (c === '?' ? '.' : c === '*' ? '.*' : literal(c))).join(''))
+      pattern += `(?:${items.join('|')})`
+      i = close
     } else if (ch === '(' || ch === '{') {
       const close = base.indexOf(ch === '(' ? ')' : '}', i + 1)
       any()
       if (close !== -1) i = close
     } else if ('*^~#)}'.includes(ch)) any()
-    else pattern += ch.replace(/[.+$|\\]/g, '\\$&')
+    else pattern += strict ? literal(ch) : ch.replace(/[.+$|\\]/g, '\\$&')
   }
-  return new RegExp(`^${pattern}$`, base.includes("(#") ? "i" : "").test(name)
+  return (!strict || letters > 0) && new RegExp(`^${pattern}$`, base.includes("(#") ? "i" : "").test(name)
+}
+
+// Programs that read a quoted word as their own language, not as shell: the word reaches a shell
+// only through the program itself (`system()`, `os.system`). Interpreters count only with inline
+// code (`python3 -c`, `node -e`); given a script file they run code the hook does not read.
+const PATTERN_READERS = new Set(['awk', 'gawk', 'mawk', 'nawk', 'sed', 'gsed', 'grep', 'egrep', 'fgrep', 'ggrep', 'rg', 'ag', 'jq', 'yq'])
+const INLINE_CODE_OPTION = { python: /^-[A-Za-z]*c/, node: /^(?:-[A-Za-z]*[ep]|--eval|--print)/, perl: /^-[A-Za-z]*[eE]/, ruby: /^-[A-Za-z]*e/ }
+
+function readsWordsAsCode(words) {
+  const p = programIndex(words)
+  const name = path.basename(words[p] ?? '')
+  if (PATTERN_READERS.has(name)) return true
+  const option = INLINE_CODE_OPTION[/^python[\d.]*$/.test(name) ? 'python' : name]
+  return Boolean(option) && words.slice(p + 1).some((word) => option.test(word))
+}
+
+// Whether anything in `text` may run text as shell: a shell, `eval`, `source`, `xargs` or another
+// script runner, a program the shell fills in or names by path, `env -S`, a process substitution, or
+// an interpreter or `make` given a script file rather than inline code.
+function mayRunShellText(text) {
+  const masked = maskQuotedOperators(withoutComments(text))
+  if (/[<>]\(/.test(masked) || SUBSTITUTED_PROGRAM.test(masked)) return true
+  return simpleCommands(text).some((words) => {
+    const p = programIndex(words)
+    const program = words[p]
+    if (!program) return false
+    if (words.slice(0, p).some((word) => /^(-[A-Za-z]*S|--split-string)/.test(word))) return true
+    const name = path.basename(program)
+    if (READ_SHELLS.has(name) || SCRIPT_RUNNERS.has(name) || COMMAND_RUNNERS.has(name) || program.startsWith('$') || program.includes('/')) return true
+    return (INTERPRETERS.has(name) || /^python[\d.]*$/.test(name)) && !readsWordsAsCode(words)
+  })
 }
 
 // Programs that run a command named in their arguments (`timeout 5 git …`, `find -exec git …`).
@@ -3006,6 +3073,8 @@ function unquotedShellText(text) {
 // `braces: 'all'` refuses every brace list as a command. Callers that rewrite a command first (quotes or
 // parentheses turned into breaks) pass `'git'`: there a list may be data (`print("{a,b}")`), so only a
 // list whose letters can form `git` in order, or that holds a glob, `$`, backtick, or `=`, is refused.
+// `'strict'` reads a word another program reads as code: a spelling counts only with a literal letter of
+// `git` and of `push` in a matching place (mayExpandTo's strict reading), a brace list included.
 function globbedGitPush(text, braces = 'all') {
   const expanded = []
   const found = globbedGitPushIn(withoutHeredocBodies(text, true, expanded), braces)
@@ -3161,14 +3230,17 @@ function globbedGitPushRead(text, braces) {
         if (parts.length > 1 || word.includes(IFS_MARK)) fromIfs.add(at)
       }
     }
-    const found = spelledGitPush(split, fromIfs)
+    const strict = braces === 'strict'
+    const found = spelledGitPush(split, fromIfs, strict)
     if (found) return found
     // A brace list as the command or behind a runner is refused outright: it can spell any command
     // (`{git,push}`, `{git,$(echo push)}`, `find . -exec {git,push} \;`), and an agent's ordinary
     // commands never start with one. The program and runners are found on IFS-split words
     // (`env${IFS}X=1 {git,push}`).
     const first = programIndex(split)
-    const list = split.find((word, g) => holdsBraceList(word) && (braces === 'all' || mayFormGit(word))
+    const list = split.find((word, g) => holdsBraceList(word)
+      && (strict ? mayExpandTo(word, 'git', true) && (mayExpandTo(word, 'push', true) || [split[g + 1] ?? ''].some((next) => next === 'push' || mayExpandTo(next, 'push', true)))
+        : braces === 'all' || mayFormGit(word))
       && (g === first || followsRunner(split, g)))
     if (list) return list.replaceAll(IFS_MARK, "${IFS}")
   }
@@ -3181,7 +3253,7 @@ function globbedGitPushRead(text, braces) {
 // A glob word with zsh's `N` qualifier: `x*(N)`, `x*(#qN)`, `x*(.N)`.
 const NULL_GLOB = /\((?:#q)?[^()N]*N[^()]*\)$/ // `[^()N]` keeps the match linear
 
-function spelledGitPush(words, hidden) {
+function spelledGitPush(words, hidden, strict = false) {
   const p = programIndex(words)
   // Null globs before the program may vanish, so each word after them may be the program
   // (`zz*(N) =git push`).
@@ -3192,19 +3264,19 @@ function spelledGitPush(words, hidden) {
     if (words[g].startsWith('-')) continue
     const literal = path.basename(words[g]) === 'git'
     const program = g >= p && g <= lastProgram
-    if (literal ? inert && !program : !(mayExpandTo(words[g], 'git') && (program || followsRunner(words, g)))) continue
+    if (literal ? inert && !program : !(mayExpandTo(words[g], 'git', strict) && (program || followsRunner(words, g)))) continue
     let k = g + 1
     // zsh's null-glob qualifier (`zzq*(N)`) removes a word that matches nothing, which can bring the
     // next word into the subcommand's place.
     let removable = false
     while (words[k]?.startsWith('-') || NULL_GLOB.test(words[k] ?? '')) {
       // The null glob may also match a file named `push` and be the subcommand itself (`git pus*(N)`).
-      if (!words[k].startsWith('-') && mayExpandTo(words[k], 'push')) return `${words[g]} ${words[k]}`
+      if (!words[k].startsWith('-') && mayExpandTo(words[k], 'push', strict)) return `${words[g]} ${words[k]}`
       if (!words[k].startsWith('-')) removable = true
       k += GIT_VALUE_OPTIONS.has(words[k]) ? 2 : 1
     }
     const subcommand = words[k] ?? ''
-    if (subcommand === 'push' ? !literal || removable || hidden.has(g) || hidden.has(k) : mayExpandTo(subcommand, 'push')) return `${words[g]} ${subcommand}`
+    if (subcommand === 'push' ? !literal || removable || hidden.has(g) || hidden.has(k) : mayExpandTo(subcommand, 'push', strict)) return `${words[g]} ${subcommand}`
     g = Math.max(g, k - 1) // the git options and their values are not program words
   }
   return null
@@ -3261,6 +3333,7 @@ function scanPushes(text, found = { pushes: 0, environmentChanged: false }) {
   // A command that only mentions a push counts unless nothing here could run text as a script
   // (`echo git push | sh` counts; `echo git push` does not).
   const mentionsOnly = !mayRunScripts(withoutHeredocBodies(text, true))
+  const shellText = !mentionsOnly && mayRunShellText(withoutHeredocBodies(text, true))
   for (const words of splitCommands(exposeNestedCommands(withoutComments(withoutHeredocBodies(text))))) {
     if (mayPush(words, mentionsOnly)) found.pushes += 1
     const p = programIndex(words)
@@ -3279,15 +3352,20 @@ function scanPushes(text, found = { pushes: 0, environmentChanged: false }) {
     // Where something can run text as a script, a quoted word may be that text
     // (`echo 'git push origin main' | bash`), or code that builds it (`os.system("git push …")`).
     if (!mentionsOnly) {
+      // A word that awk, sed, grep, or inline interpreter code reads, in a command where nothing runs
+      // text as shell, becomes a push only through that program, which hands it to a shell spelled
+      // out: it takes the strict reading. Code that builds a push purely from wildcards passes, an
+      // accepted limit no wider than a script file, which the hook does not read either.
+      const braces = !shellText && readsWordsAsCode(words) ? 'strict' : 'git'
       for (const word of words) {
         if (/[\s(){}[\],]/.test(word) && !scripts.includes(word)) {
           // As written for a shell script, and for code that builds one: with quotes and parentheses
           // blanked (`['git','pus?']`), and as command breaks (`os.system('gi? pus? …')`).
-          // Every reading passes `'git'`: a word here is often an ordinary argument
+          // Every reading passes at least `'git'`: a word here is often an ordinary argument
           // (`rm -f {a,b}.txt && bash run.sh`), so only a list that can form `git`, or that holds a
           // glob or `$`, is refused.
-          if (globbedGitPush(word, 'git') || globbedGitPush(word.replace(/[(){},"'`]/g, ' '), 'git')
-            || globbedGitPush(word.replace(/[(){}"'`]/g, ' ; '), 'git')) found.pushes += 1
+          if (globbedGitPush(word, braces) || globbedGitPush(word.replace(/[(){},"'`]/g, ' '), braces)
+            || globbedGitPush(word.replace(/[(){}"'`]/g, ' ; '), braces)) found.pushes += 1
           scanPushes(word.replace(/[(){}[\],"'`]/g, ' '), found)
         }
       }
@@ -3364,7 +3442,7 @@ const POLICY_ENTRIES = [
   'generated/opencode/opencode.json',
   'generated/opencode/hooks.json',
 ]
-const POLICY_GUARDED_COMMANDS = [['roborepo', 'update'], ['roborepo', 'delivery', 'post-merge']]
+const POLICY_GUARDED_COMMANDS = [['roborepo', 'update'], ['roborepo', 'delivery', 'post-merge'], ['roborepo', 'web']]
 
 function policyFileDigests(appRoot) {
   const digests = {}
@@ -3416,23 +3494,86 @@ function launchedCommands(text) {
 // The commands agents may run without a prompt that fast-forward the local base branch.
 const BASE_MOVING_COMMANDS = [['roborepo', 'delivery', 'update-main'], ['roborepo', 'delivery', 'wrap-up'], ['roborepo', 'plans', 'sync-base']]
 
-function classifySharedCall(text) {
+// Whether `command`, a launched program and its words, runs `expected` (such as `roborepo update`):
+// its program word or a later one (`find -exec roborepo update`), then the rest in order once option
+// words are skipped, since the CLI drops some before dispatch (`roborepo --no-presets-onboard update`).
+// A word the shell fills in (`$(… echo update)`, `${X:-update}`, `{update,}`, a glob) could become the
+// expected one, so it matches unless `literal` asks for the words exactly as written. Either way
+// `roborepo` must be run there: the launched program, a word right after a launcher (`find -exec`,
+// `npm exec`, a wrapper), the command a runner runs (`stdbuf -oL`, `flock <file>`, `ionice -c3`), or any word of a package runner's call (`npm run roborepo -- update`,
+// `bunx roborepo`). In `grep roborepo $DIR` or `echo roborepo update` it is only an argument.
+const EXEC_LAUNCHERS = new Set(['-exec', '-execdir', '-ok', '-okdir', 'env', 'sudo', 'command', 'nohup', 'nice', 'time', 'exec', 'dlx', 'x'])
+const PACKAGE_RUNNERS = new Set(['npm', 'npx', 'pnpm', 'pnpx', 'yarn', 'bun', 'bunx', 'corepack'])
+function runsWords(command, expected, { literal = false } = {}) {
+  return command.some((word, at) => {
+    if (programName(word) !== expected[0]) return false
+    if (at !== 0 && !EXEC_LAUNCHERS.has(command[at - 1]) && !followsRunner(command, at) && !PACKAGE_RUNNERS.has(programName(command[0]))) return false
+    const rest = command.slice(at + 1).filter((next) => !next.startsWith('-'))
+    return expected.slice(1).every((next, i) => rest[i] === next || (!literal && /[$`*?[{]/.test(rest[i] ?? '')))
+  })
+}
+
+function classifySharedCall(text, guarded) {
   const commands = launchedCommands(text)
-  const runs = (expected) => commands.some((words) => expected.every((word, i) => words[i] === word))
+  const runs = (expected) => commands.some((words) => runsWords(words, expected))
   if (commands.length > 1 && runs(['roborepo', 'delivery', 'post-merge'])) return askSeparateCall('roborepo delivery post-merge', 'another command')
   const movesBase = BASE_MOVING_COMMANDS.find(runs)
   if (movesBase && runs(['roborepo', 'update'])) return askSeparateCall('roborepo update', `\`${movesBase.join(' ')}\``)
+  const other = guarded === 'roborepo delivery post-merge' ? null : unsharedCompanion(text, commands)
+  return other ? askSeparateCall(guarded, other) : null
+}
+
+// What a call that runs `roborepo update` (or `roborepo web`) runs beside it that could write a
+// permission file after the check, as words to show, or null. Agents run `roborepo update 2>&1 | tail
+// -15`, so these are fine: `cd` to a plain path, `2>&1`, a redirect to /dev/null, and a pipe into
+// `head`, `tail`, `grep`, or `cat` that names no file. Anything else could write one:
+// `roborepo update | cat evil.json > manifests/inventory/agent-permissions.json`.
+function unsharedCompanion(text, commands) {
+  const masked = withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, 'Q')
+  if (/\$\(|`|<\(|>\(|<<|\n/.test(masked.trim())) return 'a substitution, heredoc, or second line'
+  const redirects = masked.replace(/(\d*|&)([<>]+)&?\s*/g, (match) => match.replace(/\s+$/, '')).match(/(?:\d+|&)?[<>]+&?[^\s;&|]*/g) ?? []
+  const strange = redirects.find((redirect) => !/^(?:\d?>&\d|(?:\d|&)?>\/dev\/null)$/.test(redirect))
+  if (strange) return `the redirect \`${strange}\``
+  for (const [program, ...args] of commands) {
+    if (program === 'roborepo' && ['update', 'web'].includes(args.find((arg) => !arg.startsWith('-')))) continue
+    if (program === 'cd' && args.length === 1 && /^[A-Za-z0-9._/~-]+$/.test(args[0])) continue
+    const operands = args.filter((arg) => !arg.startsWith('-'))
+    const countValue = ['head', 'tail'].includes(program) && args.some((arg, i) => arg === '-n' && operands[0] === args[i + 1]) ? 1 : 0
+    if (['head', 'tail', 'cat'].includes(program) && operands.length === countValue) continue
+    if (program === 'grep' && operands.length === 1) continue
+    return `\`${[program, ...args].join(' ')}\``
+  }
   return null
 }
 
 function classifyPolicyApply(text) {
   const words = text.replace(/\\\n/g, '').replace(/['"\\{}]/g, '')
   // The last word ends there: `roborepo delivery update-main` is not `roborepo update`.
+  // `web` is a common word, so it counts only when the call runs the portal: `roborepo web` with any
+  // options, and never `roborepo web stop`, which applies nothing. Dropping it before the pick keeps
+  // a mention of `web` from hiding an `update` or `post-merge` in the same call.
+  const launchesPortal = () => launchedCommands(text).some((command) => runsWords(command, ['roborepo', 'web']) && !runsWords(command, ['roborepo', 'web', 'stop'], { literal: true }))
   const guarded = POLICY_GUARDED_COMMANDS.filter((command) =>
-    new RegExp(`${command.map((word) => `\\b${word}\\b`).join('[\\s\\S]*')}(?!-)`).test(words)).at(-1)?.join(' ')
+    new RegExp(`${command.map((word) => `\\b${word}\\b`).join('[\\s\\S]*')}(?!-)`).test(words))
+    .filter((command) => command.join(' ') !== 'roborepo web' || launchesPortal()).at(-1)?.join(' ')
   if (!guarded) return null
-  const shared = classifySharedCall(text)
-  if (shared) return shared
+  // The shared-call and unread-word asks are for a call that may run the guarded command: one that
+  // launches its words in order (`runsWords`), could run shell text, or spans lines or defines an alias
+  // or function. A call that names it only inside a quoted phrase (`grep -rn "roborepo update" docs`, a
+  // commit message) or runs another subcommand (`roborepo plans show x | grep update`) gets the digest
+  // comparison alone, so it asks only when the permission files changed.
+  const guardedWords = guarded.split(' ')
+  const runsGuarded = mayRunShellText(text) || /\n|\b(?:alias|function)\b|\(\)/.test(withoutComments(text).trim()) ||
+    launchedCommands(text).some((command) => runsWords(command, guardedWords))
+  if (runsGuarded) {
+    const shared = classifySharedCall(text, guarded)
+    if (shared) return shared
+    // The guard reads the call's words as written, so a word the shell fills in could hide an option
+    // it would answer differently, such as `$'--accept-repo'` or `--accept-r?po`. Only single-quoted
+    // text is plain; a `$`, backtick, backslash, or glob anywhere else asks.
+    const unread = withoutComments(text).replace(/(^|[^$])'[^']*'/g, '$1Q').match(/[$`\\*?[]/)
+    if (unread) return askPolicy(guarded, `options this hook cannot read (the call holds \`${unread[0]}\`)`)
+  }
   const stateDir = process.env.ROBOREPO_STATE_ROOT || path.join(os.homedir(), '.roborepo')
   let applied = null
   try {
@@ -3443,13 +3584,111 @@ function classifyPolicyApply(text) {
   if (!applied || typeof applied.appRoot !== 'string' || !applied.files || typeof applied.files !== 'object') {
     return askPolicy(guarded, 'the agent permission policy, and there is no record of the policy last applied to compare it with')
   }
+  if (/(?:^|\s)--accept-repo\b/.test(words)) return askAcceptRepo(guarded, applied, stateDir)
   const current = policyFileDigests(applied.appRoot)
   const changed = [...new Set([...Object.keys(applied.files), ...Object.keys(current)])]
     .filter((file) => applied.files[file] !== current[file])
     .sort()
-  if (changed.length === 0) return null
   const shown = changed.slice(0, 5).join(', ') + (changed.length > 5 ? `, and ${changed.length - 5} more` : '')
-  return askPolicy(guarded, `agent permission changes not yet approved, in ${shown}`)
+  // A call that only mentions the guarded command, with nothing changed, needs no lookup: the origin
+  // check guards a run, so a lookup that fails cannot make a mention ask.
+  if (!runsGuarded && changed.length === 0) return null
+  // A record from before repos were recorded: compare with the last update alone.
+  if (!Object.hasOwn(applied, 'repository')) return changed.length === 0 ? null : askPolicy(guarded, `agent permission changes not yet approved, in ${shown}`)
+  const problem = mergedPolicyProblem(applied, changed, stateDir)
+  return problem ? askPolicy(guarded, `${problem}${changed.length ? `, in ${shown}` : ''}`) : null
+}
+
+// --- Permission files the owner merged --------------------------------------------------------
+// Agents cannot merge pull requests, so a permission file that reached the default branch on the
+// host was approved by the owner's merge, and an update that applies exactly those files needs no
+// prompt. GitHub is the only evidence: the guard asks it for the recorded repo's file list and
+// computes each blob id from the bytes on disk. It reads no local Git data for this, because an agent
+// can rewrite remote-tracking refs, objects, replace refs, and the config that decides where Git
+// connects. The recorded repo changes only through `roborepo update --accept-repo`, which asks.
+//
+// The lookup needs the forge provider, and the guard imports only Node built-ins, so it runs
+// modules/forge/policy-evidence.mjs as a child process from the hook snapshot, never from the
+// application folder an agent can edit. Any failure asks.
+const EVIDENCE_TIMEOUT_MS = 15_000
+
+function policyEvidence(stateDir, appRoot, repository) {
+  const script = path.join(stateDir, 'hook-snapshot', 'modules', 'forge', 'policy-evidence.mjs')
+  if (!fs.existsSync(script)) return { error: 'the installed hooks predate the merged-policy check' }
+  try {
+    const answer = JSON.parse(execFileSync(process.execPath, [script, appRoot, ...(repository ? [repository] : [])], {
+      encoding: 'utf8', timeout: EVIDENCE_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024,
+    }))
+    return answer && typeof answer === 'object' ? answer : { error: 'an unreadable answer' }
+  } catch (error) {
+    return { error: error?.killed ? 'no answer in time' : 'the lookup failed' }
+  }
+}
+
+const describeRepository = (repository) => repository ?? 'no hosted repo'
+
+// Why the call must ask, or null when it may run: the origin names the recorded repo, and either
+// nothing changed or every permission file matches that repo's default branch.
+function mergedPolicyProblem(applied, changed, stateDir) {
+  const recorded = applied.repository ?? null
+  const evidence = policyEvidence(stateDir, applied.appRoot, changed.length && recorded ? recorded : null)
+  if (!Object.hasOwn(evidence, 'origin')) return `agent permission changes it could not check against the merged default branch (${evidence.error})`
+  if ((evidence.origin ?? null) !== recorded) {
+    return `agent permission changes from ${describeRepository(evidence.origin)}, while RoboRepo trusts merged changes only from ${describeRepository(recorded)}`
+  }
+  if (changed.length === 0) return null
+  if (!recorded) return 'agent permission changes not yet approved'
+  const disk = policyFilesOnDisk(applied.appRoot)
+  if (disk.links.length) return `agent permission changes through a symbolic link (${disk.links[0]}), which a merge cannot vouch for`
+  if (evidence.error || !evidence.files || typeof evidence.files !== 'object') return `agent permission changes it could not check against ${recorded} (${evidence.error ?? 'no file list'})`
+  if (evidence.truncated) return `agent permission changes it could not check: GitHub left files out of ${recorded}'s file list`
+  const merged = Object.entries(evidence.files).filter(([file]) => POLICY_ENTRIES.some((entry) => file === entry || file.startsWith(`${entry}/`)))
+  const local = Object.keys(disk.files)
+  const differs = [...new Set([...local, ...merged.map(([file]) => file)])].sort().find((file) => {
+    const remote = evidence.files[file]
+    return !remote || !disk.files[file] || remote.mode === '120000' || remote.sha !== gitBlobId(disk.files[file])
+  })
+  return differs ? `agent permission changes that differ from ${recorded}'s default branch (${differs})` : null
+}
+
+// Every file under POLICY_ENTRIES as its absolute path, keyed like policyFileDigests, and the
+// entries that are symbolic links, which are not followed.
+function policyFilesOnDisk(appRoot) {
+  const files = {}
+  const links = []
+  const visit = (absolute, relative) => {
+    let stat
+    try {
+      stat = fs.lstatSync(absolute)
+    } catch {
+      return
+    }
+    if (stat.isSymbolicLink()) links.push(relative)
+    else if (stat.isDirectory()) for (const name of fs.readdirSync(absolute).sort()) visit(path.join(absolute, name), `${relative}/${name}`)
+    else if (stat.isFile()) files[relative] = absolute
+  }
+  for (const entry of POLICY_ENTRIES) visit(path.join(appRoot, entry), entry)
+  return { files, links }
+}
+
+// The Git blob id of a file's bytes, as Git and GitHub compute it.
+function gitBlobId(file) {
+  const bytes = fs.readFileSync(file)
+  return crypto.createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')
+}
+
+// `roborepo update --accept-repo` changes which repo's merges install without a prompt, so it always
+// asks, naming both.
+function askAcceptRepo(command, applied, stateDir) {
+  const evidence = policyEvidence(stateDir, applied.appRoot, null)
+  const before = Object.hasOwn(applied, 'repository') ? describeRepository(applied.repository) : 'nothing recorded'
+  const after = Object.hasOwn(evidence, 'origin') ? describeRepository(evidence.origin) : 'a repo this hook could not read'
+  const detail = `\`${command} --accept-repo\` would make merged permission changes from ${after} install without a prompt, in place of ${before}`
+  return {
+    decision: 'ask',
+    reason: `roborepo: ${detail}. Approve only if ${after} is the repo you merge RoboRepo changes into.`,
+    refusal: { lead: `roborepo: ${detail}`, scope: '', instead: `Run \`${command} --accept-repo\` yourself.` },
+  }
 }
 
 function stricter(a, b) {
@@ -3502,6 +3741,13 @@ function refuseHeredocScript(interpreter, why) {
   }
 }
 
+function refuseHeredocBody() {
+  return {
+    decision: 'deny',
+    reason: 'roborepo: cannot tell which commands follow this heredoc: its body unbalances the quotes the hook reads. Write the file with your file-writing tool instead of a shell heredoc, then run the rest of the command on its own.',
+  }
+}
+
 // Decides one shell request: { decision, reason }, where `defer` leaves the call to the harness's own
 // rules. Everything a decision reads from the environment or caches is reset here, so a caller can
 // decide many requests in one process.
@@ -3548,18 +3794,15 @@ function decide(request, requestContext) {
   result = stricter(result, classifyPolicyApply(text))
   // The walks read a body that a program reads (`node <<'EOF'`, `bash <<EOF`) as shell, so an
   // apostrophe in it can hide the commands after it. When the bodies alone unbalance the quotes and
-  // the rest of the command could push, delete, or merge, ask.
+  // the rest of the command could push, delete, or merge, refuse with the fix: a body written with the
+  // harness's file tool, or a script in a file run by its path, is one the hook passes. Asking would
+  // stop the owner for a command the agent can restate.
   const skeleton = withoutHeredocBodies(command, true)
-  // When the body that blocks the reading is a script an interpreter runs (`python3 - <<'EOF'`), the
-  // hook refuses with the fix instead of asking: a script in a file, run by its path, is one the hook
-  // passes.
   const interpreter = heredocInterpreter(skeleton)
-  if (text !== skeleton && !quotesClose(withoutComments(text)) && quotesClose(withoutComments(skeleton))
-    && KEYWORDS.test(skeleton)) {
-    result = stricter(result, interpreter
-      ? refuseHeredocScript(interpreter, 'its body unbalances the quotes the hook reads')
-      : ask('cannot tell which commands follow this heredoc: its body unbalances the quotes the hook reads'))
-  }
+  // A push refusal below says more about the same command, so the body's own refusal comes last.
+  const bodyHidesCommands = text !== skeleton && !quotesClose(withoutComments(text))
+    && quotesClose(withoutComments(skeleton)) && KEYWORDS.test(skeleton)
+  if (bodyHidesCommands && interpreter) result = stricter(result, refuseHeredocScript(interpreter, 'its body unbalances the quotes the hook reads'))
   // A push the walk could not read (wrapped, nested, aliased, or spelled by the shell) is refused: no
   // permission rule would stop it.
   const scanned = scanPushes(text)
@@ -3575,5 +3818,6 @@ function decide(request, requestContext) {
   if (scanned.environmentChanged && (pushesRead > 0 || scanned.pushes > 0)) {
     result = stricter(result, refusePush('this command changes the environment or git configuration a push reads (`export`, `unset`, `source`, a GIT_* or PATH assignment, `git config`, `git remote`, or `git branch -u`) before it pushes, so the hook cannot tell where the push lands'))
   }
+  if (bodyHidesCommands && !interpreter) result = stricter(result, refuseHeredocBody())
   return result
 }

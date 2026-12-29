@@ -1,9 +1,7 @@
 // Client-side half of the portal's markdown pipeline: turns the ```mermaid blocks that
 // scripts/cli/markdown-render.mjs emits (as <pre class="mermaid" data-mermaid-source="...">) into
-// rendered SVG. Shared because every surface that injects server-rendered markdown needs it — the
-// Telemetry "view docs" popup, the Config source/skill popup, the shared <skill-detail-modal>, and
-// the Plans drawer. It used to live inside doc-guide-modal.js, so only the Telemetry guide ever
-// rendered a diagram and everywhere else showed raw diagram source.
+// rendered SVG. Shared because every surface that injects server-rendered markdown needs it: the
+// Config source/skill popup, the shared <skill-detail-modal>, and the Plans drawer.
 //
 // Call renderMermaidBlocks(container) after assigning server HTML to container.innerHTML. It is a
 // no-op when the container holds no diagrams, so callers can call it unconditionally.

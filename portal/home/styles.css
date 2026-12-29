@@ -24,15 +24,6 @@ main.home-main { padding-top: var(--space-xl); padding-bottom: var(--space-2xl);
   font-size: var(--text-2xs);
 }
 .home-mock-disclaimer[hidden] { display: none; }
-.domain-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2xs) var(--space-sm); }
-.domain-heading h4 { margin: 0; color: var(--ink); font-size: var(--text-sm); font-weight: 600; }
-.domain-range { color: var(--dim); font-size: var(--text-xs); }
-.domain-range[hidden] { display: none; }
-.domain-link { font-size: var(--text-xs); }
-/* Plain inline link: body ink and an underline, not the browser's blue/visited purple. */
-.domain-link { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-.domain-link:hover { color: var(--accent); }
-.domain-details { display: grid; gap: var(--space-3xs); }
 .plan-item { display: flex; align-items: center; gap: var(--space-xs); padding: var(--space-2xs) 0; font-size: var(--text-xs); }
 /* A plan row's title takes the place of the branch label, so it reads at the row's size, not as a
  * footnote. Matched rows mount it in the shared checkout row; unmatched rows reuse that row's head. */
@@ -144,10 +135,6 @@ main.home-main { padding-top: var(--space-xl); padding-bottom: var(--space-2xl);
   cursor: pointer;
 }
 .plan-title:hover { color: var(--accent); }
-.token-warnings { display: grid; gap: var(--space-2xs); margin: 0; padding: 0; list-style: none; }
-.token-warning { font-size: var(--text-sm); overflow-wrap: anywhere; }
-.warning-model { font-family: var(--mono); font-size: var(--text-xs); }
-.warning-model.is-unknown { font-family: inherit; font-size: inherit; color: var(--dim); }
 .repository-root-empty { padding: var(--space-sm) var(--space-md); color: var(--dim); font-size: var(--text-xs); }
 
 .unresolved-activity { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: var(--space-lg); }
@@ -207,7 +194,7 @@ main.home-main { padding-top: var(--space-xl); padding-bottom: var(--space-2xl);
 #worktree-remove-dialog [data-slot=error], #worktree-remove-dialog [data-slot=warnings] { white-space: pre-wrap; }
 .worktree-cleanup-foreign pre { margin: var(--space-xs) 0 0; padding: var(--space-xs); overflow-x: auto; background: var(--raised); border: 1px solid var(--line); font-size: var(--text-2xs); }
 
-/* Plans, Agents, and Tokens icon links, left of the repo's ⋮ menu. */
+/* Plans and Agents icon links, left of the repo's ⋮ menu. */
 .repository-head-actions { display: inline-flex; align-items: center; gap: var(--space-sm); flex: none; }
 /* The ⋮ dots sit centered in a 22px trigger, so its blank sides would read as a wider gap than the
  * one between icons; pulling it in keeps every glyph the same distance apart. */
@@ -231,15 +218,6 @@ main.home-main { padding-top: var(--space-xl); padding-bottom: var(--space-2xl);
   color: var(--ink);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   outline: none;
-}
-/* Warnings wrap the Tokens icon and its warning mark in the warning notice's tint and border. */
-.repository-shortcut.is-warning .repository-shortcut-link { padding: var(--space-2xs) var(--space-2xs); background: var(--warn-bg); border-color: var(--warn-line); }
-/* Only the ⚠ takes the warning color; the coin stays the same as its neighbors. */
-.repository-shortcut.is-warning .repository-shortcut-link > portal-icon[name=warning] { color: var(--warn); }
-.repository-shortcut.is-warning .repository-shortcut-link:hover,
-.repository-shortcut.is-warning .repository-shortcut-link:focus-visible,
-.repository-shortcut.is-warning:has(> .repository-shortcut-panel:not([hidden])) .repository-shortcut-link {
-  background: color-mix(in srgb, var(--warn) 18%, var(--warn-bg));
 }
 /* Right-aligned under its icon, like the ⋮ menu's panel. The ::before strip bridges the gap so the
  * pointer can travel from the icon into the panel without leaving the hover area. */
@@ -265,10 +243,6 @@ main.home-main { padding-top: var(--space-xl); padding-bottom: var(--space-2xl);
 .shortcut-panel-stage:hover,
 .shortcut-panel-stage:focus-visible { background: var(--popover-item-hover); outline: none; }
 .shortcut-panel-count { min-width: 2ch; font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
-.token-warnings-panel { display: grid; gap: var(--space-xs); width: max-content; min-width: min(400px, 85vw); max-width: 100%; padding: var(--space-sm) var(--space-md); }
-/* The heading's ⚠ sits on the text's center line rather than its baseline, beside the label it marks. */
-.token-warnings-panel .domain-heading { align-items: center; column-gap: var(--space-xs); }
-.token-warnings-glyph { color: var(--warn); margin-right: calc(-1 * var(--space-3xs)); }
 /* agent-identity.js: the setup offer above the repo list, the "agent bot" badge in a GitHub repo's
    title, and the card behind them. */
 .agent-identity-offer { font-size: var(--text-sm); }

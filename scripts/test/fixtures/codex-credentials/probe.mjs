@@ -42,4 +42,14 @@ if (writeMode !== "read-only") {
   if (denied) assert.throws(newSecret, { code: /EACCES|EPERM/ });
   else newSecret();
 }
+if (writeMode !== "read-only") {
+  // A deny pattern with a wildcard in its file name stops macOS Codex from deleting or renaming any
+  // folder it reaches; the rendered exact names must leave ordinary folders deletable.
+  const folder = path.join(root, "workspace", "deletable");
+  fs.mkdirSync(path.join(folder, "nested"), { recursive: true });
+  fs.writeFileSync(path.join(folder, "nested", "file.txt"), "public");
+  fs.renameSync(folder, `${folder}-renamed`);
+  fs.rmSync(`${folder}-renamed`, { recursive: true });
+  assert.equal(fs.existsSync(`${folder}-renamed`), false, "a workspace folder can be renamed and deleted");
+}
 console.log(`credential probe ok (${expectation}, ${writeMode}, ${fixtures.length} files)`);

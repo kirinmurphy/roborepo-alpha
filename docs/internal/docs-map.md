@@ -11,7 +11,7 @@ doc of record first; supporting docs should add context, not redefine the behavi
 | Install roborepo on a machine | [First-Time Setup](../user/guides/first-time-setup.md) | [Install Workflows](../user/guides/install-workflows.md) |
 | Use roborepo day to day | [Daily Use](../user/guides/setup-and-daily-use.md) | [roborepo CLI Commands](../user/reference/roborepo-cli.md) |
 | Write, implement, and close plans | [Plan Suite Walkthrough](../user/guides/plan/lifecycle/plan-suite.md) | [Plans Portal Reference](../user/reference/plans-portal.md) |
-| See token/tool cost and mark changes over time | [Telemetry Walkthrough](../user/guides/telemetry.md) | [Telemetry Service Reference](../user/reference/telemetry.md) |
+| See token cost and whether changes helped | [Telemetry Audit Guide](../user/guides/telemetry.md) | [Telemetry Service Reference](../user/reference/telemetry.md) |
 | Understand collision behavior | [Config Collision Handling](../user/reference/config-collision-handling.md) | [Install Workflows](../user/guides/install-workflows.md) |
 | Use the CLI | [roborepo CLI Commands](../user/reference/roborepo-cli.md) | [roborepo CLI Internals](cli-internals.md) |
 | Know which agent CLIs roborepo manages | [Supported Harnesses](../user/guides/harnesses/supported-harnesses.md) | [Harness Provider Interface](harness-provider-interface.md) |
@@ -42,7 +42,7 @@ doc of record first; supporting docs should add context, not redefine the behavi
 | Git host (forge) providers | [roborepo CLI Internals](cli-internals.md#git-host-calls) | The contract and registry in `modules/forge/` (`contract.mjs`, `registry.mjs`), one folder per provider under `modules/forge/providers/`, and the second-provider checklist in the repo-local `roborepo-development` skill |
 | Branch protection and GitHub calls | [roborepo CLI Commands](../user/reference/roborepo-cli.md#branch-protection) | [roborepo CLI Internals](cli-internals.md#git-host-calls): `modules/forge/providers/github/` is the one home for `gh` calls |
 | GitHub agent identity | [roborepo CLI Commands](../user/reference/roborepo-cli.md#github-agent-identity) | [Claude Hooks](../user/reference/claude-hooks.md#acting-as-a-github-bot), [Setup And Daily Use](../user/guides/setup-and-daily-use.md#let-agents-act-as-a-github-bot): the `github-agent-identity` package (`globals/packages/github-agent-identity/`), the shared reader `modules/forge/agent-identity.mjs`, and the GitHub adapter `modules/forge/providers/github/agent-identity.mjs` |
-| Telemetry and the telemetry portal | [Telemetry Service Reference](../user/reference/telemetry.md) | [Telemetry Walkthrough](../user/guides/telemetry.md) |
+| Telemetry and the audit | [Telemetry Service Reference](../user/reference/telemetry.md) | [Telemetry Audit Guide](../user/guides/telemetry.md) |
 | Inventory manifests | [Inventory Manifest README](../../manifests/inventory/README.md) | [Config-Code Separation](../architecture/config-code-separation.md) |
 | Package sources, provenance, and the install store | [Package Sources, Provenance, and the Install Store](package-sources.md) | [roborepo CLI Commands](../user/reference/roborepo-cli.md#package-sources-and-installing), [Config-Code Separation](../architecture/config-code-separation.md#package-ownership-across-roots) |
 | NPM release workflow | [NPM Release Workflow](npm-release.md) | [Testing RoboRepo](testing.md) |

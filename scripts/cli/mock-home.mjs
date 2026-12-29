@@ -84,7 +84,6 @@ export function mockHomeOverview({ now = new Date().toISOString() } = {}) {
           checkout("shared-second", "second-checkout", "/mock/shared-stack-fixture-wt", { port: 48080, kind: "container", worktree: true }),
         ],
         planData: plansByRepository.get(MOCK_REPOSITORY_IDS[0]),
-        tokenData: { sessionCount: 8, warningCount: 2, highestSeverity: "high", warnings: [warning("spike", "mock-shared-spike"), warning("loop", "mock-shared-loop")] },
       }),
       mockRepository({
         repositoryId: MOCK_REPOSITORY_IDS[1],
@@ -98,7 +97,6 @@ export function mockHomeOverview({ now = new Date().toISOString() } = {}) {
           checkout("multi-detached", "(detached)", "/mock/multi-member-fixture-wt-detached", { port: 48108, kind: "listener", worktree: true, detached: true }),
         ],
         planData: plansByRepository.get(MOCK_REPOSITORY_IDS[1]),
-        tokenData: { sessionCount: 14, warningCount: 6, highestSeverity: "high", warnings: [warning("read-warning", "mock-multi-read"), warning("spike", "mock-multi-spike")] },
       }),
       mockRepository({
         repositoryId: MOCK_REPOSITORY_IDS[2],
@@ -119,7 +117,6 @@ export function mockHomeOverview({ now = new Date().toISOString() } = {}) {
           },
         ],
         planData: plansByRepository.get(MOCK_REPOSITORY_IDS[2]),
-        tokenData: { sessionCount: 12, warningCount: 0, highestSeverity: null, warnings: [] },
       }),
     ],
     unresolvedActivity: [],
@@ -388,7 +385,7 @@ function mockRuntimeComposeGroup(repository, root) {
   };
 }
 
-function mockRepository({ repositoryId, displayName, lifecycle, roots, planData, tokenData }) {
+function mockRepository({ repositoryId, displayName, lifecycle, roots, planData }) {
   const checkouts = roots.map((root) => ({ ...root }));
   const gitCheckouts = checkouts.map(({ primaryEntrypoint, ...root }) => root);
   return {
@@ -413,7 +410,6 @@ function mockRepository({ repositoryId, displayName, lifecycle, roots, planData,
       runtime: { status: "available", updatedAt: null, data: { lifecycle, lastSeenAt: null, checkouts } },
       git: { status: "available", updatedAt: null, data: { checkouts: gitCheckouts, warnings: [] } },
       plans: { status: "available", updatedAt: null, data: planData || emptyPlanData() },
-      tokens: { status: "available", updatedAt: null, data: tokenData },
       agents: { status: "unavailable", updatedAt: null, data: null, message: "Repository-scoped agent configuration is not available yet" },
     },
   };
@@ -557,8 +553,4 @@ function checkout(rootId, branch, projectRoot, { port = null, kind = null, workt
     },
     primaryEntrypoint: port ? { kind, opaqueKey: `mock-${rootId}`, origin: `http://127.0.0.1:${port}`, port, links: [] } : null,
   };
-}
-
-function warning(kind, sessionId) {
-  return { kind, severity: kind === "read-warning" ? "warn" : "high", sessionId, harness: "mock", model: "RoboRepo demo", at: "2026-01-01T00:00:00.000Z" };
 }

@@ -66,7 +66,7 @@ export function slugify(text, seen) {
 }
 
 // Fenced ```mermaid blocks render client-side via a vendored mermaid.js (portal/shared/vendor/
-// mermaid.min.js — doc-guide-modal.js loads it lazily and calls mermaid.render() per block after
+// mermaid.min.js — markdown-mermaid.js loads it lazily and calls mermaid.render() per block after
 // this HTML is inserted, replacing each <pre class="mermaid"> with the resulting SVG).
 // escapeHtml here is for HTML safety, not a fallback-only concern — mermaid.render() reads the
 // raw source from data-mermaid-source, not the element's (HTML-escaped) textContent.

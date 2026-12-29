@@ -124,14 +124,14 @@ check("estimator: deterministic, empty, unicode, ceil", () => {
   assert.equal(estimateTokens("abcd").method, ESTIMATOR.method);
 });
 
-check("levels: boundaries at 7999/8000/20000/20001", () => {
-  assert.equal(classifyStartupLevel(7999), "low");
-  assert.equal(classifyStartupLevel(8000), "medium");
+check("levels: boundaries at 11999/12000/20000/20001", () => {
+  assert.equal(classifyStartupLevel(11999), "low");
+  assert.equal(classifyStartupLevel(12000), "medium");
   assert.equal(classifyStartupLevel(20000), "medium");
   assert.equal(classifyStartupLevel(20001), "high");
-  assert.equal(CONTEXT_LEVEL_THRESHOLDS.mediumAt, 8000);
+  assert.equal(CONTEXT_LEVEL_THRESHOLDS.mediumAt, 12000);
   assert.equal(CONTEXT_LEVEL_THRESHOLDS.highAbove, 20000);
-  assert.equal(CONTEXT_COST_THRESHOLDS.startupPayload.mediumAt, 8000);
+  assert.equal(CONTEXT_COST_THRESHOLDS.startupPayload.mediumAt, 12000);
 });
 
 check("rule fragment levels: separate small-snippet scale", () => {

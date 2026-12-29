@@ -55,25 +55,23 @@ const fromSomeoneElse = pr(95).comments.map((comment) => ({ ...comment, author: 
 assert.equal(reviewer.classifyReply(fromSomeoneElse, "2026-11-27T19:25:50Z"), "pending", "a marker posted by anyone else is ignored");
 console.log("✓ Replies classify as started, rate-limited, refused, or pending.");
 
-// The title badge: a CodeRabbit review submitted on the head commit, or this identity's newest
-// request since that commit answered with Action performed. A request still waiting, rate-limited,
-// or refused, an older request or review, someone else's review, and no CodeRabbit show none.
-const HEAD = "1111111111111111111111111111111111111111";
-const active = (comments, headCommittedAt, reviews = []) => reviewer.reviewActive({ comments, reviews }, { head: HEAD, headCommittedAt });
+// The title badge: a CodeRabbit review submitted on any commit, or one of this identity's requests
+// answered with Action performed, at any time. A request still waiting, rate-limited, or refused,
+// someone else's request or review, and no CodeRabbit show none.
+const reviewed = (comments, reviews = []) => reviewer.reviewed({ comments, reviews });
 const reviewOn = (commit, author = "coderabbitai") => ({ author, commit, submittedAt: "2026-11-29T15:00:00Z" });
+const ownStarted = pr(95).comments.map((comment) => ({ ...comment, viewerDidAuthor: comment.author !== "coderabbitai" }));
 assert.equal(reviewer.badge, "🐇");
-assert.equal(active(asPerson, "2026-11-24T00:00:00Z"), true, "a request answered with Action performed");
-assert.equal(active(pr(94).comments, pr(94).headCommittedAt), false, "a rate-limited request");
-assert.equal(active(refusedReply, pr(94).headCommittedAt), false, "a refused request");
-assert.equal(active(unanswered, pr(97).headCommittedAt), false, "a request with no reply yet");
-assert.equal(active(pr(95).comments, pr(95).headCommittedAt), false, "a started review older than the head commit");
-assert.equal(active(pr(84).comments, "2026-11-24T00:00:00Z"), false, "a request someone else posted");
-assert.equal(active([], pr(97).headCommittedAt), false, "CodeRabbit absent");
-assert.equal(active(unanswered, pr(97).headCommittedAt, [reviewOn(HEAD)]), true, "a review on the head commit, with the request unanswered");
-assert.equal(active(pr(97).comments, pr(97).headCommittedAt, [reviewOn(HEAD)]), true, "a review on the head commit, with no request at all");
-assert.equal(active(pr(94).comments, pr(94).headCommittedAt, [reviewOn("2222222222222222222222222222222222222222")]), false,
+assert.equal(reviewed(asPerson), true, "a request answered with Action performed");
+assert.equal(reviewed(ownStarted), true, "a started review older than the head commit still counts");
+assert.equal(reviewed(pr(94).comments), false, "a rate-limited request");
+assert.equal(reviewed(refusedReply), false, "a refused request");
+assert.equal(reviewed(unanswered), false, "a request with no reply yet");
+assert.equal(reviewed(pr(84).comments), false, "a request someone else posted");
+assert.equal(reviewed([]), false, "CodeRabbit absent");
+assert.equal(reviewed(unanswered, [reviewOn("1111111111111111111111111111111111111111")]), true, "a submitted review, with the request unanswered");
+assert.equal(reviewed(pr(94).comments, [reviewOn("2222222222222222222222222222222222222222")]), true,
   "a review on an older commit, with the newest request rate-limited");
-assert.equal(active(pr(97).comments, pr(97).headCommittedAt, [reviewOn(HEAD, "mallory")]), false, "someone else's review on the head commit");
-assert.equal(reviewer.reviewActive({ comments: asPerson }, { head: HEAD, headCommittedAt: "2026-11-24T00:00:00Z" }), true,
-  "a conversation without reviews still reads the request");
-console.log("✓ The badge shows only for a CodeRabbit review of the current head: submitted, or an accepted request.");
+assert.equal(reviewed(pr(97).comments, [reviewOn("1111111111111111111111111111111111111111", "mallory")]), false, "someone else's review");
+assert.equal(reviewer.reviewed({ comments: asPerson }), true, "a conversation without reviews still reads the requests");
+console.log("✓ The badge shows once CodeRabbit has reviewed the pull request at any commit: submitted, or an accepted request.");

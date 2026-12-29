@@ -21,8 +21,9 @@ const cliPath = path.join(repoRoot, "scripts", "cli", "main.mjs");
 // A plain `expect "text"` that times out or hits eof just moves on, so a script whose keypresses
 // land on the wrong menu row still exits 0 — after waiting out every timeout. Placed right after
 // `spawn`, this makes any unmet step fail the script at once. A step's own `eof` or `timeout`
-// pattern still wins over these.
-const PTY_STRICT = "expect_after { timeout { exit 124 } eof { exit 125 } }";
+// pattern still wins over these. The pairs stay unbraced: expect reads a one-line braced list as a
+// single literal pattern, which never matches and leaves the guard off.
+const PTY_STRICT = "expect_after timeout { exit 124 } eof { exit 125 }";
 const catalog = loadCommandCatalog();
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-cli-surface-"));
 isolateGitConfig(workDir);
@@ -294,6 +295,8 @@ function assertMenuCommandShowsNoticeAndReturns({ env }) {
     expect "permissions updated"
     expect "ROBOREPO - Agent Files"
     send "q"
+    expect "ROBOREPO - Main Menu"
+    send "q"
     expect eof
   `;
   const result = spawnSync("expect", ["-c", script], {
@@ -315,6 +318,9 @@ function assertMenuCommandShowsNoticeAndReturns({ env }) {
   );
 }
 
+// Each arrow key repaints the menu it moves in, so text from that menu shows up again before Enter
+// opens the next screen. After arrow keys, wait only for text the next screen alone prints ("> ahead"
+// is the branch picker's selected row); an Enter sent on a repaint is dropped or lands a screen early.
 function assertRemoteSyncMenuFlow({ env }) {
   const scanRoot = path.join(workDir, "remote-sync-scan");
   const resultFile = path.join(workDir, "remote-sync-result.json");
@@ -330,12 +336,9 @@ function assertRemoteSyncMenuFlow({ env }) {
     expect "Could not verify remote state"
     expect "./sync-work-broken"
     send "\\033\\[B\\033\\[B\\r"
-    expect "./sync-work-broken"
-    send "\\r"
-    expect "Could not verify remote state"
     expect "Inspect:"
     expect "Retry:"
-    expect "git fetch origin"
+    expect "git fetch 'origin'"
     expect "Press Enter to continue"
     send "\\r"
     expect "Remote Sync Check"
@@ -344,10 +347,8 @@ function assertRemoteSyncMenuFlow({ env }) {
     expect "Show unpushed commits"
     expect "Push branch to upstream"
     send "\\r"
-    expect "./sync-work"
-    expect "ahead"
+    expect "> ahead"
     send "\\r"
-    expect "./sync-work"
     expect "Checkout:"
     expect "Push:"
     expect "remote sync local commit"
@@ -359,8 +360,7 @@ function assertRemoteSyncMenuFlow({ env }) {
       timeout { exit 42 }
     }
     send "\\033\\[B\\033\\[B\\033\\[B\\r"
-    expect "./sync-work"
-    expect "ahead"
+    expect "> ahead"
     send "\\r"
     expect "Push ahead to origin/main?"
     send "\\r"
@@ -370,7 +370,7 @@ function assertRemoteSyncMenuFlow({ env }) {
       timeout { exit 44 }
     }
     send "\\033\\[B\\033\\[B\\033\\[B\\r"
-    expect "ahead"
+    expect "> ahead"
     send "\\r"
     expect "Push ahead to origin/main?"
     send "y\\r"

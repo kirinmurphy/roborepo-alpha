@@ -122,6 +122,12 @@ const KEPT_FOLDERS_TEXT = "a reset can remove none of it: it is in folders chang
   + " or in the newest folder, which is always kept";
 
 function trimStore(store) {
+  // Some file sets are writable from an agent's sandbox, so one can be swapped for a link too. Folder
+  // sets are refused where their entries are removed.
+  if (store.shape !== FOLDER_SET_SHAPE && isLinkedStore(store)) {
+    console.error(`${store.id}: left ${store.target} (it is a link, not a real folder)`);
+    return 0;
+  }
   const verdict = measureStore(store);
   if (!verdict.act) {
     console.log(`${store.id}: ${noActionText(verdict)}`);
@@ -142,7 +148,7 @@ function trimStore(store) {
 // --dry-run: what trimStore would remove, with sizes and ages, removing nothing. A log's records
 // carry no per-record listing worth printing, so a log reports the count.
 function previewTrim(store) {
-  if (isLinkedFolderSet(store)) {
+  if (isLinkedStore(store)) {
     console.log(`${store.id}: ${store.target} is a link, not a real folder; a reset would refuse it and remove nothing`);
     return 0;
   }
@@ -168,7 +174,7 @@ function previewClear(store) {
     console.log(`${store.id}: would clear ${detail === "absent" ? "nothing (absent)" : formatBytes(bytes)}`);
     return 0;
   }
-  if (isLinkedFolderSet(store)) {
+  if (isLinkedStore(store)) {
     console.log(`${store.id}: would remove only the link at ${store.target}; its target is left alone`);
     return 0;
   }
@@ -178,10 +184,10 @@ function previewClear(store) {
   return 0;
 }
 
-// A folder set whose root was replaced by a link: the reset refuses it (removeFolderSetEntries) and
+// A folder or file set whose root was replaced by a link: the reset refuses it and
 // --all removes only the link, so a preview must not list the link target's contents.
-function isLinkedFolderSet(store) {
-  if (store.shape !== FOLDER_SET_SHAPE) return false;
+function isLinkedStore(store) {
+  if (store.shape === LOG_SHAPE) return false;
   try {
     return fs.lstatSync(store.target).isSymbolicLink();
   } catch {
@@ -300,28 +306,37 @@ function describeBound(policy) {
 // behavior as a fault.
 // A store over its cap with every byte in folders the byte cap keeps (recently changed ones and the
 // newest) is reported as a hint, not a failure: a reset cannot act on it.
+// A linked store keeps its verdict, but the line names the link: a reset refuses it.
 export function checkStoreBounds() {
   const health = storeHealth();
   for (const store of health.filter((entry) => entry.spared)) {
     console.log(
       `hint: ${store.id} is ${formatBytes(store.bytes)}, over its ${formatBytes(store.maxBytes)} cap, but`
-      + ` ${KEPT_FOLDERS_TEXT}`,
+      + ` ${store.linked ? linkedStoreAdvice(store) : KEPT_FOLDERS_TEXT}`,
     );
   }
   const over = health.filter((store) => store.over);
   for (const store of over) {
     console.error(
       `fail: ${store.id} is ${formatBytes(store.bytes)}, over its ${formatBytes(store.maxBytes)} cap`
-      + ` — run: roborepo maintenance stores reset ${store.id}`,
+      + (store.linked ? `, but ${linkedStoreAdvice(store)}` : ` — run: roborepo maintenance stores reset ${store.id}`),
     );
   }
   return over.length === 0 ? 0 : 1;
 }
 
+// Advises a plain `rm`, not `reset --all`: by the time it runs the link may have been replaced by a
+// real folder, which `rm` refuses and `--all` would delete with its records.
+function linkedStoreAdvice(store) {
+  const link = path.join(stateDir, store.path);
+  return `${link} is a link, and a reset leaves a linked folder alone. Free space in the folder it points to,`
+    + ` or remove only the link: rm '${link.replaceAll("'", "'\\''")}'`;
+}
+
 // Registry-backed store list for doctor, which needs sizes and bounds without the CLI formatting.
 // `over`: over the cap with something a reset can remove (the byte walk removes quiet folders
 // first). `spared`: over the cap, but every byte is in folders the cap keeps: recently changed
-// folders and the newest folder.
+// folders and the newest folder. `linked`: the store's folder is a link, so its size is the target's.
 export function storeHealth() {
   return retentionStores(stateDir).map((store) => {
     const policy = policyFor(store);
@@ -336,6 +351,7 @@ export function storeHealth() {
       maxBytes: policy.maxBytes,
       over,
       spared: capped && !over,
+      linked: isLinkedStore(store),
       path: path.relative(stateDir, store.target),
     };
   });

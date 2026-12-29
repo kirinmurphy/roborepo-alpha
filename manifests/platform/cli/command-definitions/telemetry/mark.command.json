@@ -2,10 +2,10 @@
   "path": ["telemetry", "mark"],
   "kind": "command",
   "title": "Record marker",
-  "description": "Record a marker event",
+  "description": "Mark a change so reports can compare sessions before and after it",
   "advanced": true,
   "order": 100,
   "menuSection": "Advanced",
-  "usage": "roborepo telemetry mark --type <type> --title <title> [...]",
+  "usage": "roborepo telemetry mark --type <type> --title <title> [--scope all|repo] [--sessions-using <skill>] [--action-kind <kind>] [...]",
   "execution": { "adapter": "module", "module": "scripts/cli/telemetry.mjs", "export": "telemetryCommand", "prependArgs": ["mark"] }
 }

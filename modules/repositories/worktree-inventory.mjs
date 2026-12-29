@@ -54,14 +54,16 @@ export function linkedWorktrees(commonDir, { fsApi = fs, includeReserved = false
     const head = headFile === REFTABLE_HEAD_PLACEHOLDER ? reftableHead(adminDir, fsApi) : headFile;
     const branch = head?.startsWith("ref: refs/heads/") ? head.slice("ref: refs/heads/".length) : null;
     const lockReason = readOrNull(path.join(adminDir, "locked"), fsApi);
+    const paused = pausedBranches(adminDir, fsApi);
     const reserved = branch === RESERVED_PLANS_BRANCH
-      || rebasingBranch(adminDir, fsApi) === RESERVED_PLANS_BRANCH
+      || paused.includes(RESERVED_PLANS_BRANCH)
       || lockReason?.trim() === RESERVED_PLANS_LOCK_REASON;
     if (reserved && !includeReserved) continue;
     worktrees.push({
       path: root || checkoutPath,
       name,
       branch,
+      pausedBranches: paused,
       detachedCommit: head && !branch ? head : null,
       detached: Boolean(head && !branch),
       locked: lockReason !== null,
@@ -70,6 +72,24 @@ export function linkedWorktrees(commonDir, { fsApi = fs, includeReserved = false
     });
   }
   return worktrees;
+}
+
+// When the worktree was created or its HEAD last moved, in epoch ms, or null when unknown. `commondir`
+// is written once, at creation. A repo without reflogs leaves the creation time alone.
+export function worktreeCheckedOutAt(commonDir, name, { fsApi = fs } = {}) {
+  const adminDir = path.join(commonDir, "worktrees", name);
+  let created;
+  try { created = fsApi.statSync(path.join(adminDir, "commondir")).mtimeMs; } catch { return null; }
+  if (fsApi.existsSync(path.join(adminDir, "reftable"))) {
+    // Reftable keeps the reflog in its tables. The entry reads `HEAD@{<seconds>}`.
+    const entry = runGitProcessSync(adminDir, ["reflog", "show", "-1", "--date=unix", "--format=%gd", "HEAD"]);
+    if (!entry.ok) return null;
+    return Math.max(created, Number(/@\{(\d+)\}/.exec(entry.stdout)?.[1] ?? 0) * 1000);
+  }
+  // A reflog line reads "<old> <new> <who> <seconds> <zone>\t<action>".
+  const last = readOrNull(path.join(adminDir, "logs", "HEAD"), fsApi)?.trimEnd().split("\n").at(-1);
+  const moved = Number(/ (\d+) [+-]\d{4}(?:\t|$)/.exec(last ?? "")?.[1] ?? 0) * 1000;
+  return Math.max(created, moved);
 }
 
 // HEAD as its file would read in the files format: `ref: <branch>`, or the commit id when detached.
@@ -84,13 +104,22 @@ function reftableHead(adminDir, fsApi) {
   return head;
 }
 
-// The branch a rebase in progress will return to; HEAD is detached until it finishes.
-function rebasingBranch(adminDir, fsApi) {
-  for (const folder of ["rebase-merge", "rebase-apply"]) {
-    const ref = readOrNull(path.join(adminDir, folder, "head-name"), fsApi)?.trim();
-    if (ref?.startsWith("refs/heads/")) return ref.slice("refs/heads/".length);
-  }
-  return null;
+// Every branch a checkout of this repo holds, except the one the primary checkout's HEAD names. The plans
+// branch is always one, because it outlives a lost checkout.
+export function branchesInUse(commonDir) {
+  const linked = linkedWorktrees(commonDir, { includeReserved: true }).flatMap((worktree) => [worktree.branch, ...worktree.pausedBranches]);
+  return [RESERVED_PLANS_BRANCH, ...pausedBranches(commonDir), ...linked].filter(Boolean);
+}
+
+// The branches a rebase or bisect in progress will return to or move; HEAD is detached until it finishes.
+// `update-refs` lists the other branches of a stack that `git rebase --update-refs` moves at the end.
+function pausedBranches(adminDir, fsApi = fs) {
+  const prefix = "refs/heads/";
+  const rebased = ["rebase-merge/head-name", "rebase-merge/update-refs", "rebase-apply/head-name"]
+    .flatMap((file) => (readOrNull(path.join(adminDir, file), fsApi) ?? "").split("\n"))
+    .filter((line) => line.startsWith(prefix)).map((line) => line.slice(prefix.length).trim());
+  const bisected = readOrNull(path.join(adminDir, "BISECT_START"), fsApi)?.trim();
+  return bisected ? [...rebased, bisected] : rebased;
 }
 
 function readOrNull(file, fsApi) {

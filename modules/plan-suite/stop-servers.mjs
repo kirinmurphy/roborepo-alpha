@@ -9,13 +9,13 @@ import { stopCheckoutServers } from "../developer-runtime/stop.mjs";
 import { buildRepositoryPlanSnapshot, domainError, selectRepositoryPlan } from "./index.mjs";
 import { findLinkedWorktree, primaryCheckout } from "./plan-git.mjs";
 
-export async function stopPlanServers({ cwd = process.cwd(), selector, dryRun = false, stop = stopCheckoutServers } = {}) {
+export async function stopPlanServers({ cwd = process.cwd(), selector, dryRun = false, forRemoval = false, stop = stopCheckoutServers } = {}) {
   if (!selector) throw domainError("INVALID_CHANGE", "A plan id or path is required.");
   const snapshot = buildRepositoryPlanSnapshot({ cwd });
   const record = selectRepositoryPlan(snapshot, selector, { cwd });
   const plan = { id: record.plan.id, path: record.plan.relativePath };
   const name = record.plan.worktree;
-  const nothing = (worktree, reason) => ({ plan, worktree, reason, dryRun, supported: true, ok: true, warnings: [], servers: [] });
+  const nothing = (worktree, reason) => ({ plan, worktree, reason, dryRun, supported: true, ok: true, warnings: [], servers: [], sessions: [] });
 
   if (!name) return nothing(null, "The plan records no worktree, so there is nothing to stop.");
   let target;
@@ -25,6 +25,6 @@ export async function stopPlanServers({ cwd = process.cwd(), selector, dryRun = 
     if (err.code !== "PLAN_NOT_FOUND") throw err;
     return nothing({ name, path: null, branch: null }, `No linked worktree is named ${name}; it may already be removed.`);
   }
-  const { checkout: _checkout, ...result } = await stop(target.path, { dryRun });
+  const { checkout: _checkout, ...result } = await stop(target.path, { dryRun, forRemoval });
   return { plan, worktree: { name, path: target.path, branch: target.branch }, reason: null, ...result };
 }

@@ -97,9 +97,10 @@ done or blocked by an open question or external blocker.
 9. Refuse to reuse a dirty, ambiguous, unrelated, or conflicting worktree.
 10. Otherwise create one with `roborepo delivery worktree <branch>`, never `git worktree add` by
     hand: it resolves the folder, refuses an existing branch or folder, starts from the remote
-    default branch, and prints the path and Git administrative worktree name. When repository
-    policy names a base other than the remote default branch, the command cannot start from it:
-    stop and ask the human before creating the worktree.
+    default branch, and prints the path and Git administrative worktree name. Show the user its
+    `Other worktrees` row whole, and run none of the steps the row names. When repository policy
+    names a base other than the remote default branch, the command cannot start from it: stop and
+    ask the human before creating the worktree.
 11. Keep absolute worktree paths out of repository plan documents.
 12. Record the worktree path, Git administrative worktree name, branch, base branch, and starting
     commit.
@@ -171,7 +172,7 @@ way, the run then proceeds without questions.
    - a `next_action` that names the next concrete step, written for a cold reader as
      `/plan-write`'s `references/completion-report.md` describes.
 8. Do not silently omit objectives.
-9. Do not expand into unrelated cleanup.
+9. Do not expand into unrelated cleanup, and never cite the plan in code: no plan file, id, phase, milestone, or decision in a comment, test name, or error message ("Code outlives plans" in `/plan-write`'s `references/plan-schema.md`).
 10. Perform a final comparison between:
     - the plan;
     - the implementation diff;

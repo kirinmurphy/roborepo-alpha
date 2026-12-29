@@ -41,26 +41,6 @@ export function plansByRepository(snapshot, now, registry) {
   return result;
 }
 
-export function telemetryByRepository(projection, registry) {
-  const repositories = {};
-  for (const [sourceId, source] of Object.entries(projection?.repositories || {})) {
-    const repositoryId = resolveRegistryAlias(registry, sourceId);
-    if (!registry.repositories?.[repositoryId]) continue;
-    const summary = repositories[repositoryId] || (repositories[repositoryId] = {
-      sessionCount: 0, warningCount: 0, highestSeverity: null, recent: [], warnings: [],
-    });
-    summary.sessionCount += source.sessionCount || 0;
-    summary.warningCount += source.warningCount || 0;
-    if (source.highestSeverity === "high" || !summary.highestSeverity) summary.highestSeverity = source.highestSeverity || null;
-    summary.warnings.push(...(source.warnings || source.recent || []));
-    summary.warnings.sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
-    summary.recent.push(...(source.recent || []));
-    summary.recent.sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
-    summary.recent = summary.recent.slice(0, 5);
-  }
-  return repositories;
-}
-
 // Activity in a temporary folder is left out on purpose rather than unresolved, so Home does not
 // mention it; Runtime still lists what is running there.
 export function unresolvedRuntimeActivity(runtimeState, registry) {

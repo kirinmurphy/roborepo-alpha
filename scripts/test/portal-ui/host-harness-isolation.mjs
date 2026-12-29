@@ -3,7 +3,7 @@
 // Harness discovery (scripts/harnesses/discovery.mjs) looks outside the temp HOME in two places:
 // provider executables on PATH and, on macOS, desktop apps under /Applications. On a developer Mac
 // with Codex or Claude Desktop installed, a harness reaches "ready" as soon as any spec gives the
-// temp HOME that harness's config dir. The next real Agents, Tokens, or Home page then finishes
+// temp HOME that harness's config dir. The next real Agents or Home page then finishes
 // harness setup on its own (finishSetupOnce in portal/shared/harness-setup-flow.js), which changes
 // the shared server's state for every later spec. On CI, where nothing is installed, that never
 // happens, so a suite that passes on one machine fails on another depending on spec order.

@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { spawnSync } from "node:child_process";
 import { resolveGitDir, resolveProjectIdentity, canonicalRepositoryId, providerUrlForRepositoryId } from "../repositories/index.mjs";
 import { linkedWorktrees } from "../repositories/worktree-inventory.mjs";
+import { runGitProcessSync } from "../repositories/git-exec.mjs";
 import { finding, messagesOf } from "./findings.mjs";
 import { validateForLifecycle } from "./lifecycle-policy.mjs";
 import { LIFECYCLE_MODEL } from "./lifecycle-manifest.mjs";
@@ -182,10 +182,9 @@ export function readPlanDocument(snapshot, key) {
     // Only for this one plan the reader opened, for its copy-path button. Snapshots leave it out.
     absolutePath: publicRecord.absolutePath,
     markdown,
-    // The shared renderer (scripts/cli/markdown-render.mjs -- also backing Config's skill popup and
-    // the Telemetry guide) replaced a private mini-renderer here that had no tables, mermaid,
-    // ordered lists, blockquotes, links, or horizontal rules. Frontmatter is stripped first: it is
-    // plan metadata already rendered as structured drawer fields, not body prose.
+    // The shared renderer (scripts/cli/markdown-render.mjs) also backs Config's skill popup.
+    // Frontmatter is stripped first: it is plan metadata already rendered as structured drawer
+    // fields, not body prose.
     html: tooLarge
       ? "<p>Document is over 1 MiB and was not rendered.</p>"
       : renderMarkdown(parseFrontmatter(markdown).body),
@@ -751,9 +750,11 @@ function implementationCheckout(storeRoot, worktree) {
   return linkedWorktrees(commonDir).find((item) => item.name === name && !item.prunable)?.path ?? path.dirname(commonDir);
 }
 
+// Through the hardened runner: plan commands may run outside the sandbox, where a program named in
+// the repository's own Git config must not run.
 function git(cwd, args) {
-  const result = spawnSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  return { ok: result.status === 0, stdout: (result.stdout || "").trim() };
+  const result = runGitProcessSync(cwd, args);
+  return { ok: result.ok, stdout: result.stdout.trim() };
 }
 
 export function publicPlan(record) {

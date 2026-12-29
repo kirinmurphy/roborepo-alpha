@@ -7,8 +7,9 @@ import { TELEMETRY_COLLECTOR_STORE_ID, findRetentionStore, measureFileSet, measu
 // Direct leaf-module import, not getHarnessProvider(...).adapters.transcripts.parse: this hot
 // PreToolUse/PostToolUse path must not pay to load either provider's full adapter module (root
 // config, permissions, MCP, etc.) just to append one JSONL line. The registry dispatch is for
-// on-demand callers (portal session drill-down) that already pay for a heavier import graph.
+// on-demand callers that already pay for a heavier import graph.
 import { mcpServerOf, transcriptStats, transcriptName } from "../harnesses/transcript-parse.mjs";
+import { hasHarnessPath, resolveHarnessPath } from "../harnesses/paths.mjs";
 import { classifyCommand, failureSignature, SHELL_TOOL_NAMES } from "./telemetry-classify.mjs";
 import { generateCaptureId } from "./telemetry-schemas/capture-schema-v3.mjs";
 import { privacyHash } from "./telemetry-schemas/hash.mjs";
@@ -25,19 +26,32 @@ import { normalizeGitRemote, localRepositoryIdForRoot } from "../../modules/repo
 
 const SCHEMA_VERSION = 3;
 
+// A harness's manifest, read directly for the same reason as the parser import above; null when the
+// name is not a harness RoboRepo ships.
+function harnessManifest(harness) {
+  if (typeof harness !== "string" || !/^[a-z][a-z0-9-]*$/.test(harness)) return null;
+  try {
+    const manifestPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "globals", "harnesses", harness, "provider.json");
+    return JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+// Where a harness reads installed skills from: its own skills folder, and RoboRepo's, which the first
+// links to.
+function installedSkillFolders(harness) {
+  const manifest = harnessManifest(harness);
+  return manifest && hasHarnessPath(manifest, "skills") ? [resolveHarnessPath(manifest, "skills"), path.join(stateDir, "skills")] : null;
+}
+
 // Stats for a harness whose hook input names no transcript file because its sessions live in a
 // database (manifest extensions.app.transcriptFormat other than "jsonl"): the provider's own
 // transcripts adapter locates and reads the session. Only such a harness pays for loading the
 // registry; every JSONL harness returns before it, keeping this hot path's import graph small.
 async function providerSessionStats(harness, sessionId) {
-  if (!sessionId || typeof harness !== "string" || !/^[a-z][a-z0-9-]*$/.test(harness)) return null;
-  let format;
-  try {
-    const manifestPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "globals", "harnesses", harness, "provider.json");
-    format = JSON.parse(fs.readFileSync(manifestPath, "utf8")).extensions?.app?.transcriptFormat;
-  } catch {
-    return null;
-  }
+  if (!sessionId) return null;
+  const format = harnessManifest(harness)?.extensions?.app?.transcriptFormat;
   if (!format || format === "jsonl") return null;
   try {
     const { getHarnessProvider } = await import("../harnesses/registry.mjs");
@@ -64,7 +78,7 @@ export async function telemetryCaptureCommand(args) {
   const sessionId = input.session_id || input.conversation_id || null;
   const transcriptPath = input.transcript_path || input.transcriptPath || null;
   const stats = transcriptPath
-    ? transcriptStats(transcriptPath, { sessionId, collectorDir: telemetryCollectorDir })
+    ? transcriptStats(transcriptPath, { sessionId, collectorDir: telemetryCollectorDir, skillFolders: () => installedSkillFolders(options.harness) })
     : await providerSessionStats(options.harness, sessionId);
   // Names the running total `stats.tokens` belongs to. A provider that reads its totals from its own
   // store (OpenCode's database) passes no transcript and keeps one total per session.
@@ -133,6 +147,8 @@ export async function telemetryCaptureCommand(args) {
           tool_calls: stats.tool_calls,
           mcp_calls: stats.mcp_calls,
           max_output_tokens: stats.max_output_tokens,
+          // Names in the clear, the user's own skills and typed commands included. Null is unknown.
+          skills_loaded: stats.skills_loaded,
         }
       : null,
     details: stats ? stats.details : null,
@@ -456,7 +472,7 @@ function toolMetadata(input) {
   const name = input.tool_name || input.toolName || input.tool || null;
   const command = typeof toolInput.command === "string" ? toolInput.command : null;
   const mcpServer = mcpServerOf(name);
-  // For MCP tools the wire name is `mcp__<server>__<tool>`; expose the bare tool so the dashboard
+  // For MCP tools the wire name is `mcp__<server>__<tool>`; expose the bare tool so the report
   // can attribute spikes to a specific call (e.g. get_context_bundle) instead of just the server.
   const mcpTool = mcpServer && typeof name === "string" ? name.split("__").slice(2).join("__") || null : null;
   // File path of a Read/Write/Edit-style tool, if any. Path itself is content-sensitive so it is
@@ -482,9 +498,8 @@ function fileExt(filePath) {
   return ext || null;
 }
 
-// Max characters of a user prompt kept in the clear. Enough to identify what a session was about
-// ("fix the telemetry dashboard alignment") without storing whole pasted blocks. The full prompt is
-// never stored — only this leading slice plus a hash for dedup/length.
+// Max characters of a user prompt kept in the clear, in the raw capture and its export only: no
+// report shows it. The full prompt is never stored, only this leading slice, its size and a hash.
 const PROMPT_PREVIEW_CHARS = 200;
 
 function promptMetadata(input) {
@@ -492,8 +507,6 @@ function promptMetadata(input) {
   return {
     chars: prompt ? prompt.length : 0,
     hash: prompt ? hash(prompt) : null,
-    // Single-line leading slice so sessions are identifiable in the dashboard. Newlines collapsed so
-    // it renders as one tidy title; truncation marked with an ellipsis.
     preview: prompt ? promptPreview(prompt) : null,
   };
 }

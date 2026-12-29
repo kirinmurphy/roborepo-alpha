@@ -15,6 +15,37 @@ const fx = createPlanFixture("roborepo-plan-report-");
 const { git, roborepo, json, repository, storePath, worktree, commit } = fx;
 const done = ["- [x] Build the thing."];
 
+// The report's text, read back into { statusLine, nextSteps, record, sessionTitle? }: the status
+// line first, each `Next step` header with the prompt after it, then the record lines, and with a
+// harness a title line last. `sessionTitle` is present only when a title line is, and null unless
+// that line names a title.
+const STEP_HEADER = /^Next step(?:, (.+))?:$/;
+const RECORD_LINE = /^(?:Plan doc|Path|Branch|Waiting): /;
+const TITLE_LINE = /^(?:Rename this session to: |Session title not marked|Session title unchanged\.$)/;
+const RENAME_PREFIX = "Rename this session to: ";
+const UNREAD_PREFIX = "Reviewer badges not read: ";
+function parseReport(stdout) {
+  const lines = stdout.replace(/\n$/, "").split("\n");
+  const parsed = {};
+  if (TITLE_LINE.test(lines.at(-1))) {
+    const last = lines.pop();
+    parsed.sessionTitle = last.startsWith(RENAME_PREFIX) ? last.slice(RENAME_PREFIX.length) : null;
+    // A host that could not be read puts its note just before the title line.
+    if (lines.at(-1)?.startsWith(UNREAD_PREFIX)) parsed.badgesUnreadNote = lines.pop();
+    lines.pop();
+  }
+  let recordStart = lines.length;
+  while (recordStart > 0 && RECORD_LINE.test(lines[recordStart - 1])) recordStart -= 1;
+  const record = lines.splice(recordStart);
+  if (record.length) lines.pop();
+  const headers = lines.flatMap((line, index) => (STEP_HEADER.test(line) ? [index] : []));
+  const nextSteps = headers.map((at, i) => ({
+    label: STEP_HEADER.exec(lines[at])[1] ?? null,
+    prompt: lines.slice(at + 2, i + 1 < headers.length ? headers[i + 1] - 1 : lines.length).join("\n"),
+  }));
+  return { statusLine: lines.slice(0, headers.length ? headers[0] - 1 : lines.length).join("\n"), nextSteps, record, ...parsed };
+}
+
 try {
   const root = repository("repo", {
     "plans/backlog/test-back.md": planDoc({ id: "back0001", title: "Back" }),
@@ -60,11 +91,13 @@ try {
   const approve = roborepo(["plans", "approve", "revo0001", "--commit", tips["feat-fresh"], "--confirmed-by", "human", "--json"], { cwd: root });
   assert.equal(approve.status, 0, `approve\n${approve.stdout}${approve.stderr}`);
 
-  const report = (plan, command, ...extra) => roborepo(["plans", "report", plan, "--command", command, ...extra, "--json"], { cwd: root });
+  const report = (plan, command, ...extra) => roborepo(["plans", "report", plan, "--command", command, ...extra], { cwd: root });
+  // The report prints text only. Reading it back into its parts keeps each assertion about one part,
+  // and shows an agent can tell the parts apart from the text alone.
   const reportJson = (plan, command, ...extra) => {
     const result = report(plan, command, ...extra);
     assert.equal(result.status, 0, `report ${plan} ${command} exits 0 whatever the status\n${result.stdout}${result.stderr}`);
-    return json(result, `report ${plan} ${command}`);
+    return parseReport(result.stdout);
   };
 
   // ── Status line: every --command against every folder ───────────────────────────────────────
@@ -268,6 +301,21 @@ try {
   assert.equal(roborepo(["plans", "report", "back0001", "--command", "plan-promote", "--harness", "claude", "--current-title=old", "--current-title", "--json"], { cwd: root }).status, 2,
     "an earlier inline title does not excuse a later one with no value");
 
+  // Text output carries the marked title too, since agents often run the report without --json.
+  // The title decision is always the last line, so a plan path shaped like it cannot pass for it.
+  const reportTextLastLine = (...extra) => {
+    const result = roborepo(["plans", "report", "back0001", "--command", "plan-promote", ...extra], { cwd: root });
+    assert.equal(result.status, 0, `text report exits 0 for ${extra.join(" ") || "no harness"}: ${result.stderr}`);
+    return result.stdout.trimEnd().split("\n").pop();
+  };
+  assert.equal(reportTextLastLine("--harness", "claude", "--current-title", stageTitle), "Rename this session to: ⛔ /plan-promote: Back",
+    "the text report ends with the marked title");
+  assert.match(reportTextLastLine("--harness", "claude"), /^Session title not marked: run this report again with --current-title=/,
+    "a renaming harness without a current title is told how to get the mark");
+  assert.equal(reportTextLastLine("--harness", "codex", "--current-title", stageTitle), "Session title unchanged.", "a harness that cannot rename keeps its title");
+  assert.equal(reportTextLastLine("--harness", "claude", "--current-title", "My retry work"), "Session title unchanged.", "a hand-written title is left alone");
+  assert.ok(!/Session title (unchanged|not marked)|Rename this session/.test(reportTextLastLine()), "without --harness the text output is unchanged");
+
   // Badges come from the plan's own worktree, even when the report runs in the primary checkout.
   {
     const snapshot = buildRepositoryPlanSnapshot({ cwd: root });
@@ -275,7 +323,7 @@ try {
     const asked = [];
     const reviewBadges = async (cwd) => {
       asked.push(cwd);
-      return ["🐇"];
+      return { badges: ["🐇"], unreadReason: null };
     };
     const lines = (session) => reportLines({ primary: root, snapshot, record, command: "plan-review", session, reviewBadges });
     const marked = await lines({ renames: true, currentTitle: "/plan-review: Findings" });
@@ -290,6 +338,34 @@ try {
     const noWorktree = await reportLines({ primary: root, snapshot, record: ready, command: "plan-promote", session: { renames: true, currentTitle: "/plan-promote: Ready one" }, reviewBadges });
     assert.equal(noWorktree.sessionTitle, "✅ /plan-promote: Ready one", "a plan with no worktree gets no badges");
     assert.deepEqual(asked, [], "and no lookup");
+    assert.equal(noWorktree.badgesUnreadReason, null, "and no unread note");
+    const unreachable = await reportLines({ primary: root, snapshot, record, command: "plan-review", session: { renames: true, currentTitle: "/plan-review: Findings" },
+      reviewBadges: async () => ({ badges: [], unreadReason: "GitHub could not be reached" }) });
+    assert.equal(unreachable.sessionTitle, "⛔ /plan-review: Findings", "an unreachable host still marks the title");
+    assert.equal(unreachable.badgesUnreadReason, "GitHub could not be reached", "and says why the badges were not read");
+  }
+
+  // Through the CLI, a gh that cannot connect puts the unread note just before the title line, which
+  // stays last. The fake gh keeps the check off the network.
+  {
+    const fakeBin = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR || "/tmp"), "report-fake-gh-"));
+    fs.writeFileSync(path.join(fakeBin, "gh"), "#!/bin/sh\necho 'error connecting to api.github.com' >&2\nexit 1\n", { mode: 0o755 });
+    // The badge read starts at the branch's upstream, so the plan's branch tracks origin here.
+    const findings = worktreePaths["feat-findings"];
+    git(findings, "config", "branch.feat-findings.remote", "origin");
+    git(findings, "config", "branch.feat-findings.merge", "refs/heads/feat-findings");
+    const offline = roborepo(["plans", "report", "revf0001", "--command", "plan-review", "--harness", "claude", "--current-title", "/plan-review: Findings"],
+      { cwd: root, env: { PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` } });
+    assert.equal(offline.status, 0, `an unreachable host does not fail the report\n${offline.stderr}`);
+    const parsed = parseReport(offline.stdout);
+    assert.equal(parsed.sessionTitle, "⛔ /plan-review: Findings", "the title line stays last, marked");
+    assert.equal(parsed.badgesUnreadNote,
+      "Reviewer badges not read: GitHub could not be reached. If this report was piped or chained, run it once more as a plain command of its own and use that run's last line.",
+      "the note names the reason and the plain rerun");
+    assert.ok(parsed.record.includes("Branch: feat-findings"), "the record still parses");
+    git(findings, "config", "--unset", "branch.feat-findings.remote");
+    git(findings, "config", "--unset", "branch.feat-findings.merge");
+    fs.rmSync(fakeBin, { recursive: true, force: true });
   }
 
   // ── Help and the usage error list the same options ──────────────────────────────────────────
@@ -309,9 +385,12 @@ try {
   assert.equal(missing.status, 1, "a plan that does not resolve exits 1");
   assert.equal(missing.stdout, "", "and prints nothing but the reason");
   assert.match(missing.stderr, /No plan matches nosuch01/);
-  const missingJson = report("nosuch01", "plan-close");
+  // A `--json` from older instructions is ignored: the same text, and the same failure.
+  assert.equal(report("revf0001", "plan-review", "--json").stdout, text.stdout, "--json is accepted and ignored");
+  const missingJson = report("nosuch01", "plan-close", "--json");
   assert.equal(missingJson.status, 1);
-  assert.equal(json(missingJson, "unresolved --json").ok, false);
+  assert.equal(missingJson.stdout, "", "--json does not turn the failure into JSON");
+  assert.match(missingJson.stderr, /No plan matches nosuch01/);
   assert.equal(roborepo(["plans", "report", "back0001", "--command", "plan-start"], { cwd: root }).status, 2, "an unknown command is a usage error");
   assert.equal(roborepo(["plans", "report", "back0001"], { cwd: root }).status, 2, "--command is required");
   assert.equal(roborepo(["plans", "report", "back0001", "--command", "plan-write", "--outcome", "maybe"], { cwd: root }).status, 2, "an unknown outcome is a usage error");

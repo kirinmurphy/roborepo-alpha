@@ -78,10 +78,11 @@ step:
 `roborepo library` and `roborepo package manage` are two names for the same chooser. Rerun it any
 time to change your choices. Noninteractive runs skip it and apply the baseline headlessly.
 
-Turn on token tracking in **Settings** or **Tokens**.
+Turn on token tracking in **Settings**. It brings `/telemetry-audit`, which reports where your tokens
+go; see the [Telemetry audit guide](telemetry.md).
 
 If you use Codex, review any new RoboRepo hooks in the Codex app under **Settings → Hooks** after
-choosing behaviors. The portal's Home, Settings, and Tokens pages name hooks that still need your
+choosing behaviors. The portal's Home and Settings pages name hooks that still need your
 review. Trust is your choice; RoboRepo does not grant it automatically. Start a new Codex session
 after trusting hooks so that session can run them. See [Codex Hooks](../reference/codex-hooks.md)
 for the terminal alternative and hook states.

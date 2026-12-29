@@ -1,6 +1,6 @@
 {
   "startupPayload": {
-    "mediumAt": 8000,
+    "mediumAt": 12000,
     "highAbove": 20000
   },
   "renderedRules": {

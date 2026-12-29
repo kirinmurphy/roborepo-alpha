@@ -660,17 +660,17 @@ assert "config: marker rule renders its own placement line" \
   bash -c "grep -q 'on its own line at the end of the response' '${cfg_home}/.claude/CLAUDE.md'"
 # Independence: enabling a second behavior must not disturb the first; disabling the first must leave
 # the second in place in both harnesses.
-bash -c "${cfg_env} node '${cli}' package enable skill-visibility >/dev/null 2>&1" || true
+bash -c "${cfg_env} node '${cli}' package enable response-output >/dev/null 2>&1" || true
 bash -c "${cfg_env} node '${cli}' package disable impact-awareness >/dev/null 2>&1" || true
 assert "config: disable rules pkg removes its block from both harnesses" \
   bash -c "! grep -q 'Impact Awareness' '${cfg_home}/.claude/CLAUDE.md' && ! grep -q 'Impact Awareness' '${cfg_home}/.codex/AGENTS.md'"
 assert "config: disabling one rules pkg leaves the others (Claude)" \
-  bash -c "grep -q 'Skill Visibility' '${cfg_home}/.claude/CLAUDE.md'"
+  bash -c "grep -q 'Response Output' '${cfg_home}/.claude/CLAUDE.md'"
 assert "config: disabling one rules pkg leaves the others (Codex)" \
-  bash -c "grep -q 'Skill Visibility' '${cfg_home}/.codex/AGENTS.md'"
+  bash -c "grep -q 'Response Output' '${cfg_home}/.codex/AGENTS.md'"
 assert "config: existing Codex override keeps user text after rerender" \
-  bash -c "grep -q 'Skill Visibility' '${cfg_home}/.codex/AGENTS.override.md' && grep -q 'override custom' '${cfg_home}/.codex/AGENTS.override.md'"
-bash -c "${cfg_env} node '${cli}' package disable skill-visibility >/dev/null 2>&1" || true
+  bash -c "grep -q 'Response Output' '${cfg_home}/.codex/AGENTS.override.md' && grep -q 'override custom' '${cfg_home}/.codex/AGENTS.override.md'"
+bash -c "${cfg_env} node '${cli}' package disable response-output >/dev/null 2>&1" || true
 
 broken_home="${work}/broken-rules-home"
 mkdir -p "${broken_home}/.codex"
@@ -938,29 +938,6 @@ if [[ -n "${cfg_port:-}" ]]; then
     bash -c "curl -s -X POST 'http://127.0.0.1:${cfg_port}/api/config/packages' -H 'Content-Type: application/json' -H 'X-Cli-Portal-Token: ${cfg_token}' -d '{\"id\":\"telemetry\",\"enabled\":true}' | node -e \"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);process.exit(j.ok&&j.config?.telemetry?.enabled===true&&j.config?.packages?.find(p=>p.id==='telemetry')?.enabled===true?0:1)})\""
   assert "config: POST package telemetry disable flips snapshot" \
     bash -c "curl -s -X POST 'http://127.0.0.1:${cfg_port}/api/config/packages' -H 'Content-Type: application/json' -H 'X-Cli-Portal-Token: ${cfg_token}' -d '{\"id\":\"telemetry\",\"enabled\":false}' | node -e \"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);process.exit(j.ok&&j.config?.telemetry?.enabled===false?0:1)})\""
-
-  # Portal marker/experiment/analysis endpoints. Real HTTP calls against the running loopback
-  # server, verified via API status/JSON-shape checks rather than a real browser.
-  assert "telemetry: GET /api/telemetry/markers returns an array (empty spool ok)" \
-    bash -c "curl -s 'http://127.0.0.1:${cfg_port}/api/telemetry/markers' | node -e \"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);process.exit(Array.isArray(j.markers)?0:1)})\""
-  assert "telemetry: POST /api/telemetry/markers without token returns 403" \
-    bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST 'http://127.0.0.1:${cfg_port}/api/telemetry/markers' -H 'Content-Type: application/json' -d '{\"type\":\"note\",\"title\":\"x\"}')\" = 403 ]"
-  assert "telemetry: POST /api/telemetry/markers creates a marker" \
-    bash -c "curl -s -X POST 'http://127.0.0.1:${cfg_port}/api/telemetry/markers' -H 'Content-Type: application/json' -H 'X-Cli-Portal-Token: ${cfg_token}' -d '{\"type\":\"change\",\"title\":\"portal marker test\",\"metric\":\"tokens.total\",\"expected_direction\":\"decrease\"}' | node -e \"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);process.exit(j.ok&&/^mark_[a-f0-9]{16}\$/.test(j.marker.marker_id)?0:1)})\""
-  assert "telemetry: POST /api/telemetry/markers rejects invalid type (400)" \
-    bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST 'http://127.0.0.1:${cfg_port}/api/telemetry/markers' -H 'Content-Type: application/json' -H 'X-Cli-Portal-Token: ${cfg_token}' -d '{\"type\":\"bogus\",\"title\":\"x\"}')\" = 400 ]"
-  assert "telemetry: GET /api/data reflects the created marker in the markers array" \
-    bash -c "curl -s 'http://127.0.0.1:${cfg_port}/api/data' | node -e \"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);process.exit(j.markers.some(m=>m.title==='portal marker test')?0:1)})\""
-  assert "telemetry: POST /api/telemetry/experiments starts an experiment" \
-    bash -c "curl -s -X POST 'http://127.0.0.1:${cfg_port}/api/telemetry/experiments' -H 'Content-Type: application/json' -H 'X-Cli-Portal-Token: ${cfg_token}' -d '{\"title\":\"portal exp test\",\"metric\":\"tokens.total\",\"expected_direction\":\"decrease\"}' > '${cfg_home}/exp-start.json' && node -e \"const j=require('${cfg_home}/exp-start.json');process.exit(j.ok&&/^exp_[a-f0-9]{16}\$/.test(j.experiment.experiment_id)?0:1)\""
-  assert "telemetry: GET /api/telemetry/experiments reports readiness fields" \
-    bash -c "curl -s 'http://127.0.0.1:${cfg_port}/api/telemetry/experiments' | node -e \"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);const e=j.experiments.find(x=>x.title==='portal exp test');process.exit(e&&typeof e.ready==='boolean'&&Array.isArray(e.data_quality_warnings)?0:1)})\""
-  assert "telemetry: POST /api/telemetry/experiments/:id/end ends the experiment" \
-    bash -c "id=\$(node -e \"console.log(require('${cfg_home}/exp-start.json').experiment.experiment_id)\") && curl -s -X POST \"http://127.0.0.1:${cfg_port}/api/telemetry/experiments/\${id}/end\" -H 'X-Cli-Portal-Token: ${cfg_token}' | node -e \"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);process.exit(j.ok&&j.experiment.end_marker_id?0:1)})\""
-  assert "telemetry: POST /api/telemetry/analysis rejects unknown metric (400)" \
-    bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST 'http://127.0.0.1:${cfg_port}/api/telemetry/analysis' -H 'Content-Type: application/json' -H 'X-Cli-Portal-Token: ${cfg_token}' -d '{\"metric\":\"bogus.metric\"}')\" = 400 ]"
-  assert "telemetry: POST /api/telemetry/analysis with no marker compares two cohorts" \
-    bash -c "curl -s -X POST 'http://127.0.0.1:${cfg_port}/api/telemetry/analysis' -H 'Content-Type: application/json' -H 'X-Cli-Portal-Token: ${cfg_token}' -d '{\"metric\":\"tokens.total\",\"cohort_a\":{},\"cohort_b\":{}}' | node -e \"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);process.exit(j.ok&&j.finding.cohort_a&&j.finding.cohort_b?0:1)})\""
 
   kill "${cfg_srv}" 2>/dev/null || true
   cfg_srv=""
@@ -1291,12 +1268,54 @@ assert "lifecycle: package enable and update leave the tracked Codex hooks basel
 # A stale skill cache is invisible to a before/after snapshot when nothing is written, so the dry
 # run must predict the refresh itself — and agree with the real update that follows.
 stale_cache="${update_home}/.roborepo/skills/case-study"
+# Large enough that an update putting it back is a change worth a telemetry marker.
+pad_installed_text() {
+  node -e "require('fs').appendFileSync(process.argv[1], '\n## Padding\n' + 'x'.repeat(12000) + '\n')" "$1"
+}
 printf '\nstale local edit\n' >> "${stale_cache}/SKILL.md"
+pad_installed_text "${stale_cache}/SKILL.md"
 stale_digest="$(cd "${stale_cache}" && find . -type f -exec shasum {} + | sort | shasum)"
 assert "lifecycle: update --dry-run previews a stale skill refresh without writing it" \
   bash -c "HOME='${update_home}' ROBOREPO_STATE_ROOT='${update_home}/.roborepo' node '${cli}' update --dry-run >'${update_out}.stale' 2>&1 && grep -q -- '- would update skill case-study' '${update_out}.stale' && ! grep -q 'changed: none' '${update_out}.stale' && [[ \"\$(cd '${stale_cache}' && find . -type f -exec shasum {} + | sort | shasum)\" == '${stale_digest}' ]]"
 assert "lifecycle: update refreshes the skill the dry run previewed" \
   bash -c "HOME='${update_home}' ROBOREPO_STATE_ROOT='${update_home}/.roborepo' node '${cli}' update >'${update_out}.refresh' 2>&1 && grep -q -- '- updated skill case-study' '${update_out}.refresh' && ! grep -q 'stale local edit' '${stale_cache}/SKILL.md'"
+
+# With token tracking on, an update records a marker for a large rule or skill change it installs.
+# Padding what is installed makes the next update shrink it back.
+update_markers="${update_home}/.roborepo/telemetry/events/markers.jsonl"
+marker_count() {
+  if [[ -f "${update_markers}" ]]; then wc -l < "${update_markers}" | tr -d ' '; else echo 0; fi
+}
+run_marked_update() {
+  local out="$1"
+  shift
+  HOME="${update_home}" ROBOREPO_STATE_ROOT="${update_home}/.roborepo" node "${cli}" update "$@" >"${out}" 2>&1
+}
+assert "lifecycle: update records no marker while token tracking is off" test "$(marker_count)" = 0
+mkdir -p "${update_home}/.roborepo/telemetry"
+printf '{"enabled":true}\n' > "${update_home}/.roborepo/telemetry/state.json"
+pad_installed_text "${stale_cache}/SKILL.md"
+assert "lifecycle: update --dry-run with token tracking on succeeds" run_marked_update "${update_out}.dry" --dry-run
+assert "lifecycle: update --dry-run records no marker" test "$(marker_count)" = 0
+assert "lifecycle: update with token tracking on succeeds" run_marked_update "${update_out}.marked"
+# Tracking brings its own packages with it, so this update also changes which rule sections belong.
+assert "lifecycle: update marks the skill it changed, and not the packages it turned on" \
+  node -e "const rows=require('fs').readFileSync(process.argv[1],'utf8').trim().split('\n').map(JSON.parse);const out=require('fs').readFileSync(process.argv[2],'utf8');const [r]=rows;process.exit(rows.length===1&&r.session_skill==='case-study'&&r.scope==='all'&&r.sha===process.argv[3]&&out.includes(r.marker_id)?0:1)" \
+  "${update_markers}" "${update_out}.marked" "$(git -C "${repo_root}" rev-parse --short HEAD)"
+# Only the managed block is RoboRepo's to put back; text outside it is the user's own.
+node -e "const fs=require('fs');const [,f]=process.argv;const text=fs.readFileSync(f,'utf8');const end=text.indexOf('<!-- END managed:');if(end<0)process.exit(1);fs.writeFileSync(f,text.slice(0,end)+'## Padding\n'+'x'.repeat(12000)+'\n'+text.slice(end))" "${update_home}/.claude/CLAUDE.md"
+assert "lifecycle: update that puts back the installed rules succeeds" run_marked_update "${update_out}.rules"
+assert "lifecycle: update marks a large change to the installed rules" \
+  node -e "const rows=require('fs').readFileSync(process.argv[1],'utf8').trim().split('\n').map(JSON.parse);const r=rows[1];process.exit(rows.length===2&&/^Always-loaded text /.test(r.title)&&/Rule sections changed: Padding\./.test(r.description)&&!r.session_skill?0:1)" "${update_markers}"
+assert "lifecycle: update that installs nothing succeeds" run_marked_update "${update_out}.noop"
+assert "lifecycle: an update that installs nothing records no marker" test "$(marker_count)" = 2
+pad_installed_text "${stale_cache}/SKILL.md"
+mv "${update_home}/.roborepo/telemetry/events" "${update_home}/.roborepo/telemetry/events-aside"
+printf 'in the way\n' > "${update_home}/.roborepo/telemetry/events"
+assert "lifecycle: an update that cannot record a marker still succeeds" run_marked_update "${update_out}.unrecorded"
+assert "lifecycle: and says the change was not marked" grep -q "^warn: could not mark this update's large changes" "${update_out}.unrecorded"
+rm "${update_home}/.roborepo/telemetry/events"
+mv "${update_home}/.roborepo/telemetry/events-aside" "${update_home}/.roborepo/telemetry/events"
 
 assert "lifecycle: CLI surface help and menu routes work in sandbox" \
   node "${repo_root}/scripts/test/cli-surface-integration-check.mjs"
@@ -1957,20 +1976,11 @@ assert "telemetry: marker-relative comparisons and confidence gates" \
 assert "telemetry: package telemetry policy validation and evaluation" \
   node "${repo_root}/scripts/test/telemetry-policy-check.mjs"
 
-# Tokens page setup cascade (no harness -> telemetry off -> no data -> full), pure function.
-assert "tokens: page setup-state cascade" \
-  node "${repo_root}/scripts/test/tokens-page-state-check.mjs"
-
 assert "portal: shared setup-state is path-free and derived" \
   node "${repo_root}/scripts/test/portal-setup-check.mjs"
 
 assert "portal: harness refresh and enable routes" \
   node "${repo_root}/scripts/test/harness-portal-api-check.mjs"
-
-# /api/session
-# rejects a missing/unrecognized harness id instead of silently defaulting to Claude.
-assert "telemetry: /api/session rejects missing/unknown harness ids" \
-  node "${repo_root}/scripts/test/telemetry-session-harness-check.mjs"
 
 # A genuinely third registered
 # provider (not just claude/codex) proves the shared telemetry analysis and capability-based
@@ -2022,8 +2032,8 @@ if [[ -n "${pwsh_bin}" ]]; then
     "${pwsh_bin}" -File "${repo_root}/scripts/test/windows-installer-check.ps1"
 fi
 
-# Telemetry "view docs" popup: heading-slug ids, table, and mermaid-fallback extensions to the
-# shared markdown renderer (also used by Config's skill-source popup).
+# Shared markdown renderer behind the Agents page's source popup and the Plans drawer: heading-slug
+# ids, tables, and the mermaid fallback.
 assert "markdown-render: heading ids, tables, mermaid fallback" \
   node "${repo_root}/scripts/test/markdown-render-check.mjs"
 

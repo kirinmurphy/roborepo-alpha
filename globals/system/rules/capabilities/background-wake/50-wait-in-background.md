@@ -1,10 +1,8 @@
 ## Wait for CI in the Background
 
-This harness wakes an idle session when a background command it started ends, so a wait for CI costs
-no tokens. Instead of waiting in the turn (Follow CI), start `roborepo delivery ci --wait` with the
-shell tool's background option and the default timeout. Say in one line what you will do when the wait
-ends, then end the turn.
-
-When it wakes the session, act on the state. On `pending`, start the wait again, until 3 hours have
-passed at that commit. A headless session, or one whose shell tool has no background option, waits in
-the turn.
+This harness wakes a session when a background command ends. After a push, start
+`roborepo delivery next` with the shell tool's background option, the shell tool's own `timeout` set
+to `7200000` (2 hours, its maximum: left out, the shell tool can stop the wait after 10 minutes), and
+no `--timeout`, so the command's 90-minute default ends first. Say in one line what you will do next,
+then end the turn. If the shell tool stopped the wait before it printed a `next:` line, start it
+again. A headless session, or a shell tool without that option, waits in the turn.

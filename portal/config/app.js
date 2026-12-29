@@ -1140,5 +1140,4 @@ load();
 setInterval(load, POLL_INTERVAL_MS);
 // A package change made from the CLI shows as soon as the page is looked at again.
 window.addEventListener("focus", () => void load());
-// Theme toggle + nav live in the shared /portal/shared/theme.js. The config page has no
-// canvas to redraw, so it needs no "portal:themechange" listener.
+// Theme toggle + nav live in the shared /portal/shared/theme.js.

@@ -1,5 +1,5 @@
 // The Portal-wide repository scope in the URL: `?repo=<urlKey>`, shared by every page whose
-// manifest entry sets `repositoryScope` (Plans, Tokens, Agents). This module owns parsing,
+// manifest entry sets `repositoryScope` (Plans, Agents). This module owns parsing,
 // composing, and clearing that one parameter, and tells the page when it changes; pages keep their
 // own parameters (Plans' `lifecycle`) untouched.
 //
@@ -12,9 +12,6 @@
 // load in Node checks as well as in the browser.
 
 export const REPOSITORY_SCOPE_PARAM = "repo";
-// Activity outside listed repos (Tokens only). Mirrors OUTSIDE_ACTIVITY_SCOPE in
-// modules/repositories/scope.mjs; `_` cannot appear in a urlKey, so it never names a repository.
-export const OUTSIDE_ACTIVITY_SCOPE = "_other";
 // The error code a scoped data route answers with for a malformed, unknown, or hidden key.
 export const REPOSITORY_SCOPE_UNAVAILABLE = "REPOSITORY_SCOPE_UNAVAILABLE";
 const CHANGE_EVENT = "portal:repositoryscopechange";
@@ -38,11 +35,9 @@ export function hrefWithRepositoryScope(href, scope) {
 }
 
 // The href for a nav link to `page` (a manifest entry). The scope travels only to scope-aware
-// pages, and Activity outside listed repos only to a page that offers it; a link never carries
-// another page's own parameters.
+// pages; a link never carries another page's own parameters.
 export function scopedPagePath(page, scope) {
   if (!scope || !page.repositoryScope) return page.path;
-  if (scope === OUTSIDE_ACTIVITY_SCOPE && !page.outsideActivityScope) return page.path;
   return hrefWithRepositoryScope(page.path, scope);
 }
 
