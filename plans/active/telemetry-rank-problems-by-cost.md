@@ -422,11 +422,10 @@ CI runs the full gate.
 - [ ] A new Claude session records its cache lifetime. Run `roborepo telemetry export` after it. Expected:
       its captures have `tokens.cache_creation_1h` above 0. Needs the merge: installed hooks run the merged
       code only once `roborepo update` has applied it.
-- [ ] The audit ranks by cost on real data. Run `/telemetry-audit`. Expected: `insights` in
-      descending `cost_at_stake`; `long_sessions` and `startup_context` both `todo`; and `composition.all.unpriced_tokens` under 1% of all tokens, or an `unpriced_model`
-      warning that names the models behind the rest. The shares in "Effect on today's ranking" are estimates, so
-      they are a reference and not a pass mark. Needs the merge: it must run on the version
-      `roborepo update` installs.
+- [ ] The installed audit reads the cost fields. Run `/telemetry-audit`. Expected: it names sizes as shares of cost
+      in cost units with tokens beside them, explains the unit once, reads out any `unpriced_model` warning, and
+      compares setups within one model only. Needs the merge: it must run the skill text that `roborepo update`
+      installs. The figures behind it are already checked, see Verification.
 
 This work records no change marker. It corrects the measurement and does not make long sessions cheaper.
 
@@ -482,5 +481,21 @@ snapshots only, so it does not overlap.
   one's commit, because it needs the two new fields. Waiting for the first to merge was the alternative.
 - 2026-12-29 (implementation): In `long_sessions`, a session with any unpriced usage has no excess cost, so all of its
   excess tokens count as unpriced. Splitting them by its unpriced share would suggest a precision the data lacks.
-- 2026-12-29 (implementation): When no session has a price, `long_sessions` shows its evidence and sessions in tokens, so
-  the size kept beside "not measured" can still be read.
+- 2026-12-29 (implementation): When most of the tokens behind `long_sessions` have no price, its evidence and sessions
+  are by tokens, most tokens first, so they describe the same sessions as the size kept beside "not measured".
+
+## Review
+
+### Findings
+- [x] `long_sessions` without a price for most of its tokens quoted evidence from the priced sessions only — fixed (a0f38605)
+- [x] The concepts reference understated what storing text for rereading costs, and rounded one example too low — fixed (a0f38605)
+- [x] A post-merge check covered figures that can be checked before the merge — ran it, and narrowed the entry
+
+### Verification
+- Ranking on real data, from this branch at a0f38605 (`node scripts/cli/main.mjs telemetry report --format json`): `insights`
+  in descending `cost_at_stake`; `long_sessions` to do at 18.8% of cost; `startup_context` to do at 10.4%;
+  0.14% of tokens have no known price.
+- All 37 telemetry checks, `check:prose`, `docs-reference-check` and `doctor.sh` pass at a0f38605.
+- `test-cli.sh` run locally in Claude's sandbox at 3e662b45: 381 passed, 15 failed. In 13 the sandbox refused a port, a temporary
+  file or a Git folder. The menu redraw check fails the same way on the code before this work. "Update writes nothing
+  into the source tree" ran while files in that tree were being edited. CI runs the suite outside the sandbox.
