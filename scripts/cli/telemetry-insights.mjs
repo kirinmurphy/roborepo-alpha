@@ -311,7 +311,7 @@ function metricStatus(comparison, band, noSession) {
   const eligible = comparison.eligible ?? { before: comparison.before.sessions, after: comparison.after.sessions };
   const detail = metricDetail(comparison, eligible);
   if (comparison.confidence === "can't compare fairly") return cantJudge("the change's scope is unknown", detail);
-  if (!eligible.before && !eligible.after) return cantJudge(noSession, detail);
+  if (!hasSessions(comparison, eligible)) return cantJudge(noSession, detail);
   if (eligible.before < minimum) return cantJudge(`only ${sessions(eligible.before)} before the change`, detail);
   if (comparison.before.value == null) return cantJudge(`${comparison.metric_label.toLowerCase()} could not be measured before the change`, detail);
   if (eligible.after < minimum) return collecting(eligible.after, minimum, detail);
@@ -323,6 +323,11 @@ function metricStatus(comparison, band, noSession) {
   const relative = before ? (after - before) / before : after === before ? 0 : Math.sign(after - before) * Infinity;
   const better = goodDirection === "higher" ? -relative : relative;
   return verdict(better, band, detail);
+}
+
+// Sessions left out at the change, or whose metric could not be measured, are still sessions in scope.
+function hasSessions({ before, after, excluded_sessions: excluded }, eligible) {
+  return [eligible.before, eligible.after, before.sessions, after.sessions, excluded?.length].some(Boolean);
 }
 
 const EXPECTED_GOOD = { decrease: "lower", increase: "higher" };
@@ -392,7 +397,7 @@ function problemDetail(comparison, skill) {
     before && after ? `${side(before)} before → ${side(after)} after` : "",
     comparison.ambiguous_boundary ? `${comparison.ambiguous_boundary} ambiguous` : "",
     comparison.spanning_boundary ? `${comparison.spanning_boundary} spanning the change` : "",
-    comparison.unknown_condition ? (skill ? unknownSkillUse(comparison) : `${comparison.unknown_condition} unknown condition`) : "",
+    comparison.unknown_condition ? (skill && !comparison.condition ? unknownSkillUse(comparison) : `${comparison.unknown_condition} unknown condition`) : "",
     "association only",
   ].filter(Boolean).join(" · ");
 }

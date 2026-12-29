@@ -61,6 +61,8 @@ assert.equal(nobody.comparisons[0].status.label, "Can't judge: no session is kno
 assert.equal(nobody.metric_comparison.status.label, "Can't judge: no session is known to have used never");
 assert.match(nobody.metric_comparison.status.detail, /with unknown skill use, left out/);
 assert.match(nobody.comparisons[0].status.detail, /sessions with unknown skill use, left out/);
+const [conditioned] = analyzeTelemetry(useEvents, { markers: [skillMarker], condition: { dimension: "packages", value: "p" } }).conditions.changes[0].comparisons;
+assert.match(conditioned.status.detail, /\d+ unknown condition/, "with a condition, the count is not only about the skill");
 // A metric is measured on token captures, but who used the skill still comes from every capture.
 const namedWithoutTokens = [31, 32, 33].flatMap((id) => {
   const at = (second) => `2026-09-03T0${id - 30}:00:0${second}Z`;

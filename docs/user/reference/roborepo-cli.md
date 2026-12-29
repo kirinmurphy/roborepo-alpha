@@ -628,7 +628,8 @@ Next:     Agent: Run this exact command again with require_escalated. RoboRepo a
 ```
 
 `Next` names who acts: the agent reruns with escalation, or you change one thing (the network,
-an SSH remote, an untrusted repo, an "always allow" rule, approvals turned off).
+an SSH remote, an untrusted repo, an "always allow" rule, approvals turned off). An SSH remote on
+GitHub needs no change while the GitHub agent identity is on, because agents reach it over HTTPS.
 
 `ci` describes one commit: the local head, at the branch's one open PR. `--wait` reads every 30
 seconds and ends at the first final state, or after `--timeout` (90 minutes by default). It ends at

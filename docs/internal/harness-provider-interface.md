@@ -564,8 +564,11 @@ write Git data. No provider grants per-repository Git paths for them. Instead:
   hookApproved, env })`) lets `scripts/cli/sandbox-preflight.mjs` stop a guarded command before it
   changes anything. `commandEnvironment()` names the variable every command under the harness
   inherits (Codex: `CODEX_THREAD_ID`), which picks the provider; the preflight checks the Git paths
-  the command writes with `modules/repositories/sandbox-access.mjs`, then asks the provider whether
-  the remote is reachable, and prints the provider's next step. Without a matching provider the
+  the command writes with `modules/repositories/sandbox-access.mjs`, asks the provider whether
+  the remote is reachable, and prints the provider's next step. The remote address it judges is the
+  one the command's own Git call uses, agent identity settings included (`keepAgentGitConfig`), so an
+  SSH remote that the identity routes over HTTPS passes. A command that also pushes (`plans init`)
+  passes `push: true`, and each push address is judged too. Without a matching provider the
   advice is generic.
 - **Rules that defeat escalation.** `permissions.escalationFindings()` is an optional method that
   `roborepo doctor` prints (`scripts/cli/permission-rules-doctor.mjs`). Codex's lists every

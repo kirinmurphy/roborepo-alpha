@@ -8,6 +8,8 @@
 //   - a raw `git commit` with escalation is not approved by the hook, so `codex exec` (no user to
 //     ask) refuses it and nothing is committed;
 //   - in a repo without a plan store, an escalated `roborepo plans init` creates it;
+//   - in a repo whose own remote is SSH, with the agent identity's Git settings in Codex's config, the
+//     same two commands are stopped only by the read-only `.git`, and run once escalated;
 //   - with the network on, a fetch from an SSH remote stops before connecting.
 // Unavailable runtimes exit 2.
 import assert from "node:assert/strict";
@@ -46,6 +48,8 @@ try {
   const stateRoot = seedHookSnapshot(path.join(home, ".roborepo"));
   const gitEnv = { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" };
   for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "CODEX_THREAD_ID", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED"]) delete gitEnv[key];
+  // An agent's shell carries its own identity settings; only the Codex config written below adds them.
+  for (const key of Object.keys(gitEnv)) if (/^GIT_CONFIG_(COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$/.test(key)) delete gitEnv[key];
   const git = (cwd, ...args) => {
     const result = spawnSync("git", args, { cwd, encoding: "utf8", env: gitEnv });
     assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
@@ -68,6 +72,7 @@ try {
     return work;
   };
   const repos = [repository("alpha"), repository("beta")];
+  const sshRepo = repository("gamma");
 
   // The stand-in model runs one scripted shell call per turn and records each call's output.
   let script = [];
@@ -111,12 +116,13 @@ try {
 
   // RoboRepo's real profile and rules, rendered once for the whole install; both repos trusted.
   const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "manifests/inventory/agent-permissions.json"), "utf8"));
-  const writeConfig = (overrides = {}) => {
+  const writeConfig = (overrides = {}, shellEnv = {}) => {
     const block = provider.adapters.permissions.render("", manifest, overrides, path.join(codexHome, "config.toml"), {});
     fs.writeFileSync(path.join(codexHome, "config.toml"), [
       'model = "stand-in"', 'model_provider = "stand-in"', block,
       "[model_providers.stand-in]", 'name = "stand-in"', `base_url = "http://127.0.0.1:${port}/v1"`, 'wire_api = "responses"', "",
-      ...repos.flatMap((repo) => [`[projects.${JSON.stringify(repo)}]`, 'trust_level = "trusted"', ""]),
+      "[shell_environment_policy.set]", ...Object.entries(shellEnv).map(([key, value]) => `${key} = ${JSON.stringify(value)}`), "",
+      ...[...repos, sshRepo].flatMap((repo) => [`[projects.${JSON.stringify(repo)}]`, 'trust_level = "trusted"', ""]),
     ].join("\n"));
   };
   writeConfig();
@@ -182,6 +188,29 @@ try {
     assert.ok(git(repo, "ls-remote", "origin", "refs/heads/repo-plans"), `${name}: the plans branch reached the remote`);
     results.push({ repo: name, worktree: "created", commit: "landed", rawCommit: "not approved", plansInit: "created" });
   }
+  // An SSH remote that the agent identity reroutes. The stand-in settings route it to the local bare
+  // origin, so the commands finish only if the check and the Git calls read the same settings.
+  const identity = path.join(stateRoot, "package-runtime", "github-agent-identity", "gitconfig");
+  fs.mkdirSync(path.dirname(identity), { recursive: true });
+  fs.writeFileSync(identity, `[url "${path.join(root, "remotes")}/"]\n\tinsteadOf = git@github.com:example/\n`);
+  writeConfig({}, { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "include.path", GIT_CONFIG_VALUE_0: identity });
+  git(sshRepo, "remote", "set-url", "origin", "git@github.com:example/gamma.git");
+  const [sshInit, sshWorktree, , sshCreated] = await session(sshRepo, [
+    { cmd: `roborepo plans init --worktree-root ${path.join(home, ".worktrees")} --json` },
+    { cmd: "roborepo delivery worktree codex/ssh-remote" },
+    { cmd: "roborepo delivery worktree codex/ssh-remote", escalate: true },
+    { cmd: "roborepo plans init --json", escalate: true },
+  ]);
+  for (const output of [sshInit, sshWorktree]) {
+    assert.match(output, /Blocked by the Codex sandbox/);
+    assert.match(output, /require_escalated/, `the SSH remote is not the reason\n${output}`);
+    assert.doesNotMatch(output, /uses SSH/);
+  }
+  assert.ok(fs.existsSync(path.join(home, ".worktrees", "gamma", "codex", "ssh-remote")), `the escalated run created the worktree\n${outputs.join("\n")}`);
+  assert.match(sshCreated, /\\"state\\": \\"created\\"/, `plans init created the store\n${sshCreated}`);
+  assert.equal(git(sshRepo, "config", "--get", "remote.origin.url"), "git@github.com:example/gamma.git", "the repo keeps its SSH remote");
+  results.push({ repo: "gamma", sshRemoteWithIdentity: "worktree and plan store created" });
+
   // An SSH remote with the network on: the credential rules hide ~/.ssh, so the fetch stops before
   // connecting and says so. No key or host is needed, because nothing is contacted.
   writeConfig({ behaviors: { "go-online": "allow" } });

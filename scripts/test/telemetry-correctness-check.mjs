@@ -161,7 +161,7 @@ function testCodexSkillLoads() {
     codexCommand("cat ~/.codex/skills/../../repo/skills/source/SKILL.md ~/.codex/skills/a/../SKILL.md"),
     codexCommand("cat skills/relative/SKILL.md .codex/skills/project/SKILL.md"),
     codexCommand(`cat /backup${codexFolder}/copied/SKILL.md`),
-    codexCommand("cat ~/.codex/skills/other-file/SKILL.md.bak ~/.codex/skills/other-file/SKILL.md~ ~/.codex/skills/other-file/README.md"),
+    codexCommand("cat ~/.codex/skills/other-file/SKILL.md.bak ~/.codex/skills/other-file/SKILL.md~ ~/.codex/skills/other-file/SKILL.md+ ~/.codex/skills/other-file/README.md"),
     { type: "response_item", payload: { type: "message", role: "developer", content: [{ type: "input_text", text: "~/.codex/skills/listed/SKILL.md" }] } },
   ]), [], "a skill's source, a relative path, another file, and a listing are not loads");
 
