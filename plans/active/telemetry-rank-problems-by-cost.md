@@ -1,6 +1,6 @@
 ---
 id: ip6scchd
-next_action: Implementation has not started; run /plan-execute on this plan, which begins with a small pull request that records how long Claude caches each write
+next_action: Both parts are built and in two draft pull requests (208 records the cache lifetime, the second ranks by cost); run /plan-execute to finish the independent review of the code and move the plan to review
 blocked_by: []
 depends_on: []
 related: ["d460ure3", "57sy12d1"]
@@ -354,39 +354,39 @@ recorded with it.
 
 ### Step 1: record the cache lifetime
 
-- [ ] Write failing cases in `scripts/test/telemetry-correctness-check.mjs`: both lifetimes, a response
+- [x] Write failing cases in `scripts/test/telemetry-correctness-check.mjs`: both lifetimes, a response
       repeated across entries, and a cursor (the saved reading position and totals) from before the upgrade.
-- [ ] Carry the two counts through `addUsage`, `usageParts`, and the cursor in
+- [x] Carry the two counts through `addUsage`, `usageParts`, and the cursor in
       `scripts/harnesses/transcript-parse.mjs`.
-- [ ] Validate the optional fields in `scripts/cli/telemetry-schemas/capture-schema-v3.mjs`. A record
+- [x] Validate the optional fields in `scripts/cli/telemetry-schemas/capture-schema-v3.mjs`. A record
       without them stays valid.
-- [ ] Document the fields in `docs/user/reference/telemetry.md`.
+- [x] Document the fields in `docs/user/reference/telemetry.md`.
 
 ### Step 2: price, rank, and judge
 
-- [ ] Write failing cases for the Step 2 rows under Validation, starting with the ranking, the median, the
+- [x] Write failing cases for the Step 2 rows under Validation, starting with the ranking, the median, the
       choice of model just after a marker, and trimming.
-- [ ] Reread both price pages, then add `manifests/platform/token-price-ratios.json` and
+- [x] Reread both price pages, then add `manifests/platform/token-price-ratios.json` and
       `scripts/cli/telemetry-analysis/pricing.mjs`, with a new `scripts/test/telemetry-pricing-check.mjs`
       listed in `scripts/test/check-groups.json`. Copy the table into the two sandboxed app folders that
       `scripts/test/test-cli.sh` builds file by file.
-- [ ] Carry the lifetimes through `splitDelta` in `scripts/cli/telemetry-analysis/counters.mjs`. Add cost,
+- [x] Carry the lifetimes through `splitDelta` in `scripts/cli/telemetry-analysis/counters.mjs`. Add cost,
       unpriced, and assumed usage to `rollupSessions` and `tokenComposition`.
-- [ ] Carry cost beside tokens in the waste ledger, spike causes, spike rows, and loops.
-- [ ] Size, sort, and set status by cost in `scripts/cli/telemetry-insights.mjs`, including its text lines
+- [x] Carry cost beside tokens in the waste ledger, spike causes, spike rows, and loops.
+- [x] Size, sort, and set status by cost in `scripts/cli/telemetry-insights.mjs`, including its text lines
       and the `--deep` summary.
-- [ ] Register `cost.per_tool_call` with a new unit, `cost_units`, and make it the `long_sessions` metric. In
+- [x] Register `cost.per_tool_call` with a new unit, `cost_units`, and make it the `long_sessions` metric. In
       `scripts/cli/telemetry-compare.mjs`, apply its session rules after the scope and skill selection and
       before `equalizeCohorts`, using the caller's minimum. Return the model, the count left out for cost, and
       the sessions kept, and add the first two to `data_quality_issues`.
-- [ ] Name that model and count in the verdict's detail and reason (`metricStatus` and `metricDetail` in
+- [x] Name that model and count in the verdict's detail and reason (`metricStatus` and `metricDetail` in
       `scripts/cli/telemetry-insights.mjs`), and build `nearby_span` from the sessions kept in
       `scripts/cli/telemetry-setups.mjs`.
-- [ ] Rank setups by cost per tool call within each model. A setup with fewer than 10 complete sessions has no figure and comes
+- [x] Rank setups by cost per tool call within each model. A setup with fewer than 10 complete sessions has no figure and comes
       last in its model.
-- [ ] Build the `unpriced_model` warning from the priced captures, in the shape of the other warnings, and add
+- [x] Build the `unpriced_model` warning from the priced captures, in the shape of the other warnings, and add
       the new report fields.
-- [ ] Update the `telemetry-audit` skill, its concepts reference, and the docs under Documentation impact.
+- [x] Update the `telemetry-audit` skill, its concepts reference, and the docs under Documentation impact.
 
 ## Validation
 
@@ -477,3 +477,10 @@ snapshots only, so it does not overlap.
   is not missed.
 - 2026-12-29 (promotion): Judge the post-merge audit by order, status and unpriced share instead of fixed
   percentages. Two measurements a day apart put long sessions at 11%-19% and 20%-27% of cost.
+- 2026-12-29 (implementation): The first pull request comes from the worktree and branch the app had already made
+  for the session, `claude/quirky-elion-d0146d`. The second comes from this plan's worktree and starts at the first
+  one's commit, because it needs the two new fields. Waiting for the first to merge was the alternative.
+- 2026-12-29 (implementation): In `long_sessions`, a session with any unpriced usage has no excess cost, so all of its
+  excess tokens count as unpriced. Splitting them by its unpriced share would suggest a precision the data lacks.
+- 2026-12-29 (implementation): When no session has a price, `long_sessions` shows its evidence and sessions in tokens, so
+  the size kept beside "not measured" can still be read.
