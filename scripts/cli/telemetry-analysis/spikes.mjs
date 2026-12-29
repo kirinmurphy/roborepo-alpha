@@ -1,4 +1,5 @@
 import { resultCaptures, toolGroup, approxTokens } from "./results.mjs";
+import { addStake, captureStake, emptyStake } from "./pricing.mjs";
 import { SPIKE_SIGMA, MIN_SPIKE_THRESHOLD, HEAVY_RESULT_CHARS } from "./policy.mjs";
 // Causes whose spike is explained by a measured oversized tool result.
 export const OVERSIZED_RESULT_CAUSES = new Set(["mcp-bundle", "unbounded-bash-output", "large-file-read", "large-tool-output"]);
@@ -34,9 +35,10 @@ export function rollupCauses(spikeCaptures, repositoryNameOf) {
   for (const event of spikeCaptures) {
     const { cause, hint } = spikeCause(event);
     const delta = event.delta_tokens ?? 0;
-    const current = byCause.get(cause) ?? { cause, hint, spikes: 0, total_delta: 0, worst_delta: 0, worst_repo: null };
+    const current = byCause.get(cause) ?? { cause, hint, spikes: 0, total_delta: 0, worst_delta: 0, worst_repo: null, stake: emptyStake() };
     current.spikes += 1;
     current.total_delta += delta;
+    addStake(current.stake, captureStake(event));
     if (delta > current.worst_delta) {
       current.worst_delta = delta;
       current.worst_repo = repositoryNameOf(event);
@@ -74,6 +76,7 @@ export function spikeRow(event, repositoryNameOf) {
     event: event.event,
     tool: event.tool?.name ?? null,
     delta_tokens: event.delta_tokens || 0,
+    cost: captureStake(event).cost,
     total_tokens: event.tokens?.total ?? 0,
     // What the jump is made of: re-read context, new context and output, the model calls behind
     // it (null when the capture does not count them), and the tool result just before it.

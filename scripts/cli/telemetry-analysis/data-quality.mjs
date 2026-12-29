@@ -1,4 +1,24 @@
+import { formatCount } from "../telemetry-format.mjs";
 import { hasTokens, hasRateLimitsCapability } from "./captures.mjs";
+import { hasPrice, pricedModel } from "./pricing.mjs";
+
+// One warning per harness and model with usage but no entry in the price table, most tokens first.
+export function unpricedModelWarnings(captures) {
+  const byModel = new Map();
+  for (const event of captures) {
+    const model = pricedModel(event);
+    if (!model || hasPrice(model) || !(event.delta_tokens > 0)) continue;
+    const harness = event.harness || "unknown";
+    const key = JSON.stringify([harness, model]);
+    const row = byModel.get(key) ?? { type: "unpriced_model", harness, model, events: 0, tokens: 0 };
+    row.events += 1;
+    row.tokens += event.delta_tokens;
+    byModel.set(key, row);
+  }
+  return [...byModel.values()].sort((a, b) => b.tokens - a.tokens)
+    .map((row) => ({ ...row, hint: `no price is known for ${row.model}, so its ${formatCount(row.tokens)} tokens are left out of every cost` }));
+}
+
 export function dataQualityWarnings(events) {
   const warnings = [];
   const byHarness = new Map();

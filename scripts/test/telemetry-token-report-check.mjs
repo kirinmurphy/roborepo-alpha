@@ -13,7 +13,7 @@ import { ACTION_KINDS } from "../cli/telemetry-schemas/marker-schema.mjs";
 import { computeMetric } from "../cli/telemetry-metrics.mjs";
 
 // What the report says about where tokens go and which changes to make first: the token split,
-// how concentrated usage is, tokens per tool call, startup context, and the ranked action list
+// how concentrated usage is, tokens and cost per tool call, startup context, and the ranked action list
 // shared with the command line.
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -24,9 +24,15 @@ const AFTER_MARK = "2026-12-05T00:00:00.000Z";
 const MARK_AT = "2026-12-03T00:00:00.000Z";
 const JSON_FIELDS = ["generated_at", "capture_enabled", "capture_count", "session_count", "composition", "startup_context", "insights",
   "data_quality_warnings", "read_warnings", "since_last_audit", "changes", "conditions", "setups"];
-const ACTION_FIELDS = ["kind", "lever", "problem", "title", "tokens_at_stake", "share", "measured", "unmeasured_reason", "evidence", "change",
+const ACTION_FIELDS = ["kind", "lever", "problem", "title", "cost_at_stake", "cost_share", "tokens_at_stake", "share", "measured", "unmeasured_reason", "evidence", "change",
   "steps", "metric", "watching_kinds", "sessions", "status", "attempt", "note"];
+// Rereads cost 0.05x fresh input, output 5x, cache writes 1.25x (5 minutes) or 2x (1 hour).
+const MODEL = "claude-opus-5-5";
+// The same, with rereads at 0.025x.
+const CHEAP_REREADS = "claude-fable-5-1";
+const UNPRICED = "some-new-model";
 let clock = 0;
+// Fresh input on a priced model, the default, costs as many units as it has tokens.
 function capture(session, tokens, extra = {}) {
   const parts = { input: 0, cache_creation: 0, cache_read: 0, output: 0, ...tokens };
   return {
@@ -36,8 +42,11 @@ function capture(session, tokens, extra = {}) {
     repo: { label: "demo" }, tool: { name: "Edit", is_mcp: false },
     tokens: { ...parts, total: parts.input + parts.cache_creation + parts.cache_read + parts.output },
     ...extra,
+    session: { model: MODEL, ...extra.session },
   };
 }
+const onHour = (tokens) => ({ ...tokens, cache_creation_1h: tokens.cache_creation });
+const tokensByKind = ({ cost, unpriced_tokens, assumed_write_tokens, ...tokens }) => tokens;
 const sessionOf = (report, id) => report.sessions.find((row) => row.session_id === id);
 
 testCompositionAndTokensPerToolCall();
@@ -80,6 +89,18 @@ testSmallMetricValuesKeepTheirDecimals();
 testTheLatestRecordedAttemptCounts();
 testNeutralMetricsNeedAnExpectedDirection();
 testStartupVerdictCountsMeasuredSessions();
+testCompositionPricesEachKind();
+testASessionWithTwoModelsCostsTheSumOfItsParts();
+testACaptureWithoutAModelUsesItsCounters();
+testCostRanksAProblemWithFewerTokensFirst();
+testStartupCostsOneWriteAndARereadPerLaterCall();
+testDocumentReadsCostTheirCapturesNewTextPrice();
+testUnpricedSessionsStayOutOfTheMedian();
+testAMostlyUnpricedProblemIsNotMeasured();
+testLongSessionsAreChosenByCost();
+testUnpricedModelsAreNamed();
+testFewerTokensCanCostMore();
+testATokenMarkerNoLongerSetsLongSessionsStatus();
 console.log("telemetry token report checks passed");
 
 function testCompositionAndTokensPerToolCall() {
@@ -93,7 +114,7 @@ function testCompositionAndTokensPerToolCall() {
     capture("solo", { input: 500, cache_creation: 0, cache_read: 1500, output: 100 }, { session: { tool_calls: 0 } }),
   ]);
   const all = report.composition.all;
-  assert.deepEqual(all, { input: 890, cache_creation: 90, cache_read: 2600, output: 180, total: 3760 });
+  assert.deepEqual(tokensByKind(all), { input: 890, cache_creation: 90, cache_read: 2600, output: 180, total: 3760 });
   assert.equal(all.input + all.cache_creation + all.cache_read + all.output, all.total, "the four parts sum to the total");
   const session = sessionOf(report, "two-counters");
   assert.equal(session.total_tokens, 1340 + 320);
@@ -111,7 +132,7 @@ function testWeekCompositionCountsOnlyTheWeek() {
     at(30, "old-only", { input: 700, output: 50 }),
     at(0, "new-only", { input: 200, cache_read: 800, output: 40 }),
   ]);
-  assert.deepEqual(report.composition.week, { input: 700, cache_creation: 0, cache_read: 5800, output: 240, total: 6740 },
+  assert.deepEqual(tokensByKind(report.composition.week), { input: 700, cache_creation: 0, cache_read: 5800, output: 240, total: 6740 },
     "a counter contributes only what it gained inside the trailing week");
 }
 
@@ -122,8 +143,8 @@ function testCompositionLeavesOutDroppedCaptures() {
   const events = [step(1000, 0, 1000, "model-a"), step(3000, 90_000, 92_000, "model-b"), step(3500, 94_500, 5000, "model-a")];
   const filtered = analyzeTelemetry(events, { cohortFilter: { models: ["model-a"] } });
   const expected = { input: 1500, cache_creation: 0, cache_read: 4500, output: 0, total: 6000 };
-  assert.deepEqual(filtered.composition.all, expected);
-  assert.deepEqual(filtered.composition.week, expected);
+  assert.deepEqual(tokensByKind(filtered.composition.all), expected);
+  assert.deepEqual(tokensByKind(filtered.composition.week), expected);
 
   const windowed = analyzeTelemetry(events.slice(2));
   assert.equal(windowed.composition.all.total, 5000, "a session cut by the window counts from the cut");
@@ -251,7 +272,7 @@ function testTotalAboveItsKindsKeepsTheRemainder() {
   const row = capture("extra", { input: 40, output: 50 });
   row.tokens.total = 100;
   const report = analyzeTelemetry([row]);
-  assert.deepEqual(report.composition.all, { input: 40, cache_creation: 0, cache_read: 0, output: 50, unattributed: 10, total: 100 });
+  assert.deepEqual(tokensByKind(report.composition.all), { input: 40, cache_creation: 0, cache_read: 0, output: 50, unattributed: 10, total: 100 });
   assert.equal(report.composition.all.total, report.usage_windows.seven_day);
   assert.deepEqual(report.timeline[0].parts, { reread: 0, new: 40, output: 50, unattributed: 10 });
 }
@@ -296,13 +317,13 @@ function heavyReadSession() {
 // Checked, and a rule without data reads Not measured instead of a zero.
 function testActionsAreSortedAndFloored() {
   const period = 1_000_000;
-  const candidate = (kind, tokens, measured = true) => ({ kind, title: kind, tokens_at_stake: tokens, measured, unmeasured_reason: measured ? null : "no data", evidence: "", change: "", watching_kinds: [], metric: null });
+  const candidate = (kind, tokens, measured = true) => ({ kind, title: kind, tokens_at_stake: tokens, stake: { cost: tokens / 2, unpriced_tokens: 0, unpriced_models: [] }, measured, unmeasured_reason: measured ? null : "no data", evidence: "", change: "", watching_kinds: [], metric: null });
   const sized = sizeActions([
     candidate("second", 300_000), candidate("first", 400_000), candidate("third", 200_000), candidate("fourth", 50_000),
     candidate("too-small", period * ACTION_MIN_SHARE - 1), candidate("at-floor", period * ACTION_MIN_SHARE), candidate("no-data", 0, false),
-  ], period);
+  ], period, period / 2);
   assert.deepEqual(sized.map((action) => action.kind), ["first", "second", "third", "fourth", "at-floor", "too-small", "no-data"], "largest first, with no cap");
-  assert.equal(sized[0].share, 0.4);
+  assert.deepEqual([sized[0].share, sized[0].cost_at_stake, sized[0].cost_share], [0.4, 200_000, 0.4]);
   assert.deepEqual(sized.map((action) => action.status), ["todo", "todo", "todo", "todo", "todo", "checked", "not_measured"]);
   assert.equal(sized.at(-1).unmeasured_reason, "no data");
 }
@@ -316,7 +337,9 @@ function testLongSessionsSizesTheCostPerToolCallAboveTheMedian() {
   const action = actionOf(report, "long_sessions");
   assert.equal(action.tokens_at_stake, 10_000_000, "50 tool calls × 200K above the 100K median");
   assert.equal(action.status, "todo");
-  assert.equal(action.metric, "tokens.per_tool_call");
+  assert.equal(action.cost_at_stake, 10_000_000);
+  assert.equal(action.metric, "cost.per_tool_call");
+  assert.equal(action.evidence, "1 of 4 sessions cost more per tool call than the typical 100,000 cost units (up to 300,000).");
   assert.match(action.title, /step/i, "the title is an instruction about cost per step");
   assert.ok(!("excess_over_median" in report.composition.concentration), "the old ceiling is gone");
 
@@ -448,10 +471,10 @@ function testShortBeforeSideCannotBeJudged() {
   assert.equal(verdict.eligible.before, 4);
   assert.equal(verdict.eligible.after, 12, "counted before trimming to the shorter side");
   assert.equal(verdict.status.state, "cant_judge");
-  assert.match(verdict.status.label, /Can't judge: only 4 sessions before the change/);
+  assert.match(verdict.status.label, /Can't judge: only 4 sessions on claude-opus-5-5 before the change/);
   const action = actionOf(report, "long_sessions");
   assert.equal(action.status, "todo");
-  assert.equal(action.note, "Tried Dec 3: can't judge, only 4 sessions before the change");
+  assert.equal(action.note, "Tried Dec 3: can't judge, only 4 sessions on claude-opus-5-5 before the change");
 }
 
 // A change scoped to a repo with no sessions cannot be judged, by either kind of verdict.
@@ -591,6 +614,158 @@ function testJsonReportCarriesTheDocumentedFields() {
     "largest difference first, in either direction, without those that have none");
 }
 
+function testCompositionPricesEachKind() {
+  const report = analyzeTelemetry([
+    capture("priced", onHour({ input: 100, cache_creation: 50, cache_read: 2000, output: 10 })),
+    capture("assumed", { cache_creation: 80 }), capture("unpriced", { input: 30 }, { session: { model: UNPRICED } }),
+  ]);
+  const cost = { input: 100, cache_creation: 50 * 2 + 80 * 1.25, cache_read: 100, output: 50, total: 450 };
+  for (const split of [report.composition.all, report.composition.week]) {
+    assert.deepEqual([split.cost, split.unpriced_tokens, split.assumed_write_tokens], [cost, 30, 80]);
+  }
+  assert.equal(report.composition.session_cost, 450);
+  assert.deepEqual(["priced", "assumed", "unpriced"].map((id) => sessionOf(report, id).cost_state), ["complete", "assumed", "unpriced"]);
+}
+
+// One transcript that switches model: each capture's growth has its own model's prices. A filter can
+// drop captures between two that stay, and the session's cost then still covers all its tokens.
+function testASessionWithTwoModelsCostsTheSumOfItsParts() {
+  const step = (tokens, model) => capture("switching", onHour(tokens), { counter: "one", session: { model, tool_calls: 1 } });
+  const events = [step({ input: 1000, cache_creation: 2000, output: 100 }, MODEL), step({ input: 1000, cache_creation: 2000, cache_read: 100_000, output: 300 }, CHEAP_REREADS)];
+  const session = sessionOf(analyzeTelemetry(events), "switching");
+  assert.equal(session.cost, (1000 + 4000 + 500) + (2500 + 1000));
+  assert.deepEqual([session.model, session.cost_state], [null, "complete"]);
+
+  const filtered = analyzeTelemetry(events, { cohortFilter: { models: [CHEAP_REREADS] } });
+  assert.equal(sessionOf(filtered, "switching").total_tokens, 103_300);
+  assert.equal(sessionOf(filtered, "switching").cost, 1000 + 4000 + 2500 + 1500, "the first kept capture is priced on its full split");
+  assert.equal(filtered.composition.all.cost.total, 3500, "while the composition counts its growth alone");
+}
+
+// Claude Code writes `<synthetic>` on its own notices, and early captures can name no model.
+function testACaptureWithoutAModelUsesItsCounters() {
+  const row = (counter, input, model) => capture(`by-${counter}`, { input }, { counter, session: { model } });
+  const report = analyzeTelemetry([
+    row("one-model", 100, undefined), row("one-model", 300, MODEL), row("one-model", 400, "<synthetic>"),
+    row("two-models", 100, MODEL), row("two-models", 300, CHEAP_REREADS), row("two-models", 400, "<synthetic>"),
+    row("no-model", 50, undefined),
+  ]);
+  const costs = (id) => { const { cost, unpriced_tokens } = sessionOf(report, id); return [cost, unpriced_tokens]; };
+  assert.deepEqual(costs("by-one-model"), [400, 0]);
+  assert.deepEqual(costs("by-two-models"), [300, 100], "two models leave the notice's 100 tokens unpriced");
+  assert.deepEqual(costs("by-no-model"), [0, 50]);
+}
+
+function testCostRanksAProblemWithFewerTokensFirst() {
+  const loop = Array.from({ length: 9 }, (_, call) => capture("looping", { input: (call + 1) * 5000 }, { tool: { name: "Bash", is_mcp: false, command_hash: "same" } }));
+  const rerun = capture("testing", { cache_read: 100_000 }, {
+    tool: { name: "Bash", is_mcp: false }, operation: { category: "test", scope: "full", exit_status: "pass" }, intervening: { edit_since_last_test: false } });
+  const { insights, composition } = analyzeTelemetry([...loop, rerun]);
+  const sizes = insights.filter((item) => item.cost_at_stake > 0).map((item) => [item.kind, item.cost_at_stake, item.tokens_at_stake]);
+  assert.deepEqual(sizes, [["repeated_commands", 40_000, 40_000], ["redundant_test_runs", 5000, 100_000]], "rereads cost a twentieth of new text");
+  assert.equal(insights[0].cost_share, 40_000 / composition.session_cost);
+  assert.deepEqual(insights[1].sessions, [{ harness: "claude", session_id: "testing", tokens: 100_000, cost: 5000 }]);
+  assert.equal(actionLine(insights[1]), "Avoid redundant full-suite runs: 10% of cost (~5,000 cost units; ~100,000 tokens)");
+}
+
+function testStartupCostsOneWriteAndARereadPerLaterCall() {
+  const events = [
+    capture("s", onHour({ cache_creation: 20_000 }), { counter: "a", session: { context_tokens: 10_000, model_calls: 1 } }),
+    capture("s", onHour({ cache_creation: 20_000, cache_read: 400_000 }), { counter: "a", session: { context_tokens: 30_000, model_calls: 12, model: CHEAP_REREADS } }),
+  ];
+  const action = actionOf(analyzeTelemetry(events), "startup_context");
+  assert.equal(action.cost_at_stake, 10_000 * (2 + 11 * 0.05), "the first capture's model, at the session's price for new text");
+  assert.equal(action.tokens_at_stake, 120_000);
+}
+
+function testDocumentReadsCostTheirCapturesNewTextPrice() {
+  const read = (model) => capture(`reader-${model}`, onHour({ cache_creation: 30_000, cache_read: 10_000 }), {
+    session: { model }, tool: { name: "Read", file_ext: ".md", file_path_hash: "doc" }, last_result: { tool: "Read", chars: 60_000 } });
+  const action = actionOf(analyzeTelemetry([read(MODEL)]), "document_reads");
+  assert.deepEqual([action.tokens_at_stake, action.cost_at_stake], [15_000, 30_000]);
+  assert.equal(actionOf(analyzeTelemetry([read(UNPRICED)]), "document_reads").status, "not_measured");
+}
+
+function testUnpricedSessionsStayOutOfTheMedian() {
+  const priced = [...["a", "b", "c"].map((id) => perCallSession(id, 100_000, 10)), perCallSession("d", 300_000, 50)];
+  const unpriced = Array.from({ length: 5 }, (_, index) => perCallSession(`x-${index}`, 900_000, 50, null, UNPRICED));
+  const action = actionOf(analyzeTelemetry([...priced, ...unpriced]), "long_sessions");
+  assert.equal(action.cost_at_stake, 10_000_000, "as without them");
+  assert.equal(action.status, "todo", "the priced part reaches the floor by itself");
+  assert.deepEqual(action.sessions.map((row) => row.session_id), ["d"]);
+}
+
+function testAMostlyUnpricedProblemIsNotMeasured() {
+  const typical = ["a", "b", "c"].map((id) => perCallSession(id, 100_000, 10));
+  const report = analyzeTelemetry([...typical, perCallSession("x", 900_000, 20, null, UNPRICED)]);
+  const action = actionOf(report, "long_sessions");
+  assert.deepEqual([action.status, action.measured, action.cost_at_stake, action.tokens_at_stake], ["not_measured", false, 0, 16_000_000]);
+  assert.equal(action.unmeasured_reason, "No price is known for most of these tokens (some-new-model).");
+  assert.match(action.evidence, /typical 100,000 cost units/);
+  assert.equal(actionLine(action), "Compact or hand off before each step gets expensive: ~16,000,000 tokens, with no known price");
+  assert.equal(report.composition.session_cost, 3_000_000);
+
+  const { stdout } = runReport([...typical, perCallSession("x", 900_000, 20, null, UNPRICED)], []);
+  assert.ok(stdout.includes(`${actionLine(action)} · Not measured yet: ${action.unmeasured_reason}\n      ${action.evidence}`), stdout.slice(0, 1200));
+  assert.match(stdout, /18,000,000 tokens have no known price and are left out of cost/);
+
+  const allUnpriced = actionOf(analyzeTelemetry(["a", "b", "x"].map((id) => perCallSession(id, id === "x" ? 900_000 : 100_000, 10, null, UNPRICED))), "long_sessions");
+  assert.equal(allUnpriced.status, "not_measured");
+  assert.match(allUnpriced.evidence, /typical 100,000 tokens/, "with no cost anywhere the evidence is in tokens");
+  assert.deepEqual(allUnpriced.sessions, [{ harness: "claude", session_id: "x", tokens: 8_000_000, cost: 0 }]);
+}
+
+// The listed sessions are the ones above the median cost. One of them can be below the median in
+// tokens: it stays, with no tokens to remove.
+function testLongSessionsAreChosenByCost() {
+  const perCall = (id, tokens) => capture(id, Object.fromEntries(Object.entries(tokens).map(([kind, count]) => [kind, count * 10])), { session: { tool_calls: 10 } });
+  const action = actionOf(analyzeTelemetry([
+    ...["a", "b", "c"].map((id) => perCall(id, { cache_read: 10_000 })), perCall("writer", { output: 1000 }), perCall("rereader", { cache_read: 12_000 }),
+  ]), "long_sessions");
+  assert.deepEqual(action.sessions, [
+    { harness: "claude", session_id: "writer", tokens: 0, cost: (5000 - 500) * 10 },
+    { harness: "claude", session_id: "rereader", tokens: 20_000, cost: 1000 },
+  ]);
+}
+
+function testUnpricedModelsAreNamed() {
+  const report = analyzeTelemetry([
+    capture("a", { input: 100 }, { session: { model: UNPRICED } }), capture("a", { input: 250 }, { session: { model: UNPRICED } }),
+    capture("b", { input: 40 }, { harness: "opencode", session: { model: UNPRICED } }), capture("c", { input: 70 }, { session: { model: "another-model" } }),
+    capture("d", { input: 5000 }),
+  ]);
+  const warnings = report.data_quality_warnings.filter((warning) => warning.type === "unpriced_model");
+  assert.deepEqual(warnings.map(({ harness, model, events, tokens }) => [harness, model, events, tokens]),
+    [["claude", UNPRICED, 2, 250], ["claude", "another-model", 1, 70], ["opencode", UNPRICED, 1, 40]]);
+  assert.ok(warnings.every((warning) => warning.hint.includes(warning.model)));
+}
+
+// Half the rereads, but new text in their place: fewer tokens, higher cost.
+function tradedCohorts() {
+  const side = (prefix, ts, tokens) => cohort(prefix, 10, ts, 1).map((row) => {
+    const total = Object.values(tokens).reduce((sum, count) => sum + count, 0) * 10;
+    return { ...row, tokens: { ...row.tokens, input: 0, ...Object.fromEntries(Object.entries(tokens).map(([kind, count]) => [kind, count * 10])), total } };
+  });
+  return [...side("before", BEFORE_MARK, { cache_read: 100_000 }), ...side("after", AFTER_MARK, { cache_read: 40_000, input: 10_000 })];
+}
+
+function testFewerTokensCanCostMore() {
+  const byTokens = { ...triedMarker("long_sessions"), marker_id: "mark_tokens", action_kind: undefined, metric: "tokens.per_tool_call" };
+  const report = analyzeTelemetry(tradedCohorts(), { markers: [triedMarker("long_sessions"), byTokens] });
+  const verdict = (id) => report.changes.find((change) => change.marker_id === id).verdicts[0];
+  assert.equal(verdict("mark_long_sessions").label, "Got worse");
+  assert.match(verdict("mark_long_sessions").detail, /^Cost per tool call: 5,000 before → 12,000 after .* compared on claude-opus-5-5 only · association only$/);
+  assert.equal(verdict("mark_tokens").label, "Worked");
+}
+
+function testATokenMarkerNoLongerSetsLongSessionsStatus() {
+  const marker = { ...triedMarker("long_sessions"), metric: "tokens.per_tool_call" };
+  const report = analyzeTelemetry(tradedCohorts(), { markers: [marker] });
+  assert.equal(report.changes[0].verdicts[0].state, "worked", "its own verdict stands");
+  const action = actionOf(report, "long_sessions");
+  assert.deepEqual([action.attempt, action.note, action.status], [null, null, "todo"]);
+}
+
 // Captures hold the start of each prompt. What reads the report has no use for it.
 function testJsonReportLeavesPromptTextOut() {
   const read = capture("reader", { input: 5_000 }, { prompt: { chars: 30, preview: "private words from a prompt" },
@@ -635,8 +810,8 @@ function testSinceLastAuditCountsOnlyWhatCameAfter() {
     { audited_at: MARK_AT, sessions: 2, tokens: 740 }, "counted from the latest audit marker only");
 }
 
-function perCallSession(id, perCall, toolCalls, ts = null) {
-  return capture(id, { input: perCall * toolCalls }, { session: { tool_calls: toolCalls }, ...(ts ? { ts } : {}) });
+function perCallSession(id, perCall, toolCalls, ts = null, model = MODEL) {
+  return capture(id, { input: perCall * toolCalls }, { session: { tool_calls: toolCalls, model }, ...(ts ? { ts } : {}) });
 }
 
 // `count` one-capture sessions, a minute apart from `ts`, each at `perCall` tokens per tool call.
@@ -646,7 +821,7 @@ function cohort(prefix, count, ts, perCall) {
 
 function triedMarker(actionKind) {
   return { schema: 2, marker_id: `mark_${actionKind}`, type: "change", title: "Tried it", ts: MARK_AT, effective_at: MARK_AT, scope: "all",
-    watching_kinds: [], action_kind: actionKind, metric: "tokens.per_tool_call" };
+    watching_kinds: [], action_kind: actionKind, metric: "cost.per_tool_call" };
 }
 
 function actionOf(report, kind) {
@@ -673,7 +848,7 @@ function testActionsListTheSessionsBehindThem() {
   const report = analyzeTelemetry([...expensive, ...typical]);
   const action = actionOf(report, "long_sessions");
   assert.deepEqual(action.sessions.map((row) => row.session_id), ["f", "e", "d", "c", "b"], "six sessions cost more; the five largest are listed");
-  assert.ok(action.sessions.every((row, index, rows) => index === 0 || rows[index - 1].tokens >= row.tokens), "largest first");
+  assert.ok(action.sessions.every((row, index, rows) => index === 0 || rows[index - 1].cost >= row.cost), "highest cost first");
   assert.equal(actionOf(report, "startup_context").sessions.length, 0, "an unmeasured action lists no sessions");
 }
 

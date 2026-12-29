@@ -32,16 +32,31 @@ flowchart LR
 
 | Part of the report | What it tells you |
 | --- | --- |
-| **Data gaps** | Shown only when some token counts could not be read: which harness's figures are missing or may be too low |
+| **Data gaps** | Shown only when figures are incomplete: a harness whose token counts could not be read, or a model with no known price |
 | **Since the last audit** | Sessions and tokens since then, packages and skills added or removed, and a verdict for each change you marked |
-| **Top problems** | Up to three, largest first: what is wrong, why it costs tokens, how big it is, the evidence, and the fix |
+| **Top problems** | Up to three, highest cost first: what is wrong, why it costs tokens, how big it is, the evidence, and the fix |
 | **Trying** | Changes still collecting sessions |
-| **Not measured** | Checks without enough data yet, and what they lack |
+| **Not measured** | Checks without enough data yet, or whose tokens mostly have no known price, and what they lack |
 | **Where the tokens go** | Your total, its largest parts, and what a typical session starts with |
-| **Setups** | Your best and worst setup by tokens per tool call, and what differs between them |
+| **Setups** | For each model, your best and worst setup by cost per tool call, and what differs between them |
 
 The audit reads and reports without asking. It asks before any fix, plan, or marker for a change. The one
 thing it writes on its own is a note that the audit ran, which the next audit counts from.
+
+### What a cost unit is
+
+Tokens do not all cost the same. Earlier conversation that is sent again costs a tenth of new text or
+less, and what the model writes costs five times as much or more. Counting tokens alone can praise a
+change that used fewer tokens and cost more.
+
+So the audit sizes problems, ranks setups and judges long sessions in **cost units**: one is the price of
+one new token on the same model. A session that sends 1,000 new tokens and rereads 100,000 at 0.05 each
+costs 6,000 units. Token counts are shown beside them.
+
+- **They are not dollars.** Each model is measured against its own price, so the audit cannot say that one
+  model is dearer than another.
+- **They follow published API prices,** which may not match how a subscription counts usage.
+- **Usage without a known price is left out and named,** never guessed.
 
 A problem's size is what you could save at most, not a promise. Two problems can count the same tokens, so
 do not add them up.
@@ -84,20 +99,24 @@ option.
 | **Worked** | The figure improved by 20% or more | Keep the change |
 | **No clear change** | It moved by less than 20% | Revert it, or try something else |
 | **Got worse** | It worsened by 20% or more | Revert it |
-| **Can't judge** | Too little happened before the change, or the figure was not captured | Nothing; the verdict names the reason |
+| **Can't judge** | Too little happened before the change, the figure was not captured, or too few sessions have a cost that can be compared | Nothing; the verdict names the reason |
 
-Two things limit what a verdict can say:
+Three things limit what a verdict can say:
 
 - **It is an association.** The sessions before and after are different work in different weeks. A verdict is
   a reason to look closer, not proof.
 - **Changes made close together are measured together.** When another change falls among the 10 sessions on
   either side, the audit names it beside the verdict, as in "worked, mixed with +package jdocmunch". Space
   your changes out to tell them apart.
+- **A cost verdict covers one model.** It compares only sessions on the same model whose cost is fully known,
+  and says how many it left out. Claude sessions captured before RoboRepo recorded how long Claude caches a
+  write are left out, so the first cost verdicts need about 10 newer sessions before the change too.
 
 ## Read the setups
 
-A setup is the packages and skills you had on, the harness, and the model. Setups are ranked by tokens per
-tool call, over those with at least 10 sessions. The report also says how many were too small to rank and how
+A setup is the packages and skills you had on, the harness, and the model. Setups with at least
+10 sessions are ranked by cost per tool call, separately for each model. One with fewer than 10 sessions whose
+cost is fully known has no figure yet. The report also says how many were too small to rank and how
 many sessions could not be placed.
 
 A setup used for harder work looks more expensive. Read a difference between two setups as a question to ask,

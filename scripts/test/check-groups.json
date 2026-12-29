@@ -123,6 +123,7 @@
     "telemetry-repository-names-check.mjs",
     "telemetry-detector-rules-check.mjs",
     "telemetry-token-report-check.mjs",
+    "telemetry-pricing-check.mjs",
     "telemetry-setups-check.mjs",
     "telemetry-audit-concepts-check.mjs",
     "browser-contract-check.mjs",

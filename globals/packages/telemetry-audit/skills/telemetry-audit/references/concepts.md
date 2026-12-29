@@ -5,21 +5,26 @@ it; the report's own `evidence` supplies the numbers.
 
 The idea behind all of them: a model keeps no memory between calls. Each step of a session sends the
 whole conversation so far again, so anything that enters the context is paid for once when it arrives
-and again on every later call. Re-read context is usually billed at a lower rate than new input, but it
-is most of the volume.
+and again on every later call. A reread costs far less than new text: 2.5% to 10% of its price, by
+model. Storing new text for rereading costs a little more than sending it once, and what the model writes
+costs five times as much or more. Rereads are most of the tokens and a smaller part of the cost, so fewer
+tokens is not always cheaper.
 
 ## long_sessions
 
 Every tool call triggers another model call, and that call re-sends everything the session has
-gathered. Step 10 carries nine steps of history; step 200 carries 199. The work per step stays the
-same while its price climbs, so one long session costs more than two that split the same task.
-Compacting replaces the history with a summary, and a fresh session starts without it.
+gathered. Step 10 carries nine steps of history; step 200 carries 199. Each
+reread is cheap, but there are more of them at every step, so the price of a step climbs while its work
+stays the same. Compacting replaces the history with a summary, and a fresh session starts without it.
+Neither is free: the summary or the new session's context is new text again, at full price. Splitting a task
+pays off once the rereads it avoids cost more than that, so not every split saves.
 
 ## startup_context
 
 Rules, skill descriptions, tool definitions and memory load before the first message. They are not
 paid for once per session: they sit at the front of the context and go out with every call. A
-thousand tokens of rules in a session with 200 calls is 200,000 tokens. Trimming pays back in every
+thousand tokens of rules in a session with 200 calls is 200,000 tokens, stored once and then reread 199
+times. At 5% per reread, that costs as much as about 10,000 to 12,000 new tokens. Trimming pays back in every
 session, even short ones.
 
 ## oversized_tool_output

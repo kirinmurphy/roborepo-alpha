@@ -13,7 +13,7 @@ How telemetry is built, for people changing it. User-facing behavior is in
 | `scripts/cli/telemetry-repository.mjs` | Which repository an event belongs to (`repositoryRefForEvent`), and the name reports show for it (`repositoryNames`). |
 | `scripts/cli/telemetry-compare.mjs` | Marker-relative comparison. |
 | `scripts/cli/telemetry-analyze.mjs` | Public analysis entry point: cohort filtering, normalization, conditions, setups, and the audit window. |
-| `scripts/cli/telemetry-analysis/` | Production report assembly (`rows.mjs`), capture indexing, sessions, costs, findings, regression, data-quality warnings, and testing metrics in focused modules. |
+| `scripts/cli/telemetry-analysis/` | Production report assembly (`rows.mjs`), capture indexing, sessions, token prices (`pricing.mjs`), costs, findings, regression, data-quality warnings, and testing metrics in focused modules. |
 | `scripts/cli/telemetry-insights.mjs` | The ranked actions, their definitions by kind, and the one verdict vocabulary. |
 | `scripts/cli/telemetry-setups.mjs` | Setup comparison, setup changes, and each change marker's nearby span, overlaps and verdicts. |
 | `scripts/cli/telemetry-skill-use.mjs` | Whether a session used a skill, and which sessions a change marker compares. |
@@ -28,7 +28,8 @@ How telemetry is built, for people changing it. User-facing behavior is in
 The analysis is one pipeline: `analyzeTelemetry()` normalizes events into observations, keeps one
 representative row per operation (`canonicalFlowRows`), assigns each row to a counter and recomputes
 its delta (`withCounterDeltas`, which also splits the delta by usage kind as `delta_usage` and into
-re-read, new and output as `delta_parts`, and counts its model calls as `delta_calls`), derives
+re-read, new and output as `delta_parts`, counts its model calls as `delta_calls`, and settles the
+model it is priced by), derives
 spikes, loops, read warnings and tool costs from those rows, then always builds the conditions
 report from the same findings. There is no second "legacy" rollup. Sessions are identified by
 `[harness, session_id]` everywhere; a bare `session_id` is never a key, because providers reuse ids
@@ -65,6 +66,8 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 | Startup context is a figure captured at the start of a counter, never a mid-session context size | `trackCounter` in `telemetry-analysis/sessions.mjs`, `STARTUP_MAX_MODEL_CALLS` | `telemetry-token-report-check` |
 | A spike cause is named only from a measured size, of the tool result or of the prompt | `spikeCause` in `telemetry-analysis/spikes.mjs` | `telemetry-detector-rules-check` |
 | A capture's split is taken within its own counter and never exceeds its delta | `splitDelta` in `telemetry-analysis/counters.mjs` | `telemetry-token-report-check` |
+| Usage without a known price is counted as unpriced, never guessed, and no share mixes it with cost | `priceUsage` in `telemetry-analysis/pricing.mjs`; `sizeActions` | `telemetry-pricing-check`, `telemetry-token-report-check` |
+| A cost comparison never reads a model switch, or the way old captures are priced, as a change of habit | `oneModelSessions` in `telemetry-compare.mjs`, before `equalizeCohorts`; `rankSetups` in `telemetry-setups.mjs` | `telemetry-compare-check`, `telemetry-setups-check` |
 | The text and JSON reports show one ranked action list | `deriveInsights` in `telemetry-insights.mjs` | `telemetry-token-report-check` |
 
 ### Repository names
@@ -159,24 +162,53 @@ context size on the counter that appeared first, or unknown when a filter leaves
 `tokenComposition` adds up each row's own growth instead, because a peak also holds the usage of
 rows that a filter or time window left out.
 
+### Pricing
+
+`telemetry-analysis/pricing.mjs` holds the lookup and the arithmetic. The prices are data:
+`manifests/platform/token-price-ratios.json` has one entry per model, relative to that model's fresh
+input. Today's ratios price every capture, old and new, so a price change moves both sides of a
+comparison alike.
+
+**To add a model** named by an `unpriced_model` warning, add one entry: the id without a provider prefix,
+bracketed suffix or eight-digit date, its `cache_read` and `output` ratios, `cache_write` per lifetime
+when the provider charges for it, the `source` page and the date `checked`. `validatePriceRatios` refuses an
+incomplete entry when the table loads. There is no family match: a new model starts unpriced.
+
+`rollupSessions` prices each counter's captures in time order, so a session cost covers the same usage as
+its `total_tokens`, also when a filter drops captures in between. `tokenComposition` prices each row's own
+growth, as it does for tokens. Each finding carries its cost as a **stake**: `{ cost, unpriced_tokens,
+unpriced_models }`.
+
+Comparisons use complete sessions only (`cost_state`). A Claude capture from before lifetimes were
+recorded is priced at the lowest write ratio, 1.25, and a new main session at 2. Mixing them would make an
+unchanged habit look worse after any marker. Sizes are estimates and accept the assumption. A metric that
+defines `comparableByModel` gets this treatment from `compareAcrossMarker`, which returns
+`compared_model`, `left_out_for_cost` and `compared_sessions`; the last one also decides `nearby_span`.
+The note it adds to `data_quality_issues` must not contain "excluded" or "dominates", which
+`confidenceLabel` reads as defects.
+
+The oracle has no prices, because it compares none of the figures that use them.
+
 ### Action ranking
 
 `deriveInsights` (`telemetry-insights.mjs`) builds one action per rule, every time: a rule without
 the data it needs returns its action as unmeasured, with a reason, instead of dropping it. Whether a
 rule has data is read from `report.action_evidence`, counts `analyzeRows` takes from the captures.
-`sizeActions` gives each action its `share` of the report's tokens and a first status: `todo` at or
-above `ACTION_MIN_SHARE` (`telemetry-analysis/policy.mjs`), otherwise `checked`, or `not_measured`.
-The list is sorted by `tokens_at_stake` and not capped.
+`sizeActions` gives each action its `cost_share` of `composition.session_cost`, its `share` of the
+report's tokens, and a first status: `todo` when `cost_share` is at or above `ACTION_MIN_SHARE`
+(`telemetry-analysis/policy.mjs`), otherwise `checked`, or `not_measured`. An action that would be `checked`
+is `not_measured` when more than half its tokens at stake are unpriced. The list is sorted by
+`cost_at_stake` and not capped.
 
 How each action is sized:
 
-| Action | Tokens at stake |
-| --- | --- |
-| `long_sessions` | Over sessions with a trusted `tokens_per_tool_call`: for each above the median per-call cost, `total_tokens - tool_calls × median` |
-| `startup_context` | `startup_context × model_calls`, summed over sessions that measured both |
-| `oversized_tool_output` | `total_delta` of the spike causes in `OVERSIZED_RESULT_CAUSES` |
-| `document_reads`, `redundant_test_runs`, `repeated_failing_runs` | The waste ledger's `reads`, `testing` and `failing_reruns` categories |
-| `repeated_commands` | `wasted_tokens` summed over the loops |
+| Action | Tokens at stake | Cost at stake |
+| --- | --- | --- |
+| `long_sessions` | Over sessions with a trusted `tokens_per_tool_call`: for each above the median per-call cost, `total_tokens - tool_calls × median` | The same over `cost_per_tool_call`, which leaves out sessions with unpriced usage. Their tokens at stake count as unpriced in full |
+| `startup_context` | `startup_context × model_calls`, summed over sessions that measured both | `startup_context × (write + reread × (model_calls - 1))`: the session's average price for new text, and the reread price of its first capture's model |
+| `oversized_tool_output` | `total_delta` of the spike causes in `OVERSIZED_RESULT_CAUSES` | The cost of those captures |
+| `document_reads`, `redundant_test_runs`, `repeated_failing_runs` | The waste ledger's `reads`, `testing` and `failing_reruns` categories | The cost of the same captures. For reads, the estimated tokens at the capture's average price for new text |
+| `repeated_commands` | `wasted_tokens` summed over the loops | The cost of the repeats |
 
 Status needs the change verdicts, which the conditions report builds after `analyzeRows`, so
 `analyzeTelemetry` calls `attachActionStatus(report)` last. It takes the latest change marker whose
@@ -188,7 +220,7 @@ into `done`. A `todo` action stays `todo`, with its note.
 `changeStatus` is the one status vocabulary for both kinds of verdict. The conditions report calls
 it for every change comparison and metric comparison it builds, so `printInsights` and the JSON
 report read `status.label` instead of mapping states themselves. For a metric it checks, in order:
-unknown scope, empty scope, fewer than `minimum_sessions` eligible before, no value before, fewer
+unknown scope, sessions that are all left out for cost, empty scope, fewer than `minimum_sessions` eligible before, no value before, fewer
 than the minimum after (collecting), no value after; then the relative change against the display
 band. A problem comparison follows the same order on observations, and is "can't judge" when
 `relative_delta` is null. The oracle's comparator never imports it, so the independent check stays
@@ -239,7 +271,8 @@ Known limits, so they are not mistaken for bugs:
 
 - The waste ledger counts each turn once (`telemetry-waste.mjs`): loops, redundant reads, spike excess,
   testing and failing reruns each nominate turns with a token amount, and the largest nomination
-  wins (ties go to the earlier category), so category totals add up. The families still use
+  wins (ties go to the earlier category), so category totals add up. Tokens choose the category and the
+  cost follows, so a turn can sit under the problem that costs less. The families still use
   different measurement bases (hook deltas vs. characters/4 for reads); testing counts only
   full-suite reruns with no edit since the previous test run, and failing reruns only full-suite runs
   that failed with the same signature as the failing run before.
@@ -343,6 +376,7 @@ volume, plus sessions × condition cardinality and sessions × watched markers.
 | Evidence reading | `telemetry-oracle-evidence-check` | The reader counts skipped records per store and preserves raw evidence for support checks; unresolved legacy repository identity keeps the result `partial`, never `passed`; I/O failure reports `unavailable`. |
 | Command | `telemetry-oracle-command-check` | The real command exits 0 on a supported spool and 2 on an empty one, maps all four statuses to exit codes, and prints `--json` without raw fields, prompt text, or paths. |
 | Spool signature | `telemetry-spool-signature-check` | Every capture file takes part in a metadata-only signature, including replacements and same-size edits; an unreadable entry degrades instead of throwing. |
+| Prices | `telemetry-pricing-check` | Costs match hand-worked numbers per kind; ids match only their own entry; the table refuses an entry without a source or date. |
 | Verdict and setup rules | `telemetry-token-report-check`, `telemetry-setups-check` | Thin evidence gives no verdict, and the JSON report carries its documented fields. |
 
 Run `npm run test:telemetry-oracle` for the deterministic comparison summary. Run

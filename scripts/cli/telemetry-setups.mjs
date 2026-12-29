@@ -11,8 +11,9 @@ import { sessionsForMarker } from "./telemetry-skill-use.mjs";
 
 const MINIMUM_SESSIONS = CONDITIONS_POLICY.minimum_cohort;
 
-// Returns { ranked, too_small: { setups, sessions }, unplaced, changes }. `ranked` is best first:
-// fewest tokens per tool call. Like every comparison here it shows an association, never a cause.
+// Returns { ranked, too_small: { setups, sessions }, unplaced, changes }. `ranked` is grouped by model,
+// the one with the most sessions first, and best first within a model: lowest cost per tool call.
+// Costs on two models do not compare, so the order across models says nothing about them. Like every comparison here it shows an association, never a cause.
 export function buildSetups(sessions, snapshots, report) {
   const snapshotIndex = new Map(snapshots.map((snapshot) => [snapshot.snapshot_id, snapshot]));
   const reportRows = new Map((report.sessions ?? []).map((row) => [sessionKeyOf(row), row]));
@@ -38,10 +39,8 @@ export function buildSetups(sessions, snapshots, report) {
   const all = [...groups.values()];
   const small = all.filter((group) => group.members.length < MINIMUM_SESSIONS);
   return {
-    ranked: all.filter((group) => group.members.length >= MINIMUM_SESSIONS)
-      .map((group) => ({ key: group.key, ...summarizeGroup(group, affected) }))
-      .sort(byTokensPerToolCall)
-      .map(({ key, ...group }) => group),
+    ranked: rankSetups(all.filter((group) => group.members.length >= MINIMUM_SESSIONS)
+      .map((group) => ({ key: group.key, ...summarizeGroup(group, affected) }))),
     too_small: { setups: small.length, sessions: small.reduce((sum, group) => sum + group.members.length, 0) },
     unplaced,
     changes: setupChanges(configured),
@@ -51,21 +50,34 @@ export function buildSetups(sessions, snapshots, report) {
 function summarizeGroup({ setup, members }, affected) {
   const trusted = members.map(({ row }) => row).filter((row) => row.tokens_per_tool_call != null);
   const toolCalls = trusted.reduce((sum, row) => sum + row.tool_calls, 0);
+  // An assumed or partial cost would rank a setup by how its captures were priced.
+  const costed = trusted.filter((row) => row.cost_state === "complete");
+  const costedCalls = costed.reduce((sum, row) => sum + row.tool_calls, 0);
   const rate = (keys) => members.filter(({ session }) => keys.has(sessionKeyOf(session))).length / members.length;
   return {
     setup,
     sessions: members.length,
     // Pooled, as the tokens.per_tool_call metric is; null when no session's count can be trusted.
     tokens_per_tool_call: toolCalls > 0 ? Math.round(trusted.reduce((sum, row) => sum + row.total_tokens, 0) / toolCalls) : null,
+    // Null below the minimum of complete sessions, however many the setup has.
+    cost_per_tool_call: costed.length >= MINIMUM_SESSIONS && costedCalls > 0 ? Math.round(costed.reduce((sum, row) => sum + row.cost, 0) / costedCalls) : null,
+    cost_sessions: costed.length,
     problem_rates: Object.fromEntries(Object.entries(affected).map(([kind, keys]) => [kind, rate(keys)])),
     first_seen: members.map(({ session }) => session.first_seen).sort()[0],
     last_seen: members.map(({ session }) => session.last_seen).sort().at(-1),
   };
 }
 
-// Ties go to the setup with more sessions, then to key order. A setup with no figure comes last.
-function byTokensPerToolCall(a, b) {
-  return (a.tokens_per_tool_call ?? Infinity) - (b.tokens_per_tool_call ?? Infinity) || b.sessions - a.sessions || a.key.localeCompare(b.key);
+// Ties go to the setup with more sessions, then to key order. A setup with no figure comes last in
+// its model.
+function rankSetups(groups) {
+  const modelSessions = new Map();
+  for (const { setup, sessions } of groups) modelSessions.set(setup.model, (modelSessions.get(setup.model) ?? 0) + sessions);
+  const figure = (group) => group.cost_per_tool_call ?? Number.MAX_VALUE;
+  return [...groups]
+    .sort((a, b) => modelSessions.get(b.setup.model) - modelSessions.get(a.setup.model) || a.setup.model.localeCompare(b.setup.model)
+      || figure(a) - figure(b) || b.sessions - a.sessions || a.key.localeCompare(b.key))
+    .map(({ key, ...group }) => group);
 }
 
 const keysOf = (rows) => new Set((rows ?? []).map(sessionKeyOf));
@@ -119,7 +131,7 @@ export function describeChanges(changes, sessions, setupChangeList, useOf) {
   return changes.map((change) => {
     const { marker } = change;
     const compared = sessionsForMarker(inScope(marker, sessions), marker, useOf);
-    const span = nearbySpan(marker, compared.sessions);
+    const span = nearbySpan(marker, judgedSessions(change, compared.sessions));
     return {
       marker_id: marker.marker_id,
       title: marker.title,
@@ -136,6 +148,14 @@ export function describeChanges(changes, sessions, setupChangeList, useOf) {
       verdicts: verdictsOf(change),
     };
   });
+}
+
+// A verdict that kept only some of the sessions reaches back further to find enough of them.
+function judgedSessions(change, sessions) {
+  const kept = change.metric_comparison?.compared_sessions;
+  if (!kept) return sessions;
+  const keys = new Set(kept);
+  return sessions.filter((session) => keys.has(sessionKeyOf(session)));
 }
 
 // A metric answers for the whole change; without one, each watched problem kind has its own verdict.

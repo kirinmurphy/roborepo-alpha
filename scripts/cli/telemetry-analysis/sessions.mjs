@@ -1,5 +1,7 @@
 import { sessionKeyOf } from "./captures.mjs";
 import { PLACEHOLDER_MODEL } from "../../harnesses/transcript-parse.mjs";
+import { counterGrowth, spoolOrder } from "./counters.mjs";
+import { addPriced, cacheReadPrice, emptyPriced, newTextPrice, priceCapture, pricedModel, priceUsage } from "./pricing.mjs";
 import { LONG_SESSION_COUNT, STARTUP_MAX_MODEL_CALLS } from "./policy.mjs";
 // One row per session, and the token composition and startup figures built from them. A caller that
 // needs only the figures leaves out repositoryNameOf, and the rows then name no repository.
@@ -35,17 +37,38 @@ export function rollupSessions(captures, repositoryNameOf = () => null) {
 }
 
 // Where the tokens went: the split between fresh input, cache writes, cache reads and output, for
-// everything in the report and for the trailing week, plus how concentrated usage is in the
-// largest sessions. The split adds up each capture's own growth rather than reading running totals,
+// everything in the report and for the trailing week, with the cost of each, plus the cost of all
+// sessions and how concentrated usage is in the largest ones. The split adds up each capture's own growth rather than reading running totals,
 // which also hold the usage of captures a filter or time window left out.
 export function tokenComposition(captures, sessions, latestTs) {
   const latest = Date.parse(latestTs);
-  const all = emptyUsage(), week = emptyUsage();
+  const all = emptySplit(), week = emptySplit();
   for (const event of captures) {
-    addUsage(all, event.delta_usage);
-    if (latest - Date.parse(event.ts) <= WEEK_MS) addUsage(week, event.delta_usage);
+    const priced = priceCapture(event);
+    addToSplit(all, event.delta_usage, priced);
+    if (latest - Date.parse(event.ts) <= WEEK_MS) addToSplit(week, event.delta_usage, priced);
   }
-  return { all: withTotal(all), week: withTotal(week), concentration: sessionConcentration(sessions) };
+  return {
+    all: summarizeSplit(all), week: summarizeSplit(week),
+    session_cost: Math.round(sessions.reduce((sum, session) => sum + session.cost, 0)),
+    concentration: sessionConcentration(sessions),
+  };
+}
+
+const emptySplit = () => ({ usage: emptyUsage(), priced: emptyPriced() });
+
+function addToSplit(split, usage, priced) {
+  addUsage(split.usage, usage);
+  addPriced(split.priced, priced);
+}
+
+function summarizeSplit({ usage, priced }) {
+  return {
+    ...withTotal(usage),
+    cost: Object.fromEntries(Object.entries(priced.cost).map(([kind, cost]) => [kind, Math.round(cost)])),
+    unpriced_tokens: priced.unpriced_tokens,
+    assumed_write_tokens: Math.round(priced.assumed_write_tokens),
+  };
 }
 
 const WEEK_MS = 7 * 86400000;
@@ -95,8 +118,9 @@ function trackCounter(states, event) {
   const slot = event.counter_slot ?? 0;
   const state = states.get(slot) ?? {
     slot, session_counters: event.counter_count ?? 1, peak: null, tool_calls: 0, mcp_calls: 0, model_calls: null,
-    labelled: true, startup: null, startup_ts: null,
+    labelled: true, startup: null, startup_ts: null, captures: [],
   };
+  state.captures.push(event);
   if (!state.peak || (event.tokens?.total ?? 0) >= (state.peak.tokens?.total ?? 0)) state.peak = event;
   state.tool_calls = Math.max(state.tool_calls, event.session?.tool_calls ?? 0);
   state.mcp_calls = Math.max(state.mcp_calls, event.session?.mcp_calls ?? 0);
@@ -114,6 +138,54 @@ function trackCounter(states, event) {
   states.set(slot, state);
 }
 
+// The cost of the usage behind a counter's highest total: its captures in time order, the first
+// priced on its full split and each later one on what it added, each by its own model.
+function priceCounter({ captures }) {
+  const priced = emptyPriced();
+  const unpricedModels = new Set();
+  let previous = null;
+  for (const event of captures.filter((capture) => capture.tokens?.total > 0).sort(spoolOrder)) {
+    if (previous && event.tokens.total <= previous.total) continue;
+    const { usage, cacheWrites } = counterGrowth(event.tokens, previous);
+    const model = pricedModel(event);
+    const added = priceUsage(usage, cacheWrites, model);
+    if (added.unpriced_tokens > 0 && model) unpricedModels.add(model);
+    addPriced(priced, added);
+    previous = event.tokens;
+  }
+  return { priced, unpricedModels };
+}
+
+// A session's cost and how far it can be used. `complete`: nothing is unpriced or assumed.
+// `assumed`: some cache writes have an unknown lifetime. `unpriced`: some usage has no price, so the
+// cost covers only a part, and a figure per tool call would make the session look cheap.
+function sessionCost(states) {
+  const priced = emptyPriced();
+  const unpricedModels = new Set();
+  for (const counter of states.map(priceCounter)) {
+    addPriced(priced, counter.priced);
+    for (const model of counter.unpricedModels) unpricedModels.add(model);
+  }
+  return {
+    priced,
+    fields: {
+      cost: priced.cost.total,
+      cost_state: priced.unpriced_tokens > 0 ? "unpriced" : priced.assumed_write_tokens > 0 ? "assumed" : "complete",
+      unpriced_tokens: priced.unpriced_tokens,
+      unpriced_models: [...unpricedModels],
+    },
+  };
+}
+
+// The startup block is written once and re-read on every later model call. It is priced by the
+// first capture's model, at the session's average price for new text. Null when that is unknown.
+function startupCost(first, modelCalls, priced) {
+  if (!(first?.startup > 0) || !(modelCalls > 0)) return { startup_model: null, startup_cost: null };
+  const model = pricedModel([...first.captures].sort(spoolOrder)[0]);
+  const write = newTextPrice(priced, model);
+  return { startup_model: model, startup_cost: write == null ? null : first.startup * (write + cacheReadPrice(model) * (modelCalls - 1)) };
+}
+
 function counterTotals(states) {
   const sum = (pick) => states.reduce((total, state) => total + pick(state), 0);
   const part = (name) => sum((state) => state.peak?.tokens?.[name] ?? 0);
@@ -126,14 +198,19 @@ function counterTotals(states) {
   // When a filter leaves that counter out, the startup is unknown.
   const first = states.find((state) => state.slot === 0);
   const modelCalls = states.every((state) => state.model_calls != null) ? sum((state) => state.model_calls) : null;
+  const { priced, fields } = sessionCost(states);
   return {
     total_tokens: total,
+    ...fields,
     token_parts: { input: part("input"), cache_creation: part("cache_creation"), cache_read: part("cache_read"), output: part("output") },
     tool_calls: toolCalls,
     mcp_calls: sum((state) => state.mcp_calls),
     counters: states.length,
     tokens_per_tool_call: countsTrusted && toolCalls > 0 ? Math.round(total / toolCalls) : null,
+    // Null as well when some of the usage has no price.
+    cost_per_tool_call: countsTrusted && toolCalls > 0 && fields.cost_state !== "unpriced" ? fields.cost / toolCalls : null,
     startup_context: first?.startup ?? null,
+    ...startupCost(first, modelCalls, priced),
     model_calls: modelCalls,
   };
 }
