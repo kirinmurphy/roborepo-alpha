@@ -10,8 +10,12 @@ const execFileAsync = promisify(execFile);
 
 // A null value in `env` removes that variable, so a call can run as the person's own account even
 // when the surrounding shell points GH_CONFIG_DIR at the bot.
+//
+// gh sends usage reports to cafe.github.com from a small sample of calls. Codex's sandbox allows only
+// the GitHub hosts RoboRepo needs, and ends the whole command when a process in it asks for another,
+// so one report stopped a CI wait that polls for minutes.
 function mergedEnv(extra) {
-  const merged = { ...process.env, ...extra, GH_PROMPT_DISABLED: "1" };
+  const merged = { ...process.env, ...extra, GH_PROMPT_DISABLED: "1", GH_TELEMETRY: "false" };
   for (const [key, value] of Object.entries(extra || {})) if (value === null) delete merged[key];
   return merged;
 }
