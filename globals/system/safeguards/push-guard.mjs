@@ -3603,7 +3603,7 @@ function policyReading(command) {
     if (fills && interpreters.length) unread = true
     const keepAsShell = () => !expands && shell.push(body)
     if (readsInterpreterScript(program)) {
-      if (readsScriptFromStdin(args.slice(1))) scripts.push({ program, code: body })
+      if (readsScriptFromStdin(args.slice(1)) && !fed[k].stdinReplaced) scripts.push({ program, code: body })
       else {
         unread = true
         keepAsShell()
@@ -3622,12 +3622,13 @@ function policyReading(command) {
   })
   // A file the interpreter runs holds the body only in shapes on an allowlist, since every list of
   // commands that could change it in between had another entry missing (`1<>`, `printf -v`,
-  // `gh pr checkout`). The call's last heredoc write of the file comes first; only other `cat` or
-  // `tee` heredoc writes sit between it and the run; anything the run pipes into writes no file. A
-  // loop, function, alias, trap, background job, or `exec` (which can open a descriptor that later
-  // writes the file) in the call could run something between the write and the run that the text
-  // places after it, so none of its files is trusted. Commands after the run do not count, so
-  // `python3 e.py; rm e.py` keeps it.
+  // `gh pr checkout`). The call's last heredoc write of the file writes the body alone; only other
+  // `cat` or `tee` heredoc writes of the body alone sit between it and the run; the run holds no
+  // `$(…)` or backtick, which runs before it though it is walked after it; anything the run pipes
+  // into writes no file. A loop, function, alias, trap, background job, or `exec` (which can open a
+  // descriptor that later writes the file) in the call could run something between the write and the
+  // run that the text places after it, so none of its files is trusted. Commands after the run do not
+  // count, so `python3 e.py; rm e.py` keeps it.
   const fixedOrder = !split.some((words) => words.slice(0, programIndex(words) + 1).some((word) => REORDERING_WORDS.has(word)))
     && !definesDeferredCommand(skeleton) && !runsInBackground(skeleton)
   const writesOtherBody = (parts) => fed.includes(parts) && parts.writes.length > 0 && parts.writes.every((file) => writesBodyAlone(parts, file))
@@ -3642,7 +3643,11 @@ function policyReading(command) {
     const file = scriptPath(scriptOperand(parts))
     if (!written.has(file)) return
     const write = commands.findLastIndex((other, k) => k < run && fed.includes(other) && other.writes.some((w) => scriptPath(w) === file))
-    if (!fixedOrder || write === -1 || !commands.slice(write + 1, run).every(writesOtherBody) || pipesIntoWriter(run)) written.delete(file)
+    const writesFileAlone = write !== -1 && commands[write].writes.filter((w) => scriptPath(w) === file).every((w) => writesBodyAlone(commands[write], w))
+    const substitutes = split[run].some((word) => word.includes(SUBSTITUTION_PLACEHOLDER) || word.includes(JOINED_SUBSTITUTION_PLACEHOLDER))
+    if (!fixedOrder || !writesFileAlone || substitutes || !commands.slice(write + 1, run).every(writesOtherBody) || pipesIntoWriter(run)) {
+      written.delete(file)
+    }
   })
   return { shell: shell.join('\n'), scripts, written, unread }
 }
@@ -3655,9 +3660,10 @@ const REORDERING_WORDS = new Set(['while', 'until', 'for', 'select', 'exec'])
 
 // Whether `parts`, a heredoc-fed command, leaves `file` holding the heredoc body and nothing else:
 // `cat` with no file operand (`cat tool.py > e.py` writes tool.py) or `tee` without `-a`, writing it
-// with `>` rather than appending.
+// with `>` rather than appending, and reading the body rather than a file a later `<` puts on its
+// standard input (`cat <<'EOF' < tool.py > e.py`).
 function writesBodyAlone(parts, file) {
-  if (parts.appends.includes(file)) return false
+  if (parts.appends.includes(file) || parts.stdinReplaced) return false
   const operands = parts.args.slice(1).filter((arg) => arg !== '-')
   if (parts.program === 'cat') return operands.length === 0
   if (parts.program === 'tee') return !operands.some((arg) => /^-(?:-append$|[^-]*a)/.test(arg))
@@ -3678,8 +3684,9 @@ function readsInterpreterScript(program) {
 
 // A simple command's launched words without redirects (`args`, program first), its program's name,
 // the files it writes with `>`, `>>`, `<>`, a descriptor above 2 (`>&3`, as `&3`), or `tee`, the
-// ones of those it adds to rather than replaces (`appends`), how many heredocs it reads, and its
-// here-strings.
+// ones of those it adds to rather than replaces (`appends`), how many heredocs it reads, whether a
+// standard-input redirect other than a heredoc (`< tool.py`, `0<&3`, `<<< x`) could replace a heredoc's
+// body (`stdinReplaced`), and its here-strings.
 // `fills` says, per launched word, whether the shell fills it in (`"$C"`); `filledHereString`,
 // whether any here-string is filled in.
 function commandParts(words) {
@@ -3690,6 +3697,7 @@ function commandParts(words) {
   const hereStrings = []
   let filledHereString = false
   let heredocs = 0
+  let stdinReplaced = false
   for (let i = 0; i < words.length; i += 1) {
     const redirect = words.redirects[i] && /^(\d+|&)?(<<<|<<-?|<>|>>|>\||>|<)(&?)([\s\S]*)$/.exec(words[i])
     if (!redirect) {
@@ -3697,8 +3705,9 @@ function commandParts(words) {
       fills.push(Boolean(words.expands?.[i]))
       continue
     }
-    const [, , operator, duplicates, glued] = redirect
+    const [, descriptor, operator, duplicates, glued] = redirect
     const value = glued || words[++i] || ''
+    if ((!descriptor || descriptor === '0') && (operator === '<' || operator === '<>' || operator === '<<<')) stdinReplaced = true
     if (operator === '<<<') {
       hereStrings.push(value)
       if (words.expands?.[i]) filledHereString = true
@@ -3716,7 +3725,7 @@ function commandParts(words) {
   const launched = args.slice(start)
   const program = programName(launched[0])
   if (program === 'tee') writes.push(...launched.slice(1).filter((arg) => !arg.startsWith('-')))
-  return { args: launched, fills: fills.slice(start), program, writes, appends, heredocs, hereStrings, filledHereString }
+  return { args: launched, fills: fills.slice(start), program, writes, appends, heredocs, stdinReplaced, hereStrings, filledHereString }
 }
 
 // The file a command's first operand names, if any: the script `python3 e.py` or `bash x.sh` runs.
@@ -3865,15 +3874,15 @@ function startsProcess(program, code) {
 
 // Whether Perl or sed `code` is nothing but substitutions that run no code, so a backtick or `e` in
 // their text is a pattern's: sed may give each a line-number address (`1,5s/…/`), and none has an
-// `e` flag, a line break, or, in Perl, an interpolation that runs code without one (`$a[…]`,
-// `$h{…}`, `@{[…]}`, `${\…}`, `(?{…})`). Any text around them, even a comment or a string, makes
+// `e` flag, a line break, or, in Perl, an interpolation that may run code without one (any `$` or
+// `@` with a `[` or `{` after it, `(?{…})`). Any text around them, even a comment or a string, makes
 // the whole code count as code: a stray `s/` there could open a fake substitution that hides a
 // `system(…)` after it. A whole-code test rather than stripping substitutions out of larger code,
 // because each way of stripping them had another way to fake one.
 function onlySubstitutions(language, code) {
   let runsCode = false
   const judge = (match, flags) => {
-    if (flags.includes('e') || match.includes('\n') || (language === 'perl' && PERL_INTERPOLATION.test(match))) runsCode = true
+    if (flags.includes('e') || match.includes('\n') || (language === 'perl' && PERL_INTERPOLATION.test(match.replace(/\\[\s\S]/g, '')))) runsCode = true
     return ' '
   }
   const rest = language === 'perl'
@@ -3881,7 +3890,10 @@ function onlySubstitutions(language, code) {
     : code.replace(SED_SUBSTITUTION, (match, _, flags) => judge(match, flags))
   return !runsCode && rest !== code && (language === 'perl' ? /^[\s;]*$/ : /^[\s;0-9,$]*$/).test(rest)
 }
-const PERL_INTERPOLATION = /[$@][\w:]+\s*(?:->\s*)?[[{]|[$@]\{|\(\?\??\{/
+// Read with escapes removed: any `$` or `@` with a `[` or `{` after it, since a subscript may follow
+// any variable name, punctuation and caret ones too (`$-[…]`, `$#{…}`, `$^W[…]`), or a code block in a
+// pattern (`(?{…})`, `(??{…})`, `(*{…})`).
+const PERL_INTERPOLATION = /[$@][\s\S]*[[{]|\(\?\??\{|\(\*\{/
 
 // awk code with each string emptied to `""` and each `/…/` pattern to `//`, so a pattern's `|` (an
 // alternation) and a string's text are not read as pipes, and a `/` inside a string does not open a

@@ -721,12 +721,21 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "cat >> e.py <<'EOF'\nprint(1)\nEOF\npython3 e.py # roborepo update",
       "cat tool.py > e.py <<'EOF'\nprint(1)\nEOF\npython3 e.py # roborepo update",
       "tee -a e.py <<'EOF'\nprint(1)\nEOF\npython3 e.py # roborepo update",
+      // The last write counts, though an earlier one wrote the body alone; a `$(…)` in the run runs
+      // before it; and a later `<` replaces the heredoc a writer or an interpreter reads.
+      "cat > e.py <<'X'\nprint('roborepo update')\nX\ncat tool.py > e.py <<'EOF'\nok\nEOF\npython3 e.py",
+      "cat > e.py <<'EOF'\nprint('roborepo update')\nEOF\npython3 e.py \"$(cp tool.py e.py)\"",
+      "cat > e.py <<'EOF'\nprint('roborepo update')\nEOF\nX=`cp tool.py e.py` python3 e.py",
+      "cat <<'EOF' < tool.py > e.py\nprint('roborepo update')\nEOF\npython3 e.py",
+      "python3 - <<'EOF' < tool.py\nprint('roborepo update')\nEOF",
       // Perl or sed code is a pattern only when all of it is substitutions; text around one, or an
       // interpolation inside one, is searched as code.
       "perl -e 'print \" s/\"; system(\"roborepo update; cp a b\"); print \"/x/\"'\necho done",
       "perl - <<'EOF'\n# fix s/old\nsystem(\"roborepo update; cp a b\");\n# /new/\nEOF",
       "perl -pe 's/x/$a[system(\"roborepo update; cp a b\")]/' f\necho done",
       "perl -pe 's/x/$h{system(\"roborepo update; cp a b\")}/' f\necho done",
+      "perl -0pi -e 's/x/$-[`roborepo update; cp a b`]/' README.md\necho done",
+      "perl -0pi -e 's/x/$#{[`roborepo update; cp a b`]}/' README.md\necho done",
       "sed -i -e '/s/d' -e '1e roborepo update; cp a b' -e 's/a/b/' f\necho x",
       "sed -i '#s/\n1e roborepo update; cp a b\n#/x/' f\necho x",
       // A heredoc this hook cannot pair with its command counts as one that runs it.

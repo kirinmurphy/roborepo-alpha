@@ -168,12 +168,14 @@ while the call runs an interpreter, a body with an unquoted delimiter whose vari
 fills in (`$C`), is code the hook cannot read, which counts as running the command. A body an
 interpreter reads as its script, or written to a file while the call runs an interpreter (a script
 may load another file the call wrote), is that interpreter's script. Any other body is data. A
-file a heredoc wrote counts as written only in shapes on an allowlist. The write is `cat` with no
-file operand or `tee` without `-a`, with `>` rather than `>>`; only other such heredoc writes sit
-between it and the run; whatever the run pipes into writes no file; and the call has no loop,
-function, alias, trap, background job, or `exec`, which could run something between the write and
-the run that the text places after it. Any other command in between, even `grep` or `printf -v`,
-means the file may no longer hold the body. Commands after the run do not count, so `python3 e.py`
+file a heredoc wrote counts as written only in shapes on an allowlist. The call's last write of
+it is `cat` with no file operand or `tee` without `-a`, with `>` rather than `>>`, and no `<` after
+the heredoc replaces the body it reads; only other such heredoc writes sit between it and the run;
+the run holds no `$(…)` or backtick, which runs before it; whatever the run pipes into writes no
+file; and the call has no loop, function, alias, trap, background job, or `exec`, which could run
+something between the write and the run that the text places after it. Any other command in
+between, even `grep` or `printf -v`, means the file may no longer hold the body. An interpreter
+fed a heredoc and a later `<` reads that file, which the hook cannot read. Commands after the run do not count, so `python3 e.py`
 then `rm e.py` keeps it. A call whose bodies cannot be paired with their commands, such as an
 unclosed heredoc, counts as one that runs the command.
 
@@ -186,8 +188,8 @@ process calls such as `subprocess`, `os.system`, a process call imported by name
 `runpy`, `importlib`, a relative `require('./…')`, Perl's `do './…'` and `eval`, and Ruby's
 `require_relative` and `load`. Perl or sed code is read as a pattern only when all of it is
 substitutions (`s/…/…/`, Perl's `s{…}{…}`, sed's with line-number addresses such as `1,5s/…/`),
-none with an `e` flag, a line break, or, in Perl, an interpolation (`$a[…]`, `$h{…}`, `@{[…]}`,
-`${…}`, `(?{…})`); any other code, even a comment or a string beside a substitution, is searched
+none with an `e` flag, a line break, or, in Perl, a possible interpolation: any `$` or `@` with a
+`[` or `{` after it (`$a[…]`, `$-[…]`, `$#{…}`, `@{[…]}`), or `(?{…})`; any other code, even a comment or a string beside a substitution, is searched
 whole. A heredoc whose delimiter is unquoted fills in `$1`, `$@`, and the other parameters too. An
 interpreter running a file no heredoc in the call wrote, a module, or a pipe, an `awk -f` (gawk
 `-E`) or `sed -f` program file, interpreter code, awk code, or a here-string the shell fills in
