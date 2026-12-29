@@ -787,7 +787,7 @@ state changes nothing.
 | Feature branch, not pushed | Nothing: it lists the uncommitted paths, or the target repo, base, and outgoing commits |
 | Pushed, no pull request | Opens the draft pull request (`--title`, `--body-file`, `--base`) and asks its automated reviewers for a review |
 | Pushed, pull request open | Updates the body when `--body-file` differs, then waits for CI, up to 90 minutes or `--timeout` seconds |
-| CI failed because a first attempt ran out of time | Waits for every check, restarts that run once, and waits again |
+| CI failed because a first attempt ran out of time, or the host had no machine for it | Waits for every check, restarts that run once, and waits again. When someone also cancelled the whole run, nothing is restarted and it ends on `stop` with cause `retry-spent` |
 | The pull request conflicts with its base | Fetches and merges the base in. A merge with conflicts is left in progress |
 | Only the remote branch has new commits | Fast-forwards the local branch, once per run, then waits at the new commit |
 
@@ -848,6 +848,11 @@ the local head commit, branch, and repository. Fork PRs fail validation. A retry
 run ID, repository URL, branch, head commit, completion state, and that the run failed or a job in it
 ran out of time. It exits once GitHub shows the new attempt, or after a minute with a message that it
 has not appeared yet.
+
+GitHub shows a job it had no free machine for as cancelled. `delivery ci` marks that job `never
+started: the host had no machine for it` (`noMachine` in JSON), so it can be retried once, while a job
+a person or a newer push stopped is only reported. When someone also stopped the run that job was in,
+`retry-ci` refuses it and starts no new attempt.
 
 Fetch accepts a configured remote name that forms a valid tracking-ref namespace. Its
 explicit refspec and empty refmap keep updates within that remote's tracking namespace. Tags

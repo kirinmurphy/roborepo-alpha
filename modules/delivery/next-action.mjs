@@ -119,11 +119,11 @@ const SENTENCES = {
   "continue/base-failure": () => told("Not green: CI fails only where the base branch fails too. Report that, then finish what the task has left."),
   "continue/no-checks": () => told("Not green: no CI check reported, so CI did not start. Report that, then finish what the task has left."),
   "stop/closed": () => told("Stop: the pull request is merged or closed. Report how it ended."),
-  "stop/cancelled": (f, { checks }) => told(`Stop and report: ${quoted(checks)} was cancelled and nothing says it hit a time limit. Someone may have stopped it on purpose, so it is not restarted.`),
+  "stop/cancelled": (f, { checks }) => told(`Stop and report: ${quoted(checks)} was cancelled and nothing says it hit a time limit or never got a machine. Someone may have stopped it on purpose, so it is not restarted.`),
   "stop/fixes-spent": (f, { checks }) => told(
     `Stop and report: ${quoted(checks)} has failed on ${GIVE_UP_HEADS} commits in a row, so ${MAX_FIXES} fixes have not worked. Only when the user says to try again, run \`${again(f, " --reset-fixes")}\`.`,
     again(f, " --reset-fixes")),
-  "stop/retry-spent": (f, { checks }) => told(`Stop and report: ${quoted(checks)} hit its time limit and its run was already restarted, or the host does not say which attempt it is. A run is restarted once.`),
+  "stop/retry-spent": (f, { checks }) => told(`Stop and report: ${quoted(checks)} hit its time limit or never got a machine, and its run was already restarted, cannot be restarted, or the host does not say which attempt it is. A run is restarted once.`),
   "stop/ci-timeout": () => told("Stop and report: CI has been running for 3 hours at this commit and still has no result."),
   "stop/other-wait": (f) => told(`Stop: ${f.remote}/${f.branch} has a newer commit and another session is waiting for CI there. Report that, and leave the pull request to that session.`),
   "stop/host-refused": (f) => told(`Stop and report: the host refused to ${f.hostRefusal}. Its answer is printed above as data.`),
@@ -201,18 +201,20 @@ export function nextAction(facts) {
 }
 
 // CI failed. Checks that fail on the base too are left out; of the rest, the first of these that
-// applies: restart a run that timed out on its first attempt, stop, ask for the base result, fix.
+// applies: restart a run the host itself stopped on its first attempt (a time limit, or no machine
+// free), stop, ask for the base result, fix.
 function failedAction(facts) {
   const { ci, restarted = [] } = facts;
   const open = ci.failing.filter((check) => check.failsOnBase !== true);
   // Only an agent's own base result leaves a failed report with no failure of the branch's own.
   if (open.length === 0) return ci.running.length > 0 ? step("wait-all") : act(facts, "continue", "base-failure");
   const wasRestarted = (check) => restarted.includes(String(check.runId));
-  const restartable = open.find((check) => check.timedOut === true && check.attempt === 1 && check.runId && !wasRestarted(check));
+  const hostStopped = (check) => check.timedOut === true || check.noMachine === true;
+  const restartable = open.find((check) => hostStopped(check) && check.attempt === 1 && check.runId && !wasRestarted(check));
   if (restartable) return step("restart", { runId: String(restartable.runId) });
   const stops = [
-    ["cancelled", (check) => check.conclusion === "cancelled" && check.timedOut !== true],
-    ["retry-spent", (check) => check.timedOut === true],
+    ["cancelled", (check) => check.conclusion === "cancelled" && !hostStopped(check)],
+    ["retry-spent", hostStopped],
     ["fixes-spent", (check) => (check.failedHeads ?? 0) >= GIVE_UP_HEADS],
   ];
   for (const [cause, applies] of stops) {
@@ -356,6 +358,12 @@ const STEPS = {
     try {
       message = await updatePullRequest(cwd, "retry-ci", runId, { providers, ...waits });
     } catch (error) {
+      // Someone stopped the whole run, not only the job that found no machine: nothing restarts it,
+      // and the run counts as restarted, so the next action is `stop`.
+      if (RUN_WAS_CANCELLED.test(error.message)) {
+        run.notes.push(`Run ${runId} was cancelled as a whole, so no new attempt was started.`);
+        return;
+      }
       if (!isHostRefusal(error)) throw error;
       refusedByHost(run, `restart run ${runId}`, error);
       return;
@@ -473,6 +481,9 @@ async function actOnRetryRequest(context, facts) {
   if (failure.attempt !== 1) throw new Error(`Run ${runId} is on attempt ${failure.attempt ?? "unknown"}; a run is restarted once, on its first attempt`);
   await STEPS.restart(context, { ...facts, ci: report }, { runId });
 }
+
+// `retry-ci`'s refusal of a run that ended cancelled with no job at its time limit.
+const RUN_WAS_CANCELLED = /run conclusion is cancelled, expected failure or a time limit/;
 
 const isHostRefusal = (error) => error instanceof ForgeError && error.kind !== "unavailable";
 

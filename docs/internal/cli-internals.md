@@ -178,7 +178,7 @@ These serve `roborepo delivery ci`, `retry-ci`, and `review-threads list`:
 | `pullRequestChecks` | The pull request's state, head, base, whether it merges cleanly, and every check at the head. |
 | `commitChecks` | The same checks for one commit of the base branch |
 | `jobLog` | One finished job's output, ending at its last error when it marks one |
-| `timedOutJobs` | The run's jobs the host stopped at their time limit |
+| `stoppedJobs` | The run's jobs the host itself stopped: `timedOut` at their time limit, `noMachine` because no machine was free |
 | `reviewThreads` | Review threads, reviews, and conversation comments, each author with their standing in the repo |
 
 | Module under `modules/delivery/` | Owns |
@@ -190,9 +190,19 @@ These serve `roborepo delivery ci`, `retry-ci`, and `review-threads list`:
 | `agent-account.mjs` | The agent's own account, or null when agents act as the user |
 | `follow-up.mjs` | The turn hooks' decision and the claim ([Hooks Internals](hooks-internals.md#pull-request-follow-up--userpromptsubmit--stop)) |
 
-GitHub reports a job that ran out of time as `cancelled`, the same as one a person stopped. Only the
-job's annotation tells them apart, so the GitHub provider reads it, and `retry-ci` accepts a cancelled
-run only when a job in it timed out.
+GitHub reports a job that ran out of time, or that it found no machine for, as `cancelled`, the same as
+one a person stopped. A job stopped while still queued has no runner and no steps either, so only the
+job's annotation tells them apart, and the GitHub provider reads it:
+
+| What ended the job | Annotation | Run's conclusion |
+| --- | --- | --- |
+| Its time limit | `has exceeded the maximum execution time` | `cancelled` |
+| No machine free | `was not acquired by Runner` | `failure` |
+| A person | `The run was canceled by @<login>` | `cancelled` |
+| A newer push | `Canceling since a higher priority waiting request` | `cancelled` |
+
+`retry-ci` accepts a failed run, and a cancelled one only when a job in it timed out. So when a person or
+a newer push stopped a run that also had a job with no machine, it is refused.
 
 Two more methods exist for review requests:
 `readConversation` returns a pull request's opened time, its commits with their commit times, and

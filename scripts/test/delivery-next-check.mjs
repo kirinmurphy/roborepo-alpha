@@ -50,6 +50,8 @@ const rows = [
   ["timed out on a later attempt", ci("failed", { failing: [failure({ conclusion: "timed_out", timedOut: true, attempt: 2 })] }), "stop", "retry-spent"],
   ["timed out, attempt unknown", ci("failed", { failing: [failure({ conclusion: "timed_out", timedOut: true, attempt: null })] }), "stop", "retry-spent"],
   ["timed out again after this run's restart", { ...ci("failed", { failing: [failure({ conclusion: "timed_out", timedOut: true })] }), restarted: ["8812"] }, "stop", "retry-spent"],
+  ["never got a machine on its first attempt", ci("failed", { failing: [failure({ conclusion: "cancelled", noMachine: true })] }), "restart", undefined],
+  ["never got a machine on a later attempt", ci("failed", { failing: [failure({ conclusion: "cancelled", noMachine: true, attempt: 2 })] }), "stop", "retry-spent"],
   ["cancelled, not timed out", ci("failed", { failing: [failure({ conclusion: "cancelled" })] }), "stop", "cancelled"],
   ["cancelled, the host cannot say why", ci("failed", { failing: [failure({ conclusion: "cancelled", timedOut: null })] }), "stop", "cancelled"],
   ["base-failure", ci("base-failure"), "continue", "base-failure"],
@@ -304,12 +306,22 @@ try {
   assert.deepEqual([outcome.cause, scene.reruns.length, outcome.seconds], ["retry-spent", 2, 120], "the restart waits for the run's other checks, and a second timeout stops");
   Object.assign(scene, { attempts: {}, onRerun: null });
   for (const limits of [[], null]) {
-    scene.timedOut = limits;
+    scene.stopped = limits && { timedOut: limits, noMachine: [] };
     outcome = await next(scene, [{ checks: [check("linux", "cancelled")] }]);
     assert.deepEqual(shape(outcome), ["pushed", "failed", "stop", "cancelled", 1], limits ? "cancelled and not timed out" : "cancelled, and the host cannot say why");
   }
-  scene.timedOut = [];
   assert.equal(scene.reruns.length, 2, "a cancelled check is never restarted");
+  // The host had no machine for the job: one restart, as for a time limit.
+  scene.stopped = { timedOut: [], noMachine: ["701"] };
+  scene.onRerun = () => { scene.timeline = [{ checks: ALL_GREEN }]; };
+  outcome = await next(scene, [{ checks: [check("linux", "cancelled"), check("macos", "success", { jobId: "702" })] }]);
+  assert.deepEqual([shape(outcome), scene.reruns.length], [["pushed", "passed", "continue", null, 0], 3], "a first attempt that never got a machine is restarted");
+  // Someone also stopped the run that job was in, so there is nothing to restart.
+  Object.assign(scene, { attempts: {}, onRerun: null, runConclusion: "cancelled" });
+  outcome = await next(scene, [{ checks: [check("linux", "cancelled")] }]);
+  assert.deepEqual([shape(outcome), scene.reruns.length], [["pushed", "failed", "stop", "retry-spent", 1], 3], "a run cancelled as a whole is not restarted");
+  assert.match(outcome.text, /Run 71 was cancelled as a whole, so no new attempt was started\./);
+  Object.assign(scene, { runConclusion: null, stopped: { timedOut: [], noMachine: [] } });
 
   scene = newScene();
   scene.baseChecks = BASE_PASSES;

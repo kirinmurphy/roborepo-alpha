@@ -278,7 +278,7 @@ export async function updatePullRequest(cwd, operation, value, { rerunWaitMs = R
   if (operation === "retry-ci") {
     run = await host.checkRun(cwd, repo, value);
     // A host can conclude a run that hit its time limit as cancelled. One a person stopped stays stopped.
-    const timedOut = run.conclusion === "timed_out" || (run.conclusion === "cancelled" && (await host.timedOutJobs(cwd, repo, value)).length > 0);
+    const timedOut = run.conclusion === "timed_out" || (run.conclusion === "cancelled" && (await host.stoppedJobs(cwd, repo, value)).timedOut.length > 0);
     const runUrl = host.checkRunUrl(repo, value);
     refuseMismatches("Workflow run must be a failed completed run for this repository and current PR head", [
       [String(run.id) === value, `run id is ${run.id}, expected ${value}`],

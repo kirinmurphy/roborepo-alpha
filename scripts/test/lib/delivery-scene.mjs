@@ -55,7 +55,7 @@ export function makeScene(root, { branch = "feature/ci", linked = false } = {}) 
     // What the host answers: the newest entry whose `at` (seconds since the run began) has passed.
     // `account` is the agent's own account on the host; null means agents act as the user.
     account: { login: "agent-bot", user: "project-owner" },
-    timeline: [], baseChecks: [], pullRequests: null, attempts: {}, timedOut: [], logs: {}, threads: null,
+    timeline: [], baseChecks: [], pullRequests: null, attempts: {}, stopped: { timedOut: [], noMachine: [] }, logs: {}, threads: null,
     // Review threads the host knows by id ({ number, repo, resolved }), the writes made to them, and
     // the pull requests opened.
     hostThreads: {}, threadWrites: [], opened: [],
@@ -107,7 +107,7 @@ export function makeScene(root, { branch = "feature/ci", linked = false } = {}) 
     },
     // An attempt of "unknown" is a run the host does not describe.
     checkRun: async (_cwd, repo, id) => scene.attempts[id] === "unknown" ? Promise.reject(new ForgeError("unavailable", "no answer")) : called("checkRun", {
-      id, attempt: scene.attempts[id] ?? 1, status: "completed", conclusion: "failure", headBranch: branch, headSha: git(checkout, "rev-parse", "HEAD"),
+      id, attempt: scene.attempts[id] ?? 1, status: "completed", conclusion: scene.runConclusion ?? "failure", headBranch: branch, headSha: git(checkout, "rev-parse", "HEAD"),
       url: `https://${repo}/runs/${id}`,
     }),
     // A restart is the run's next attempt; `onRerun` is what the host shows from then on.
@@ -133,10 +133,10 @@ export function makeScene(root, { branch = "feature/ci", linked = false } = {}) 
     },
     // `merged: null` is a host that cannot say.
     findMergedPullRequests: async () => (scene.merged ? called("findMergedPullRequests", scene.merged) : Promise.reject(new ForgeError("unavailable", "no answer"))),
-    async timedOutJobs() {
-      called("timedOutJobs");
-      if (!scene.timedOut) throw new ForgeError("unavailable", "no answer");
-      return scene.timedOut;
+    async stoppedJobs() {
+      called("stoppedJobs");
+      if (!scene.stopped) throw new ForgeError("unavailable", "no answer");
+      return scene.stopped;
     },
     async jobLog(_cwd, _repo, jobId) {
       called("jobLog");

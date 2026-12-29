@@ -207,7 +207,7 @@ function baseComparison({ cwd, host, target }) {
 
 async function describeFailures({ cwd, host, repo, failures }) {
   const runs = new Map();
-  const timedOut = new Map();
+  const stoppedJobs = new Map();
   const once = async (cache, key, read) => {
     if (!cache.has(key)) cache.set(key, await read().catch(() => null));
     return cache.get(key);
@@ -215,14 +215,16 @@ async function describeFailures({ cwd, host, repo, failures }) {
   const described = [];
   for (const check of failures) {
     const run = check.runId ? await once(runs, check.runId, () => host.checkRun(cwd, repo, check.runId)) : null;
-    const limited = check.conclusion === "cancelled" && check.runId
-      ? await once(timedOut, check.runId, () => host.timedOutJobs(cwd, repo, check.runId)) : null;
+    const cancelledJob = check.conclusion === "cancelled" && check.runId;
+    const stopped = cancelledJob ? await once(stoppedJobs, check.runId, () => host.stoppedJobs(cwd, repo, check.runId)) : null;
+    // Null when the host could not say what ended a cancelled check.
+    const stoppedFor = (reason) => (cancelledJob && !stopped ? null : Boolean(stopped?.[reason].includes(check.jobId)));
     described.push({
       check: cleanLine(check.name), workflow: check.workflow && cleanLine(check.workflow), conclusion: check.conclusion,
       runId: check.runId, jobId: check.jobId, url: check.url && cleanLine(check.url),
       failsOnBase: check.failsOnBase, attempt: run?.attempt ?? null,
-      // Null when the host could not say what ended a cancelled check.
-      timedOut: check.conclusion === "timed_out" || (check.conclusion === "cancelled" && check.runId && !limited ? null : Boolean(limited?.includes(check.jobId))),
+      timedOut: check.conclusion === "timed_out" || stoppedFor("timedOut"),
+      noMachine: stoppedFor("noMachine"),
       failedHeads: check.failedHeads,
       ...await logExcerpt({ cwd, host, repo, check, skip: described.filter((entry) => entry.logExcerpt).length >= MAX_LOGS }),
     });
@@ -271,7 +273,8 @@ export function formatCiSummary(report, { pendingHint = true } = {}) {
   if (report.state === "pending" && pendingHint) lines.push("next: CI has no result yet. Run `roborepo delivery ci --wait` again; do not end the follow-up on pending");
   for (const check of report.failing) {
     const facts = [
-      check.conclusion, check.timedOut && "hit its time limit", check.timedOut === null && "could not tell whether it hit its time limit", check.runId && `run ${check.runId}`, check.attempt && `attempt ${check.attempt}`,
+      check.conclusion, check.timedOut && "hit its time limit", check.noMachine && "never started: the host had no machine for it",
+      check.timedOut === null && "could not tell what cancelled it", check.runId && `run ${check.runId}`, check.attempt && `attempt ${check.attempt}`,
       { true: "fails on the base commit too", false: "passed on the base commit", null: "no result on the base commit" }[String(check.failsOnBase)],
       check.failedHeads > 1 && `failed on ${check.failedHeads} commits in a row`,
       check.logError && `log not shown: ${check.logError}`,

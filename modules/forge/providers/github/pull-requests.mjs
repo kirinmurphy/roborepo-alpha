@@ -3,7 +3,7 @@
 // `github.com/<owner>/<name>`, so GH_HOST cannot send it to another instance. The answers keep gh's
 // field names, which the contract (modules/forge/contract.mjs) documents as the shared shape.
 import { normalizeGitRemote } from "../../../repositories/identity.mjs";
-import { githubCommitChecks, githubJobLog, githubPullRequestChecks, githubRunJobs, githubTimedOutJobs } from "./checks.mjs";
+import { githubCommitChecks, githubJobLog, githubPullRequestChecks, githubRunJobs, githubStoppedJobs } from "./checks.mjs";
 import { describeGhFailure, githubClient, readJson, runGh } from "./client.mjs";
 import { githubDefaultBranchFiles } from "./default-branch-files.mjs";
 import { githubReplyToThread, githubResolveThread, githubReviewThread, githubReviewThreads } from "./review-threads.mjs";
@@ -175,7 +175,7 @@ export const githubPullRequests = {
   pullRequestChecks: githubPullRequestChecks,
   commitChecks: githubCommitChecks,
   jobLog: githubJobLog,
-  timedOutJobs: githubTimedOutJobs,
+  stoppedJobs: githubStoppedJobs,
   runJobs: githubRunJobs,
   reviewThreads: githubReviewThreads,
   reviewThread: githubReviewThread,
