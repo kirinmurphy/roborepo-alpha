@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   splitCohortsByMarker, equalizeCohorts, compareAcrossMarker,
 } from "../cli/telemetry-compare.mjs";
+import { changeStatus } from "../cli/telemetry-insights.mjs";
+import { sessionSkillUse } from "../cli/telemetry-skill-use.mjs";
 
 // Marker-relative comparisons and their confidence and data-quality gates.
 
@@ -13,6 +15,8 @@ testCompareAcrossMarkerStrongSignal();
 testCompareAcrossMarkerDominantSessionFlag();
 testCompareRecomputesDeltasPerCounter();
 testCompareCountsGrowthSeenBeforeTheTool();
+testCompareKeepsOnlySessionsUsingTheSkill();
+testSessionsLeftOutAreNotMissing();
 testUnknownMetricThrows();
 console.log("telemetry compare checks passed");
 
@@ -131,6 +135,38 @@ function testCompareAcrossMarkerDominantSessionFlag() {
   const result = compareAcrossMarker([...smallBefore, ...dominant, ...after], marker(), "tokens.total", { minimumSessionsPerCohort: 10 });
   assert.ok(result.data_quality_issues.some((issue) => issue.includes("dominates")));
   assert.equal(result.confidence, "data-quality warning");
+}
+
+// Skill use can show only in a capture without tokens, which a metric never reads.
+function testCompareKeepsOnlySessionsUsingTheSkill() {
+  const withList = (list) => (id, start) => [
+    { ...event({ sessionId: id, minutesFromMarker: start, tokensTotal: list?.length ? 100 : 900 }), counter: "main", session: { skills_loaded: [] } },
+    { ...event({ sessionId: id, minutesFromMarker: start + 0.5 }), tokens: null, counter: "main", session: list ? { skills_loaded: list } : {} },
+  ];
+  const captures = [
+    ...manySessions("used-b", 10, -1000, withList(["code-style"])), ...manySessions("used-a", 10, 10, withList(["other", "code-style"])),
+    ...manySessions("not-b", 10, -500, withList([])), ...manySessions("not-a", 10, 500, withList(["other"])),
+    ...manySessions("unknown", 3, 700, withList(null)),
+  ];
+  const useOf = sessionSkillUse(captures);
+  const tokenCaptures = captures.filter((row) => row.tokens);
+  const result = compareAcrossMarker(tokenCaptures, marker({ session_skill: "code-style" }), "tokens.total", { useOf });
+  assert.deepEqual(result.eligible, { before: 10, after: 10 });
+  assert.deepEqual([result.before.value, result.after.value], [100, 100]);
+  assert.equal(result.unknown_condition, 3);
+  const everyone = compareAcrossMarker(tokenCaptures, marker({ skills: ["code-style"] }), "tokens.total", { useOf });
+  assert.deepEqual(everyone.eligible, { before: 20, after: 23 }, "associated skills do not choose sessions");
+  assert.equal(everyone.unknown_condition, 0);
+}
+
+// A session running across the change is left out of the comparison, but it did use the skill.
+function testSessionsLeftOutAreNotMissing() {
+  const spanning = [-5, 5].map((minutesFromMarker) => (
+    { ...event({ sessionId: "spans", minutesFromMarker }), counter: "main", session: { skills_loaded: ["code-style"] } }));
+  const labelOf = (captures) => changeStatus(
+    compareAcrossMarker(captures, marker({ session_skill: "code-style" }), "tokens.total"), { skill: "code-style" }).label;
+  assert.equal(labelOf(spanning), "Can't judge: only 0 sessions before the change");
+  assert.equal(labelOf([]), "Can't judge: no session is known to have used code-style");
 }
 
 function testUnknownMetricThrows() {

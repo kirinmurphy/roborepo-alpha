@@ -52,7 +52,7 @@ run `roborepo harness refresh`.
 
 | Command | What it does |
 | --- | --- |
-| `roborepo update [--dry-run] [--verbose] [--on-conflict keep\|overwrite\|abort] [--accept-repo]` | Re-applies harness config on this machine: copied files, rendered rules, root config, command install, and shell wiring. Use after pulling repo changes or upgrading the package; `--verbose` includes unchanged items in the report. `--on-conflict` sets the [collision policy](../guides/install-workflows.md#collision-policy). It records the GitHub repo the app folder's `origin` names, whose merged permission files then install without a prompt; when `origin` names another repo it refuses, and `--accept-repo` records the new one (the push guard asks you first). |
+| `roborepo update [--dry-run] [--verbose] [--on-conflict keep\|overwrite\|abort] [--accept-repo]` | Re-applies harness config on this machine: copied files, rendered rules, root config, command install, and shell wiring. Use after pulling repo changes or upgrading the package; `--verbose` includes unchanged items in the report. With token tracking on, it records a [change marker](telemetry.md#markers) for each large rule or skill change it installs. `--on-conflict` sets the [collision policy](../guides/install-workflows.md#collision-policy). It records the GitHub repo the app folder's `origin` names, whose merged permission files then install without a prompt; when `origin` names another repo it refuses, and `--accept-repo` records the new one (the push guard asks you first). |
 | `roborepo version` | Prints the package version and the directories RoboRepo runs from. |
 | `roborepo config status` | Shows enabled behaviors and packages. |
 | `roborepo config root inspect` | Read-only report of each harness root config (`~/.claude/settings.json`, `~/.codex/config.toml`): baseline vs. active file and its drift state — `in sync`, `has local changes` (changed since RoboRepo's last write; the next update keeps them and adds RoboRepo's entries), or untracked — plus the last logged RoboRepo write to each file and what triggered it (`~/.roborepo/logs/config-writes.jsonl`). |
@@ -235,7 +235,7 @@ Telemetry is local and opt-in. See [Telemetry](telemetry.md) for what is capture
 | `roborepo telemetry status` | Shows capture state. |
 | `roborepo telemetry report [--format text\|json] [--deep] [--conditions]` | Prints ranked actions, spikes, sessions, and cost breakdowns. `--format json` prints one JSON document. `--deep` adds an LLM summary of the computed findings. |
 | `roborepo telemetry oracle [--json]` | Checks the report's calculations against an independent implementation over local telemetry. Exits 0 when they agree, 1 on a disagreement, and 2 when the check is inconclusive. |
-| `roborepo telemetry mark --type <type> --title <title> [...]` | Records a marker, such as a change you want to measure. `--action-kind` ties it to an action from the report; `--scope all` says it reached every repo. `/telemetry-marker` composes it for you in an agent session. |
+| `roborepo telemetry mark --type <type> --title <title> [...]` | Records a marker, such as a change you want to measure. `--action-kind` ties it to an action from the report; `--scope all` says it reached every repo; `--sessions-using <skill>` compares only the sessions that loaded one skill. `/telemetry-marker` composes it for you in an agent session. |
 | `roborepo telemetry experiment start\|end\|status [<id>]` | Starts, ends, or inspects an experiment. |
 | `roborepo telemetry export` | Prints the raw capture data as JSON. |
 | `roborepo telemetry backup` | Snapshots telemetry data to `~/.roborepo/telemetry-backups/`. |
@@ -629,7 +629,8 @@ Next:     Agent: Run this exact command again with require_escalated. RoboRepo a
 ```
 
 `Next` names who acts: the agent reruns with escalation, or you change one thing (the network,
-an SSH remote, an untrusted repo, an "always allow" rule, approvals turned off).
+an SSH remote, an untrusted repo, an "always allow" rule, approvals turned off). An SSH remote on
+GitHub needs no change while the GitHub agent identity is on, because agents reach it over HTTPS.
 
 `ci` describes one commit: the local head, at the branch's one open PR. `--wait` reads every 30
 seconds and ends at the first final state, or after `--timeout` (90 minutes by default). It ends at

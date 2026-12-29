@@ -7,6 +7,7 @@
 import { sessionKeyOf } from "./telemetry-analysis/captures.mjs";
 import { splitObservationBoundary } from "./telemetry-boundaries.mjs";
 import { CONDITIONS_POLICY } from "./telemetry-observations.mjs";
+import { sessionsForMarker } from "./telemetry-skill-use.mjs";
 
 const MINIMUM_SESSIONS = CONDITIONS_POLICY.minimum_cohort;
 
@@ -113,17 +114,22 @@ function difference(before, after) {
 }
 
 // One entry per change marker: its verdicts, and what else changed close enough to it to be judged
-// along with it. `changes` are the conditions report's, `setupChangeList` buildSetups' full list.
-export function describeChanges(changes, sessions, setupChangeList) {
+// along with it. `changes` are the conditions report's, `setupChangeList` buildSetups' full list, `useOf` sessionSkillUse's.
+export function describeChanges(changes, sessions, setupChangeList, useOf) {
   return changes.map((change) => {
     const { marker } = change;
-    const span = nearbySpan(marker, sessions);
+    const compared = sessionsForMarker(inScope(marker, sessions), marker, useOf);
+    const span = nearbySpan(marker, compared.sessions);
     return {
       marker_id: marker.marker_id,
       title: marker.title,
       action_kind: marker.action_kind ?? null,
       scope: marker.scope,
       repository_id: marker.repository_id ?? null,
+      session_skill: marker.session_skill ?? null,
+      // A metric is compared over every session with token captures, whatever the report's filter, so
+      // its own count can differ from the report's.
+      unknown_skill_sessions: change.metric_comparison?.unknown_condition ?? compared.unknown,
       effective_at: markerTime(marker),
       nearby_span: span,
       overlaps: span ? overlapsOf(marker, span, setupChangeList, changes.map((other) => other.marker)) : [],
@@ -138,13 +144,16 @@ function verdictsOf(change) {
   return change.comparisons.map((comparison) => ({ metric: null, event_kind: comparison.event_kind, ...comparison.status }));
 }
 
-// From the start of the 10th in-scope session before the marker to the start of the 10th after it,
+function inScope(marker, sessions) {
+  return sessions.filter((session) => marker.scope === "all" || (marker.repository_id && session.repository_id === marker.repository_id));
+}
+
+// From the start of the 10th compared session before the marker to the start of the 10th after it,
 // 10 being what a verdict needs on each side. A wider span would flag nearly every verdict: the
 // comparisons themselves reach back to the first session ever captured.
 function nearbySpan(marker, sessions) {
   if (marker.scope !== "all" && !marker.repository_id) return null;
-  const inScope = sessions.filter((session) => marker.scope === "all" || session.repository_id === marker.repository_id);
-  const { before, after } = splitObservationBoundary(inScope, marker);
+  const { before, after } = splitObservationBoundary(sessions, marker);
   const starts = (side) => side.map((session) => session.first_seen).sort();
   return {
     from: starts(before).slice(-MINIMUM_SESSIONS)[0] ?? markerTime(marker),

@@ -25,7 +25,7 @@ import { tomlConfigEdit } from "../config-edit/toml.mjs";
 import { codexProjectInventory } from "./project-inventory.mjs";
 import { locateTranscriptIn } from "../transcript-locate.mjs";
 import { codexPairedSkillGate } from "./paired-skill-gate.mjs";
-import { promptContextAdapter } from "../prompt-context.mjs";
+import { turnEndContextAdapter } from "../turn-end-context.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -199,7 +199,11 @@ export const codexProvider = defineHarnessProvider({
     projectInventory: codexProjectInventory,
     pairedSkillGate: codexPairedSkillGate({ locate }),
     // A person picks a skill in Codex as `$name`, which is `/name` everywhere else.
-    promptContext: promptContextAdapter({ typed: (prompt) => prompt.replace(/^\s*\$(?=[a-z])/, "/") }),
+    turnEndContext: turnEndContextAdapter({
+      typed: (prompt) => prompt.replace(/^\s*\$(?=[a-z])/, "/"),
+      // The one form Codex documents for continuing a turn. It sends the reason as the next prompt.
+      hookOutput: ({ context }) => JSON.stringify({ decision: "block", reason: context }),
+    }),
     permissions: {
       // The profile names no repository: guarded commands that write Git data run escalated, approved
       // by the permission hook for the repository they run in, so the same profile serves every

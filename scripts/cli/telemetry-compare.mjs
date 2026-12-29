@@ -9,6 +9,7 @@ import { normalizeObservations, canonicalFlowRows } from "./telemetry-observatio
 import { splitObservationBoundary } from "./telemetry-boundaries.mjs";
 import { getMetric, isKnownMetric, computeMetric } from "./telemetry-metrics.mjs";
 import { withCounterDeltas } from "./telemetry-analysis/counters.mjs";
+import { sessionSkillUse, sessionsForMarker } from "./telemetry-skill-use.mjs";
 
 // Minimum sessions per cohort before a comparison is even attempted (eligibility.minimum_
 // sessions_per_cohort defaults to 10 for experiments; marker-relative comparisons without an
@@ -43,12 +44,13 @@ function dominantSession(captures) {
 // Sessions that span the marker (start before it, end after) are excluded from both cohorts unless
 // the caller explicitly opts into within-session comparison (not implemented: within-session phase
 // comparison is out of scope).
-export function splitCohortsByMarker(captures, marker) {
-  const observations = normalizeObservations(captures).sessions.filter((item) => marker.scope === "all" || (marker.repository_id && item.repository_id === marker.repository_id));
+export function splitCohortsByMarker(captures, marker, { useOf = sessionSkillUse(captures) } = {}) {
+  const inScope = normalizeObservations(captures).sessions.filter((item) => marker.scope === "all" || (marker.repository_id && item.repository_id === marker.repository_id));
+  const { sessions: observations, unknown } = sessionsForMarker(inScope, marker, useOf);
   const split = splitObservationBoundary(observations, marker);
   return { before: canonicalFlowRows(normalizeObservations(split.before.flatMap((item) => item.rows))), after: canonicalFlowRows(normalizeObservations(split.after.flatMap((item) => item.rows))),
     excluded: [...split.spanning.map((item) => ({ session_id: item.session_id, reason: "session spans the marker timestamp" })),
-      ...split.ambiguous.map((item) => ({ session_id: item.session_id, reason: "ambiguous_boundary" }))] };
+      ...split.ambiguous.map((item) => ({ session_id: item.session_id, reason: "ambiguous_boundary" }))], unknown_condition: unknown };
 }
 
 // Restrict the larger of two cohorts to an equal-duration or equal-session-count window matching the
@@ -113,17 +115,19 @@ function trimToSessionCount(captures, count, edge) {
 // Core marker-relative comparison. Returns a structured result even when data is insufficient — the
 // caller decides whether to surface it, and insufficient data never produces a false
 // conclusion; this function never throws for thin data, only for a genuinely unknown
-// metric id or missing marker.
+// metric id or missing marker. A caller that passes only some captures, such as those with tokens,
+// must pass `useOf` built from all of them.
 export function compareAcrossMarker(allCaptures, marker, metricId, {
   markers = [],
   minimumSessionsPerCohort = DEFAULT_MIN_SESSIONS_PER_COHORT,
   equalize = "equal-session-count",
+  useOf = sessionSkillUse(allCaptures),
 } = {}) {
   if (!marker) throw new Error("compareAcrossMarker requires a marker");
   if (!isKnownMetric(metricId)) throw new Error(`unknown metric: ${metricId}`);
 
   // The split reads every capture, because a session's first and last one place it around the marker.
-  const split = splitCohortsByMarker(allCaptures, marker);
+  const split = splitCohortsByMarker(allCaptures, marker, { useOf });
   // Metrics read the same rows as the report: one per operation, its delta recomputed before any
   // cohort is cut. A stored delta can subtract across a session's counters.
   const operations = canonicalFlowRows(normalizeObservations(allCaptures));
@@ -185,6 +189,7 @@ export function compareAcrossMarker(allCaptures, marker, metricId, {
     after: { sessions: afterSessions, value: afterValue },
     effect_size: effectSize,
     excluded_sessions: excluded,
+    unknown_condition: split.unknown_condition,
     data_quality_issues: dataQualityIssues,
     confidence,
   };

@@ -48,7 +48,7 @@ for (const command of ["roborepo delivery review-threads reply <thread id> --bod
 const text = skill.replace(/\s+/g, " ");
 for (const phrase of [
   "roborepo delivery follow-up --claim <code>",
-  "Answer the user's own message first, in a message of its own. Run the claim only after that message is written",
+  "The note arrives once you have answered the user's own message. Run the claim",
   "run `roborepo delivery next` and do what its `next:` line says",
   "On `wait-again`, run the command its `next:` line prints, options included",
   "When it answers `start-worktree`, the branch is checked out in the primary checkout, where the command does nothing. Wait with `roborepo delivery ci --wait` instead",

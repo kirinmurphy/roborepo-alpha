@@ -49,4 +49,13 @@ export function testCaptureV3Validation() {
   assert.throws(() => validateCaptureV3({ ...measured, counter: 7 }), /counter must be a non-empty string/);
   assert.throws(() => validateCaptureV3({ ...measured, session: { ...measured.session, context_tokens: -1 } }), /context_tokens must be a non-negative integer/);
   assert.throws(() => validateCaptureV3({ ...measured, session: { ...measured.session, model_calls: 1.5 } }), /model_calls must be a non-negative integer/);
+
+  // Loaded skills are optional too: absent and null both mean unknown, an empty list means none.
+  for (const skills_loaded of [null, [], ["code-style", "plugin:skill"]]) {
+    const withSkills = { ...olderRecord, session: { ...olderRecord.session, skills_loaded } };
+    assert.deepEqual(validateCaptureV3(withSkills), withSkills);
+  }
+  for (const skills_loaded of ["code-style", [""], [7]]) {
+    assert.throws(() => validateCaptureV3({ ...olderRecord, session: { ...olderRecord.session, skills_loaded } }), /skills_loaded must be an array of skill names/);
+  }
 }

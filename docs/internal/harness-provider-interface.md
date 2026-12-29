@@ -159,7 +159,7 @@ Each capability maps to a required adapter group and method set, defined in
 | `session-title-rename` | `sessionTitle` | No methods: the agent renames its own session with its own tool, from the `Rename this session to:` line that ends `roborepo plans report --harness <id>`'s output. Requiring the `sessionTitle` group keeps a harness that cannot set any title from declaring it. A per-provider upper bound: Claude declares it for the desktop app, though Claude Code in a terminal has no rename tool, and the agent's own tool list is the last gate |
 | `paired-skill-gate` | `pairedSkillGate` | `readHookInput(text)` returns `{ command, ... }` from a pre-tool hook's input (`command` empty for a tool that runs no shell command); `loadedSkills(hookInput)` returns the skills the session has loaded, read from its transcript; `denyOutput({ reason })` returns the text a hook prints to refuse the tool call. Both read methods throw on input they cannot read, and the caller fails open. The platform side, `roborepo plans skill-gate` in `scripts/cli/plans-skill-gate.mjs` and `modules/plan-suite/skill-gate.mjs`, decides which commands are held and which skills are required |
 | `background-wake` | `rules` | No methods: an idle session resumes when a background command it started ends. Declaring it adds the rules in `globals/system/rules/capabilities/background-wake/`, which have the agent start `roborepo delivery next` in the background after a push. Declare it only after seeing it happen; a per-provider upper bound, since a headless session of the same harness does not wake |
-| `prompt-context` | `promptContext` | `readHookInput(text)` returns `{ prompt, sessionId, cwd }` from a message hook's input, with the prompt as the person typed it (empty when the input has none) and `null` for a missing session or folder, and throws on input it cannot read; `hookOutput({ context })` returns the text a hook prints to show the agent `context` with that message. `promptContextAdapter` in `scripts/harnesses/prompt-context.mjs` covers harnesses that share Claude's hook shape, input and output both, and any other format needs its own adapter; a provider passes `typed` when its harness changes the prompt first (Codex's `$name`) |
+| `turn-end-context` | `turnEndContext` | `readHookInput(text)` returns `{ prompt, wake, sessionId, cwd, busy }` from a message hook's or an end-of-turn hook's input: the prompt as the person typed it (empty when the input has none), `wake` true for a prompt the harness wrote itself, `null` for a missing session or folder, and `busy` true when the turn's end is not the agent's last word (a subagent's turn, or background work still running). It throws on input it cannot read. `hookOutput({ context })` returns the text an end-of-turn hook prints to continue the turn with `context`. `turnEndContextAdapter` in `scripts/harnesses/turn-end-context.mjs` covers harnesses that share Claude's hook input; a provider passes `typed` when its harness changes the prompt first (Codex's `$name`), `isWake` when its message hook also runs on prompts the harness wrote (Claude's background wake-ups), and `hookOutput` when it continues a turn another way (Codex's `decision: "block"`) |
 
 ### Optional groups: project inventory, agent shell, safeguards, and sandbox
 
@@ -400,10 +400,9 @@ Two constraints worth knowing before editing these scripts:
    that capability. Leave `background-wake` out until you have seen a background command's end wake an
    idle session.
 
-5. **Connect the message hook** when the harness can add text to a message: declare `prompt-context`,
-   build its adapter, with `promptContextAdapter` only when the hook takes `prompt`, `session_id`, and
-   `cwd` and prints `additionalContext` as Claude's does, and add a `hooks-<id>.json` resource for the harness
-   to `globals/packages/pr-followup/package.config.json`.
+5. **Connect the turn hooks** when a hook can continue the agent's turn as it ends: declare
+   `turn-end-context`, build its adapter, with `turnEndContextAdapter` only when the hooks take Claude's
+   input fields, and add a `hooks-<id>.json` resource for the harness to `globals/packages/pr-followup/package.config.json`.
 
 6. **Update the Windows installer.** `scripts/install/install-windows.ps1` maintains its own
    `$KnownHarnessIds` rather than deriving it from the manifests (every harness home is
@@ -433,9 +432,8 @@ hook entries. The plugin:
   so a package's `config-patch` reaches agent shells the way it reaches Claude's `env`;
 - runs the command hooks in the hooks sidecar, which uses Claude's event names plus the
   RoboRepo-only `ShellRewrite` event (the output minimizer), with Claude-shaped input on stdin.
-  So `session-title`, `prompt-context`, and `telemetry-capture` reuse the existing commands unchanged.
-  Added text goes to OpenCode as a session instruction, which stays until it is removed, so the
-  plugin clears a note on the next message.
+  So `session-title`, `turn-end-context`, and `telemetry-capture` reuse the existing commands unchanged.
+  Text from a `Stop` hook goes to OpenCode as a synthetic message, which continues the turn.
 
 Other provider-specific pieces:
 
@@ -564,8 +562,11 @@ write Git data. No provider grants per-repository Git paths for them. Instead:
   hookApproved, env })`) lets `scripts/cli/sandbox-preflight.mjs` stop a guarded command before it
   changes anything. `commandEnvironment()` names the variable every command under the harness
   inherits (Codex: `CODEX_THREAD_ID`), which picks the provider; the preflight checks the Git paths
-  the command writes with `modules/repositories/sandbox-access.mjs`, then asks the provider whether
-  the remote is reachable, and prints the provider's next step. Without a matching provider the
+  the command writes with `modules/repositories/sandbox-access.mjs`, asks the provider whether
+  the remote is reachable, and prints the provider's next step. The remote address it judges is the
+  one the command's own Git call uses, agent identity settings included (`keepAgentGitConfig`), so an
+  SSH remote that the identity routes over HTTPS passes. A command that also pushes (`plans init`)
+  passes `push: true`, and each push address is judged too. Without a matching provider the
   advice is generic.
 - **Rules that defeat escalation.** `permissions.escalationFindings()` is an optional method that
   `roborepo doctor` prints (`scripts/cli/permission-rules-doctor.mjs`). Codex's lists every

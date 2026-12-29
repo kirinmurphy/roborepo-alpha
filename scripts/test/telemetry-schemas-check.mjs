@@ -51,6 +51,13 @@ function testMarkerValidation() {
   assert.deepEqual(validateMarker(tried), tried);
   assert.throws(() => validateMarker({ ...tried, action_kind: "bogus" }), /unknown marker action_kind/);
 
+  const oneSkill = { ...base, marker_id: generateMarkerId(), session_skill: "code-style" };
+  assert.deepEqual(validateMarker(oneSkill), oneSkill);
+  assert.throws(() => validateMarker({ ...oneSkill, type: "note" }), /session_skill is only valid on change markers/);
+  for (const session_skill of ["", " ", 3, ["code-style"]]) {
+    assert.throws(() => validateMarker({ ...oneSkill, session_skill }), /session_skill must be a non-empty string/);
+  }
+
   const outcome = { ...base, marker_id: generateMarkerId(), type: "outcome", status: "successful" };
   assert.deepEqual(validateMarker(outcome), outcome);
   assert.throws(() => validateMarker({ ...base, type: "outcome" }), /requires a valid status/);

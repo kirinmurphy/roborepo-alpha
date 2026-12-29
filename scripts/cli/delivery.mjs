@@ -7,7 +7,7 @@ import { agentIdentityPackageEnabled } from "./agent-identity-package.mjs";
 import { isDeniedSecret, readBodyFile, readGuardedFile, bodyRoots } from "./guarded-file.mjs";
 import { harnessArg, readHookStdin } from "./hook-command-input.mjs";
 import { STATE_ROOT, appRoot } from "./roots.mjs";
-import { followUpNote, RECORD_UNWRITABLE, refreshAccountNames, renewClaim } from "../../modules/delivery/follow-up.mjs";
+import { followUpNote, recordTurnStart, RECORD_UNWRITABLE, refreshAccountNames, renewClaim } from "../../modules/delivery/follow-up.mjs";
 import { ciExitCode, ciReport, formatCiReport } from "../../modules/delivery/ci-status.mjs";
 import { deliveryNext, deliveryNextExitCode, deliveryNextJson, formatDeliveryNext, shellWord } from "../../modules/delivery/next-action.mjs";
 import { requestReviews } from "../../modules/delivery/review-requests.mjs";
@@ -223,12 +223,13 @@ async function reviewThreadsCommand(args) {
   }
 }
 
-const FOLLOW_UP_USAGE = "Usage: roborepo delivery follow-up (--harness <id> | --claim <code>)";
+const FOLLOW_UP_USAGE = "Usage: roborepo delivery follow-up (--harness <id> --turn <start|end> | --claim <code>)";
 const REFRESH_ACCOUNTS = "refresh-accounts";
 
 // With `--claim`, renews a follow-up's claim, exits 1 when the pull request is taken, and exits 2 when
 // the record cannot be written (a chained call left in Claude's sandbox, say). Otherwise it
-// is a prompt hook: it prints a note or nothing, and never fails the message it runs on.
+// is a hook on each end of a turn: at the start it only remembers the kind of message, at the end it
+// prints a note or nothing, and it never fails the turn it runs on.
 async function followUpCommand(args) {
   const context = { cwd: process.cwd(), stateRoot: STATE_ROOT, packageEnabled: agentIdentityPackageEnabled };
   if (args.includes("--claim")) {
@@ -253,26 +254,29 @@ async function followUpCommand(args) {
   try {
     const harness = harnessArg(args);
     if (!harness || !hasHarnessProvider(harness)) return;
-    const { promptContext } = getHarnessProvider(harness).adapters;
-    output = await followUpHookOutput({ ...context, promptContext, input: readHookStdin(), refreshAccounts: refreshAccountsInBackground });
+    const { turnEndContext } = getHarnessProvider(harness).adapters;
+    output = await followUpHookOutput({ ...context, turn: args[args.indexOf("--turn") + 1], turnEndContext, input: readHookStdin(), refreshAccounts: refreshAccountsInBackground });
   } catch {
-    // Nothing here may block or delay the message it rides on.
+    // Nothing here may block or delay the turn it runs on.
   }
-  // A host read past its limit would keep this process, and the message, waiting.
+  // A host read past its limit would keep this process, and the turn, waiting.
   process.stdout.write(output ? `${output}\n` : "", () => process.exit(0));
 }
 
-// The text the hook prints for one message, or null. `promptContext` is the harness's adapter.
-export async function followUpHookOutput({ promptContext, input, cwd, ...options }) {
-  const message = promptContext.readHookInput(input);
-  const context = await followUpNote({ ...options, ...message, cwd: message.cwd ?? cwd });
-  return context && promptContext.hookOutput({ context });
+// The text the hook prints, or null. `turn` is "start" or "end", and `turnEndContext` is the harness's
+// adapter.
+export async function followUpHookOutput({ turn, turnEndContext, input, cwd, ...options }) {
+  const event = turnEndContext.readHookInput(input);
+  if (turn === "start") recordTurnStart({ ...options, ...event });
+  if (turn !== "end") return null;
+  const context = await followUpNote({ ...options, ...event, cwd: event.cwd ?? cwd });
+  return context && turnEndContext.hookOutput({ context });
 }
 
 function refreshAccountsInBackground(cwd) {
   const cli = path.join(appRoot, "scripts", "cli", "main.mjs");
   const child = spawn(process.execPath, [cli, "delivery", "follow-up", `--${REFRESH_ACCOUNTS}`], { cwd, detached: true, stdio: "ignore" });
-  // A failed start arrives as an event, such as when the checkout is gone. The next message tries again.
+  // A failed start arrives as an event, such as when the checkout is gone. The next turn tries again.
   child.on("error", () => {});
   child.unref();
 }

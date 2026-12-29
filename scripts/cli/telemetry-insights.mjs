@@ -300,16 +300,18 @@ function actionVerdict(item, change) {
 // One status vocabulary for both kinds of verdict: a registered metric compared across a change
 // marker (compareAcrossMarker), or the share of sessions with a problem kind before and after it
 // (compareObservationBoundary). Tested in order: can't judge, collecting, then the three verdicts.
-export function changeStatus(comparison, { displayBand = 0.2 } = {}) {
-  return comparison.metric ? metricStatus(comparison, displayBand) : problemStatus(comparison, displayBand);
+// `skill` is the one a marker limits its sessions to, when it names one.
+export function changeStatus(comparison, { displayBand = 0.2, skill = null } = {}) {
+  const noSession = skill == null ? "no session is in this change's scope" : `no session is known to have used ${skill}`;
+  return comparison.metric ? metricStatus(comparison, displayBand, noSession) : problemStatus(comparison, displayBand, noSession, skill);
 }
 
-function metricStatus(comparison, band) {
+function metricStatus(comparison, band, noSession) {
   const minimum = comparison.minimum_sessions ?? 10;
   const eligible = comparison.eligible ?? { before: comparison.before.sessions, after: comparison.after.sessions };
   const detail = metricDetail(comparison, eligible);
   if (comparison.confidence === "can't compare fairly") return cantJudge("the change's scope is unknown", detail);
-  if (!eligible.before && !eligible.after) return cantJudge("no session is in this change's scope", detail);
+  if (!hasSessions(comparison, eligible)) return cantJudge(noSession, detail);
   if (eligible.before < minimum) return cantJudge(`only ${sessions(eligible.before)} before the change`, detail);
   if (comparison.before.value == null) return cantJudge(`${comparison.metric_label.toLowerCase()} could not be measured before the change`, detail);
   if (eligible.after < minimum) return collecting(eligible.after, minimum, detail);
@@ -323,14 +325,19 @@ function metricStatus(comparison, band) {
   return verdict(better, band, detail);
 }
 
+// Sessions left out at the change, or whose metric could not be measured, are still sessions in scope.
+function hasSessions({ before, after, excluded_sessions: excluded }, eligible) {
+  return [eligible.before, eligible.after, before.sessions, after.sessions, excluded?.length].some(Boolean);
+}
+
 const EXPECTED_GOOD = { decrease: "lower", increase: "higher" };
 
-function problemStatus(comparison, band) {
+function problemStatus(comparison, band, noSession, skill) {
   const event = PROBLEM_NAMES[comparison.event_kind] ?? comparison.event_kind;
   const minimum = comparison.policy?.minimum_cohort ?? 10;
-  const detail = problemDetail(comparison);
+  const detail = problemDetail(comparison, skill);
   const { before, after } = comparison;
-  if (comparison.state === "recorded" || !before || !after) return cantJudge(lowerFirst(comparison.reason ?? "no session is in this change's scope"), detail);
+  if (comparison.state === "recorded" || !before || !after) return cantJudge(comparison.reason ? lowerFirst(comparison.reason) : noSession, detail);
   // "Can't compare fairly" with no session on either side means the scope is unknown. With sessions
   // on one side it only means some ran across the change: they are left out (the detail counts
   // them), and the sides are judged by their own counts, so a change marked mid-session collects.
@@ -373,13 +380,16 @@ function metricDetail(comparison, eligible) {
     `${sessions(eligible.before)} before, ${eligible.after} after`,
     spanning ? `${sessions(spanning)} running when the change was marked, left out` : "",
     ambiguous ? `${sessions(ambiguous)} at the change's moment, left out` : "",
+    comparison.unknown_condition ? unknownSkillUse(comparison) : "",
     ...dominant,
     "association only",
   ].filter(Boolean).join(" · ");
 }
 
+const unknownSkillUse = (comparison) => `${sessions(comparison.unknown_condition)} with unknown skill use, left out`;
+
 // The counts on each side, the sessions left out, and sessions whose condition is unknown.
-function problemDetail(comparison) {
+function problemDetail(comparison, skill) {
   const { before, after } = comparison;
   const confident = comparison.relative_delta != null;
   const side = (cohort) => `${cohort.affected}/${cohort.observations} sessions${confident ? ` (${Math.round(cohort.rate * 100)}%)` : ""}`;
@@ -387,7 +397,7 @@ function problemDetail(comparison) {
     before && after ? `${side(before)} before → ${side(after)} after` : "",
     comparison.ambiguous_boundary ? `${comparison.ambiguous_boundary} ambiguous` : "",
     comparison.spanning_boundary ? `${comparison.spanning_boundary} spanning the change` : "",
-    comparison.unknown_condition ? `${comparison.unknown_condition} unknown condition` : "",
+    comparison.unknown_condition ? (skill && !comparison.condition ? unknownSkillUse(comparison) : `${comparison.unknown_condition} unknown condition`) : "",
     "association only",
   ].filter(Boolean).join(" · ");
 }

@@ -114,6 +114,7 @@ export async function telemetryCommand(rest) {
 
 const MARK_USAGE = "usage: roborepo telemetry mark --type <type> --title <title> [--description <text>] "
   + "[--scope all|repo] [--package <id>]... [--skill <id>]... [--tag <tag>]... "
+  + "[--sessions-using <skill>] "
   + "[--action-kind <kind> | --metric <id>] [--expect increase|decrease|no-change] "
   + "[--session <id>] [--phase <phase>] [--status <status>] [--supersedes <marker-id>] "
   + "[--task-category <id>] [--files-touched <n>] [--directories-touched <n>] [--insertions <n>] [--deletions <n>]";
@@ -132,6 +133,7 @@ function parseMarkArgs(args) {
       case "--metric": options.metric = args[++i]; break;
       case "--action-kind": options.action_kind = args[++i] ?? ""; break;
       case "--scope": options.scope = args[++i] ?? ""; break;
+      case "--sessions-using": options.session_skill = args[++i] ?? ""; break;
       case "--expect": options.expected_direction = args[++i]; break;
       case "--session": options.session_id = args[++i]; break;
       case "--phase": options.phase = args[++i]; break;
@@ -175,6 +177,10 @@ function telemetryMark(args) {
     if (!Object.hasOwn(MARK_SCOPES, options.scope)) refuseMark(`--scope must be one of: ${Object.keys(MARK_SCOPES).join(", ")}`);
     options.scope = MARK_SCOPES[options.scope];
   }
+  if (options.session_skill != null) {
+    if (options.type !== "change") refuseMark("--sessions-using is only valid on change markers (--type change)");
+    if (!options.session_skill.trim() || options.session_skill.startsWith("--")) refuseMark("--sessions-using needs a skill name");
+  }
   if (options.action_kind != null) Object.assign(options, actionFields(options));
   if (options.type === "outcome" && (!options.status || !OUTCOME_STATUSES.has(options.status))) {
     console.error(`outcome markers require --status to be one of: ${[...OUTCOME_STATUSES].join(", ")}`);
@@ -204,6 +210,7 @@ function telemetryMark(args) {
   console.log(`  type: ${marker.type}`);
   console.log(`  title: ${marker.title}`);
   console.log(`  scope: ${marker.scope === "repository" ? "repo" : marker.scope}`);
+  if (marker.session_skill) console.log(`  sessions using: ${marker.session_skill}`);
   if (marker.action_kind) console.log(`  action: ${marker.action_kind}`);
   console.log(`  repo: ${marker.repo ?? "unknown"}  branch: ${marker.branch ?? "unknown"}  sha: ${marker.sha ?? "unknown"}`);
   console.log(`  snapshot: ${marker.config_snapshot_id ?? "unavailable"}`);
@@ -581,7 +588,7 @@ function printRecentMarkers(markers) {
   const recent = [...markers].sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, 5);
   console.log("\nrecent markers:");
   for (const m of recent) {
-    console.log(`  ${m.ts}  [${m.type}]  ${m.title}${m.metric ? `  (metric: ${m.metric})` : ""}`);
+    console.log(`  ${m.ts}  [${m.type}]  ${m.title}${m.metric ? `  (metric: ${m.metric})` : ""}${m.session_skill ? `  (sessions using: ${m.session_skill})` : ""}`);
   }
 }
 
