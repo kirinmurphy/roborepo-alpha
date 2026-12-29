@@ -605,6 +605,11 @@ removal, and the two delivery sections of `generated/claude/CLAUDE.md` total at 
       more push guard prompts than the 28 counted then; record both weeks' figures under Decisions, 2.
       Needs the merge: the count must come from sessions that run the installed command and rule.
       This entry waits seven days, and the plan closes after it.
+- [ ] A live Codex session runs `roborepo delivery next` through an escalation with no prompt.
+      Steps: in a signed-in Codex session in a feature worktree, run `roborepo delivery next --json`
+      with `require_escalated`. Expected: no approval prompt, and a result object. Needs the merge:
+      the installed `roborepo` and Codex's installed approval hook come from the base branch, and
+      before the merge the installed command answers `unknown command: delivery next`.
 
 ## Documentation impact
 
@@ -711,10 +716,6 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
 
 ## Not tested
 
-- [ ] A live Codex session runs `roborepo delivery next` through an escalation with no prompt.
-      Steps: in a Codex session in this worktree, run `roborepo delivery next --json` with
-      `require_escalated`. Expected: no approval prompt, and a result object. Needs a person: it
-      needs a signed-in Codex session, an account an agent here cannot use.
 - [x] Codex's approval hook approves `delivery next` and each plain command it prints, and leaves a
       quoted one to the user. — Verified by agent 2026-12-28 at 95711c2e:
       `node scripts/test/codex-guarded-approval-check.mjs` → passed.
@@ -750,6 +751,7 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
 - [x] The word limits are not met: the delivery rule is 372 words (goal 360), the background fragment 107 (goal 60), 479 together (acceptance 420), and `scripts/test/agent-workflow-rules-check.mjs` holds 375 and 110 — decided by the user: the limits are 375, 110, and 485, see Decision Log
 - [x] The `cause` table and the `stop` row describe `cancelled` and `retry-spent` without the no-machine case the code handles, and no decision records it (`modules/delivery/next-action.mjs`, `failedAction`) — fixed in review, in this plan: see Decision Log
 - [x] Three descriptions say the command restarts only a timed-out run; it also restarts a first attempt that never got a machine (`next.command.json`, the `guarded-delivery` description in `agent-permissions.json`, `docs/internal/rules-parity-and-layering.md`) — fixed in review (211001c8)
+- [x] The open `## Not tested` entry for a live Codex session cannot run before the merge: the installed `roborepo` has no `delivery next` — moved to `## Post-merge checks` in review
 
 ### Verification
 - Validation pass 1 at 256f243d (fresh-context subagent): 2 blocking, 6 actionable, 1 note (two inexact rows in the CLI reference, corrected in c9027bc9)
@@ -766,7 +768,7 @@ Decisions made during implementation, 2026-12-28, without asking. Each had one c
 - CI at 35b51da6: `check (ubuntu-latest)`, `check (macos-latest)`, and `windows-installer` passed
 
 ### Result
-- Status: pending
+- Status: complete
 - Reviewed implementation commit: 35b51da632baf67d9fe3a055f80e96cd441af2f7
 - Base commit: 681443b8cd0ec5b810ca7fb851bfd3093f0d7a1b
 
