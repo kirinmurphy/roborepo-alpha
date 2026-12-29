@@ -336,6 +336,13 @@ None.
   `PATH=. r`), with only the file comparison checking it. The same write through `cat > hook <<'EOF'`
   already gets the file comparison alone on main. Alternative: ask whenever such output is
   redirected into a file on a call that spans lines, which closes only the `echo` spelling.
+- 2026-12-29 (plan-review, fourth): the companion rule becomes a closed list. On a call that spans
+  lines and names the command, every program must be one the hook judges: `roborepo`, a program that
+  runs nothing, a data reader (`git commit -m`, `gh`), or an interpreter, sed, or awk, whose code it
+  reads; an assignment or wrapper before a program, git's `-c`, or `rg --pre` makes it unjudged.
+  Owner's decision, because every pass had found another launcher, package script, or environment
+  prefix that the arguments-only rule missed. Alternative: keep that rule and name launchers and
+  environment-prefixed editors as an accepted gap.
 
 ## Review
 
@@ -405,6 +412,9 @@ None.
 - [x] awk code on a call that spans lines was still read through its literal stripper, which `/[/]"/` can fool — fixed in review (awk follows the Perl and sed rule)
 - [x] `echo`/`awk` output redirected into a hook or script a later command runs without a shell reader skipped main's ask (an `escalate` finding) — settled by the third 2026-12-29 decision: accepted
 - [x] The `STREAM_EDITORS` comment, three snapshot comments about substitution parsing, and the hooks doc's "an edit script whose text names it" no longer matched the code — fixed in review
+- [x] A call that names the command through a program that runs nothing and also runs a launcher or package script (`npm test`, `uv run`), an environment-prefixed editor (`GIT_EDITOR='…' git commit`, `git -c core.editor`), a here-string to `at`, or `rg --pre` skipped main's ask (an `escalate` finding) — settled by the fourth 2026-12-29 decision: closed list of judged programs
+- [x] `python3 tool.py -c '…'`, `python3 -m tool -c`, and `node tool.js -e` were read as inline code rather than a file run — fixed in review
+- [x] The snapshot comment over the `python3 -` defer rows still described substitution edits — fixed in review
 
 ### Verification
 
