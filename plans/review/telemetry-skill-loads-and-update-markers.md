@@ -1,6 +1,6 @@
 ---
 id: d460ure3
-next_action: Run /plan-review on this plan; its three pull requests are stacked and merge in step order
+next_action: The review is complete and waits for a person to approve commit d3cb1093; run /plan-review to record that approval
 blocked_by: []
 depends_on: []
 related: ["f0j4j8y2", "nt33p9jn", "57sy12d1"]
@@ -382,8 +382,11 @@ Each step also runs `node scripts/test/run-checks.mjs --filter telemetry` and
   subagent.
 - Review, local checks at d3cb1093 with main at aa174035 merged in: 40 suites (telemetry, update markers,
   OpenCode provider, harness manifest, plan skill gate), prose 5 of 5, orphan tests and doctor passed.
+- Review, CI: Linux, macOS and the Windows installer passed at d3cb1093, which holds all three steps, and at
+  step 1's eec0f246. At step 2's af46f57b Linux and Windows passed; its macOS job was cancelled because
+  GitHub had no runner to give it, and was retried once.
 
 ### Result
-- Status: pending
+- Status: complete
 - Reviewed implementation commit: d3cb1093220b4053eb3a5ca88e0f0628a6687a8f
 - Base commit: aa17403550ee727368d476f948e651b488b9b2c0
