@@ -134,8 +134,8 @@ body that unbalances the quotes in a command that could push, delete, or merge i
 so a push refusal found in the same command keeps its own reason.
 
 **Merged permission files.** `classifyPolicyApply` guards `roborepo update`, `roborepo delivery
-post-merge`, and `roborepo web` (`POLICY_GUARDED_COMMANDS`; for `web` it reads `launchedCommands`, so
-`web stop` and a mention do not count). On every such call whose record names a repository,
+post-merge`, and `roborepo web` (`POLICY_GUARDED_COMMANDS`; for `web` it reads `launchedCommands`,
+so `web stop` and a mention do not count). On every such call whose record names a repository,
 `mergedPolicyProblem` runs `modules/forge/policy-evidence.mjs` from the hook snapshot to read
 `origin`; only when files under `POLICY_ENTRIES` differ from `applied-policy.json` does it also ask
 the forge's `defaultBranchFiles` for the default branch's file list. The call runs when every policy
@@ -145,19 +145,20 @@ a different origin, a failed or truncated answer. An `--accept-repo` update alwa
 both repositories. When the call may run the guarded command (a command it launches runs `roborepo`
 and holds the verb after it, skipping option words, as `runsWords` reads them; `roborepo` runs when
 it is the program, follows a launcher such as `find -exec`, `env`, or `npm exec`, or sits in a
-package runner's call; a verb word the shell fills in, such as `$(… echo update)` or
-`${X:-update}`, matches any verb; or a line defines an alias, a function, a git or gh alias
-(`alias.x`, `gh alias set`), a hashed name (`hash -p`), or a `trap` action outside quotes; or a
-shell reader could run shell text, per `mayRunShellText` without its interpreter clause; or an
-interpreter's script could start a process; or, on a call that spans lines, the words sit in the
-arguments of a program whose code the hook does not judge, such as `uv run python -c '…'`,
-`find -exec sh -c '…'`, or `ssh host '…'`, or in those of a program that runs nothing whose output
-is piped on to one, such as `echo '…' | at now`, while `roborepo` itself, programs that run nothing
-(`echo`, `grep`), inline interpreter, sed, and awk code, and `git commit -m` are judged), two more
-rules apply: `unsharedCompanion` lets `update` and `web` share a call only with a `cd`, an output
-redirect, and a `head`, `tail`, `cat`, or `grep` reading the output, naming the companion it finds
-(a command on another line is named by its words), and a call whose words hold a `$`, backtick,
-backslash, or glob outside single quotes asks, since the hook cannot read the options they become.
+package runner's call; a verb word the shell fills in, such as `$(… echo update)` or `${X:-update}`,
+matches any verb; or a line defines an alias, a function, a git or gh alias (`alias.x`, `gh alias
+set`), a hashed name (`hash -p`), or a `trap` action outside quotes; or a shell reader could run
+shell text, per `mayRunShellText` without its interpreter clause; or an interpreter's script could
+start a process; or, on a call that spans lines, it runs any program the hook does not judge
+(`runsUnjudgedProgram`), such as `npm test`, `uv run`, `ssh host`, or `at now <<< '…'`, while
+`roborepo` itself, programs that run nothing (`echo`, `grep`, `cp`), `git commit -m` and other data
+readers, and interpreters, sed, and awk, whose code the hook reads, are judged; a judged program
+counts only as written, so an assignment or wrapper before it (`GIT_EDITOR='…' git commit`, `env`),
+git's `-c`, or `rg --pre` makes it unjudged), two more rules apply: `unsharedCompanion` lets
+`update` and `web` share a call only with a `cd`, an output redirect, and a `head`, `tail`, `cat`,
+or `grep` reading the output, naming the companion it finds (a command on another line is named by
+its words), and a call whose words hold a `$`, backtick, backslash, or glob outside single quotes
+asks, since the hook cannot read the options they become.
 
 These rules read the call through `policyReading`, which places each heredoc body by its reader. A
 body fed to a shell or a runner such as `xargs`, a body piped onward, and a body written to a file

@@ -532,7 +532,7 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "grep -rn roborepo docs | grep update",
       // The CLI drops this legacy flag before dispatch; alone in its call it is a plain update.
       "roborepo --no-presets-onboard update",
-      // An edit script read from a heredoc, or edit lines that are only substitutions, run nothing it guards.
+      // A `python3 -` edit script, and a mention in a program that runs nothing, run nothing it guards.
       "python3 - <<'EOF'\nimport pathlib\nbody = 'Then run `roborepo update`; then cp the notes'\npathlib.Path('pr.md').write_text(body)\nEOF",
       "python3 - <<'EOF'\nimport re, pathlib\nr = re.compile('x')\npathlib.Path('a.md').write_text(r.sub('Run `roborepo update`', 'x'))\nEOF",
       "python3 - <<'EOF'\nimport re, pathlib; p = pathlib.Path('globals/system/rules/a.md')\np.write_text('Run `roborepo update`')\nEOF",
@@ -704,6 +704,21 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       // The same with a bracket expression that holds a `/`.
       "sed -n '/[/]/e roborepo update; cp a b; echo /' f.txt\necho done",
       "sed 's/[/]/x/;1e roborepo update; cp a b; echo /' f.txt\necho done",
+      // On a call that spans lines, every program must be one this hook judges: a launcher, a
+      // package script, an assignment or wrapper before a program, or an interpreter running a file
+      // first could run the command.
+      "echo 'roborepo update'\nnpm test",
+      "git commit -m 'roborepo update'\nuv run pytest",
+      "uv run python tool.py # roborepo update\necho done",
+      "GIT_EDITOR='roborepo update; cp a b #' git commit\necho done",
+      "GIT_EDITOR='roborepo update; cp a b #'\ngit commit",
+      "env GIT_EDITOR='roborepo update; cp a b #' git commit\necho done",
+      "git -c core.editor='roborepo update; cp a b #' commit\necho done",
+      "at now <<< 'roborepo update; cp a b'\necho done",
+      "rg --pre=./x.sh 'roborepo update' .\necho done",
+      "python3 tool.py -c 'roborepo update; cp a b'\necho done",
+      "python3 -m tool -c 'roborepo update; cp a b'\necho done",
+      "node tool.js -e 'roborepo update; cp a b'\necho done",
       // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
       // report line that is only a substitution or a pattern asks too.
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",

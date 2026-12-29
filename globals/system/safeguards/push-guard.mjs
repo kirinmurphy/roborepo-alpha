@@ -3632,7 +3632,8 @@ function readsInterpreterScript(program) {
 // A simple command's launched words without redirects (`args`, program first), its program's name,
 // the files it writes with `>`, `>>`, `<>`, a descriptor above 2 (`>&3`, as `&3`), or `tee`, how
 // many heredocs it reads, whether a standard-input redirect other than a heredoc (`< tool.py`,
-// `0<&3`, `<<< x`) could replace a heredoc's body (`stdinReplaced`), and its here-strings.
+// `0<&3`, `<<< x`) could replace a heredoc's body (`stdinReplaced`), its here-strings, and the words
+// before the program (`prefix`: assignments, shell keywords, and wrappers such as `env` or `sudo`).
 // `fills` says, per launched word, whether the shell fills it in (`"$C"`); `filledHereString`,
 // whether any here-string is filled in.
 function commandParts(words) {
@@ -3671,7 +3672,7 @@ function commandParts(words) {
   const launched = args.slice(start)
   const program = programName(launched[0])
   if (program === 'tee') writes.push(...launched.slice(1).filter((arg) => !arg.startsWith('-')))
-  return { args: launched, fills: fills.slice(start), program, writes, heredocs, heredocDescriptors, stdinReplaced, hereStrings, filledHereString }
+  return { args: launched, prefix: args.slice(0, start), fills: fills.slice(start), program, writes, heredocs, heredocDescriptors, stdinReplaced, hereStrings, filledHereString }
 }
 
 // Whether code in the call that is not shell text could start a process: a script an
@@ -3693,6 +3694,7 @@ function codeMayStartProcess(reading) {
     // A sed or awk program read from a file (`awk -f prog.awk`) counts.
     if (programFiles(parts).length) return true
     const inline = inlineCode(parts)
+    if (inline.runsFile) return true
     // Code the shell fills in is unread.
     if (inline.filled || (readsInterpreterScript(parts.program) && parts.filledHereString)) return true
     if (inline.length || parts.hereStrings.length) return startsProcess(parts.program, [...inline, ...parts.hereStrings].join('\n'))
@@ -3715,7 +3717,9 @@ function programFiles(parts) {
 // values (`awk -F'|'`, `sed -i ''`, `perl -Mautodie`) are not code: `docs/e.md` is not sed's `e`
 // command. A glued value of letters alone may be more combined flags (`node -pe`), so the next word
 // is read as code too. The result's `filled` says whether the shell fills any of that code in
-// (`python3 -c "$C"`), which this hook cannot read.
+// (`python3 -c "$C"`), which this hook cannot read; its `runsFile`, whether an interpreter runs a
+// script file or module first (`python3 tool.py -c '…'`, `python3 -m tool`), whose later words are
+// that script's arguments, not code.
 function inlineCode(parts) {
   const language = languageOf(parts.program)
   const option = CODE_OPTION[language]
@@ -3734,10 +3738,18 @@ function inlineCode(parts) {
       i += valueWords - 1
       continue
     }
+    const interpreter = !['sed', 'awk'].includes(language)
+    if (interpreter && (!rest[i].startsWith('-') || (language === 'python' && /^-[A-Za-z]*m/.test(rest[i])))) {
+      // The first operand ends the interpreter's options: a script, or the arguments after code.
+      if (!code.length) code.runsFile = true
+      break
+    }
     const match = option.exec(rest[i])
     if (match) {
       if (match[1]) take(i, match[1])
       if (/^[A-Za-z]*$/.test(match[1]) && i + 1 < rest.length) take(++i)
+      // An interpreter's code option ends its options too: `python3 -c '…' -c` passes `-c` on.
+      if (interpreter) break
     } else if (!rest[i].startsWith('-') && operand === undefined) operand = i
   }
   if (!code.length && ['sed', 'awk'].includes(language) && operand !== undefined) take(operand)
@@ -3757,6 +3769,8 @@ const CODE_OPTION = {
 // Read before the code option, so a value ending in `e` (`-Mre`, `-rtime`) is not taken for `-e`.
 const gluedOrNext = (word) => (word.length === 2 ? 2 : 1)
 const OPTION_TAKES_VALUE = {
+  python: (word) => (/^-[WX]/.test(word) ? gluedOrNext(word) : 0),
+  node: (word) => (/^(?:-r|--require|--import|--loader)$/.test(word) ? 2 : 0),
   perl: (word) => (/^-[MmI]/.test(word) ? gluedOrNext(word) : 0),
   ruby: (word) => (/^-[rI]/.test(word) ? gluedOrNext(word) : 0),
   // gawk's `-i`/`--include` and `-l`/`--load` name a library: `gawk -i inplace '…'`.
@@ -3815,30 +3829,36 @@ function spansLines(text) {
   return /\n/.test(withoutComments(text).replace(/\\\n/g, '').trim())
 }
 
-// Whether a command holds the guarded words in its arguments while its program is one whose code this
-// hook does not judge: a launcher or remote runner (`uv run python -c '…'`, `npx tsx -e '…'`,
-// `find -exec sh -c '…'`, `ssh host '…'`, `git config alias.x '!…'`) could run them. Judged
-// programs are excluded: `roborepo` itself (`runsWords`), programs that run nothing (`echo`,
-// `grep`), pattern readers and interpreters with inline code (`perl -pi -e 's/…/…/'`, `sed -i`;
-// `codeMayStartProcess` judges interpreters, sed, and awk, and the search tools run nothing), and
-// data readers (`git commit -m`, `gh`). A program that runs nothing still counts when its output is
-// piped on to one this hook does not judge (`echo '…' | at now`, `… | ssh host`). Only a call that
-// spans lines counts this way; on one line these get the file comparison alone.
-function namedInUnjudgedArguments(text, guardedWords) {
-  const named = new RegExp(guardedWords.map((word) => `\\b${word}\\b`).join('[\\s\\S]*'))
-  const commands = launchedCommands(text)
-  const unjudged = (words) => !(words[0] === 'roborepo' || INERT_PROGRAMS.has(words[0]) || readsWordsAsCode(words) || readsHeredocAsData(words))
-  // Follows the pipeline past programs that only pass text on (`grep`, `tee`) to the first that reads it.
-  const pipedToUnjudged = (k) => {
-    for (let j = k; commands[j]?.pipesOn && commands[j + 1]; j += 1) {
-      const reader = commands[j + 1]
-      if (!INERT_PROGRAMS.has(reader[0]) && reader[0] !== 'tee') return unjudged(reader)
+// Whether a call runs a program this hook does not judge, any of which could run the guarded command
+// (`npm test`, `uv run`, `ssh host`, `at now <<< '…'`). On a call that spans lines only judged
+// programs leave a mention of it to the file comparison: `roborepo` itself (`runsWords`), programs
+// that run nothing (`echo`, `grep`, `cp`, and the words that open or close a compound command), git
+// subcommands and provider CLIs that read text as data (`git commit -m`, `gh pr create --body`),
+// and interpreters and pattern readers, whose code `codeMayStartProcess` judges. A program counts as
+// judged only as written: an assignment before it (`GIT_EDITOR='…' git commit`, or one on a line of
+// its own), a wrapper (`env`, `sudo`, `nohup`), git's `-c` or `--config-env`, or a search option that
+// runs a program (`rg --pre`, `sort --compress-program`) makes it unjudged.
+function runsUnjudgedProgram(text) {
+  return splitCommands(exposeNestedCommands(withoutComments(text))).some((words) => {
+    if (words[0] === SCOPE_OPEN || words[0] === SCOPE_CLOSE) return false
+    const parts = commandParts(words)
+    if (parts.prefix.some((word) => !COMPOUND_WORDS.has(word))) return true
+    const { program } = parts
+    const args = parts.args.slice(1)
+    if (!program || program === 'roborepo' || QUIET_PROGRAMS.has(program) || COMPOUND_WORDS.has(program)) return false
+    if (INERT_PROGRAMS.has(program)) return args.some((arg) => /^--(?:pre|compress-program)(?:=|$)/.test(arg))
+    if (program === 'git') {
+      if (args.some((arg) => /^(?:-c|--config-env)/.test(arg))) return true
+      return !(readsHeredocAsData(parts.args) || INERT_GIT_SUBCOMMANDS.has(args.find((arg) => !arg.startsWith('-'))))
     }
-    return false
-  }
-  return commands.some((words, k) => named.test(words.slice(1).join(' '))
-    && (unjudged(words) || (INERT_PROGRAMS.has(words[0]) && pipedToUnjudged(k))))
+    if (readsHeredocAsData(parts.args)) return false
+    return !(readsInterpreterScript(program) || STREAM_EDITORS.has(program) || PATTERN_READERS.has(program))
+  })
 }
+// Programs that run nothing whatever their arguments, beside `INERT_PROGRAMS`.
+const QUIET_PROGRAMS = new Set(['cd', 'ls', 'pwd', 'mkdir', 'touch', 'cp', 'mv', 'rm', 'ln', 'chmod', 'diff', 'date', 'basename', 'dirname', 'realpath', 'test', '[', '[['])
+// The words that open or close a compound command or a test.
+const COMPOUND_WORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', 'for', 'in', 'case', 'esac', '!', '{', '}', ']]', ']'])
 
 // Whether a line sets up a command that runs later under another name or at another time: an alias,
 // a function, a git or gh alias (`alias.x`, `gh alias set`), a hashed command name (`hash -p <path>
@@ -3876,7 +3896,7 @@ function classifyPolicyApply(text, command = text) {
   const unseenCodeRuns = Boolean(reading) && codeMayStartProcess(reading)
   const runsGuarded = !reading || unseenCodeRuns || definesDeferredCommand(shellText)
     || mayRunShellText(shellText, { interpreters: false }) || launchedCommands(shellText).some((words) => runsWords(words, guardedWords))
-    || (spansLines(shellText) && namedInUnjudgedArguments(shellText, guardedWords))
+    || (spansLines(shellText) && runsUnjudgedProgram(shellText))
   if (runsGuarded) {
     const shared = classifySharedCall(shellText, guarded)
     if (shared) return shared
