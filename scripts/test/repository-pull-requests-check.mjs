@@ -62,7 +62,9 @@ process.stdout.write(JSON.stringify({ data: { repository } }));
     const calls = () => fs.readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line));
     assert.equal(calls().length, 1, "one query covers every branch");
     assert.deepEqual(calls()[0].slice(0, 4), ["api", "graphql", "--hostname", "github.com"]);
-    assert.ok(!calls()[0].find((arg) => arg.startsWith("query=")).includes("feature/"), "branch names travel as variables");
+    const query = calls()[0].find((arg) => arg.startsWith("query="));
+    assert.ok(!query.includes("feature/"), "branch names travel as variables");
+    assert.match(query, /\bupdatedAt closedAt\b/, "the times are asked for, not only passed on");
     await githubPullRequests.branchStatuses(root, "github.com/example/project", Array.from({ length: 51 }, (_, index) => `b/${index}`));
     assert.equal(calls().length, 3, "more than fifty branches are split");
   } finally {

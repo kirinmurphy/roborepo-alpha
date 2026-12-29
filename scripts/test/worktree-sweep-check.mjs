@@ -677,6 +677,16 @@ function pullRequestHost(byBranch) {
   return { reads, providers: [provider] };
 }
 
+// Runs with this stale interval, whatever the caller's environment sets.
+async function withStaleDays(days, run) {
+  const saved = process.env.ROBOREPO_WORKTREE_STALE_DAYS;
+  process.env.ROBOREPO_WORKTREE_STALE_DAYS = String(days);
+  try { return await run(); } finally {
+    if (saved === undefined) delete process.env.ROBOREPO_WORKTREE_STALE_DAYS;
+    else process.env.ROBOREPO_WORKTREE_STALE_DAYS = saved;
+  }
+}
+
 const daysAgo = (days) => new Date(Date.now() - days * 24 * HOUR - HOUR).toISOString();
 
 // Forgotten pull requests are named with their age and step; ones still moving are only counted.
@@ -695,7 +705,7 @@ async function idleAndClosedPullRequests() {
     dropped: request(4, "closed", 1, daysAgo(14)), planned: request(5, "closed", 0, daysAgo(0)),
     merged: request(6, "merged", 20, daysAgo(20)), unpushed: request(7, "open", 20), app: request(8, "open", 8),
   });
-  const { rows, summary } = await sweepOtherWorktrees({ ...repo.options, providers: host.providers });
+  const { rows, summary } = await withStaleDays(7, () => sweepOtherWorktrees({ ...repo.options, providers: host.providers }));
   const shown = summary.split("\n").map((line) => line.trim());
   for (const line of [
     `idle: 1 commit not in main, pull request #1 idle for 17 days, merge or close it: ${url(1)}`,
@@ -721,9 +731,17 @@ async function pullRequestReads() {
   await sweepOtherWorktrees({ ...repo.options, providers: host.providers, budgetMs: 60_000 });
   assert.equal(host.reads.length, 0, "a sweep with a time limit never waits on the host");
 
-  process.env.ROBOREPO_WORKTREE_STALE_DAYS = "5";
-  try { assert.equal(byBranch(await repo.sweep({ providers: host.providers }), "moving").pullRequest.standing, "idle", "the stale interval decides"); }
-  finally { delete process.env.ROBOREPO_WORKTREE_STALE_DAYS; }
+  for (const [days, standing] of [[5, "idle"], [7, null]]) {
+    const rows = await withStaleDays(days, () => repo.sweep({ providers: host.providers }));
+    assert.equal(byBranch(rows, "moving").pullRequest.standing, standing, `the stale interval decides: ${days} days`);
+  }
+
+  const tidy = repository("pull-request-unneeded");
+  git(tidy.main, "remote", "add", "origin", "https://forge.example.test/example/project.git");
+  tidy.add("unused");
+  const unasked = pullRequestHost({});
+  await tidy.sweep({ providers: unasked.providers });
+  assert.equal(unasked.reads.length, 0, "a sweep with no unlanded commits does not ask the host");
 
   const offline = pullRequestHost(() => { throw new Error("offline"); });
   const unread = await sweepOtherWorktrees({ ...repo.options, providers: offline.providers });

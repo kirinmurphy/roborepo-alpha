@@ -84,8 +84,9 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
     }
     context.plans = plansByWorktree(mainPath);
     const worktrees = linkedWorktrees(gitDir);
-    // Read while the worktrees are checked. It never rejects, so nothing has to await it.
-    if (sweep && budgetMs === null) context.pullRequests = readWorktreePullRequests(mainPath, worktrees.map((item) => item.branch).filter(Boolean), { stateRoot, providers });
+    // Asked once, by the first row that needs it: most sweeps of a tidy repo need no answer.
+    let pullRequests = null;
+    if (sweep && budgetMs === null) context.pullRequests = () => pullRequests ??= readWorktreePullRequests(mainPath, worktrees.map((item) => item.branch).filter(Boolean), { stateRoot, providers });
     const reported = new Set(rows.filter((row) => row.kind === "registration").map((row) => row.name));
     const proofTimes = context.proofTimes = sweep ? readProofTimes(stateRoot, mainPath) : {};
     const queue = worktrees.filter((item) => sweep ? !item.prunable && !reported.has(item.name) : (!scopedName || item.name === scopedName) && (!remove || selects(item, remove)));
@@ -254,7 +255,7 @@ async function describeKept(context, { worktree, row, preservation, landing, che
 // Adds the branch's pull request when nothing is moving it: `standing` is "idle" or "closed".
 async function describePullRequest({ mainPath, pullRequests, clock }, { worktree, row }) {
   if (!pullRequests || !worktree.branch) return;
-  const { statuses, unread, staleDays } = await pullRequests;
+  const { statuses, unread, staleDays } = await pullRequests();
   if (unread) row.pullRequestUnread = true;
   const pullRequest = statuses.get(worktree.branch);
   if (!pullRequest) return;
