@@ -69,7 +69,7 @@ running.
 | `passed` | Resume the steps that were waiting (below) |
 | `failed` | Fix, commit, push, and wait again. Stop and report after 3 fix commits for the same check |
 | `failed`, `failsOnBase` unknown | First run the check locally on the base branch. If it fails there too, wait with `--all` and judge the result by its other failures; with none, treat it as `base-failure` |
-| `failed` on a first attempt from infrastructure: a runner error, a network error, a timeout, or no machine free (`noMachine`) | Wait with `--all`, run `roborepo delivery retry-ci <run-id>` once, and wait again. On a later attempt, report it |
+| `failed` on a first attempt from infrastructure: a runner error, a network error, a timeout, or no machine free (`noMachine`) | Wait with `--all`, run `roborepo delivery retry-ci <run-id>` once, and wait again. On a later attempt, or when `retry-ci` refuses because the run was cancelled, report it |
 | `failed`, cancelled with neither `timedOut` nor `noMachine` true | Report it and do not retry: someone may have stopped it on purpose |
 | `base-failure` | The base branch fails too. Report it and continue; never call it green |
 | `conflicting` | Merge the base branch in, resolve, push, and wait again. Report a conflict that needs a decision outside the change |

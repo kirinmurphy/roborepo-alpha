@@ -780,7 +780,8 @@ has not appeared yet.
 
 GitHub shows a job it had no free machine for as cancelled. `delivery ci` marks that job `never
 started: the host had no machine for it` (`noMachine` in JSON), so it can be retried once, while a job
-a person or a newer push stopped is only reported.
+a person or a newer push stopped is only reported. When someone also stopped the run that job was in,
+`retry-ci` refuses it and starts no new attempt.
 
 Fetch accepts a configured remote name that forms a valid tracking-ref namespace. Its
 explicit refspec and empty refmap keep updates within that remote's tracking namespace. Tags
