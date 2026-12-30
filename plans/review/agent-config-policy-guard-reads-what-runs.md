@@ -451,6 +451,7 @@ None.
 - [x] The program check's comment reader still took `\r`, a no-break space, and other non-shell whitespace for a blank, so `git log -1\r# ; roborepo update ; cp …` hid commands the shell runs; and zsh reads `(#|f)` as a glob, not a comment — fixed in review (the scanner counts both)
 - [x] zsh reads `<->#(N)` and `(|)#(N)` as one glob word, but both readers take the `#` after `>` or `)` for a comment and drop the rest of the line (held after three blocking passes) — settled by the seventh decision: a `#` is a comment only after a blank
 - [x] A blank-led `#` inside an open `(` is arithmetic (`(( #x ))`) or zsh pattern text (`ls ( #x|zz)`, `case x in ( #x)`), not a comment, so the guard dropped commands the shell runs — fixed in review (a `#` inside an open `(` counts)
+- [x] The scanner comment and doc said a `#` counts inside any open `(`, where the code counts `(` against `)` — fixed in review (a73e1bcd)
 
 ### Verification
 
@@ -531,6 +532,18 @@ None.
   `safeguard-characterization-check.mjs`, and the prose checks (5/5) passed; every case from
   passes 1 and 2 asks again, and the four measured shapes still get the file comparison alone.
 - At 281dc4d1: `hook-policy-snapshot-check.mjs`, `protected-branch-push-check.mjs`, `safeguard-characterization-check.mjs` (58 cases), and the prose checks (5/5) passed.
+
+- Under the sixth decision, Validator passes 1–3 (a47ccdc5, e44ac6e4, 89eb076e) each found a place
+  where the guard read a `#` or blank differently from bash or zsh; passes 1–2 were fixed
+  (e44ac6e4, 89eb076e) and pass 3 was held and escalated, settled by the seventh decision.
+- Under the seventh decision, Validator pass 1 at 29f66a4e found the `(` case (fixed in 73e8519a);
+  pass 2 at 73e8519a was clean, checked against main on every earlier case file and under
+  `/bin/bash -c` and `/bin/zsh -c`, with one comment note fixed in a73e1bcd (comment and doc only).
+- At 73e8519a: `hook-policy-snapshot-check.mjs`, `protected-branch-push-check.mjs`,
+  `safeguard-characterization-check.mjs`, and the prose checks passed; at a73e1bcd the prose checks
+  (5/5) and the snapshot check passed.
+- On 100k-character inputs the branch stays linear: the escaped double-quote case takes about
+  0.1–0.2 s at the branch against 2.4–7 s on main; other inputs are within about 1.5× of main.
 
 ### Result
 
