@@ -3804,10 +3804,12 @@ const STREAM_EDITORS = new Set(['sed', 'gsed', 'mawk', 'nawk'])
 // Words that start a process in each interpreter's code. A word search, so it errs toward asking:
 // prose that names `os.system` counts. Python's is searched as Python reads identifiers (NFKC, so a
 // full-width `ｓystem` is `system`), anywhere in the code, a word with a `/` after it excepted as a
-// folder in a path (`globals/system/rules`), and the builtin `compile` counted but not `re.compile`;
+// folder in a path (`globals/system/rules`), and the builtin `compile` counted but not `re.compile`.
+// `__loader__`, `__spec__`, and `_frozen_importlib…` reach the import machinery with no import
+// statement, and `help('m')` imports any module by name;
 // `importsUnlisted` and `decodesSource` judge the rest.
 const PROCESS_CALLS = {
-  python: /subprocess|\b(?:system|popen|exec(?:[lv]p?e?|file)?|spawn\w*|posix_spawn\w*|eval)\b(?!\/)|(?<!\.\s*)\bcompile\b|\b__builtins__\b|\b(?:runpy|importlib|zipimport|addsitedir|multiprocessing|ProcessPoolExecutor|_base_executable|_?ctypes|_imp|_winapi|pipepager|startfile)\b|__import__/,
+  python: /subprocess|\b(?:system|popen|exec(?:[lv]p?e?|file)?|spawn\w*|posix_spawn\w*|eval)\b(?!\/)|(?<!\.\s*)\bcompile\b|\b(?:__builtins__|__loader__|__spec__|help)\b|\b_frozen_importlib|\b(?:runpy|importlib|zipimport|addsitedir|multiprocessing|ProcessPoolExecutor|_base_executable|_?ctypes|_imp|_winapi|pipepager|startfile)\b|__import__/,
   node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\.|\bprocess\s*\.\s*(?:binding|_linkedBinding|dlopen|execve)\b/,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*?(?<!\|)\|(?!\|)|popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
   ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b|\bopen\b[^;\n]*['"]\||\bIO\.\w+\s*\(?\s*['"]\|/,
@@ -3828,8 +3830,10 @@ function startsProcess(program, code) {
   return pattern.test(language === 'awk' ? awkWithoutLiterals(code) : code)
 }
 
-// Modules a Python script may import and still be read as running nothing: each starts no process
-// and loads no code, and together they cover the edit scripts agents were measured writing.
+// Modules a Python script may import and still be read as running nothing: from the standard
+// library, each starts no process and loads no code, and together they cover the edit scripts
+// agents were measured writing. A file of the same name in the working folder shadows one
+// (`python3 -` puts it first on the path), which only the file comparison and the sandbox catch.
 const QUIET_PYTHON_MODULES = new Set(['pathlib', 're', 'json', 'textwrap'])
 // Whether Python code holds an import statement other than a plain `import m, …` or `from m import
 // a, …` of a module in `QUIET_PYTHON_MODULES`. A statement starts a line or follows `;` or `:`

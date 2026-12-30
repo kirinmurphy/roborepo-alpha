@@ -213,14 +213,16 @@ plain `import m, …` or `from m import a, …` of `pathlib`, `re`, `json`, or `
 (`QUIET_PYTHON_MODULES`); any other module, or a statement continued with `\` or `(`, counts, since
 the standard library reaches a process or loads code through more modules than a word list could
 name (`_osx_support`, `pickle`, `logging.config`, `cProfile`). And any `system`, `popen`, `exec`,
-`execv` and its kin, `execfile`, `spawn…`, `eval`, the builtin `compile` (not `re.compile`), or
-`__builtins__` counts wherever it sits, comments and strings included, so prose that names one asks
-too; a word with a `/` after it is a folder in a path (`globals/system/rules`), not a call. A plain
-`import tool` of a local module holds no such word, so that script relies on the file comparison and
-the sandbox. When the rules above find no other companion, the shared-call ask names that unread
-code. A call that only names the command, such as `grep -rn "roborepo update" docs`, `echo roborepo
-update`, `roborepo plans show x | grep update`, a `python3 -` edit script whose text names it, or a
-one-line `perl -pi -e 's/…/…/'`, gets the file comparison alone. A `python3 -` script fed on another
+`execv` and its kin, `execfile`, `spawn…`, `eval`, the builtin `compile` (not `re.compile`),
+`__builtins__`, `__loader__`, `__spec__`, `_frozen_importlib…`, or `help` (which imports any module
+by name) counts wherever it sits, comments and strings included, so prose that names one asks too; a
+word with a `/` after it is a folder in a path (`globals/system/rules`), not a call. A `json.py`,
+`re.py`, `pathlib.py`, or `textwrap.py` in the working folder shadows the listed module, since
+`python3 -` puts that folder first on the path; that script relies on the file comparison and the
+sandbox. When the rules above find no other companion, the shared-call ask names that unread code. A
+call that only names the command, such as `grep -rn "roborepo update" docs`, `echo roborepo update`,
+`roborepo plans show x | grep update`, a `python3 -` edit script whose text names it, or a one-line
+`perl -pi -e 's/…/…/'`, gets the file comparison alone. A `python3 -` script fed on another
 descriptor (`3<<'EOF'`), or whose output is piped on (`| at now`), counts as code the hook cannot
 read.
 

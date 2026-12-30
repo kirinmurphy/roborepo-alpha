@@ -801,6 +801,9 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "python3 - <<'EOF'\nfrom pathlib import (Path)\nprint('roborepo update')\nEOF",
       "python3 - <<'EOF'\n# \u2028 coding: utf-7\nimport os; os.+AHM-ystem('roborepo update')\nEOF",
       "python3 - <<'EOF'\ntype(lambda: 0)(compile(open('x.py').read(), 'x', 'single'), {})()\nprint('roborepo update')\nEOF",
+      "python3 - <<'EOF'\ns = __loader__.create_module(__loader__.find_spec('sys'))\nprint('roborepo update')\nEOF",
+      "python3 - <<'EOF'\nb = print.__self__.__spec__.loader\nprint('roborepo update')\nEOF",
+      "python3 - <<'EOF'\nprint('roborepo update')\nhelp('unittest.__main__')\nEOF",
       // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
       // report line that is only a substitution or a pattern asks too.
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",
