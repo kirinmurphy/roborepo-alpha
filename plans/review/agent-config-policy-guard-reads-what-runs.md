@@ -234,15 +234,7 @@ names the command while the files differ.
 
 ## Open questions
 
-- Held requirement (since 2026-12-30): Python code on a multi-line call that names the command keeps
-  main's shared-call ask when it starts a process or loads code. Passes 1–3 under the eighth
-  decision each found new standard-library routes with no listed word (`multiprocessing`,
-  `ctypes`, a `utf-7` coding cookie, then `_osx_support._read_output`, `uuid`, `ensurepip`,
-  `pickle.load`, `logging.config.fileConfig`, `exec_module`, Tcl `evalfile`, `cProfile.run`,
-  and more), plus a U+2028 that hides a cookie from the guard. Options: let Python skip the ask
-  only when every import names a module from a closed list (`pathlib`, `re`, `json`,
-  `textwrap`) and no listed word appears; count all Python on such a call as unread; or keep
-  adding words. Waiting on the owner.
+None.
 
 ## Related plans
 
@@ -378,6 +370,14 @@ names the command while the files differ.
   word with a `/` after it is a path folder and does not. Alternatives: count all Python, Ruby, and
   Node code on such a call as unread, which would make the measured `python3 -` edit shape ask; or
   keep fixing each form.
+- 2026-12-30 (plan-review, ninth): Python code skips the shared-call ask only when every import
+  statement (one that starts a line or follows `;` or `:`) is a plain `import` or `from … import`
+  of `pathlib`, `re`, `json`, or `textwrap`, no process word, builtin `compile`, or
+  `__builtins__` appears, and no non-UTF-8 coding cookie is set. Owner's decision, after three
+  passes in a row under the eighth decision each found standard-library routes the word list
+  missed (`_osx_support`, `pickle`, `logging.config`, `exec_module`, `cProfile`). What is left
+  is string building and builtin introspection, already accepted. Alternatives: count all Python on
+  such a call as unread, which makes the measured `python3 -` edit shape ask; or keep adding words.
 
 ## Review
 
@@ -475,7 +475,7 @@ names the command while the files differ.
 - [x] Ruby `-T0r./x`, a Python import after a compound-statement colon, and a one-line `import (#` repeat (quadratic) (held after three blocking passes) — settled by the eighth decision: bare process words, every Ruby and Node `-r`
 - [x] `multiprocessing` and `ctypes` start or load code with no process word, and a full-width spelling (`ｓystem`) runs as the plain one; dead `-r` option-value entries were left behind — fixed in review (7b6d9c49)
 - [x] A non-UTF-8 coding cookie (`# coding: utf-7`) hid every word; `_ctypes`, `_imp`, `ProcessPoolExecutor` with a set `sys.executable`, `_winapi`, `zipimport`, and `addsitedir` start or load code with no listed word — fixed in review (1709ab6d)
-- [ ] A U+2028 before a coding cookie, and about 20 standard-library routes with no listed word (`_osx_support`, `uuid`, `ensurepip`, `pickle`, `logging.config`, `exec_module`, `evalfile`, `cProfile.run`, …) — held requirement, escalated to the owner
+- [x] A U+2028 before a coding cookie, and about 20 standard-library routes with no listed word (`_osx_support`, `uuid`, `ensurepip`, `pickle`, `logging.config`, `exec_module`, `evalfile`, `cProfile.run`, …) — (held after three blocking passes) settled by the ninth decision: an import allowlist
 
 ### Verification
 
