@@ -454,6 +454,7 @@ None.
 - [x] The scanner comment and doc said a `#` counts inside any open `(`, where the code counts `(` against `)` — fixed in review (a73e1bcd)
 - [x] Node `-r`/`--require` and Ruby `-r <path>` preload a file, `exec (` with a space, and a Python import split over lines hid a process call (CodeRabbit) — fixed in review (cfdba8a6)
 - [x] Ruby `-r` inside a flag group (`-wr./tool`), a CRLF or CR backslash join, and a `#` in a string before `import (` still hid it; the joined reading made the import-line pattern quadratic on blank lines — fixed in review (423c8b50)
+- [x] Ruby `-r` after `-S` or `-K<kcode>` and a form feed before a Python import still hid a process call, and repeated `import (` or CR-only bodies were quadratic — fixed in review (7270c092), with a timing check for long Python bodies
 
 ### Verification
 
