@@ -3806,10 +3806,12 @@ const STREAM_EDITORS = new Set(['sed', 'gsed', 'mawk', 'nawk'])
 // full-width `ｓystem` is `system`), anywhere in the code, a word with a `/` after it excepted as a
 // folder in a path (`globals/system/rules`), and the builtin `compile` counted but not `re.compile`.
 // `__loader__`, `__spec__`, and `_frozen_importlib…` reach the import machinery with no import
-// statement, and `help('m')` imports any module by name;
+// statement, `help('m')` imports any module by name, and `breakpoint()` runs a `.pdbrc`. `sys` and
+// `os` count too, since every listed module hands them out (`pathlib.os`, `re.enum.sys`), and a
+// leading `_` or a trailing `_…` does not hide a word (`os._execvpe`, `loader.exec_module`);
 // `importsUnlisted` and `decodesSource` judge the rest.
 const PROCESS_CALLS = {
-  python: /subprocess|\b(?:system|popen|exec(?:[lv]p?e?|file)?|spawn\w*|posix_spawn\w*|eval)\b(?!\/)|(?<!\.\s*)\bcompile\b|\b(?:__builtins__|__loader__|__spec__|help)\b|\b_frozen_importlib|\b(?:runpy|importlib|zipimport|addsitedir|multiprocessing|ProcessPoolExecutor|_base_executable|_?ctypes|_imp|_winapi|pipepager|startfile)\b|__import__/,
+  python: /subprocess|(?<![A-Za-z0-9])_*(?:system|popen|exec(?:[lv]p?e?|file|_\w+)?|spawn\w*|posix_spawn\w*|eval|sys|os|posix|breakpoint|addpackage)\b(?!\/)|(?<!\.\s*)\bcompile\b|\b(?:__builtins__|__loader__|__spec__|help)\b|\b_frozen_importlib|\b(?:runpy|importlib|zipimport|addsitedir|multiprocessing|ProcessPoolExecutor|_base_executable|_?ctypes|_imp|_winapi|pipepager|startfile)\b|__import__/,
   node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\.|\bprocess\s*\.\s*(?:binding|_linkedBinding|dlopen|execve)\b/,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*?(?<!\|)\|(?!\|)|popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
   ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b|\bopen\b[^;\n]*['"]\||\bIO\.\w+\s*\(?\s*['"]\|/,
