@@ -3802,15 +3802,12 @@ const OPTION_TAKES_VALUE = {
 const STREAM_EDITORS = new Set(['sed', 'gsed', 'mawk', 'nawk'])
 
 // Words that start a process in each interpreter's code. A word search, so it errs toward asking:
-// prose that names `os.system` counts. Python's is a bare-word search with no import grammar, run
-// on the code as Python reads identifiers (NFKC, so a full-width `ｓystem` is `system`), and code
-// whose coding cookie names a codec other than UTF-8 (`# coding: utf-7`) counts as unread, since
-// Python decodes it before reading any word. Any of its words counts wherever it sits, since
-// reading imports by Python's syntax missed one more form each time (`from os import \`, `if 1:
-// from os import …`). A word with a `/` after it is a folder in a path (`globals/system/rules`),
-// not a call.
+// prose that names `os.system` counts. Python's is searched as Python reads identifiers (NFKC, so a
+// full-width `ｓystem` is `system`), anywhere in the code, a word with a `/` after it excepted as a
+// folder in a path (`globals/system/rules`), and the builtin `compile` counted but not `re.compile`;
+// `importsUnlisted` and `decodesSource` judge the rest.
 const PROCESS_CALLS = {
-  python: /subprocess|\b(?:system|popen|exec(?:[lv]p?e?|file)?|spawn\w*|posix_spawn\w*|eval)\b(?!\/)|\b(?:runpy|importlib|zipimport|addsitedir|multiprocessing|ProcessPoolExecutor|_base_executable|_?ctypes|_imp|_winapi|pipepager|startfile)\b|__import__/,
+  python: /subprocess|\b(?:system|popen|exec(?:[lv]p?e?|file)?|spawn\w*|posix_spawn\w*|eval)\b(?!\/)|(?<!\.\s*)\bcompile\b|\b__builtins__\b|\b(?:runpy|importlib|zipimport|addsitedir|multiprocessing|ProcessPoolExecutor|_base_executable|_?ctypes|_imp|_winapi|pipepager|startfile)\b|__import__/,
   node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\.|\bprocess\s*\.\s*(?:binding|_linkedBinding|dlopen|execve)\b/,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*?(?<!\|)\|(?!\|)|popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
   ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b|\bopen\b[^;\n]*['"]\||\bIO\.\w+\s*\(?\s*['"]\|/,
@@ -3827,14 +3824,34 @@ function startsProcess(program, code) {
   const language = languageOf(program)
   const pattern = PROCESS_CALLS[language]
   if (!pattern) return true // make, pwsh, busybox: code this hook does not read
-  if (language === 'python' && decodesSource(code)) return true
-  return pattern.test(language === 'awk' ? awkWithoutLiterals(code) : language === 'python' ? code.normalize('NFKC') : code)
+  if (language === 'python') return decodesSource(code) || importsUnlisted(code.normalize('NFKC')) || pattern.test(code.normalize('NFKC'))
+  return pattern.test(language === 'awk' ? awkWithoutLiterals(code) : code)
+}
+
+// Modules a Python script may import and still be read as running nothing: each starts no process
+// and loads no code, and together they cover the edit scripts agents were measured writing.
+const QUIET_PYTHON_MODULES = new Set(['pathlib', 're', 'json', 'textwrap'])
+// Whether Python code holds an import statement other than a plain `import m, …` or `from m import
+// a, …` of a module in `QUIET_PYTHON_MODULES`. A statement starts a line or follows `;` or `:`
+// (`if 1: from os import system`); one continued with `\` or `(`, or naming any other module, counts.
+// The standard library reaches a process or loads code through more modules than a word list could
+// name (`_osx_support`, `pickle`, `logging.config`, `cProfile`), so only listed modules pass.
+function importsUnlisted(code) {
+  const statement = /(?:^|[;:])[ \t\f]*(import|from)\b([^;#\n\r]*)/gm
+  for (const [, keyword, rest] of code.matchAll(statement)) {
+    const names = keyword === 'import'
+      ? /^\s+([\w.]+(?:\s*,\s*[\w.]+)*)\s*$/.exec(rest)?.[1].split(/\s*,\s*/)
+      : [/^\s+([\w.]+)\s+import\s+\w+(?:\s*,\s*\w+)*\s*$/.exec(rest)?.[1]]
+    if (!names?.every((name) => QUIET_PYTHON_MODULES.has(name))) return true
+  }
+  return false
 }
 
 // Whether Python code's coding cookie, a `coding:` or `coding=` comment on one of its first two lines,
 // names a codec other than UTF-8, which Python applies to the text before reading it.
 function decodesSource(code) {
-  const cookie = /^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)/m.exec(code.split(/\r\n?|\n/, 2).join('\n'))
+  // `[^\n]` rather than `.`, which stops at U+2028 where Python's tokenizer does not.
+  const cookie = /^[ \t\f]*#[^\n]*?coding[:=][ \t]*([-\w.]+)/m.exec(code.split(/\r\n?|\n/, 2).join('\n'))
   return Boolean(cookie) && !/^utf[-_]?8(?:[-_]sig)?$/i.test(cookie[1])
 }
 

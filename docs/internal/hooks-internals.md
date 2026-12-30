@@ -205,20 +205,24 @@ fills in (`python3 -c "$C"`), count as code that could start a process. Only cod
 code option's value, glued (`-e'…'`, `--eval=…`) or not, or sed's and awk's first operand, never a
 file operand (a file named `e` is not sed's `e` command) or another option's value such as `awk
 -F'|'`, `gawk -i inplace`, or `perl -Mre`. Combined flags such as `node -pe` read the next word as
-the code. Python code is searched for bare words with no import grammar, after the NFKC
-normalization Python applies to identifiers (a full-width `ｓystem` is `system`), and code whose
-coding cookie names a codec other than UTF-8 (`# coding: utf-7`) counts as unread, since Python
-decodes it before reading any word: any `system`, `popen`, `exec`, `execv` and its kin, `execfile`,
-`spawn…`, or `eval` counts wherever it sits, comments and strings included, so an import split over
-lines or behind a colon (`if 1: from os import system`) still shows it, and prose that names one
-asks too. A word with a `/` after it is a folder in a path (`globals/system/rules`), not a call. A
-plain `import tool` of a local module holds no such word, so that script relies on the file
-comparison and the sandbox. When the rules above find no other companion, the shared-call ask names
-that unread code. A call that only names the command, such as `grep -rn "roborepo update" docs`,
-`echo roborepo update`, `roborepo plans show x | grep update`, a `python3 -` edit script whose text
-names it, or a one-line `perl -pi -e 's/…/…/'`, gets the file comparison alone. A `python3 -` script
-fed on another descriptor (`3<<'EOF'`), or whose output is piped on (`| at now`), counts as code the
-hook cannot read.
+the code. Python code is read three ways, after the NFKC normalization Python applies to identifiers
+(a full-width `ｓystem` is `system`). Code whose coding cookie names a codec other than UTF-8 (`#
+coding: utf-7`) counts as unread, since Python decodes it before reading any word. Every import
+statement, one that starts a line or follows `;` or `:` (`if 1: from os import system`), must be a
+plain `import m, …` or `from m import a, …` of `pathlib`, `re`, `json`, or `textwrap`
+(`QUIET_PYTHON_MODULES`); any other module, or a statement continued with `\` or `(`, counts, since
+the standard library reaches a process or loads code through more modules than a word list could
+name (`_osx_support`, `pickle`, `logging.config`, `cProfile`). And any `system`, `popen`, `exec`,
+`execv` and its kin, `execfile`, `spawn…`, `eval`, the builtin `compile` (not `re.compile`), or
+`__builtins__` counts wherever it sits, comments and strings included, so prose that names one asks
+too; a word with a `/` after it is a folder in a path (`globals/system/rules`), not a call. A plain
+`import tool` of a local module holds no such word, so that script relies on the file comparison and
+the sandbox. When the rules above find no other companion, the shared-call ask names that unread
+code. A call that only names the command, such as `grep -rn "roborepo update" docs`, `echo roborepo
+update`, `roborepo plans show x | grep update`, a `python3 -` edit script whose text names it, or a
+one-line `perl -pi -e 's/…/…/'`, gets the file comparison alone. A `python3 -` script fed on another
+descriptor (`3<<'EOF'`), or whose output is piped on (`| at now`), counts as code the hook cannot
+read.
 
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
 spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is

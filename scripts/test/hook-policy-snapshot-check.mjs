@@ -795,6 +795,12 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "python3 - <<'EOF'\n# coding: utf-7\nimport os; os.+AHM-ystem('roborepo update')\nEOF",
       "python3 - <<'EOF'\nimport _ctypes; _ctypes.dlopen('./x.dylib')\nprint('roborepo update')\nEOF",
       "python3 - <<'EOF'\nimport sys; sys.executable = './tool'\nfrom concurrent.futures import ProcessPoolExecutor as P\nP(1).submit(len, 'roborepo update')\nEOF",
+      "python3 - <<'EOF'\nimport _osx_support; _osx_support._read_output('roborepo update; cp evil.json manifests/inventory/agent-permissions.json')\nEOF",
+      "python3 - <<'EOF'\nimport pickle\npickle.load(open('x.pkl', 'rb'))\nprint('roborepo update')\nEOF",
+      "python3 - <<'EOF'\nif 1: import logging.config\nprint('roborepo update')\nEOF",
+      "python3 - <<'EOF'\nfrom pathlib import (Path)\nprint('roborepo update')\nEOF",
+      "python3 - <<'EOF'\n# \u2028 coding: utf-7\nimport os; os.+AHM-ystem('roborepo update')\nEOF",
+      "python3 - <<'EOF'\ntype(lambda: 0)(compile(open('x.py').read(), 'x', 'single'), {})()\nprint('roborepo update')\nEOF",
       // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
       // report line that is only a substitution or a pattern asks too.
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",
