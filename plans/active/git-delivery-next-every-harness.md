@@ -1,6 +1,6 @@
 ---
 id: q3ie7412
-next_action: Check with the user whether an `approvals_reviewer` line in the Codex config wins in a desktop session, then write that line from RoboRepo; the other workstreams are built and in a draft pull request.
+next_action: Finish the independent validation of the whole branch, then hand off its draft pull request and move the plan to review.
 blocked_by: []
 depends_on: []
 related: ["vttxofoy", "r7zlk6zh", "dpgx0454"]
@@ -405,16 +405,16 @@ known.
 - [x] A: Reword the `enter-worktree` fallback: work in the folder by path, or stop.
 - [x] B: Skip the Node release check under Codex.
 - [x] B: Try to reproduce the `api.github.com` block; record its cause, or that it did not recur.
-- [ ] C: Check that an `approvals_reviewer` line in `config.toml` decides the value in a session the
+- [x] C: Check that an `approvals_reviewer` line in `config.toml` decides the value in a session the
       desktop app starts. Needs the user, since an agent cannot start one: they add
       `approvals_reviewer = "user"` above the first table in `~/.codex/config.toml`, start a new
       desktop session, and send any message; the agent reads `approvals_reviewer` in its log; the user
       removes the line. Ask at the end of the run, and do the other workstreams meanwhile. Stop
       workstream C for a decision if the log does not say `user`.
-- [ ] C: Render `approvals_reviewer = "user"` in the generated block when the user has none,
+- [x] C: Render `approvals_reviewer = "user"` in the generated block when the user has none,
       with the re-render rules in the design, and regenerate `generated/codex/config.toml`.
 - [x] D: Run `npm run check:prose` in a Codex session from this branch and follow D's table.
-- [ ] Update the docs listed under Documentation impact.
+- [x] Update the docs listed under Documentation impact.
 
 ## Validation
 
@@ -473,6 +473,8 @@ known.
   These counts come from the same session logs read again at 2953abe4. The run itself printed that
   Claude and OpenCode did not reach green CI and missed OpenCode's `git commit`: the log readers did
   not yet follow background commands or `sh -c`. Both are fixed with tests.
+- The user left the test line in `~/.codex/config.toml`. The update's merge and render turn it into
+  RoboRepo's own line, once, which `codex-permissions-foreign-lines-check` covers.
 - What the baseline means for the post-merge check: this plan's changes answer the blocked host and
   OpenCode's refused move. Nothing in this plan stops a harness from calling `gh` or `git commit`;
   pull request 220, still open, rewords the sentences that lead there.
@@ -570,5 +572,7 @@ question 3 needs a few minutes of the user's time during the work.
    gives that reason to an allowed host when its DNS lookup fails or takes longer than two seconds. A
    short DNS failure fits the one event. RoboRepo sends nothing wrong and cannot change it, so nothing
    changed; the agent runs the command again.
-3. **Does an `approvals_reviewer` line in `config.toml` win in the Codex desktop app?** The first task
-   in C checks it with the user, and C stops for their decision if it does not.
+3. **Does an `approvals_reviewer` line in `config.toml` win in the Codex desktop app?** Answered
+   2026-12-30: yes. With `approvals_reviewer = "user"` at the top of `~/.codex/config.toml`, a new
+   session the user started from the desktop app (originator `Codex Desktop`, 0.180.0-alpha.5.1)
+   recorded `user` in both of its turns.
