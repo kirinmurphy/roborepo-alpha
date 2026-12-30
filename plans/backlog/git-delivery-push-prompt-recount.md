@@ -75,7 +75,7 @@ which prints the hook's own text with each backtick span replaced by `…`:
 | Reason the hook gave | Wording in the counter's output | Prompts | About a push? |
 | --- | --- | --- | --- |
 | A command shares its shell call with another command, a substitution, a heredoc, or a second line | "shares this shell call with" | 13 | No. The hook asks this only for `roborepo update`, `roborepo delivery post-merge`, and `roborepo web` |
-| The command would apply agent permission changes not yet approved | "would apply agent permission changes" | 5 | No. The same three commands |
+| The command would apply agent permission changes not yet approved, or ones the hook could not check against a merge | "would apply agent permission changes" | 5 | No. The same three commands |
 | The call holds options the hook cannot read | "would apply options this hook cannot read" | 2 | No. The same three commands |
 | A heredoc in the call unbalances the quotes the hook reads | "cannot tell which commands follow this heredoc" | 7 | Unknown. Whether those calls held a push was not checked |
 | The push deletes a remote branch | "this push deletes" | 1 | Yes, and not a delivery push |
@@ -98,8 +98,8 @@ Push refusals that week:
 | A script fed to an interpreter through a heredoc whose body mentions a push | "its body mentions a push" | 5 |
 | Push refusals | | 136 |
 
-The counter does not say which task a call belonged to, so 7 prompts and 136 retries are upper
-bounds on what the delivery change could remove.
+The counter does not say which task a call belonged to, so 136 retries is an upper bound on what
+the delivery change could remove.
 
 ### What the counter reports
 
@@ -110,6 +110,7 @@ The counter takes `--since` and `--until` (local calendar days, both inclusive),
 | --- | --- |
 | The `Prompts:` line | Total prompts, and the number of sessions that had at least one prompt. It is not the number of sessions run |
 | "By outcome" | Allowed, rejected, aborted |
+| "By day" | Prompts on each day, to show how busy the week was |
 | "Bash by cause" | Ask rule, push guard, delete guard |
 | "Bash by reason" | Each push guard prompt with the hook's reason |
 | "Hook refusals by reason (no prompt)" | Refusals from every hook, not only the push guard. Only push refusals are compared with the 136; the unbalanced-heredoc refusals are recorded beside them |
@@ -154,7 +155,7 @@ Run on or after 2027-01-05, in the primary checkout, on the machine that counted
 - [ ] Count, in both weeks' output, the refusals worded "cannot tell which commands follow this
       heredoc", and record them beside the baseline's 7 prompts.
 - [ ] Add a `## Results` section to this plan with the two weeks side by side: prompts, sessions
-      with a prompt, outcomes, Bash by cause, the push guard split, the push refusals, and the
+      with a prompt, outcomes, prompts by day, Bash by cause, the push guard split, the push refusals, and the
       unbalanced-heredoc prompts and refusals.
 - [ ] Record the two answers under `## Results`, using Validation.
 
@@ -168,8 +169,11 @@ of the 28 had nothing to do with a delivery push, this answer alone says little 
 when it does not hold, name the reasons that rose.
 
 **2. Did option A's saving appear?** Read the one figure a delivery push can affect and that
-both weeks count the same way: the push refusal total (136 in the baseline, from the three
-reasons seen then; use the rerun's total if it found a fourth).
+both weeks count the same way: the push refusal total. The baseline is 136, from the three
+reasons seen then. If the rerun of the baseline week found a push refusal with a fourth reason,
+add its count to the 136. If the rerun's total is lower than 136, transcripts have been removed:
+keep 136 as the baseline and say beside the answer that the recount week may be undercounted the
+same way.
 
 | Recount week's push refusals | Answer | What to do |
 | --- | --- | --- |
