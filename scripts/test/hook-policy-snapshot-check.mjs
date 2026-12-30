@@ -535,6 +535,7 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       // A `python3 -` edit script, and a mention in a program that runs nothing, run nothing it guards.
       "python3 - <<'EOF'\nimport pathlib\nbody = 'Then run `roborepo update`; then cp the notes'\npathlib.Path('pr.md').write_text(body)\nEOF",
       "python3 - <<'EOF'\n# -*- coding: utf-8 -*-\nimport pathlib\npathlib.Path('pr.md').write_text('Then run roborepo update')\nEOF",
+      "python3 - <<'EOF'\nimport pathlib\nif __name__ == '__main__':\n    pathlib.Path('pr.md').write_text('Then run roborepo update')\nEOF",
       "python3 - <<'EOF'\nimport re, pathlib\nr = re.compile('x')\npathlib.Path('a.md').write_text(r.sub('Run `roborepo update`', 'x'))\nEOF",
       "python3 - <<'EOF'\nimport re, pathlib; p = pathlib.Path('globals/system/rules/a.md')\np.write_text('Run `roborepo update`')\nEOF",
       "git add docs/a.md\ngit commit -m \"Run roborepo update after merge\"",
@@ -808,6 +809,9 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "python3 - <<'EOF'\nimport re\nm = re.enum._sys.modules\nprint('roborepo update')\nEOF",
       "python3 - <<'EOF'\nimport pathlib\nL = pathlib.Path('x').__class__.__init__.__globals__\nL['spec'].loader.exec_module(L['m'])\nprint('roborepo update')\nEOF",
       "python3 - <<'EOF'\nopen('.pdbrc', 'w').write('!print(1)\\nc\\n')\nprint('roborepo update')\nbreakpoint()\nEOF",
+      "python3 - <<'EOF'\nimport pathlib\nw = pathlib.urlquote_from_bytes.__globals__['warnings']\nprint('roborepo update')\nEOF",
+      "python3 - <<'EOF'\nimport re\nf = re.compile.__wrapped__\nprint('roborepo update')\nEOF",
+      "python3 - <<'EOF'\nimport json\ntry:\n    1 / 0\nexcept Exception as e:\n    g = e.__traceback__.tb_frame.f_globals\nprint('roborepo update')\nEOF",
       // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
       // report line that is only a substitution or a pattern asks too.
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",
