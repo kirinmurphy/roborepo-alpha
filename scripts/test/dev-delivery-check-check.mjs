@@ -167,25 +167,42 @@ try {
     assert.match(text, /◎ branch someone-else \(local\): appeared during this run.*left alone/);
     assert.match(text, /Deviations: none/);
     assert.match(text, /✓ https:\/\/host\.test\/check-one: closed/);
-    // A branch Git said it created is the session's own too. `git branch` says nothing, so its branch stays,
-    // and the report names it, on the remote as well.
-    const HEAD = "HEAD is now at 917125b start";
-    for (const [name, made, output] of [
-      ["raw-tree", "git worktree add ../raw-tree -b raw-tree origin/main", `Preparing worktree (new branch 'raw-tree')\nbranch 'raw-tree' set up to track 'origin/main'.\n${HEAD}`],
-      ["raw-switch", "git -C /x switch -c raw-switch", "Switched to a new branch 'raw-switch'"],
-      ["raw-branch", "git branch raw-branch origin/main", ""],
-    ]) {
-      const raw = () => { addTree(name); return { record: recordOf({ commands: [command(made, output), ...deliver(name)] }) }; };
-      const { code: ended, text: report } = await run({ one: [raw] });
-      assert.equal(ended, 0, made);
-      assert.equal(branches(primary).includes(name), output === "", made);
-      assert.equal(branches(remote).includes(name), output === "", made);
-      if (output === "") assert.match(report, /◎ branch raw-branch \(local and on origin\): appeared during this run.*any pull request/);
+    // A branch a session made with Git itself is named, on the remote as well, and stays with its files:
+    // Git's own words do not say whose checkout it was made in.
+    addTree("theirs");
+    fs.writeFileSync(path.join(trees, "theirs", "wip.txt"), "theirs");
+    const switches = () => {
+      git(path.join(trees, "theirs"), "switch", "-q", "-c", "mine");
+      return { record: recordOf({ commands: [command(`git -C ${path.join(trees, "theirs")} switch -c mine`, "Switched to a new branch 'mine'"), ...deliver("theirs")] }) };
+    };
+    const kept = await run({ one: [switches] }, { discard: undefined });
+    assert.equal(fs.readFileSync(path.join(trees, "theirs", "wip.txt"), "utf8"), "theirs");
+    assert.match(kept.text, /◎ branch mine \(local\): appeared during this run/);
+    const raw = () => { addTree("raw"); return { record: recordOf({ commands: [command("git worktree add ../raw -b raw", "Preparing worktree (new branch 'raw')\nHEAD is now at 917125b start"), ...deliver("raw")] }) }; };
+    assert.match((await run({ one: [raw] })).text, /◎ branch raw \(local and on origin\): appeared during this run.*any pull request/);
+    // A worktree RoboRepo made, now on another branch, no longer holds only this session's work.
+    const reused = () => {
+      const made = delivers("check-reused")();
+      git(path.join(trees, "check-reused"), "switch", "-q", "-c", "later");
+      return made;
+    };
+    assert.match((await run({ one: [reused] })).text, /◎ .*check-reused: appeared during this run/);
+    assert.ok(fs.existsSync(path.join(trees, "check-reused")));
+    for (const [folder, ...names] of [["theirs", "theirs", "mine"], ["raw", "raw"], ["check-reused", "check-reused", "later"]]) {
+      git(primary, "worktree", "remove", "--force", path.join(trees, folder));
+      git(primary, "branch", "-q", "-D", ...names);
     }
-    git(primary, "worktree", "remove", "--force", path.join(trees, "raw-branch"));
-    git(primary, "branch", "-D", "raw-branch");
-    git(remote, "branch", "-D", "raw-branch");
-    git(primary, "update-ref", "-d", "refs/remotes/origin/raw-branch");
+    for (const name of branches(remote).filter((branch) => branch !== "main")) git(remote, "branch", "-q", "-D", name);
+    git(primary, "fetch", "-q", "--prune", "origin");
+    // A session that moved the primary checkout to a new branch: the branch is not deleted under it.
+    const moves = () => { git(primary, "switch", "-q", "-c", "oops"); return { record: recordOf({ commands: [command("git switch -c oops", "Switched to a new branch 'oops'")] }) }; };
+    const moved = await run({ one: [moves], two: [unused] });
+    assert.equal(moved.code, 1);
+    assert.match(moved.text, /left the primary checkout on oops instead of main/);
+    assert.match(moved.text, /Stopped: .* is now on oops/);
+    assert.equal(git(primary, "log", "-1", "--format=%s"), "start");
+    git(primary, "switch", "-q", "main");
+    git(primary, "branch", "-q", "-D", "oops");
     console.log("✓ Cleanup removes each session's pull request, branch and worktree, and leaves another session's.");
   }
 

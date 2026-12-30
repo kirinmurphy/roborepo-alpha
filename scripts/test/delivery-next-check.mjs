@@ -695,6 +695,7 @@ try {
   const worktree = path.join(folder, "feat-a");
   assert.deepEqual([answer.stage, answer.action, answer.exit, answer.worktree], ["primary", "enter-worktree", 1, { path: worktree, name: "feat-a", branch: "feat-a" }]);
   assert.match(answer.next, new RegExp(`^Move this session into ${worktree.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} before the first edit`));
+  assert.match(answer.next, /cannot move a session, work in that folder by its path if writes there are allowed; if not, tell the user the folder to open and end the turn\. Edit nothing in this checkout\.$/);
   assert.equal(fixture.git(worktree, "branch", "--show-current"), "feat-a");
   assert.equal(fixture.tryGit(worktree, "rev-parse", "--abbrev-ref", "feat-a@{upstream}").status === 0, false, "no upstream");
   assert.deepEqual([fixture.git(repo, "branch", "--show-current"), fixture.git(repo, "status", "--porcelain")], ["main", "?? scratch.txt"], "the checkout it ran in is untouched");

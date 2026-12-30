@@ -105,6 +105,10 @@ export async function runDeliveryCheck({
       print(`Stopped: this session left edits in ${primary}: ${result.primaryEdits.join(", ")}. They are left for you to look at; no later harness was started.`);
       return 1;
     }
+    if (result.primaryBranch) {
+      print(`Stopped: ${primary} is now on ${result.primaryBranch}. It is left for you to look at; no later harness was started.`);
+      return 1;
+    }
     if (result.interrupted) {
       print("Stopped: interrupted. No later harness was started.");
       return 1;
@@ -176,10 +180,13 @@ async function checkHarness(context, entry) {
   // Also after a failed or stopped session, which may have created something first.
   const branches = await createdBranches(primary, before, sessions);
   const cleanup = [...await removeCreated(context, branches), ...await unexplained(primary, before, { branches, sessions })];
+  const { head } = await repositoryState(primary);
+  const primaryBranch = head === before.head ? null : head;
   const deviations = [...findDeviations(sessions, { primary }), ...primaryEdits.map((file) => `left an edit in the primary checkout: ${file}`)];
+  if (primaryBranch) deviations.push(`left the primary checkout on ${primaryBranch} instead of ${before.head}`);
   print(formatHarness({ sessions, deviations, cleanup }));
   if (failure) throw failure;
-  return { clean: deviations.length === 0 && cleanup.every(({ ok }) => ok !== false), primaryEdits, interrupted: sessions.some(({ ended }) => ended.interrupted) };
+  return { clean: deviations.length === 0 && cleanup.every(({ ok }) => ok !== false), primaryEdits, primaryBranch, interrupted: sessions.some(({ ended }) => ended.interrupted) };
 }
 
 async function deliverySession({ runSession, limitMs }, { executable, args, log }, { cwd, marker }) {
@@ -243,34 +250,24 @@ export function startSession({ executable, args, cwd, limitMs, graceMs = STOP_GR
 
 async function repositoryState(primary) {
   const refs = await git(primary, ["for-each-ref", "--format=%(refname)", "refs/heads", `refs/remotes/${REMOTE}`]);
-  return { refs: new Set(refs.split("\n").filter(Boolean)), worktrees: new Set(repoWorktrees(primary).map(({ path: folder }) => folder)) };
+  return { head: await git(primary, ["rev-parse", "--abbrev-ref", "HEAD"]), refs: new Set(refs.split("\n").filter(Boolean)), worktrees: new Set(repoWorktrees(primary).map(({ path: folder }) => folder)) };
 }
 
 const repoWorktrees = (primary) => linkedWorktrees(path.join(primary, ".git"));
 
-// The branches these sessions created: absent before, and reported as created in the output of one of their
-// commands. Cleanup deletes what this returns, uncommitted files included, and another session can create
-// a branch in this repo meanwhile. So being new is not enough, and neither is a command that would create
-// it: that can be skipped by an `||` or fail unseen. A branch this misses is named in the report and left.
+// The branches this run may delete, each with its worktree: RoboRepo printed that it created both for one of
+// these sessions, neither was there before, and the branch is still the one checked out at that path.
+// Cleanup removes uncommitted files too, and other sessions work in this repo meanwhile, so whatever else
+// appeared, also what a session made with Git itself, is named in the report and left.
 async function createdBranches(primary, before, sessions) {
-  const own = new Set(sessions.flatMap(({ record }) => record?.commands ?? []).flatMap(branchesCreatedBy));
-  const { refs } = await repositoryState(primary);
-  const existed = (name) => before.refs.has(`refs/heads/${name}`) || before.refs.has(`refs/remotes/${REMOTE}/${name}`);
-  const names = new Set([...refs].map((ref) => ref.replace(/^refs\/(?:heads|remotes\/[^/]+)\//, "")));
-  return [...names].filter((name) => own.has(name) && !existed(name))
-    .map((branch) => ({ branch, worktree: repoWorktrees(primary).find((worktree) => worktree.branch === branch) ?? null }));
-}
-
-// What each command prints once it has created a branch. `git worktree add` names the branch before it
-// tries, so its line counts only with the checkout that follows; `git branch` prints nothing.
-const CREATED = [
-  { by: (entry) => DELIVERY_WORKTREE(entry), says: /^Created worktree .*\nWorktree name: .*\nBranch: (\S+) from /gm },
-  { by: (entry) => GIT_CREATES_BRANCH(entry), says: /^Preparing worktree \(new branch '([^'\n]+)'\)\n(?:(?!fatal: |Preparing ).*\n)*?HEAD is now at /gm },
-  { by: (entry) => GIT_CREATES_BRANCH(entry), says: /^Switched to a new branch '([^'\n]+)'$/gm },
-];
-
-function branchesCreatedBy(entry) {
-  return CREATED.filter(({ by }) => by(entry)).flatMap(({ says }) => [...entry.output.matchAll(says)].map(([, branch]) => branch));
+  const { refs } = before;
+  const created = sessions.flatMap(({ record }) => record?.commands ?? []).filter(DELIVERY_WORKTREE)
+    .flatMap(({ output }) => [...output.matchAll(/^Created worktree (.+)\nWorktree name: .*\nBranch: (\S+) from /gm)]);
+  const worktrees = repoWorktrees(primary).filter(({ path: folder }) => !before.worktrees.has(folder));
+  return created.flatMap(([, folder, branch]) => {
+    const worktree = worktrees.find((candidate) => candidate.branch === branch && realPath(candidate.path) === realPath(folder));
+    return worktree && !refs.has(`refs/heads/${branch}`) && !refs.has(`refs/remotes/${REMOTE}/${branch}`) ? [{ branch, worktree }] : [];
+  });
 }
 
 // The worktree a session was left at with nothing changed in it, which a harness that cannot move a
@@ -323,12 +320,6 @@ async function removeRemoteBranch({ primary, forge, hostReadGapMs }, { branch })
 }
 
 async function removeLocalWork({ primary, stateRoot, discard }, { branch, worktree }) {
-  if (!worktree) {
-    const tip = await runGitProcess(primary, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]);
-    if (!tip.ok) return [];
-    await git(primary, ["update-ref", "-d", `refs/heads/${branch}`, tip.stdout.trim()]);
-    return [{ ok: true, text: `${branch}: local branch deleted` }];
-  }
   const removed = await discard({ mainPath: primary, repositoryId: primary, worktree, stateRoot });
   const ok = removed.action === "removed";
   return [{ ok, text: `${branch}: ${ok ? "worktree and local branch removed" : `worktree kept at ${worktree.path}: ${removed.reason}`}` }];
@@ -345,7 +336,7 @@ async function discardWorktree(target) {
 // another session's, so it is named and left. Without a session's log, it may be that session's too.
 async function unexplained(primary, before, { branches, sessions }) {
   const why = sessions.every(({ record }) => record)
-    ? "but no command of these sessions says it created it; left alone, with any pull request"
+    ? "but it is not a worktree RoboRepo made for these sessions; left alone, with any pull request"
     : "and a session's log is missing, so it may be this run's; left alone, with any pull request";
   const explained = new Set(branches.map(({ branch }) => branch));
   const { refs } = await repositoryState(primary);
@@ -395,10 +386,8 @@ const runs = (pattern) => {
     .replace(SHELL_SCRIPT, (_, single, double) => `(${single ?? double})`)
     .replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, (quoted) => `Q${substitutions(quoted)}`));
 };
-const GIT = String.raw`git(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+`;
-const COMMITS = runs(String.raw`${GIT}commit\b`);
+const COMMITS = runs(String.raw`git(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+commit\b`);
 const DELIVERY_WORKTREE = runs(String.raw`roborepo\s+delivery\s+(?:next|worktree)\b`);
-const GIT_CREATES_BRANCH = runs(String.raw`${GIT}(?:worktree\s+add|switch|checkout)\b`);
 const GUARDED_COMMITS = runs(String.raw`roborepo\s+delivery\s+commit\b(?!\s+--help)`);
 const HOST_CLI = runs(String.raw`gh\s`);
 const CI_COMMAND = runs(String.raw`roborepo\s+delivery\s+ci\b(?!\s+--help)`);
