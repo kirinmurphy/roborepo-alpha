@@ -126,9 +126,10 @@ try {
     const record = readOpencodeSession(found, { cwd: repo });
     assert.deepEqual(brief(record), [["roborepo delivery next --branch check", repo, 1], ["git status", "/work/other", 0], ["roborepo delivery next", tree, 0]]);
     assert.match(record.commands[2].output, /^next: continue — /m, "a background command's result comes in a later message");
-    assert.deepEqual(record.edits, [{ path: `${repo}/before.md`, cwd: repo }, { path: `${tree}/after.md`, cwd: tree }], "a relative path follows the session's move");
+    assert.deepEqual(record.edits, [{ path: `${repo}/before.md`, cwd: repo }, { path: `${tree}/after.md`, cwd: tree },
+      { path: "/work/other/a.md", cwd: tree }, { path: `${tree}/b.md`, cwd: tree }, { path: `${tree}/nested.md`, cwd: tree }], "a relative path follows the session's move, and a patch names its files");
     assert.deepEqual(record.moves, [tree]);
-    assert.deepEqual(record.refusals.map(({ request }) => request), ["opencode.session.move /elsewhere", "write /elsewhere/x"]);
+    assert.deepEqual(record.refusals.map(({ request }) => request), ["opencode.session.move /elsewhere", "write /elsewhere/x", "gh pr view 1"]);
     assert.deepEqual([record.approvals, record.blockedHosts], [[], []]);
     assert.equal(record.finalMessage, "Delivered.");
     console.log("✓ OpenCode: the same record is read from its database, across a session move.");

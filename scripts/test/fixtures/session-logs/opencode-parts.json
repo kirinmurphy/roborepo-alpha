@@ -139,6 +139,51 @@
     }
   },
   {
+    "type": "tool",
+    "name": "patch",
+    "state": {
+      "status": "completed",
+      "input": {
+        "patchText": "*** Begin Patch\n*** Update File: /work/other/a.md\n*** Move to: b.md\n@@\n-old\n+new\n*** End Patch"
+      },
+      "content": []
+    }
+  },
+  {
+    "type": "tool",
+    "name": "execute",
+    "state": {
+      "status": "completed",
+      "input": {
+        "code": "…"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "Error: refused"
+        }
+      ],
+      "metadata": {
+        "toolCalls": [
+          {
+            "tool": "write",
+            "status": "completed",
+            "input": {
+              "path": "nested.md"
+            }
+          },
+          {
+            "tool": "shell",
+            "status": "error",
+            "input": {
+              "command": "gh pr view 1"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "text",
     "text": "Delivered."
   }

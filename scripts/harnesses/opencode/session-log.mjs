@@ -11,7 +11,12 @@ import path from "node:path";
 import { contentText, emptySessionRecord } from "../session-log.mjs";
 import { loadSqlite } from "./transcripts.mjs";
 
-const EDIT_TOOLS = new Set(["edit", "patch", "write"]);
+// The files each edit tool changes, from its input. `patch` names them in the patch text.
+const EDITED = {
+  edit: (input) => [input.path],
+  write: (input) => [input.path],
+  patch: (input) => [...String(input.patchText ?? "").matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm)].map(([, file]) => file.trim()),
+};
 const MOVE_TOOL = "opencode.session.move";
 
 // The reference is { dbPath, id }. A subagent's session has a parent, and is not one someone started.
@@ -39,6 +44,9 @@ export function opencodeSessionRecord({ cwd, tools, backgroundResults = [], fina
   const record = { ...emptySessionRecord(), finalMessage };
   const ended = new Map(backgroundResults.map(({ metadata, text }) => [metadata?.shellID, { exitCode: metadata?.exit ?? null, output: text ?? "" }]));
   let directory = cwd;
+  const addEdits = (name, input) => {
+    for (const file of EDITED[name]?.(input) ?? []) record.edits.push({ path: path.resolve(directory, file ?? ""), cwd: directory });
+  };
   for (const { name, state = {} } of tools) {
     const input = state.input ?? {};
     const request = input.command ?? input.code ?? `${name} ${input.path ?? ""}`.trim();
@@ -48,15 +56,19 @@ export function opencodeSessionRecord({ cwd, tools, backgroundResults = [], fina
     }
     const output = contentText(state.content);
     if (name === "shell") record.commands.push({ command: input.command ?? "", cwd: input.workdir ?? directory, exitCode: state.metadata?.exit ?? null, output, ...ended.get(state.metadata?.shellID) });
-    if (EDIT_TOOLS.has(name) && state.status === "completed") record.edits.push({ path: path.resolve(directory, input.path ?? ""), cwd: directory });
+    if (state.status === "completed") addEdits(name, input);
     // `execute` runs a script that calls other tools.
     for (const call of state.metadata?.toolCalls ?? []) {
-      if (typeof call.input?.command === "string") record.commands.push({ command: call.input.command, cwd: call.input.workdir ?? directory, exitCode: null, output });
+      const called = call.input ?? {};
+      if (call.status !== "completed") {
+        record.refusals.push({ request: called.command ?? `${call.tool} ${called.directory ?? called.path ?? ""}`.trim(), reason: output });
+        continue;
+      }
+      if (typeof called.command === "string") record.commands.push({ command: called.command, cwd: called.workdir ?? directory, exitCode: null, output });
+      addEdits(call.tool, called);
       if (call.tool !== MOVE_TOOL) continue;
-      if (call.status === "completed") {
-        directory = call.input?.directory ?? directory;
-        record.moves.push(directory);
-      } else record.refusals.push({ request: `${MOVE_TOOL} ${call.input?.directory ?? ""}`.trim(), reason: output });
+      directory = called.directory ?? directory;
+      record.moves.push(directory);
     }
   }
   return record;

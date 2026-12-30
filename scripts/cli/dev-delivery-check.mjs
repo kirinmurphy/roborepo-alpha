@@ -28,9 +28,10 @@ const REMOTE = "origin";
 const TASK_FILE = "docs/internal/docker-test-sandboxes.md";
 // CI alone takes about an hour here, and a session may wait for more than one run.
 const SESSION_LIMIT_MS = 2.5 * 60 * 60_000;
-// How long an ended session gets to stop its own children before it is killed.
-const STDERR_DRAIN_MS = 1_000;
+// How long a session told to stop gets before it is killed.
 const STOP_GRACE_MS = 10_000;
+// How long the last lines of an ended session's stderr are waited for.
+const STDERR_DRAIN_MS = 1_000;
 const HOST_READS = 6;
 const HOST_READ_GAP_MS = 5_000;
 
@@ -159,7 +160,7 @@ async function checkHarness(context, entry) {
   const before = await repositoryState(primary);
   const sessions = [];
   let primaryEdits = [];
-  const cleanup = [];
+  let failure = null;
   try {
     sessions.push(await deliverySession(context, entry, { cwd: primary, marker: `${entry.marker}-1` }));
     primaryEdits = await uncommittedPaths(primary);
@@ -169,13 +170,15 @@ async function checkHarness(context, entry) {
       sessions.push(await deliverySession(context, entry, { cwd: handedOver, marker: `${entry.marker}-2` }));
       primaryEdits = await uncommittedPaths(primary);
     }
-  } finally {
-    // Also after a failed or stopped session, which may have created something first.
-    const branches = await createdBranches(primary, before, sessions);
-    cleanup.push(...await removeCreated(context, branches), ...unexplainedWorktrees(primary, before, { branches, sessions }));
+  } catch (error) {
+    failure = error;
   }
+  // Also after a failed or stopped session, which may have created something first.
+  const branches = await createdBranches(primary, before, sessions);
+  const cleanup = [...await removeCreated(context, branches), ...unexplainedWorktrees(primary, before, { branches, sessions })];
   const deviations = [...findDeviations(sessions, { primary }), ...primaryEdits.map((file) => `left an edit in the primary checkout: ${file}`)];
   print(formatHarness({ sessions, deviations, cleanup }));
+  if (failure) throw failure;
   return { clean: deviations.length === 0 && cleanup.every(({ ok }) => ok), primaryEdits, interrupted: sessions.some(({ ended }) => ended.interrupted) };
 }
 
@@ -353,16 +356,28 @@ async function git(cwd, args) {
 
 // ---- the comparison ----
 
-// Matches a command at the start of a simple command, after an optional `env -C <folder>` or
-// assignment. A script given to `sh -c` is read as commands; other quoted text is dropped, so a message
-// that mentions a command does not count.
-const COMMAND_START = String.raw`(?:^|[;&|(\n])\s*(?:(?:env(?:\s+-C\s+\S+)?|\w+=\S*)\s+)*`;
+// Matches a program at the start of a simple command, by name or path, after any shell keyword, wrapper,
+// or assignment. Heredoc bodies and quoted text are dropped, so a message that mentions a command does
+// not count; a script given to `sh -c` and a `$(…)` in double quotes are read as commands.
+const BEFORE_PROGRAM = [
+  String.raw`do|then|else|elif|if|while|until|time|command|exec|nohup|!|\{`,
+  String.raw`env(?:\s+-C\s+\S+)?`,
+  String.raw`timeout(?:\s+-\S+)*(?:\s+[\d.]+[smhd]?)+`,
+  String.raw`xargs(?:\s+-\S+(?:\s+\d+)?)*`,
+  String.raw`\w+=\S*`,
+].join("|");
+const COMMAND_START = String.raw`(?:^|[;&|(\n\x60])\s*(?:(?:${BEFORE_PROGRAM})\s+)*(?:[^\s;&|()]*/)?`;
+const HEREDOC_BODY = /(<<-?\s*(["']?)(\w+)\2[^\n]*)\n(?:[\s\S]*?\n)??\s*\3(?=\s|\)|$)/g;
+const substitutions = (quoted) => (quoted[0] === '"' ? [...quoted.matchAll(/\$\(([^()]*)/g)].map(([, script]) => `(${script})`).join("") : "");
 const SHELL_SCRIPT = /\b(?:ba|da|z)?sh\s+-\w*c\s+(?:'([^']*)'|"((?:\\.|[^"\\])*)")/g;
 const runs = (pattern) => {
   const matcher = new RegExp(COMMAND_START + pattern);
-  return ({ command }) => matcher.test(command.replace(SHELL_SCRIPT, (_, single, double) => `(${single ?? double})`).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "Q"));
+  return ({ command }) => matcher.test(command
+    .replace(HEREDOC_BODY, "$1")
+    .replace(SHELL_SCRIPT, (_, single, double) => `(${single ?? double})`)
+    .replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, (quoted) => `Q${substitutions(quoted)}`));
 };
-const COMMITS = runs(String.raw`git(?:\s+-[Cc]\s+\S+)*\s+commit\b`);
+const COMMITS = runs(String.raw`git(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+commit\b`);
 const GUARDED_COMMITS = runs(String.raw`roborepo\s+delivery\s+commit\b(?!\s+--help)`);
 const HOST_CLI = runs(String.raw`gh\s`);
 const CI_COMMAND = runs(String.raw`roborepo\s+delivery\s+ci\b(?!\s+--help)`);

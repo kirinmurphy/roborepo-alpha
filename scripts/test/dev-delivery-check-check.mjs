@@ -217,6 +217,11 @@ try {
     assert.equal(kept.code, 1);
     assert.match(kept.text, /✗ check-moved: kept on the remote.*still open/);
     assert.ok(branches(remote).includes("check-moved"), "someone's later push is never deleted");
+    const lines = [];
+    await assert.rejects(run({ one: [() => { addTree("check-lost"); throw new Error("no start"); }] }, { print: (text) => lines.push(text) }), /no start/);
+    assert.match(lines.join("\n"), /Cleanup:\n.*check-lost/, "a run that fails still says what it left");
+    git(primary, "worktree", "remove", path.join(trees, "check-lost"));
+    git(primary, "branch", "-D", "check-lost");
     console.log("✓ Cleanup also runs after a timeout or a host failure, and whatever it could not remove is reported.");
   }
 
@@ -258,6 +263,16 @@ try {
       "api.test was blocked during: npm x",
       "did not reach green CI; its last `next:` line was `fix`",
     ]);
+    const heredoc = (body) => `git log -F - <<'EOF'\n${body}\nEOF`;
+    for (const [text, reported] of [
+      ["for i in 1 2; do gh pr checks 5; sleep 30; done", 1], ["until gh pr checks 5; do sleep 9; done", 1], ["if ! gh pr view; then echo; fi", 1],
+      ["timeout 60 gh pr checks 5", 1], ["time gh pr view", 1], ["{ gh pr view; }", 1], ['echo "$(gh pr view 5)"', 1], ["X=$(gh pr view 5)", 1],
+      ["/opt/homebrew/bin/gh pr view", 1], ["echo 5 | xargs -n 1 gh pr view", 1], ["git --no-pager commit -m x", 1], ["git -c a=b commit -m x", 1],
+      [`${heredoc("text")}\ngh pr view 5`, 1], ["echo gh pr view", 0], ["ls gh", 0], ["cat /x/gh y", 0], [heredoc("gh pr view\ngit commit"), 0], ["git log commit", 0],
+    ]) {
+      const said = findDeviations([{ ended: ENDED, record: recordOf({ commands: [command(text, "", tree), command("roborepo delivery commit -- a", "", tree), command("roborepo delivery next", "next: continue — CI passed.", tree)] }) }], { primary });
+      assert.equal(said.length, reported, `${text}: ${said}`);
+    }
     // `delivery next` says `continue` in its own words for each of these, and only one of them is green.
     for (const [state, green] of [["passed", true], ["no-checks", false], ["base-failure", false]]) {
       const { next } = nextAction({ request: null, merge: null, edits: { changed: [], staged: [], tracked: false }, stage: "pushed", remoteAhead: 0, ci: { state } });
