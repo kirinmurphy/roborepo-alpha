@@ -149,7 +149,7 @@ What changed between 08:46 and 10:18 is the Codex version (0.175.0 to 0.180.0) a
 records for itself (`Codex Desktop` to `codex-tui`). The one session started from a terminal on the
 new version still had `user`. That one session suggests the value follows where a session is started and not the
 config file, but it is a single case and a changed default in 0.180.0 is not ruled out (Open
-question 4). Its source is not found.
+question 4). What sets the value is not found.
 
 One cause is ruled out. The three 15:17 to 15:19 runs are reported to have passed
 `codex exec --approvals-reviewer auto-review`, and Codex's help says a resumed session saves that
@@ -248,7 +248,7 @@ checked first; if it does not, the plan reports that and stops this workstream f
 
 ### D. Codex and local checks
 
-First find what reaches `127.0.0.1`. The cause decides the change:
+First find what reaches `127.0.0.1` (Open question 5). The cause decides the change:
 
 | Cause found | Change | Check |
 | --- | --- | --- |
@@ -361,6 +361,6 @@ cause is unknown.
    points at (`roborepo dev delivery-check --log <file>`), with sessions started by hand: no launch
    data, token cost or pull request cleanup, but no one-command reproduction.
 8. **Were the two Codex fixes installed for the one clean session?** If `roborepo update` had not
-   run before the 20:20 session, its clean record says nothing about `5a998c7f`. Checked first in
+   run before the 20:20 session, its clean record says nothing about `5a998c7f`. Checked before any host work in
    workstream B by comparing the session's `GH_TELEMETRY` with the installed config.
-9. **A: how does OpenCode's plugin reach `worktreeEntryDecision`?** Two routes, neither tried. The bridge (`globals/system/safeguards/bridge.mjs`, the one function through which the plugin asks shared safeguard code for a decision) could answer it as part of a write decision. Or the plugin could load the module from the hook snapshot (`~/.roborepo/hook-snapshot/`, the copy of hook code that `roborepo update` installs and Claude's hook already loads it from). Recommended: the bridge, so the plugin keeps a single route to shared code.
+9. **A: how does OpenCode's plugin reach `worktreeEntryDecision`?** Two routes, neither tried. The bridge (`globals/system/safeguards/bridge.mjs`, the one function through which the plugin asks shared safeguard code for a decision) could answer it as part of a write decision. Or the plugin could load the module from the hook snapshot (`~/.roborepo/hook-snapshot/`, the copy of the permission manifest and the modules hooks import, written by `roborepo update`; Claude's hook already loads `worktree-folder.mjs` from it). Recommended: the bridge, so the plugin keeps a single route to shared code.
