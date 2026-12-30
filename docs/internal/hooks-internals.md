@@ -156,11 +156,12 @@ outside the shapes agents were measured using (`runsUnjudgedProgram`), such as `
 `cat` and `tee`; `git add`, `commit`, `status`, `diff`, `log`, or `show` with no git-wide option
 such as `-C` or `--exec-path`; `gh pr` or `gh issue` with `create`, `edit`, `comment`, or `view`;
 and interpreters, sed, and awk, whose code the hook reads. An assignment or wrapper before a program
-(`GIT_EDITOR='…' git commit`, `env`) makes it unjudged), two more rules apply: `unsharedCompanion`
-lets `update` and `web` share a call only with a `cd`, an output redirect, and a `head`, `tail`,
-`cat`, or `grep` reading the output, naming the companion it finds (a command on another line is
-named by its words), and a call whose words hold a `$`, backtick, backslash, or glob outside single
-quotes asks, since the hook cannot read the options they become.
+(`GIT_EDITOR='…' git commit`, `env`), or a brace expansion outside quotes, which the shell splits
+into more words (`rg {--pre=./x.sh,x}`), makes it unjudged), two more rules apply:
+`unsharedCompanion` lets `update` and `web` share a call only with a `cd`, an output redirect, and a
+`head`, `tail`, `cat`, or `grep` reading the output, naming the companion it finds (a command on
+another line is named by its words), and a call whose words hold a `$`, backtick, backslash, or glob
+outside single quotes asks, since the hook cannot read the options they become.
 
 These rules read the call through `policyReading`, which places each heredoc body by its reader. A
 body fed to a shell or a runner such as `xargs`, a body piped onward, and a body written to a file

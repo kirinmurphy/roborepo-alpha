@@ -3737,8 +3737,9 @@ function inlineCode(parts) {
       continue
     }
     const interpreter = !['sed', 'awk'].includes(language)
-    // Node's `--import` and `--loader` load a URL, and a `data:` URL is code this hook does not read.
-    if (language === 'node' && /^--(?:import|(?:experimental-)?loader)(?:=|$)/.test(rest[i])) {
+    // Node's `--import` and `--loader` load a URL, and a `data:` URL is code this hook does not read;
+    // `--run` runs a package script through a shell.
+    if (language === 'node' && /^--(?:run|import|(?:experimental-)?loader)(?:=|$)/.test(rest[i])) {
       code.runsFile = true
       break
     }
@@ -3843,8 +3844,12 @@ function spansLines(text) {
 // - `gh pr` or `gh issue` with one of `JUDGED_GH_ACTIONS`, which take text as data;
 // - interpreters, sed, and awk, whose code `codeMayStartProcess` judges.
 // Anything before the program, an assignment (`GIT_EDITOR='…' git commit`, or one on a line of its
-// own) or a wrapper (`env`, `sudo`, `nohup`), makes it unjudged.
+// own) or a wrapper (`env`, `sudo`, `nohup`), makes it unjudged, and so does a brace expansion outside
+// quotes, which the shell splits into words this reads as one (`rg {--pre=./x.sh,x}`).
 function runsUnjudgedProgram(text) {
+  const unquoted = withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, 'Q')
+  // Matched whole, then searched, so a long word with no closing brace is read once.
+  if ((unquoted.match(/(?<!\$)\{[^{}\s]*\}/g) ?? []).some((group) => /,|\.\./.test(group))) return true
   return splitCommands(exposeNestedCommands(withoutComments(text))).some((words) => {
     if (words[0] === SCOPE_OPEN || words[0] === SCOPE_CLOSE) return false
     const parts = commandParts(words)
@@ -3856,7 +3861,7 @@ function runsUnjudgedProgram(text) {
     if (['cat', 'tee'].includes(program)) return false
     if (program === 'git') return args[0]?.startsWith('-') || !JUDGED_GIT_SUBCOMMANDS.has(args[0])
     if (program === 'gh') return !(['pr', 'issue'].includes(args[0]) && JUDGED_GH_ACTIONS.has(args[1]))
-    return !(readsInterpreterScript(program) || STREAM_EDITORS.has(program) || ['sed', 'awk'].includes(languageOf(program)))
+    return !(readsInterpreterScript(program) || ['sed', 'awk'].includes(languageOf(program)))
   })
 }
 // Programs that run nothing whatever their arguments.
