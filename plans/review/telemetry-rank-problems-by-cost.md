@@ -519,6 +519,9 @@ snapshots only, so it does not overlap.
   price; nearly all are OpenCode sessions whose captures name no model.
 - Main merged in cleanly at 8efe3e6d, with no files in common with this work. All 37 telemetry checks pass there, and CI is
   green there on Linux, macOS and Windows (pull request 209).
+- After approval (the user answered "I approve" on 2026-12-29), main at 286e3235 merged in cleanly at
+  3fba5dc1ad16ac9d6693a87e0274f4c8f59d6608, with no authored changes. All 37 telemetry checks pass there, and CI is green
+  there on Linux, macOS and Windows.
 
 ### Result
 - Status: complete
