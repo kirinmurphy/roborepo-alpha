@@ -392,7 +392,7 @@ known.
       with `node scripts/build/render-agent-permissions.mjs`.
 - [x] E: Have it close its own draft pull requests and remove its own worktrees and branches,
       including after a failed or timed-out session.
-- [ ] E: Before starting A to D, run it from this branch
+- [x] E: Before starting A to D, run it from this branch
       (`node scripts/cli/main.mjs dev delivery-check` with its flag). The installed RoboRepo is still
       `main`'s, so keep the output as the baseline in this plan.
 - [x] A: Check whether OpenCode can move a running session to another folder (Open question 1).
@@ -460,6 +460,22 @@ known.
 
 ### Verification
 
+- Baseline: `roborepo dev delivery-check --deliver` run from this branch on 2026-12-30, with the
+  installed RoboRepo still `main`'s at 3ea8e2ae. Every session reached green CI. The run closed its
+  draft pull requests (222, 223, 225) and removed their branches and worktrees.
+
+  | Harness | Commands | Deviations | Refused or blocked |
+  | --- | --- | --- | --- |
+  | Claude | 14 | 2: `git commit` instead of `roborepo delivery commit`, which it never ran | none |
+  | Codex | 4, then 38 in a second session started in the worktree | 13: 11 `gh` calls, one `roborepo delivery ci`, one blocked host | `nodejs.org`, during `npm run check:prose` |
+  | OpenCode | 35 | 14: 12 `gh` calls, `git commit` instead of `roborepo delivery commit`, which it never ran | its move into the new worktree and two commands there, as outside the repo; two `gh api` calls |
+
+  These counts come from the same session logs read again at 2953abe4. The run itself printed that
+  Claude and OpenCode did not reach green CI and missed OpenCode's `git commit`: the log readers did
+  not yet follow background commands or `sh -c`. Both are fixed with tests.
+- What the baseline means for the post-merge check: this plan's changes answer the blocked host and
+  OpenCode's refused move. Nothing in this plan stops a harness from calling `gh` or `git commit`;
+  pull request 220, still open, rewords the sentences that lead there.
 - Validation: pass 1 at 67417995 (fresh-context subagent) reported 1 blocking and 2 actionable findings,
   all fixed, and 2 notes, both settled in the same commit.
 - Stopping `opencode run` at a time limit also ends the session's work: a real session told to
