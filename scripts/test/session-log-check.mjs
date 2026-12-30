@@ -112,6 +112,10 @@ try {
     }
     const part = db.prepare("INSERT INTO session_part VALUES (?, ?, ?)");
     for (const data of JSON.parse(fs.readFileSync(path.join(fixtures, "opencode-parts.json"), "utf8"))) part.run("ses_1", data.type, JSON.stringify(data));
+    message.run("msg_background", "ses_1", "synthetic", JSON.stringify({
+      metadata: { source: "shell", shellID: "sh_1", state: "completed", exit: 0 },
+      text: '<background-result kind="shell" id="sh_1">\nnext: continue — CI passed.\n</background-result>',
+    }));
     db.close();
 
     const found = findOpencodeSession({ marker: "run1-opencode-1", since: 4_000, dbPath });
@@ -120,7 +124,8 @@ try {
     assert.equal(findOpencodeSession({ marker: "x", since: 0, dbPath: path.join(root, "absent.db") }), null, "no database means no session");
 
     const record = readOpencodeSession(found, { cwd: repo });
-    assert.deepEqual(brief(record), [["roborepo delivery next --branch check", repo, 1], ["git status", "/work/other", 0]]);
+    assert.deepEqual(brief(record), [["roborepo delivery next --branch check", repo, 1], ["git status", "/work/other", 0], ["roborepo delivery next", tree, 0]]);
+    assert.match(record.commands[2].output, /^next: continue — /m, "a background command's result comes in a later message");
     assert.deepEqual(record.edits, [{ path: `${repo}/before.md`, cwd: repo }, { path: `${tree}/after.md`, cwd: tree }], "a relative path follows the session's move");
     assert.deepEqual(record.moves, [tree]);
     assert.deepEqual(record.refusals.map(({ request }) => request), ["opencode.session.move /elsewhere", "write /elsewhere/x"]);

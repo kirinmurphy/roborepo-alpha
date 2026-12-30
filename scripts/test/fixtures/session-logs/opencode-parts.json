@@ -119,6 +119,26 @@
     }
   },
   {
+    "type": "tool",
+    "name": "shell",
+    "state": {
+      "status": "completed",
+      "input": {
+        "command": "roborepo delivery next"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "Command moved to the background (shell ID: sh_1)."
+        }
+      ],
+      "metadata": {
+        "status": "running",
+        "shellID": "sh_1"
+      }
+    }
+  },
+  {
     "type": "text",
     "text": "Delivered."
   }

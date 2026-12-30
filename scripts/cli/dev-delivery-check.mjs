@@ -342,11 +342,13 @@ async function git(cwd, args) {
 // ---- the comparison ----
 
 // Matches a command at the start of a simple command, after an optional `env -C <folder>` or
-// assignment. Quoted text is dropped first, so a message that mentions a command does not count.
+// assignment. A script given to `sh -c` is read as commands; other quoted text is dropped, so a message
+// that mentions a command does not count.
 const COMMAND_START = String.raw`(?:^|[;&|(\n])\s*(?:(?:env(?:\s+-C\s+\S+)?|\w+=\S*)\s+)*`;
+const SHELL_SCRIPT = /\b(?:ba|da|z)?sh\s+-\w*c\s+(?:'([^']*)'|"((?:\\.|[^"\\])*)")/g;
 const runs = (pattern) => {
   const matcher = new RegExp(COMMAND_START + pattern);
-  return ({ command }) => matcher.test(command.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "Q"));
+  return ({ command }) => matcher.test(command.replace(SHELL_SCRIPT, (_, single, double) => `(${single ?? double})`).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "Q"));
 };
 const COMMITS = runs(String.raw`git(?:\s+-[Cc]\s+\S+)*\s+commit\b`);
 const GUARDED_COMMITS = runs(String.raw`roborepo\s+delivery\s+commit\b(?!\s+--help)`);

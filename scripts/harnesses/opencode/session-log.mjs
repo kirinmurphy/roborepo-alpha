@@ -4,6 +4,9 @@
 // OpenCode records no answered approval: the RoboRepo plugin allows or refuses a request itself, and a
 // refused call is an error of type `permission.rejected`. It has no network sandbox, so no host is
 // blocked.
+//
+// A shell command that outlasts its timeout moves to the background, and its call then holds only a
+// shell id. Its exit code and output come later, in a `synthetic` message that names that id.
 import path from "node:path";
 import { contentText, emptySessionRecord } from "../session-log.mjs";
 import { loadSqlite } from "./transcripts.mjs";
@@ -25,14 +28,16 @@ export function readOpencodeSession({ dbPath, id }, { cwd }) {
   return withDatabase(dbPath, emptySessionRecord(), (db) => opencodeSessionRecord({
     cwd,
     tools: db.prepare("SELECT data FROM session_part WHERE session_id = ? AND type = 'tool' ORDER BY rowid").all(id).map((row) => parsed(row.data)),
+    backgroundResults: db.prepare("SELECT data FROM session_message WHERE session_id = ? AND type = 'synthetic' ORDER BY rowid").all(id).map((row) => parsed(row.data)),
     finalMessage: parsed(db.prepare("SELECT data FROM session_part WHERE session_id = ? AND type = 'text' ORDER BY rowid DESC LIMIT 1").get(id)?.data).text ?? null,
   }));
 }
 
 // `cwd` is the folder the session was started in: the database keeps only the one it is in now, which
 // a move changes.
-export function opencodeSessionRecord({ cwd, tools, finalMessage = null }) {
+export function opencodeSessionRecord({ cwd, tools, backgroundResults = [], finalMessage = null }) {
   const record = { ...emptySessionRecord(), finalMessage };
+  const ended = new Map(backgroundResults.map(({ metadata, text }) => [metadata?.shellID, { exitCode: metadata?.exit ?? null, output: text ?? "" }]));
   let directory = cwd;
   for (const { name, state = {} } of tools) {
     const input = state.input ?? {};
@@ -42,7 +47,7 @@ export function opencodeSessionRecord({ cwd, tools, finalMessage = null }) {
       continue;
     }
     const output = contentText(state.content);
-    if (name === "shell") record.commands.push({ command: input.command ?? "", cwd: input.workdir ?? directory, exitCode: state.metadata?.exit ?? null, output });
+    if (name === "shell") record.commands.push({ command: input.command ?? "", cwd: input.workdir ?? directory, exitCode: state.metadata?.exit ?? null, output, ...ended.get(state.metadata?.shellID) });
     if (EDIT_TOOLS.has(name) && state.status === "completed") record.edits.push({ path: path.resolve(directory, input.path ?? ""), cwd: directory });
     // `execute` runs a script that calls other tools.
     for (const call of state.metadata?.toolCalls ?? []) {

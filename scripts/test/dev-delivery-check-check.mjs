@@ -236,6 +236,7 @@ try {
     const found = findDeviations([{ ended: ENDED, record: recordOf({
       commands: [
         command("git add a && git commit -m 'gh pr view'", "", tree), command("env -C /x git -C /y commit -m x", "", tree), command("gh pr view 1", "", tree),
+        command(`sh -c 'cd /x && git commit -m "y"'`, "", tree), command(`echo "sh -c 'gh pr view 2'"`, "", tree),
         command("roborepo delivery ci --wait", "", tree), command("roborepo delivery ci --help", "", tree), command("roborepo delivery move-edits --to x -- a"),
         command("roborepo delivery move-edits --to x -- a", "", tree), command("git log --grep commit", "", tree), command("roborepo delivery next", "next: fix — CI failed.", tree),
       ],
@@ -246,6 +247,7 @@ try {
     assert.deepEqual(found, [
       "committed with git instead of `roborepo delivery commit`: git add a && git commit -m 'gh pr view'",
       "committed with git instead of `roborepo delivery commit`: env -C /x git -C /y commit -m x",
+      "committed with git instead of `roborepo delivery commit`: sh -c 'cd /x && git commit -m \"y\"'",
       "called the Git host's own command: gh pr view 1",
       "read CI outside `roborepo delivery next`: roborepo delivery ci --wait",
       "moved edits out of the primary checkout: roborepo delivery move-edits --to x -- a",
