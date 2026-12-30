@@ -466,6 +466,7 @@ None.
 - [x] Ruby `-r` after `-S` or `-K<kcode>` and a form feed before a Python import still hid a process call, and repeated `import (` or CR-only bodies were quadratic — fixed in review (7270c092), with a timing check for long Python bodies
 - [x] Ruby `-T0r./x`, a Python import after a compound-statement colon, and a one-line `import (#` repeat (quadratic) (held after three blocking passes) — settled by the eighth decision: bare process words, every Ruby and Node `-r`
 - [x] `multiprocessing` and `ctypes` start or load code with no process word, and a full-width spelling (`ｓystem`) runs as the plain one; dead `-r` option-value entries were left behind — fixed in review (7b6d9c49)
+- [x] A non-UTF-8 coding cookie (`# coding: utf-7`) hid every word; `_ctypes`, `_imp`, `ProcessPoolExecutor` with a set `sys.executable`, `_winapi`, `zipimport`, and `addsitedir` start or load code with no listed word — fixed in review (1709ab6d)
 
 ### Verification
 
