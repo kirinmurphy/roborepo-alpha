@@ -265,11 +265,11 @@ try {
       fs.writeFileSync(path.join(primary, ".git/refs/remotes/origin/check-broken"), "not a commit\n");
       return made;
     };
-    const broken = await run({ one: [unreadable] }).then(({ text }) => text, (error) => error.message);
-    assert.doesNotMatch(broken, /never pushed/);
+    const broken = await run({ one: [unreadable] });
+    assert.equal(broken.code, 1);
+    assert.match(broken.text, /✗ check-broken: its remote branch was not removed/);
     fs.rmSync(path.join(primary, ".git/refs/remotes/origin/check-broken"));
     git(remote, "update-ref", "-d", "refs/heads/check-broken");
-    if (fs.existsSync(path.join(trees, "check-broken"))) await quickDiscard({ worktree: { path: path.join(trees, "check-broken"), branch: "check-broken" } });
 
     const open = await run({ one: [delivers("check-open")] }, { neverCloses: true });
     assert.equal(open.code, 1);
@@ -299,6 +299,15 @@ try {
     const undelivered = await run({ one: [wrong] });
     assert.equal(undelivered.code, 1);
     assert.match(undelivered.text, /no pushed branch RoboRepo made for it has the requested line/);
+    const said = [];
+    const head = path.join(primary, ".git/HEAD");
+    const breaks = async (target) => { const removed = await quickDiscard(target); fs.renameSync(head, `${head}.away`); return removed; };
+    try {
+      await assert.rejects(run({ one: [delivers("check-blind")], two: [unused] }, { discard: breaks, print: (text) => said.push(text) }));
+    } finally {
+      fs.renameSync(`${head}.away`, head);
+    }
+    assert.match(said.join("\n"), /✓ check-blind: deleted on the remote[^]*✗ what else this session left could not be read/, "a failed read does not hide what was removed");
     const lines = [];
     await assert.rejects(run({ one: [() => { addTree("check-lost"); throw new Error("no start"); }] }, { print: (text) => lines.push(text) }), /no start/);
     assert.match(lines.join("\n"), /Cleanup:\n.*check-lost/, "a run that fails still says what it left");
@@ -433,7 +442,7 @@ try {
     }
     // Closing the terminal ends the session too, and the check goes on to clean up.
     const ready = path.join(root, "hangup.pid");
-    const hangup = `import { startSession } from ${JSON.stringify(new URL("../cli/dev-delivery-check.mjs", import.meta.url).href)};
+    const hangup = `import { startSession } from ${JSON.stringify(import.meta.resolve("../cli/dev-delivery-check.mjs"))};
       const { interrupted } = await startSession({ executable: process.execPath, args: ["-e", ${JSON.stringify(`require("fs").writeFileSync(${JSON.stringify(ready)}, String(process.pid)); setInterval(() => {}, 1000)`)}], cwd: ${JSON.stringify(root)}, limitMs: 30_000 });
       process.exit(interrupted ? 7 : 1);`;
     const parent = spawn(process.execPath, ["--input-type=module", "-e", hangup], { stdio: "ignore" });

@@ -144,6 +144,12 @@ for (const held of ["# why the AI reviews", 'projects."/x".trust_level = "truste
     assert.equal(once.split(held).length, 2, "once");
     assert.equal(render(mergeCodexConfig(template, once)), once);
   }
+  // Their own `user` line becomes RoboRepo's, and what was above it stays through later updates.
+  let text = `model = "m"\nmodel_reasoning_effort = "high"\n${held}\n${SET.user}\n`;
+  for (let update = 1; update <= 3; update += 1) {
+    text = render(mergeCodexConfig(template, text));
+    assert.equal(before(text).split(held).length, 2, `update ${update} keeps ${held} once`);
+  }
 }
 const quoted = `developer_instructions = """\n[Rules]\napprovals_reviewer = "x"\n"""\n`;
 assert.equal(render(`${quoted}${SET.auto}\n${none}`).split(SET.user).length, 1, "a line like a table inside a string does not hide the user's reviewer");

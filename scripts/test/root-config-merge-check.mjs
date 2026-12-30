@@ -191,6 +191,9 @@ assert.ok(multilineMerged.includes(multilineNotify), "a multiline local-only arr
 const multilineOverride = 'args = [\n  "[not a table]", # ] in a comment\n  "--local",\n]\n';
 assert.ok(mergeCodexConfig('[tool]\nargs = [\n "--baseline",\n]\nnext = true\n', `[tool]\n${multilineOverride}next = false\n`).includes(multilineOverride),
   "a multiline override replaces the entire baseline value");
+const twoArrays = ['a."b c".d = [\n  1,\n]', 'e."f g".h = [\n  2,\n]'];
+const arraysMerged = mergeCodexConfig('model = "baseline"\n', `${twoArrays[0]}\nmodel = "local"\n${twoArrays[1]}\n`);
+assert.ok(twoArrays.every((array) => arraysMerged.includes(array)), "two multiline values under keys with quoted parts both stay whole");
 const instructions = 'developer_instructions = """\n[features]\nexample = true\n\n\nkeep blank lines\n"""\n';
 assert.ok(mergeCodexConfig('model = "baseline"\n[features]\nhooks = true\n', `${instructions}model = "local"\n`).includes(instructions),
   "table-like content and blank lines inside multiline strings survive");

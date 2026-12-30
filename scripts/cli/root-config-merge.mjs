@@ -202,7 +202,6 @@ function mergeTomlSection(repoSection, localSection) {
   // with it wherever the key is emitted. Those with no following key are kept as loose extras.
   const localByKey = new Map();
   const pending = [];
-  const localExtras = [];
   for (const { key, lines } of tomlStatements(localSection.lines.slice(localSection.header ? 1 : 0))) {
     if (key) {
       // A key the user added above the generated block repeats one inside it; theirs comes first.
@@ -211,9 +210,6 @@ function mergeTomlSection(repoSection, localSection) {
     } else {
       pending.push(lines);
     }
-  }
-  for (const line of pending.flat()) {
-    if (line.trim()) localExtras.push(line);
   }
 
   const seen = new Set();
@@ -224,8 +220,10 @@ function mergeTomlSection(repoSection, localSection) {
   for (const [index, { key, lines }] of repoStatements.entries()) {
     if (key && localByKey.has(key)) {
       const local = localByKey.get(key);
-      // Where the template explains a key, its comment stands in for the user's.
-      const explained = index > 0 && isComment(repoStatements[index - 1].lines);
+      // Where the template explains a key, its comment stands in for the user's. The generated block's own
+      // source line explains none.
+      const above = repoStatements[index - 1]?.lines;
+      const explained = Boolean(above) && isComment(above) && !above[0].startsWith("# Source: manifests/");
       const kept = local.held.filter((held) => held.join("").trim() && !fromRepo.has(held.join("\n")) && !(explained && isComment(held)));
       merged.push(...kept.flat(), ...local.lines);
       seen.add(key);
@@ -239,8 +237,10 @@ function mergeTomlSection(repoSection, localSection) {
     if (seen.has(key)) continue;
     merged.push(...entry.held.flat(), ...entry.lines);
   }
-  for (const line of localExtras) {
-    if (!merged.includes(line)) merged.push(line);
+  // Whole statements are compared: two arrays both end in a line that is only a bracket.
+  const present = new Set(tomlStatements(merged).map(({ lines }) => lines.join("\n")));
+  for (const lines of pending) {
+    if (lines.join("").trim() && !present.has(lines.join("\n"))) merged.push(...lines);
   }
   return merged;
 }

@@ -381,7 +381,8 @@ only under the scratch store, and refuse a scratch store that sits inside a Git 
 `dev delivery-check --deliver` asks for approval every time, uses model tokens and CI time, and takes
 about an hour per harness. Run it from a terminal, or approve it outside the shell sandbox: it stops
 before starting anything when it cannot write a harness home or the worktree folder, or when the
-primary checkout has uncommitted changes. Afterwards, also when a session failed or ran out of time, it
+primary checkout has uncommitted changes. Ctrl-C, or closing the terminal, also under `nohup`, stops the
+session that is running and still cleans up. Afterwards, also when a session failed or ran out of time, it
 closes the pull requests and removes the branches and worktrees RoboRepo made for the sessions; anything
 it could not remove, or that holds someone else's push, is marked `✗`. Any other branch or worktree that appeared meanwhile, also one a
 session made with Git itself, is marked `◎` and left, with any pull request, because it may be another

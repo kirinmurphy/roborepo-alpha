@@ -175,8 +175,16 @@ async function checkHarness(context, entry) {
   // Also after a failed or stopped session, which may have created something first.
   const branches = await createdBranches(primary, before, sessions);
   const delivered = await deliveredLine(primary, branches, sessions);
-  const cleanup = [...await removeCreated(context, branches), ...await unexplained(primary, before, { branches, sessions })];
-  const leftInPrimary = await changesInPrimary(primary, before);
+  const cleanup = await removeCreated(context, branches);
+  let leftInPrimary = [];
+  try {
+    cleanup.push(...await unexplained(primary, before, { branches, sessions }));
+    leftInPrimary = await changesInPrimary(primary, before);
+  } catch (error) {
+    // The report still says what was removed; the run stops, because an edit may have been missed.
+    cleanup.push({ ok: false, text: `what else this session left could not be read: ${error.message}` });
+    failure ??= error;
+  }
   const deviations = [...findDeviations(sessions, { primary }), ...leftInPrimary.map((change) => `left in the primary checkout: ${change}`)];
   if (!delivered) deviations.push(`no pushed branch RoboRepo made for it has the requested line in ${TASK_FILE}`);
   print(formatHarness({ sessions, deviations, cleanup }));
