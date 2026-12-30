@@ -44,9 +44,11 @@ try {
       ["curl https://example.test", tree, 56],
       ["roborepo web stop", tree, 0],
       ["npm view x", tree, 0],
+      ["roborepo delivery next", tree, 0],
       ["sleep 600", tree, null],
     ], "refused commands did not run, and one cut off has no exit code");
     assert.match(record.commands[0].output, /^next: enter-worktree/m);
+    assert.match(record.commands[4].output, /^next: continue — /m, "a background command's output is what the agent opened later");
     assert.deepEqual(record.edits, [{ path: `${tree}/notes.md`, cwd: tree }]);
     assert.deepEqual(record.moves, [tree]);
     assert.deepEqual(record.approvals, [

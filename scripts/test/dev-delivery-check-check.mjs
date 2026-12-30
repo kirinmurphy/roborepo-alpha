@@ -101,6 +101,15 @@ async function quickDiscard({ worktree }) {
 }
 const unused = () => assert.fail("no session may start");
 
+// A killed process stays visible until the system collects it.
+async function hasEnded(pid) {
+  for (let tries = 0; tries < 50; tries += 1) {
+    try { process.kill(pid, 0); } catch { return true; }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}
+
 try {
   // ---- before any session ----
   {
@@ -249,11 +258,15 @@ try {
     assert.deepEqual([ended.code, ended.timedOut, ended.stderr], [3, false, "bye"]);
     assert.deepEqual(JSON.parse(fs.readFileSync(seen, "utf8")), ["a $(b) 'c'", null, home], "no shell reads the prompt, and the caller's agent session is not passed on");
 
-    const child = path.join(root, "child.pid");
-    const hangs = `const c = require("child_process").spawn(process.execPath, ["-e", "process.on('SIGINT', () => {}); setInterval(() => {}, 1000)"]); require("fs").writeFileSync(${JSON.stringify(child)}, String(c.pid)); process.on("SIGINT", () => {}); setInterval(() => {}, 1000)`;
-    const stopped = await startSession({ executable: process.execPath, args: ["-e", hangs], cwd: root, limitMs: 1_500, graceMs: 200 });
-    assert.equal(stopped.timedOut, true);
-    assert.throws(() => process.kill(Number(fs.readFileSync(child, "utf8")), 0), "what the session started ends with it");
+    // The child ignores the first signal. The session ignores it too, or ends at once and leaves the child.
+    for (const [name, onSignal, graceMs] of [["ignores", "() => {}", 200], ["ends", "() => process.exit(0)", 60_000]]) {
+      const child = path.join(root, `child-${name}.pid`);
+      const grandchild = `process.on('SIGINT', () => {}); require('fs').writeFileSync(${JSON.stringify(child).replaceAll('"', "'")}, String(process.pid)); setInterval(() => {}, 1000)`;
+      const hangs = `process.on("SIGINT", ${onSignal}); require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(grandchild)}]); setInterval(() => {}, 1000)`;
+      const stopped = await startSession({ executable: process.execPath, args: ["-e", hangs], cwd: root, limitMs: 5_000, graceMs });
+      assert.equal(stopped.timedOut, true);
+      assert.ok(await hasEnded(Number(fs.readFileSync(child, "utf8"))), `what a session that ${name} started ends with it`);
+    }
     assert.match((await startSession({ executable: path.join(root, "absent"), args: [], cwd: root, limitMs: 1_000 })).error, /ENOENT/);
     console.log("✓ A session gets its prompt without a shell and is stopped at its limit with everything it started.");
   }

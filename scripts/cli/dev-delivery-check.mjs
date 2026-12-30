@@ -198,6 +198,8 @@ export function startSession({ executable, args, cwd, limitMs, graceMs = STOP_GR
     const done = (end) => {
       clearTimeout(limit);
       clearTimeout(kill);
+      // The session can end at the first signal while something it started ignores it.
+      if (result.timedOut || result.interrupted) signal("SIGKILL");
       process.off("SIGINT", interrupted);
       process.off("SIGTERM", interrupted);
       resolve({ ...result, ...end, stderr: result.stderr.trim() });

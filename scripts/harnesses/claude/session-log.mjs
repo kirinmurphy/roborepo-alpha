@@ -2,6 +2,9 @@
 //
 // A tool result carries `permissionDecision` ({ decision, source, reasonType }), which says who let the
 // call run or stopped it, and `sandboxViolations`, which names each network host the sandbox blocked.
+//
+// A command run in the background returns at once with only a task id. Its exit code comes later, in a
+// notification, and its output when the agent opens the task's output file.
 import { contentText, emptySessionRecord, findJsonlSession, readJsonLines } from "../session-log.mjs";
 
 const EDIT_TOOLS = new Set(["Edit", "MultiEdit", "NotebookEdit", "Write"]);
@@ -24,15 +27,17 @@ export function claudeSessionRecord(entries) {
   const record = emptySessionRecord();
   const calls = new Map();
   const hookAsks = new Set();
+  const background = new Map(); // task id -> the command's entry in the record
   for (const entry of entries) {
     if (entry.isSidechain) continue;
     if (entry.type === "attachment" && hookAsked(entry.attachment)) hookAsks.add(entry.attachment.toolUseID);
+    if (entry.origin?.kind === "task-notification") endBackgroundCommand(background, contentText(entry.message?.content));
     if (!Array.isArray(entry.message?.content)) continue;
     for (const block of entry.message.content) {
       if (entry.type === "assistant" && block?.type === "text" && block.text.trim()) record.finalMessage = block.text;
       if (entry.type === "assistant" && block?.type === "tool_use") calls.set(block.id, { name: block.name, input: block.input ?? {}, cwd: entry.cwd });
       if (entry.type === "user" && block?.type === "tool_result" && calls.has(block.tool_use_id)) {
-        addResult(record, calls.get(block.tool_use_id), { entry, block, hookAsk: hookAsks.has(block.tool_use_id) });
+        addResult(record, calls.get(block.tool_use_id), { entry, block, hookAsk: hookAsks.has(block.tool_use_id), background });
         calls.delete(block.tool_use_id);
       }
     }
@@ -42,7 +47,7 @@ export function claudeSessionRecord(entries) {
   return record;
 }
 
-function addResult(record, call, { entry, block, hookAsk }) {
+function addResult(record, call, { entry, block, hookAsk, background }) {
   const output = contentText(block.content);
   const { decision, source } = entry.permissionDecision ?? {};
   const request = describe(call);
@@ -59,10 +64,28 @@ function addResult(record, call, { entry, block, hookAsk }) {
   for (const { kind, host } of entry.sandboxViolations ?? []) {
     if (kind === "network") record.blockedHosts.push({ host, reason: "not allowed by the sandbox", command: call.input.command ?? request });
   }
-  if (call.name === "Bash") record.commands.push(command(call, { exitCode: exitCode(block, output), output }));
+  if (call.name === "Bash") {
+    const task = entry.toolUseResult?.backgroundTaskId;
+    const ran = command(call, { exitCode: task ? null : exitCode(block, output), output });
+    record.commands.push(ran);
+    if (task) background.set(task, ran);
+  }
   if (block.is_error) return;
+  if (call.name === "Read") showBackgroundOutput(background, call.input.file_path, output);
   if (EDIT_TOOLS.has(call.name)) record.edits.push({ path: call.input.file_path ?? call.input.notebook_path, cwd: call.cwd });
   if (call.name === "EnterWorktree" && call.input.path) record.moves.push(call.input.path);
+}
+
+function endBackgroundCommand(background, notification) {
+  const ran = background.get(/<task-id>([^<]+)<\/task-id>/.exec(notification)?.[1]);
+  const code = /exit code (\d+)/.exec(notification)?.[1];
+  if (ran && code !== undefined) ran.exitCode = Number(code);
+}
+
+function showBackgroundOutput(background, file, output) {
+  const ran = background.get(/\/tasks\/([^/]+)\.output$/.exec(file ?? "")?.[1]);
+  // The Read tool numbers each line.
+  if (ran) ran.output = output.replace(/^ *\d+\t/gm, "");
 }
 
 const command = ({ input, cwd }, result) => ({ command: input.command, cwd, ...result });
