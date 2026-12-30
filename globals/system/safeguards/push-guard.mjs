@@ -3874,8 +3874,9 @@ function runsUnjudgedProgram(text) {
 // `f\<newline>#` is the one word `f#`. Other whitespace outside quotes (`\r`, a no-break space)
 // counts too: the shell reads it as part of a word, but the comment and command readers that judge
 // the call's programs take it for a blank, so a `#` after it would hide the rest of the line from
-// them. A `#` comments out the rest of the line only where a word starts, and one right after `(`
-// or `|` counts, since zsh reads `(#|f)` as a glob pattern.
+// them. A `#` is trusted as a comment only at the start of the text or right after a space, tab, or
+// newline; any other unquoted `#` counts, since zsh reads `(#|f)`, `<->#(N)`, and `(|)#(N)` as glob
+// words while the comment reader takes the `#` for a comment and drops what follows.
 function shellRewritesWords(text) {
   let brace = null // inside an unquoted `{` with no word break since: whether a `,` or `..` followed it
   let wordStart = true
@@ -3905,7 +3906,7 @@ function shellRewritesWords(text) {
       continue
     }
     if (ch === '\\') return true
-    if (ch === '#' && startsWord && '(|'.includes(text[i - 1] ?? '')) return true
+    if (ch === '#' && i > 0 && !' \t\n'.includes(text[i - 1])) return true
     if (ch === '#' && startsWord) {
       const end = text.indexOf('\n', i)
       if (end < 0) break
