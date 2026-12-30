@@ -452,8 +452,19 @@ known.
 
 ### Findings
 
+- [x] An OpenCode edit through a link to a missing file could create a Git hook or OpenCode config in
+      a trusted worktree — fixed (2892bb71)
+- [x] `dev delivery-check` left a session's work unnamed when that session's log could not be read —
+      fixed (2892bb71)
+- [x] The docs did not say that OpenCode's write check loads the hook snapshot — fixed (2892bb71)
+
 ### Verification
 
+- Validation: pass 1 at 67417995 (fresh-context subagent) reported 1 blocking and 2 actionable findings,
+  all fixed, and 2 notes, both settled in the same commit.
+- Stopping `opencode run` at a time limit also ends the session's work: a real session told to
+  `touch started.txt; sleep 40; touch finished.txt` was stopped after 25 s, and 45 s later
+  `finished.txt` did not exist.
 - `npm run check:prose` in a Codex session (`codex exec`, Codex 0.180.0, workspace-write sandbox, from
   this branch, 2026-12-30): exit 0, 5/5 passed, one command, no approval asked, no host blocked.
 - Codex 0.180.0 picks the automatic reviewer for `codex exec` too: that session was started with no
