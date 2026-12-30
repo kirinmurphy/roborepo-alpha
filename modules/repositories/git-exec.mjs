@@ -115,11 +115,12 @@ export async function runGitProcess(cwd, args, { timeoutMs = GIT_TIMEOUT_MS, inp
   // Node stops the process at `timeoutMs` and drops output it has not read. A process that was
   // already exiting can still report its own exit code, 0 included, so the code cannot say the
   // output is whole. An output overflow also stops the process, but sets a string code.
-  const wasStopped = () => Boolean(pending?.child.killed || pending?.child.stdout.readableAborted);
+  // A process that could not start for lack of file handles has no streams.
+  const wasStopped = () => Boolean(pending?.child.killed || pending?.child.stdout?.readableAborted);
   try {
     pending = execFileAsync("git", [...HARDENING_ARGS, ...guardedArgs(args, guard)], execOptions(cwd, timeoutMs, { binary, plumbing, maxBuffer, keepAgentGitConfig, guard }));
-    pending.child.stdin.on("error", () => {});
-    pending.child.stdin.end(input);
+    pending.child.stdin?.on("error", () => {});
+    pending.child.stdin?.end(input);
     const result = await pending;
     if (wasStopped()) return { ok: false, stdout: result.stdout ?? "", stderr: result.stderr ?? "", code: null, error: `git was stopped after ${timeoutMs} ms`, timedOut: true };
     return { ok: true, stdout: result.stdout ?? "", stderr: result.stderr ?? "", code: 0, error: null };
