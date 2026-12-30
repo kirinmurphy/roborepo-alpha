@@ -465,6 +465,7 @@ None.
 - [x] Ruby `-r` inside a flag group (`-wr./tool`), a CRLF or CR backslash join, and a `#` in a string before `import (` still hid it; the joined reading made the import-line pattern quadratic on blank lines — fixed in review (423c8b50)
 - [x] Ruby `-r` after `-S` or `-K<kcode>` and a form feed before a Python import still hid a process call, and repeated `import (` or CR-only bodies were quadratic — fixed in review (7270c092), with a timing check for long Python bodies
 - [x] Ruby `-T0r./x`, a Python import after a compound-statement colon, and a one-line `import (#` repeat (quadratic) (held after three blocking passes) — settled by the eighth decision: bare process words, every Ruby and Node `-r`
+- [x] `multiprocessing` and `ctypes` start or load code with no process word, and a full-width spelling (`ｓystem`) runs as the plain one; dead `-r` option-value entries were left behind — fixed in review (7b6d9c49)
 
 ### Verification
 
