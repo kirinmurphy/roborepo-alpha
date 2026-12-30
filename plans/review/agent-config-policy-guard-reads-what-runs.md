@@ -452,6 +452,8 @@ None.
 - [x] zsh reads `<->#(N)` and `(|)#(N)` as one glob word, but both readers take the `#` after `>` or `)` for a comment and drop the rest of the line (held after three blocking passes) — settled by the seventh decision: a `#` is a comment only after a blank
 - [x] A blank-led `#` inside an open `(` is arithmetic (`(( #x ))`) or zsh pattern text (`ls ( #x|zz)`, `case x in ( #x)`), not a comment, so the guard dropped commands the shell runs — fixed in review (a `#` inside an open `(` counts)
 - [x] The scanner comment and doc said a `#` counts inside any open `(`, where the code counts `(` against `)` — fixed in review (a73e1bcd)
+- [x] Node `-r`/`--require` and Ruby `-r <path>` preload a file, `exec (` with a space, and a Python import split over lines hid a process call (CodeRabbit) — fixed in review (cfdba8a6)
+- [x] Ruby `-r` inside a flag group (`-wr./tool`), a CRLF or CR backslash join, and a `#` in a string before `import (` still hid it; the joined reading made the import-line pattern quadratic on blank lines — fixed in review (423c8b50)
 
 ### Verification
 
