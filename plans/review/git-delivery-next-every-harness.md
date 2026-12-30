@@ -1,6 +1,6 @@
 ---
 id: q3ie7412
-next_action: "The review is finished and waits for the user's approval of draft pull request 224; answer in the /plan-review session or rerun /plan-review."
+next_action: "Approved: merge pull request 224 on GitHub, then run /plan-close, which runs the two post-merge checks."
 blocked_by: []
 depends_on: []
 related: ["vttxofoy", "r7zlk6zh", "dpgx0454"]
@@ -568,6 +568,7 @@ known.
   f357a3d8 and the others at or after the commit that last touched what they cover.
 
 - Review: pass 4 at 90f4056d was clean. CI passed there on Ubuntu, macOS and the Windows installer.
+- Approval: asked on 2026-12-30 to approve commit 90f4056d, the user answered "I approve it" in the review session.
 
 ### Result
 
