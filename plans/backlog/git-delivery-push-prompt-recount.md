@@ -170,10 +170,13 @@ when it does not hold, name the reasons that rose.
 
 **2. Did option A's saving appear?** Read the one figure a delivery push can affect and that
 both weeks count the same way: the push refusal total. The baseline is 136, from the three
-reasons seen then. If the rerun of the baseline week found a push refusal with a fourth reason,
-add its count to the 136. If the rerun's total is lower than 136, transcripts have been removed:
-keep 136 as the baseline and say beside the answer that the recount week may be undercounted the
-same way.
+reasons seen then. Two adjustments apply, independently:
+
+- If the rerun of the baseline week counts fewer than 136 across those three reasons, transcripts
+  have been removed. Keep 136 for those three, and say beside the answer that the recount week
+  may be undercounted the same way.
+- If the rerun found a push refusal with a fourth reason, add its count to the baseline, whatever
+  the first adjustment did.
 
 | Recount week's push refusals | Answer | What to do |
 | --- | --- | --- |
