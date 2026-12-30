@@ -468,6 +468,10 @@ known.
       `timeout`, or by path — fixed (3c3f57fe)
 - [x] The OpenCode log reader recorded a `patch` edit as an edit of the session's folder — fixed (3c3f57fe)
 - [x] A comment on the stop delay sat on the wrong constant — fixed (3c3f57fe)
+- [x] `dev delivery-check` cleanup could delete another session's new branch and uncommitted work when a
+      checked session only listed that branch — fixed (308f2e9e)
+- [x] An `approvals_reviewer` line directly below RoboRepo's block in the Codex config, where it has no
+      effect, stopped RoboRepo from writing its own — fixed (308f2e9e)
 
 ### Verification
 
@@ -497,6 +501,8 @@ known.
 - Validation: pass 3 at 7a2bf4c2, over the whole branch, reported 3 actionable findings and 3 notes. The
   findings and 2 notes were fixed in 3c3f57fe. The third note is about order: merge pull request 220 before
   running the first post-merge check, because that check also expects no `gh` call.
+- Validation: pass 4 at 3c3f57fe, over the whole branch, reported 2 actionable findings and 1 note, all
+  fixed in 308f2e9e. The three baseline logs hold the "Created worktree" text the new ownership rule reads.
 - Stopping `opencode run` at a time limit also ends the session's work: a real session told to
   `touch started.txt; sleep 40; touch finished.txt` was stopped after 25 s, and 45 s later
   `finished.txt` did not exist.
@@ -571,7 +577,7 @@ Decided while implementing, on 2026-12-30:
 | `dev delivery-check` runs three harnesses unless `--harness <id>` names one | Always all three | A rerun after a failure in one harness need not spend an hour of CI on the others |
 | Each session starts with a person's terminal environment, not the calling agent's | Pass the environment on | An agent shell's proxies, tokens and session variables would change how the harness signs in and behaves |
 | A session has 2.5 hours | The 90-minute wait of one `delivery next` | CI takes 45 to 90 minutes here, and a session may need more than one run |
-| A worktree that appeared during the run counts as the run's own only when one of its sessions' commands named the branch | Remove every new worktree | Other sessions create worktrees in the same repo meanwhile |
+| A worktree that appeared during the run counts as the run's own only when one of its sessions' commands is shown to have created the branch | Remove every new worktree | Other sessions create worktrees in the same repo meanwhile |
 | The plugin refuses a guarded file by name wherever the core leaves the write to it, as written and where links lead | Ask the core which worktree is trusted a second time | One test covers both checkouts, and it only ever refuses more |
 
 ## Open questions
