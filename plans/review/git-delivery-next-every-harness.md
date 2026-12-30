@@ -489,6 +489,19 @@ known.
       (cbc8c9d6)
 - [x] `dev delivery-check` did not name a commit left in the primary checkout once it was pushed to another
       branch — fixed (ef080b90)
+- [ ] `roborepo update` drops a comment, or a setting with quoted key parts, that the user wrote directly
+      above their own `approvals_reviewer` line in the Codex config
+- [ ] `dev delivery-check` cleanup reports a branch as never pushed when Git could not read it, and leaves
+      its pull request open
+- [ ] The OpenCode log reader gives a foreground command the text of an unrelated message, which hides the
+      worktree it created
+- [ ] `dev delivery-check` leaves its session running with no limit or cleanup when the terminal closes
+- [ ] `dev delivery-check` does not name a commit a session made in the primary checkout and pushed to the
+      same branch, and can blame it for old commits when that branch's remote copy goes away
+- [ ] The Codex log reader lists a blocked host when a successful command only printed the message
+- [ ] A test comment says the config merge splits a multi-line string, which it no longer does, and the
+      update path is untested for such strings
+- [ ] A comment says no command outlives a stopped session, which OpenCode's background service can break
 
 ### Verification
 
