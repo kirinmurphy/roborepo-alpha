@@ -378,6 +378,14 @@ None.
   missed (`_osx_support`, `pickle`, `logging.config`, `exec_module`, `cProfile`). What is left
   is string building and builtin introspection, already accepted. Alternatives: count all Python on
   such a call as unread, which makes the measured `python3 -` edit shape ask; or keep adding words.
+- 2026-12-30 (plan-review, tenth): In Python code, every dunder name but `__name__`, `__main__`, and
+  `__file__` counts as a process word, and so do frame attributes (`f_globals`, `f_back`,
+  `tb_frame`, `gi_frame`, `cr_frame`, `ag_frame`). Owner's decision, after three passes in a row
+  under the ninth decision each found a route from the four listed modules to others
+  (`__loader__`, `pathlib.os`, `__globals__`). With these counted, a search of what the four
+  modules and the builtins reach found nothing that starts a process. Alternatives: add only
+  `__globals__`, leaving `__closure__` and `__wrapped__` open; or count all Python on such a call
+  as unread, which makes the measured `python3 -` edit shape ask.
 
 ## Review
 
@@ -478,6 +486,8 @@ None.
 - [x] A U+2028 before a coding cookie, and about 20 standard-library routes with no listed word (`_osx_support`, `uuid`, `ensurepip`, `pickle`, `logging.config`, `exec_module`, `evalfile`, `cProfile.run`, …) — (held after three blocking passes) settled by the ninth decision: an import allowlist
 - [x] `__loader__`, `__spec__`, and `_frozen_importlib` load a file with no import statement, and `help('m')` imports any module by name; the doc still said `import tool` skips the ask — fixed in review (66461ee6)
 - [x] Listed modules hand out `os` and `sys` (`pathlib.os`), whose `_execvpe`, `exec_module`, and `addpackage` escaped the word list; `breakpoint()` runs a `.pdbrc` — fixed in review (8c89b0fd)
+- [x] `__globals__` with literal keys reaches `warnings` and `dis` from `pathlib` and `re` — (held after three blocking passes) settled by the tenth decision: every dunder counts (73b168fa)
+- [x] The `(?<![A-Za-z0-9])_*` prefix went quadratic on a long run of `_` (153 s at 250K); the comment and docs overstated the trailing-`_` rule — fixed in review (73b168fa)
 
 ### Verification
 
