@@ -1,6 +1,6 @@
 ---
 id: ip6scchd
-next_action: Merged; open any new Claude session, then run /plan-close to confirm that it recorded its cache lifetime
+next_action: Merged and every check has passed; run /plan-close to move this plan to completed and clean up
 blocked_by: []
 depends_on: []
 related: ["d460ure3", "57sy12d1"]
@@ -22,6 +22,13 @@ This plan makes the audit size problems, compare setups, and judge changes by wh
 counts stay in the report beside the cost.
 
 It serves goal 5 in `docs/internal/project-goals.md`: a change can be judged by its measured effect.
+
+### Outcome
+
+Completed 2026-12-29. The audit now ranks problems, compares setups on one model, and judges `long_sessions` changes
+by cost, with token counts beside each figure. New Claude sessions record how long each cache write is kept, which
+those comparisons need. On the first audit after the merge, long sessions were 17% of cost against 55% of tokens as
+reported, and startup context 10% against 21%.
 
 ## Context
 
@@ -419,9 +426,12 @@ CI runs the full gate.
 
 ## Post-merge checks
 
-- [ ] A new Claude session records its cache lifetime. Run `roborepo telemetry export` after it. Expected:
+- [x] A new Claude session records its cache lifetime. Run `roborepo telemetry export` after it. Expected:
       its captures have `tokens.cache_creation_1h` above 0. Needs the merge: installed hooks run the merged
-      code only once `roborepo update` has applied it.
+      code only once `roborepo update` has applied it. — Verified by agent 2026-12-29 at 6ac7704a:
+      `roborepo telemetry export` → all seven new Claude sessions since the update that cached text have
+      `cache_creation_1h` equal to their whole `cache_creation` (153,756 to 263,452 tokens). An eighth resumed older
+      work, so its earlier part has no lifetime, as designed.
 - [x] The installed audit reads the cost fields. Run `/telemetry-audit`. Expected: it names sizes as shares of cost
       in cost units with tokens beside them, explains the unit once, reads out any `unpriced_model` warning, and
       compares setups within one model only. Needs the merge: it must run the skill text that `roborepo update`
@@ -490,6 +500,18 @@ snapshots only, so it does not overlap.
   models. Pricing the first kept capture on its full split, as the design described, gave earlier usage the wrong model's
   price and could hide usage that has none. The session cost still covers the same usage as its tokens.
 
+## Verification
+
+- Tests: `node scripts/test/run-checks.mjs --filter telemetry` at 6ac7704a → 37 of 37 passed.
+- CI on main at 6ac7704a: passed on Linux, macOS and Windows (run 52647622459).
+- Docs of record: the five files under Documentation impact were read against the landed code and agree with it.
+- Approved commit: 8efe3e6dbe8e64840da6166511f09699760e20d0. No authored change followed it.
+- Absorbing commit: 6ac7704a9f0ba37cda2854ac589f7ae69776a0c2
+- Pull request 209 carried the whole change. Pull request 208, its first half, was closed unmerged at the user's request.
+- Code review at close: a fresh-context pass over the landed commit found nothing to fix in code or docs. One task said
+  spike rows carry cost; spike causes carry it, and the task now says so.
+- Not repeated at close: the price pages, last read on 2026-12-29 during review.
+
 ## Review
 
 ### Findings
@@ -525,11 +547,6 @@ snapshots only, so it does not overlap.
 - After approval (the user answered "I approve" on 2026-12-29), main at 286e3235 merged in cleanly at
   3fba5dc1ad16ac9d6693a87e0274f4c8f59d6608, with no authored changes. All 37 telemetry checks pass there, and CI is green
   there on Linux, macOS and Windows.
-- After the merge: pull request 209 landed as the commit below, and all 37 telemetry checks pass there. Pull request 208
-  was closed unmerged at the user's request, because its change landed through 209.
-- Review at close: a fresh-context pass over the landed commit found nothing to fix in code or docs. One task said spike
-  rows carry cost; spike causes carry it, and the task now says so.
-- Absorbing commit: 6ac7704a9f0ba37cda2854ac589f7ae69776a0c2
 
 ### Result
 - Status: complete
