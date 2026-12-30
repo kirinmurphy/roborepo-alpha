@@ -350,6 +350,11 @@ None.
   three passes in a row each found a judged program with an option that runs code (`less
   --lesskey-content`, `git -C x rebase --exec`, `git --exec-path`, `gh config set browser`).
   Alternative: keep the wider list and patch each spelling.
+- 2026-12-30 (plan-review, sixth): the check for words the shell rewrites reads the call in one
+  left-to-right pass over quotes, escapes, and comments, and a quote left open asks. Owner's
+  decision, after three passes in a row each found a way past the pattern-based check, the last
+  through a comment's apostrophe pairing with a later quote. Alternative: keep the patterns and
+  ask whenever quotes do not balance, which leaves their quadratic slowdown on long escaped input.
 
 ## Review
 
@@ -433,6 +438,8 @@ None.
 - [x] A brace expansion outside quotes split into options the guard read as one word (`rg {--pre=./x.sh,x}`, `ruby -e 1 {-e,…}`, `node -e 1 {--import=…}`) — fixed in review (counts as unjudged)
 - [x] Node's glued `--run=<script>` runs a package script but was read as a plain flag beside `-e` code — fixed in review
 - [x] A judged program's word that the shell rewrites (`rg ${HOME/*/--pre=…}`, `$(echo --pre=…)`, `rg --pr?=…`, `node -e 1 ${…/-e} '…'`, a brace group holding `\ ` or `${HOME}`) became an option the shapes never saw — fixed in review (9d25f070)
+- [x] A comment's apostrophe paired with a later quote hid a rewritten word from the quote masking (`echo roborepo update # it's` … `rg ${HOME/*/--pre=…}` … `"'"`), and the double-quote pattern took ~17 s on 100k escaped characters (the requirement was held after three blocking passes) — settled by the sixth decision: single-pass scanner
+- [x] The doc's sentence on assignments and rewritten words had a stray comma and nested parentheses — fixed in review
 
 ### Verification
 
