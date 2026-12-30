@@ -450,6 +450,7 @@ None.
 - [x] The `runsUnjudgedProgram` comment still said a backslash counts outside single quotes, where the scanner counts it outside all quotes — fixed in review
 - [x] The program check's comment reader still took `\r`, a no-break space, and other non-shell whitespace for a blank, so `git log -1\r# ; roborepo update ; cp …` hid commands the shell runs; and zsh reads `(#|f)` as a glob, not a comment — fixed in review (the scanner counts both)
 - [x] zsh reads `<->#(N)` and `(|)#(N)` as one glob word, but both readers take the `#` after `>` or `)` for a comment and drop the rest of the line (held after three blocking passes) — settled by the seventh decision: a `#` is a comment only after a blank
+- [x] A blank-led `#` inside an open `(` is arithmetic (`(( #x ))`) or zsh pattern text (`ls ( #x|zz)`, `case x in ( #x)`), not a comment, so the guard dropped commands the shell runs — fixed in review (a `#` inside an open `(` counts)
 
 ### Verification
 
