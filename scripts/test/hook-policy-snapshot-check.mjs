@@ -773,6 +773,12 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "git status\n(( #x )) ; cp evil.json manifests/inventory/agent-permissions.json ; roborepo update",
       "git status\nls ( #x|zz) ; cp evil.json manifests/inventory/agent-permissions.json ; roborepo update",
       "echo roborepo update\ncase x in ( #x) echo m;; esac ; npm test",
+      "node -r ./preload.cjs -e 'console.log(\"roborepo update\")'\ntrue",
+      "node --require=./preload.cjs -e 'console.log(\"roborepo update\")'\ntrue",
+      "ruby -r ./preload.rb -e 'puts \"roborepo update\"'\ntrue",
+      "python3 - <<'EOF'\nexec (open('tool.py').read()) # roborepo update\nEOF",
+      "python3 - <<'EOF'\nfrom os import \\\nsystem as s\ns('roborepo update')\nEOF",
+      "python3 - <<'EOF'\nfrom os import ( # )\nsystem as s)\ns('roborepo update')\nEOF",
       // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
       // report line that is only a substitution or a pattern asks too.
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",
