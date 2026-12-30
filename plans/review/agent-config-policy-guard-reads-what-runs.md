@@ -234,13 +234,7 @@ names the command while the files differ.
 
 ## Open questions
 
-- Held requirement (since 2026-12-30): a multi-line call that names the guarded command keeps main's
-  shared-call ask, apart from the measured shapes. Three passes in a row under the sixth decision
-  each found a place where the guard reads a `#` as a comment and zsh does not: after `\r` or a
-  no-break space, after `(` or `|`, and now after `)` or `>` (`ls <->#(N) ; cp … ; roborepo update`
-  runs the `cp` in zsh). Options: trust a `#` as a comment only after a space, tab, or newline and
-  count every other unquoted `#`; count every unquoted `#` on such a call; or ask on every
-  multi-line call that names the command, as main does. Waiting on the owner.
+None.
 
 ## Related plans
 
@@ -361,6 +355,12 @@ names the command while the files differ.
   decision, after three passes in a row each found a way past the pattern-based check, the last
   through a comment's apostrophe pairing with a later quote. Alternative: keep the patterns and
   ask whenever quotes do not balance, which leaves their quadratic slowdown on long escaped input.
+- 2026-12-30 (plan-review, seventh): on a call that spans lines and names the command, a `#` is
+  trusted as a comment only at the start or right after a space, tab, or newline; any other unquoted
+  `#` makes the call ask. Owner's decision, after three passes in a row each found a place where
+  zsh reads a `#` as glob text that the guard took for a comment (`\r#`, `(#|f)`, `<->#(N)`). No
+  measured shape holds such a `#`. Alternatives: ask on any unquoted `#`, which would also ask on
+  ordinary comment lines; or ask on every multi-line call, as main does.
 
 ## Review
 
@@ -449,7 +449,7 @@ names the command while the files differ.
 - [x] The scanner split words and opened comments on any JavaScript whitespace (`\r`, a no-break space) and after a backslash-newline, so `rg x f\r# ${HOME/*/--pre=…}` hid a rewritten word in what the shell reads as one word — fixed in review (words split as the shell splits them)
 - [x] The `runsUnjudgedProgram` comment still said a backslash counts outside single quotes, where the scanner counts it outside all quotes — fixed in review
 - [x] The program check's comment reader still took `\r`, a no-break space, and other non-shell whitespace for a blank, so `git log -1\r# ; roborepo update ; cp …` hid commands the shell runs; and zsh reads `(#|f)` as a glob, not a comment — fixed in review (the scanner counts both)
-- [ ] zsh reads `<->#(N)` and `(|)#(N)` as one glob word, but both readers take the `#` after `>` or `)` for a comment and drop the rest of the line — held requirement, escalated to the owner
+- [x] zsh reads `<->#(N)` and `(|)#(N)` as one glob word, but both readers take the `#` after `>` or `)` for a comment and drop the rest of the line (held after three blocking passes) — settled by the seventh decision: a `#` is a comment only after a blank
 
 ### Verification
 
