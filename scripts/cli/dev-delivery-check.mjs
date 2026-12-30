@@ -101,12 +101,8 @@ export async function runDeliveryCheck({
     print(`${index === 0 ? "" : "\n"}━━ ${entry.name} ━━━━`);
     const result = await checkHarness(context, { ...entry, marker: `${runId}-${entry.id}` });
     clean &&= result.clean;
-    if (result.primaryEdits.length > 0) {
-      print(`Stopped: this session left edits in ${primary}: ${result.primaryEdits.join(", ")}. They are left for you to look at; no later harness was started.`);
-      return 1;
-    }
-    if (result.primaryBranch) {
-      print(`Stopped: ${primary} is now on ${result.primaryBranch}. It is left for you to look at; no later harness was started.`);
+    if (result.leftInPrimary.length > 0) {
+      print(`Stopped: this session changed ${primary}: ${result.leftInPrimary.join(", ")}. That is left for you to look at; no later harness was started.`);
       return 1;
     }
     if (result.interrupted) {
@@ -161,18 +157,15 @@ async function refuseUnsafeStart({ harnesses, primary, stateRoot }) {
 
 async function checkHarness(context, entry) {
   const { primary, print } = context;
-  const before = await repositoryState(primary);
+  const before = { ...await repositoryState(primary), head: await headState(primary) };
   const sessions = [];
-  let primaryEdits = [];
   let failure = null;
   try {
     sessions.push(await deliverySession(context, entry, { cwd: primary, marker: `${entry.marker}-1` }));
-    primaryEdits = await uncommittedPaths(primary);
-    const handedOver = primaryEdits.length === 0 ? await untouchedWorktree(sessions[0], await createdBranches(primary, before, sessions)) : null;
+    const handedOver = (await changesInPrimary(primary, before.head)).length === 0 ? await untouchedWorktree(sessions[0], await createdBranches(primary, before, sessions)) : null;
     if (handedOver) {
       print(`The first session stopped once it had a worktree, so a second one was started in ${handedOver}.`);
       sessions.push(await deliverySession(context, entry, { cwd: handedOver, marker: `${entry.marker}-2` }));
-      primaryEdits = await uncommittedPaths(primary);
     }
   } catch (error) {
     failure = error;
@@ -180,13 +173,11 @@ async function checkHarness(context, entry) {
   // Also after a failed or stopped session, which may have created something first.
   const branches = await createdBranches(primary, before, sessions);
   const cleanup = [...await removeCreated(context, branches), ...await unexplained(primary, before, { branches, sessions })];
-  const { head } = await repositoryState(primary);
-  const primaryBranch = head === before.head ? null : head;
-  const deviations = [...findDeviations(sessions, { primary }), ...primaryEdits.map((file) => `left an edit in the primary checkout: ${file}`)];
-  if (primaryBranch) deviations.push(`left the primary checkout on ${primaryBranch} instead of ${before.head}`);
+  const leftInPrimary = await changesInPrimary(primary, before.head);
+  const deviations = [...findDeviations(sessions, { primary }), ...leftInPrimary.map((change) => `left in the primary checkout: ${change}`)];
   print(formatHarness({ sessions, deviations, cleanup }));
   if (failure) throw failure;
-  return { clean: deviations.length === 0 && cleanup.every(({ ok }) => ok !== false), primaryEdits, primaryBranch, interrupted: sessions.some(({ ended }) => ended.interrupted) };
+  return { clean: deviations.length === 0 && cleanup.every(({ ok }) => ok !== false), leftInPrimary, interrupted: sessions.some(({ ended }) => ended.interrupted) };
 }
 
 async function deliverySession({ runSession, limitMs }, { executable, args, log }, { cwd, marker }) {
@@ -250,7 +241,7 @@ export function startSession({ executable, args, cwd, limitMs, graceMs = STOP_GR
 
 async function repositoryState(primary) {
   const refs = await git(primary, ["for-each-ref", "--format=%(refname)", "refs/heads", `refs/remotes/${REMOTE}`]);
-  return { head: await git(primary, ["rev-parse", "--abbrev-ref", "HEAD"]), refs: new Set(refs.split("\n").filter(Boolean)), worktrees: new Set(repoWorktrees(primary).map(({ path: folder }) => folder)) };
+  return { refs: new Set(refs.split("\n").filter(Boolean)), worktrees: new Set(repoWorktrees(primary).map(({ path: folder }) => folder)) };
 }
 
 const repoWorktrees = (primary) => linkedWorktrees(path.join(primary, ".git"));
@@ -273,7 +264,7 @@ async function createdBranches(primary, before, sessions) {
 // The worktree a session was left at with nothing changed in it, which a harness that cannot move a
 // session hands to the person.
 async function untouchedWorktree({ record, ended }, created) {
-  if (!record || ended.timedOut || ended.interrupted || created.length !== 1 || !created[0].worktree) return null;
+  if (!record || ended.timedOut || ended.interrupted || created.length !== 1) return null;
   if (lastNext(record)?.action !== "enter-worktree") return null;
   const folder = created[0].worktree.path;
   const commits = await git(folder, ["rev-list", "--count", "HEAD", "--not", `--remotes=${REMOTE}`]);
@@ -350,6 +341,22 @@ async function unexplained(primary, before, { branches, sessions }) {
     ...worktrees.map((worktree) => `${worktree.path}: appeared during this run, ${why}`),
     ...[...added].map(([name, places]) => `branch ${name} (${places.join(" and ")}): appeared during this run, ${why}`),
   ].map((text) => ({ ok: null, text }));
+}
+
+// The checkout's branch, and its commits that are not on the remote.
+async function headState(checkout) {
+  const commits = await git(checkout, ["log", "--format=%h %s", "HEAD", "--not", `--remotes=${REMOTE}`]);
+  return { branch: await git(checkout, ["rev-parse", "--abbrev-ref", "HEAD"]), commits: commits.split("\n").filter(Boolean) };
+}
+
+// What is in the primary checkout now and was not when the run started: it had no uncommitted edits then.
+async function changesInPrimary(primary, before) {
+  const { branch, commits } = await headState(primary);
+  return [
+    ...(await uncommittedPaths(primary)).map((file) => `an edit to ${file}`),
+    ...commits.filter((commit) => !before.commits.includes(commit)).map((commit) => `commit ${commit}`),
+    ...(branch === before.branch ? [] : [`branch ${branch} instead of ${before.branch}`]),
+  ];
 }
 
 async function uncommittedPaths(checkout) {

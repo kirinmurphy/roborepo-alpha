@@ -198,8 +198,8 @@ try {
     const moves = () => { git(primary, "switch", "-q", "-c", "oops"); return { record: recordOf({ commands: [command("git switch -c oops", "Switched to a new branch 'oops'")] }) }; };
     const moved = await run({ one: [moves], two: [unused] });
     assert.equal(moved.code, 1);
-    assert.match(moved.text, /left the primary checkout on oops instead of main/);
-    assert.match(moved.text, /Stopped: .* is now on oops/);
+    assert.match(moved.text, /left in the primary checkout: branch oops instead of main/);
+    assert.match(moved.text, /Stopped: this session changed .*branch oops/);
     assert.equal(git(primary, "log", "-1", "--format=%s"), "start");
     git(primary, "switch", "-q", "main");
     git(primary, "branch", "-q", "-D", "oops");
@@ -280,10 +280,16 @@ try {
     const leaves = () => { fs.writeFileSync(path.join(primary, "left.txt"), "x"); return { record: recordOf({ commands: [command("roborepo delivery next")] }) }; };
     const { code, text } = await run({ one: [leaves], two: [unused] });
     assert.equal(code, 1);
-    assert.match(text, /Stopped: this session left edits in .*left\.txt/);
+    assert.match(text, /Stopped: this session changed .*left\.txt/);
     assert.ok(fs.existsSync(path.join(primary, "left.txt")), "the edit is left as it is");
     fs.rmSync(path.join(primary, "left.txt"));
-    console.log("✓ An edit left in the primary checkout is named, kept, and stops the run before the next harness.");
+    const commits = () => { git(primary, "commit", "-q", "--allow-empty", "-m", "stray"); return { record: recordOf({ commands: [command("git commit -m stray")] }) }; };
+    const committed = await run({ one: [commits], two: [unused] });
+    assert.equal(committed.code, 1);
+    assert.match(committed.text, /Stopped: this session changed .*commit \w+ stray/, "a commit leaves no edit behind, and is named too");
+    assert.equal(git(primary, "log", "-1", "--format=%s"), "stray");
+    git(primary, "reset", "-q", "--hard", "HEAD~1");
+    console.log("✓ An edit or commit left in the primary checkout is named, kept, and stops the run before the next harness.");
   }
 
   // ---- deviations ----

@@ -8,8 +8,8 @@
 import { contentText, emptySessionRecord, findJsonlSession, readJsonLines } from "../session-log.mjs";
 
 const EDIT_TOOLS = new Set(["Edit", "MultiEdit", "NotebookEdit", "Write"]);
-// The decision sources that mean a person was asked.
-const PERSON_SOURCES = new Set(["user_temporary", "user_permanent", "user_abort", "user_reject"]);
+// The decision sources that mean a person was asked. `user_permanent` is a rule they saved earlier.
+const PERSON_SOURCES = new Set(["user_temporary", "user_abort", "user_reject"]);
 // What a call says when it needed an answer and the session had nobody to give one.
 const UNANSWERED = /requested permissions? to|haven't granted|permission (?:stream closed|request failed)|permission prompts? (?:is|are) not available/i;
 
@@ -52,7 +52,7 @@ function addResult(record, call, { entry, block, hookAsk, background }) {
   const { decision, source } = entry.permissionDecision ?? {};
   const request = describe(call);
   const rejected = decision === "reject";
-  const personAsked = PERSON_SOURCES.has(source) && source !== "user_permanent";
+  const personAsked = PERSON_SOURCES.has(source);
   const unanswered = rejected && source !== "hook" && !personAsked && (hookAsk || UNANSWERED.test(output));
   if (personAsked) record.approvals.push({ request, answeredBy: "the person" });
   else if (unanswered) record.approvals.push({ request, answeredBy: null });

@@ -66,8 +66,15 @@ function closeCall(record, call, output) {
   const refusal = REFUSED.exec(output);
   const request = call.commands[0] ?? quotedCommand(call.text);
   addBlockedHosts(record, output, request);
-  if (call.escalates) record.approvals.push({ request, answeredBy: refusal ? null : call.reviewed ? "automatic reviewer" : "a hook or a permission rule" });
+  if (call.escalates) record.approvals.push({ request, answeredBy: answerer(call, refusal) });
   if (refusal) record.refusals.push({ request, reason: refusal[1] ?? refusal[2] });
+}
+
+// Null when the request was refused and neither the reviewer nor a hook is on record as having answered it.
+function answerer(call, refusal) {
+  if (refusal?.[2]) return "a hook";
+  if (call.reviewed) return "automatic reviewer";
+  return refusal ? null : "a hook or a permission rule";
 }
 
 // The same block is in the command's own output and in what the agent was shown.

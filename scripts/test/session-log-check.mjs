@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findClaudeSession, readClaudeSession } from "../harnesses/claude/session-log.mjs";
-import { findCodexSession, readCodexSession } from "../harnesses/codex/session-log.mjs";
+import { codexSessionRecord, findCodexSession, readCodexSession } from "../harnesses/codex/session-log.mjs";
 import { findOpencodeSession, readOpencodeSession } from "../harnesses/opencode/session-log.mjs";
 import { loadSqlite } from "../harnesses/opencode/transcripts.mjs";
 
@@ -91,6 +91,13 @@ try {
     assert.deepEqual(record.blockedHosts, [{ host: "127.0.0.1", reason: "local/private address", command: "npm run check:prose" }], "one block shown twice is listed once");
     assert.deepEqual(record.edits, [{ path: `${tree}/notes.md`, cwd: repo }], "a declined change is not an edit");
     assert.equal(record.finalMessage, "Delivered.");
+    const refusedBy = (output, ...between) => codexSessionRecord([
+      { type: "response_item", payload: { type: "custom_tool_call", call_id: "c", input: "tools.exec_command({ cmd: 'gh pr view 1', sandbox_permissions: 'require_escalated' })" } },
+      ...between,
+      { type: "response_item", payload: { type: "custom_tool_call_output", call_id: "c", output } },
+    ]).approvals.map(({ answeredBy }) => answeredBy);
+    assert.deepEqual(refusedBy('Rejected("not allowed")', { type: "event_msg", payload: { type: "raw_response_completed", guardian: {} } }), ["automatic reviewer"], "a refusal is an answer");
+    assert.deepEqual(refusedBy("blocked by PreToolUse hook: use roborepo"), ["a hook"]);
     console.log("✓ Codex: the same record is read from its log, and the automatic reviewer's own log is passed over.");
   }
 
