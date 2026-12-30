@@ -457,6 +457,13 @@ known.
 - [x] `dev delivery-check` left a session's work unnamed when that session's log could not be read —
       fixed (2892bb71)
 - [x] The docs did not say that OpenCode's write check loads the hook snapshot — fixed (2892bb71)
+- [x] `dev delivery-check` counted a `next: continue` as green CI when CI never started or failed as on
+      the base branch — fixed (7a2bf4c2)
+- [x] A process a session left outside its group kept `dev delivery-check` waiting, past the session's
+      end and its time limit, so cleanup could not start — fixed (7a2bf4c2)
+- [x] No test held OpenCode's ask for `roborepo dev delivery-check` — added (7a2bf4c2)
+- [x] Two comments and a doc row misdescribed the other `dev` commands and said OpenCode cannot move a
+      session — fixed (7a2bf4c2)
 
 ### Verification
 
@@ -480,6 +487,9 @@ known.
   pull request 220, still open, rewords the sentences that lead there.
 - Validation: pass 1 at 67417995 (fresh-context subagent) reported 1 blocking and 2 actionable findings,
   all fixed, and 2 notes, both settled in the same commit.
+- Validation: pass 2 at 2f46dab4, over the whole branch with main merged in, reported 4 actionable
+  findings and 2 notes, all fixed in 7a2bf4c2. Its probe of OpenCode's write boundary ran 6,000 random
+  link layouts: no write to a guarded file or outside the two checkouts was allowed.
 - Stopping `opencode run` at a time limit also ends the session's work: a real session told to
   `touch started.txt; sleep 40; touch finished.txt` was stopped after 25 s, and 45 s later
   `finished.txt` did not exist.
