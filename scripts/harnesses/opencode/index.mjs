@@ -34,6 +34,7 @@ import { RULE_LISTS } from "./own-rules.mjs";
 import { opencodePermissionLists, opencodePluginOptions } from "./permissions.mjs";
 import { checkOpencodeSafeguards, installServiceSwitches, removePluginState, removeServiceSwitches } from "./host-service.mjs";
 import { locateOpencodeSession, opencodeDatabasePath, parseOpencodeSession } from "./transcripts.mjs";
+import { findOpencodeSession, readOpencodeSession } from "./session-log.mjs";
 import { turnEndContextAdapter } from "../turn-end-context.mjs";
 import { opencodeSessionTitle } from "./session-title.mjs";
 import { typedPrompt } from "./typed-prompt.mjs";
@@ -210,6 +211,7 @@ export const opencodeProvider = defineHarnessProvider({
       locate: (sessionId) => locateOpencodeSession(sessionId, { dbPath: opencodeDatabasePath() }),
       parse: (dbPath, { sessionId } = {}) => parseOpencodeSession(dbPath, { sessionId, mcpServers: configuredMcpServers() }),
     },
+    sessionLog: { find: (query) => findOpencodeSession({ ...query, dbPath: opencodeDatabasePath() }), read: readOpencodeSession },
     permissions: { render: renderPermissions },
     mcp: {
       ...stubGroups.mcp,

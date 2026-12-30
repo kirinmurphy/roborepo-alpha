@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { seedHookSnapshot } from "./lib/hook-snapshot.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const safeguards = path.join(repoRoot, "globals/system/safeguards");
@@ -399,6 +400,72 @@ try {
       assert.equal((await shell(plugin({ env: identity }), command)).event.effect, "ask", `${command} is not a post-to-github command, so its ask stands`);
     }
     assert.equal((await shell(plugin(), "rm README.md", { cwd: protectedCheckout })).event.effect, "deny", "rm in a checkout on main is denied (the core asks)");
+  }
+
+  // --- the repo's own worktree folder -----------------------------------------------------------
+  {
+    const folder = path.join(home, ".worktrees", "work");
+    const tree = path.join(folder, "feat-x");
+    fs.mkdirSync(folder, { recursive: true });
+    git(work, "worktree", "add", "-q", "-b", "feat-x", tree);
+    git(work, "worktree", "add", "-q", "-b", "repo-plans", path.join(folder, "store"));
+    const stranger = path.join(folder, "stranger");
+    git(tmp, "init", "-q", stranger);
+    fs.mkdirSync(path.join(tree, ".opencode"));
+    fs.symlinkSync(path.join(tree, ".opencode"), path.join(tree, "oc"));
+    fs.symlinkSync(path.join(work, "notes.txt"), path.join(tree, "to-primary.txt"));
+    fs.symlinkSync(tree, path.join(work, "to-tree"));
+    const hooks = plugin();
+    const edit = async (resource, at = hooks) => {
+      const event = { sessionID: "s1", action: "edit", resources: [resource], effect: "allow" };
+      await at["permission.evaluate"](event);
+      return event.effect;
+    };
+    assert.equal((await outside(hooks, "edit", `${tree}/*`)).effect, "deny", "with no snapshot module to answer, a worktree is refused");
+    seedHookSnapshot(stateRoot);
+    writeSnapshot("ask");
+
+    for (const tool of ["edit", "bash"]) assert.equal((await outside(hooks, tool, `${tree}/*`)).effect, "allow", `${tool} may write in a worktree of this repo`);
+    assert.equal((await outside(hooks, "bash", tree)).effect, "allow", "and so may a request for its root, which moving the session raises");
+    assert.equal((await outside(hooks, "bash", `${tree}/new/folder/*`)).effect, "allow");
+    for (const file of ["a.js", "new/folder/b.js"]) assert.equal(await edit(path.join(tree, file)), "allow", `edit ${file} there`);
+
+    for (const file of [".opencode/plugins/x.js", "oc/plugins/x.js", "opencode.json", ".git", "to-primary.txt/../.opencode/x.js"]) {
+      assert.equal(await edit(path.join(tree, file)), "deny", `edit ${file} there is denied`);
+    }
+    assert.equal(await edit("to-tree/oc/x.js"), "deny", "also when a link in the session's own repo leads there");
+    // A write through a link to a missing file creates that file.
+    const missingHook = path.join(work, ".git", "hooks", "post-commit");
+    assert.ok(!fs.existsSync(missingHook) && !fs.existsSync(path.join(tree, ".opencode", "plugins")));
+    for (const [name, target] of [["d1", ".opencode/plug.js"], ["d2", "opencode.json"], ["d3", ".opencode/plugins"], ["d4", missingHook], ["d5", "d1"], ["d6", "./oc/../opencode.json"], ["d7", "d7"], ["d8", "later.js"]]) fs.symlinkSync(target, path.join(tree, name));
+    for (const file of ["d1", "d2", "d3/x.js", "d4", "d5"]) assert.equal(await edit(path.join(tree, file)), "deny", `edit through ${file}, a link to a missing guarded file, is denied`);
+    assert.equal(await edit(path.join(tree, "d6")), "deny", "a link's own text is walked as the system walks it");
+    assert.equal(await edit("to-tree/d1"), "deny");
+    assert.equal(await edit(path.join(tree, "d8")), "allow", "a link to a missing ordinary file is an ordinary write");
+    fs.mkdirSync(path.join(tree, "sub", "dir"), { recursive: true });
+    fs.symlinkSync("sub/dir", path.join(tree, "lk"));
+    assert.equal(await edit(`${tree}/lk/../oc/x.js`), "deny", "`..` applied before links are followed names a guarded file");
+    // A link's own `..` applies after the link before it, also when the tidied path names a file.
+    fs.mkdirSync(path.join(tree, ".opencode", "dir"), { recursive: true });
+    for (const name of ["plain.txt", "config"]) fs.writeFileSync(path.join(tree, name), "x");
+    for (const [link, alias, to, file] of [["s1", "a1", ".opencode/dir", "plain.txt"], ["s2", "a2", path.join(work, ".git", "hooks"), "config"]]) {
+      fs.symlinkSync(to, path.join(tree, link));
+      fs.symlinkSync(`${link}/../${file}`, path.join(tree, alias));
+      assert.equal(await edit(path.join(tree, alias)), "deny", `${alias} lands beside ${to}, not on ${file}`);
+    }
+    assert.equal(await edit(path.join(tree, "plain.txt")), "allow");
+    for (let n = 1; n <= 39; n += 1) fs.symlinkSync(n === 1 ? ".opencode/plug.js" : `c${n - 1}`, path.join(tree, `c${n}`));
+    for (const n of [17, 31, 39]) assert.equal(await edit(path.join(tree, `c${n}`)), "deny", `a chain of ${n} links to a missing guarded file is denied`);
+    await edit(path.join(tree, "d7")); // a link to itself must not hang
+    assert.equal(await edit(tree), "deny", "the worktree's own folder is not a file to edit");
+
+    for (const [name, dir] of [["the plan store", path.join(folder, "store")], ["another repo in the folder", stranger], ["the folder itself", folder], ["a worktree elsewhere", sibling]]) {
+      assert.equal((await outside(hooks, "edit", `${dir}/*`)).effect, "deny", `${name} stays closed`);
+    }
+    const inTree = plugin({ cwd: tree });
+    assert.equal((await outside(inTree, "edit", `${work}/*`)).effect, "deny", "a session in a worktree may not write in the primary checkout");
+    assert.equal(await edit("to-primary.txt", inTree), "deny", "nor through a link");
+    assert.equal((await shell(hooks, `rm ${tree}/a.js`)).event.effect, "deny", "a shell delete stays inside the session's own checkout");
   }
 
   // --- outside the repo -------------------------------------------------------------------------

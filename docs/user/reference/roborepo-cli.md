@@ -56,7 +56,7 @@ run `roborepo harness refresh`.
 | `roborepo version` | Prints the package version and the directories RoboRepo runs from. |
 | `roborepo config status` | Shows enabled behaviors and packages. |
 | `roborepo config root inspect` | Read-only report of each harness root config (`~/.claude/settings.json`, `~/.codex/config.toml`): baseline vs. active file and its drift state — `in sync`, `has local changes` (changed since RoboRepo's last write; the next update keeps them and adds RoboRepo's entries), or untracked — plus the last logged RoboRepo write to each file and what triggered it (`~/.roborepo/logs/config-writes.jsonl`). |
-| `roborepo doctor [--verbose]` | Runs harness health checks for config files, links, helper commands, dependencies, and generated outputs. Also warns, without failing, when the running Node.js line has reached end of life or is behind that line's latest security release (needs nodejs.org; set `ROBOREPO_SKIP_NODE_RELEASE_CHECK=1` to skip). Run inside a repo whose `origin` is on GitHub, it adds one line on that repo's [branch protection](#branch-protection), also without failing (needs `gh`; set `ROBOREPO_SKIP_PROTECTION_CHECK=1` to skip). |
+| `roborepo doctor [--verbose]` | Runs harness health checks for config files, links, helper commands, dependencies, and generated outputs. Also warns, without failing, when the running Node.js line has reached end of life or is behind that line's latest security release (needs nodejs.org; skipped under Codex, whose sandbox ends a command that contacts it; set `ROBOREPO_SKIP_NODE_RELEASE_CHECK=1` to skip). Run inside a repo whose `origin` is on GitHub, it adds one line on that repo's [branch protection](#branch-protection), also without failing (needs `gh`; set `ROBOREPO_SKIP_PROTECTION_CHECK=1` to skip). |
 | `roborepo doctor --installed [--verbose]` | Verifies that installed harness paths resolve correctly; also fails when a local store is over its size cap. |
 | `roborepo maintenance repair [--dry-run] [--on-conflict ...]` | Repairs a moved or renamed checkout by relinking stale symlinks against the current path; it leaves copied config content alone. |
 | `roborepo maintenance repair local-config [--dry-run or --apply]` | Recovers safe local Claude/Codex settings from recent backups when `update` or `doctor --installed` reports local config repair candidates. |
@@ -369,13 +369,26 @@ in the system temp folder instead.
 
 ## Development checkout helpers
 
-These run only from a development checkout, inside the harness's shell sandbox, and write only under
-the scratch store. Each refuses a scratch store that sits inside a Git checkout.
+These run only from a development checkout. The first two run inside the harness's shell sandbox, write
+only under the scratch store, and refuse a scratch store that sits inside a Git checkout.
 
 | Command | What it does |
 | --- | --- |
 | `roborepo dev git-fixture <name> [--bare-remote] [--default-branch <branch>] [--branch <branch>] [--commits <n>]` | Creates a throwaway Git repo in a new folder under `~/.roborepo/scratch/<name>/` and prints its path: `--commits` commits (1 by default) on the default branch (`main`), then with `--bare-remote` a bare clone wired up as `origin`, then `--branch` checked out. User and system Git config, hooks included, do not apply |
 | `roborepo dev sandbox-home run <name> -- <init\|setup> [<args>…]` | Runs `init` or `setup` with `HOME`, the state root, and the working folder under `~/.roborepo/scratch/<name>/`, with no terminal attached, so `init` does not open the portal. Variables that name a harness home (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, the XDG folders) are cleared. Any other subcommand is refused: a moved `HOME` does not isolate the current repo. A reused folder whose workspace, or a folder `setup` writes into, leads outside it through a link is refused |
+| `roborepo dev delivery-check [--deliver] [--harness <id>]` | Compares how each enabled harness delivers finished work. Without `--deliver` it only says what would run. With it, one agent session per harness, one after another, adds a line to a doc, opens a real draft pull request on `origin`, and waits for CI. For each harness it prints every shell command, approval request (and who answered), refusal, and blocked host, where the session moved and its last message, then the steps a clean delivery does not take |
+
+`dev delivery-check --deliver` asks for approval every time, uses model tokens and CI time, and takes
+about an hour per harness. Run it from a terminal, or approve it outside the shell sandbox: it stops
+before starting anything when it cannot write a harness home or the worktree folder, or when the
+primary checkout has uncommitted changes. Ctrl-C, or closing the terminal, also under `nohup`, stops the
+session that is running and still cleans up. Afterwards, also when a session failed or ran out of time, it
+closes the pull requests and removes the branches and worktrees RoboRepo made for the sessions; anything
+it could not remove, or that holds someone else's push, is marked `✗`. Any other branch or worktree that appeared meanwhile, also one a
+session made with Git itself, is marked `◎` and left, with any pull request, because it may be another
+session's. An edit or commit a session leaves in the primary checkout, pushed or not, or another branch
+it leaves it on, is named and kept, and no later harness starts. It exits 0 only when every enabled harness was
+started and delivered with no deviation.
 
 ## Case Studies
 
@@ -804,7 +817,7 @@ timeout that leaves that much room below the harness's command limit.
 | `continue` | CI passed at the pushed commit. Also printed, with exit 1, when the only failures are ones the base branch has too, or when no check started: neither is a pass | 0 or 1 |
 | `wait-again` | CI is still running, the branch moved twice in one run, a restarted run has not shown as started yet, or the host reports a conflict that merging the base here does not show: run the command again | 2 |
 | `start-worktree` | Run it again with `--branch <name>` to create a worktree | 1 |
-| `enter-worktree` | The worktree exists: work from the folder it prints | 1 |
+| `enter-worktree` | The worktree exists: move the session into the folder it prints. OpenCode may also work there by path without moving. Codex can do neither, so it stops and names the folder for you to open. Nothing is edited in the primary checkout | 1 |
 | `edit-here` | This worktree is ready for the work | 1 |
 | `commit` | Uncommitted paths are listed: commit your own. On a pushed branch only edits to tracked files and staged paths hold the run here; untracked files are listed and left alone | 1 |
 | `push` | The target repo, base, and outgoing commits are listed: push with a plain `git push -u` | 1 |

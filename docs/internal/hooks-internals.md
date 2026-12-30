@@ -40,7 +40,9 @@ permissions render also installs any core file missing from `~/.claude/safeguard
 write-scope entry it copies to `hooks/provider/` (`ensureClaudePermissionHookAssets` in
 `scripts/cli/permissions-render.mjs`); it never replaces an existing one, which the base bundle
 updates under your conflict policy. It imports only
-Node built-ins, because it runs as installed files with no repository modules beside it.
+Node built-ins, because it runs as installed files with no repository modules beside it. The one
+exception is `bridge-child.mjs`: for a file write from an entry that sets `writesInWorktrees`, it
+loads `worktreeEntryDecision` from the hook snapshot, and trusts no worktree when that fails.
 
 **Requests, context, decisions.** A request is `{ kind: 'shell' | 'file-read' | 'file-write',
 command, filePath, cwd, sandboxBypassRequested }`. The entry supplies the context only its side
@@ -50,7 +52,8 @@ or sit inside one), `temporaryLocationsFor` (the harness whose `temporaryLocatio
 guard counts every entry when it is absent, as Codex's is; `TMPDIR` counts too unless the list gives
 it to other harnesses only), and for the write-scope check `guardedProjectFiles`
 (files in a checkout, such as Claude's project settings and `.mcp.json`, whose writes it never
-approves). A decision is `{ decision: 'allow' | 'ask' | 'deny' | 'defer', reason }`; `defer` is no
+approves) and `trustsWorktree(cwd, checkoutRoot)` (whether a write may also land in that other
+checkout; the bridge supplies it for `writesInWorktrees`, which only OpenCode's plugin sets). A decision is `{ decision: 'allow' | 'ask' | 'deny' | 'defer', reason }`; `defer` is no
 answer, which leaves the call to the harness's own rules. The core never knows which harness called
 it: Codex's `config.toml` reading, paths resolved from the entry's own folder, the `ask` to `deny`
 rewording, the harness homes and project files, and the tool-name lists all live in the entries. A
@@ -542,7 +545,8 @@ prefix rules in `generated/codex/rules/roborepo.rules`, and Claude
 
 Command behaviors and arbitrary entries map to Codex `forbidden`, `allow`, and `prompt` rules,
 and Claude's `deny`, `allow`, and `ask` arrays. An ask entry also selects Codex's `on-request`
-approval policy. The renderer preserves the user-owned `approvals_reviewer` setting.
+approval policy. The block states `approvals_reviewer = "user"` unless the user's config sets a
+top-level value, which is kept above the block, once.
 The verified push exception uses the approval-event hook described above.
 
 RoboRepo's Codex rules install as `~/.codex/rules/roborepo.rules`, a `managed_copy` row with the
@@ -587,8 +591,8 @@ the permission render fills the rest (`opencodePluginOptions`).
 | `tool.execute.before` | Records the call id and tool, for `external_directory`; runs sidecar `PreToolUse` hooks |
 | `shell.create.before` | Adds `options.env` to the shell; runs sidecar `ShellRewrite` hooks (the minimizer) with `Bash` input and applies `updatedInput.command`, or stops the command on a `deny`; swaps `shell` for a wrapper that hides secret files (below); records the command and folder for the permission check that follows |
 | `permission.evaluate` `shell` | The core's push decision on the whole command, then the guarded-request conditions below |
-| `permission.evaluate` `read`, `edit` | Only refuses: a file a denied row names (by its real path, so a link does not pass), a core `deny` or `ask`, and a write the core leaves alone inside the repo (`opencode.json(c)`, `.opencode/`, `.git/`), an edit of an existing secret file (an edit shows its text, a patch can move it), and a change to the repo folder itself. A core `allow` means "inside the repo", not permission, so an ask OpenCode or the person set stands |
-| `permission.evaluate` `external_directory` | Each folder as one core request, a read for the `read`, `glob`, and `grep` tools and a write otherwise (or when the call is unknown); a `*` resource is denied unless `repo-write-boundary` is `allow` |
+| `permission.evaluate` `read`, `edit` | Only refuses: a file a denied row names (by its real path, so a link does not pass), a core `deny` or `ask`, and a write the core leaves alone inside the repo or a worktree it may write in (`opencode.json(c)`, `.opencode/`, `.git/`, also through a link), an edit of an existing secret file (an edit shows its text, a patch can move it), and a change to the repo's or such a worktree's own folder. A core `allow` means "inside the repo", not permission, so an ask OpenCode or the person set stands |
+| `permission.evaluate` `external_directory` | Each folder as one core request, a read for the `read`, `glob`, and `grep` tools and a write otherwise (or when the call is unknown). A write may land in any registered worktree of the session's repo inside its worktree folder: the plugin sets `writesInWorktrees`, and `bridge-child.mjs` answers it with `worktreeEntryDecision` from the hook snapshot. Moving the session there raises the same request. Shell deletes stay inside the session's own checkout. A `*` resource is denied unless `repo-write-boundary` is `allow` |
 | `permission.evaluate` `grep` | Refuses a search of one secret file or folder |
 | `tool.execute.after` | Drops matches in secret files from a `grep` result; sidecar `PostToolUse` hooks |
 | `session.prompt` | On a session's first prompt: repo instructions, then sidecar `SessionStart`. Every prompt: sidecar `UserPromptSubmit`; a returned `sessionTitle` is applied with `session.update` |

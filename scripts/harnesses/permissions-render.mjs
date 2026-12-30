@@ -12,6 +12,7 @@
 import os from "node:os";
 import { codexCredentialPermissions } from "./codex/credential-permissions.mjs";
 import { codexOmitsAllowRule } from "./codex/hook-approved-commands.mjs";
+import { tomlStatements } from "./toml-statements.mjs";
 import { applySafeguardFloor, safeguardFacts } from "./safeguard-floor.mjs";
 // The forge registry loads only provider data and modules/ code, so it adds no cycle back here.
 import { providersWithCapability } from "../../modules/forge/registry.mjs";
@@ -90,8 +91,8 @@ function quoteToml(value) {
   return JSON.stringify(String(value));
 }
 
-// Native prompt rules require an approval-capable session policy. The reviewer remains a
-// user-owned setting; this renderer must not select human or automatic review.
+// Native prompt rules require an approval-capable session policy. Who answers is a separate setting,
+// REVIEWER_LINE below.
 // Claude-only behaviors render nothing for Codex, so their bucket must not change its policy.
 function codexApprovalPolicy(behaviors, arbitraryCommands) {
   return behaviors.some((b) => b.bucket === "ask" && !b.claudeOnly) || arbitraryCommands.some((c) => c.bucket === "ask")
@@ -153,9 +154,28 @@ function renderCodexProfile(behaviors, workspaceRoots = [], writablePaths = [], 
   return lines;
 }
 
-function renderCodexPermissionBlock(behaviors, arbitraryCommands, { workspaceRoots = [], writablePaths = [], agentIdentityProviders = [], platform = process.platform } = {}) {
+// Codex's own default can send approval requests to its automatic reviewer, so the block names the
+// person. A value the user set wins, and the block then carries none: TOML refuses a repeated key.
+const REVIEWER_LINE = `approvals_reviewer = "user"`;
+
+function setsReviewer(text) {
+  let statements;
+  try {
+    statements = tomlStatements(text.split("\n"));
+  } catch {
+    return true; // Codex cannot read this file either; a line added to it could only repeat a key.
+  }
+  for (const { key, lines } of statements) {
+    if (/^\s*\[/.test(lines[0])) return false; // the first table ends the top level
+    if (key?.replace(/["']/g, "") === "approvals_reviewer") return true;
+  }
+  return false;
+}
+
+function renderCodexPermissionBlock(behaviors, arbitraryCommands, { statesReviewer, workspaceRoots = [], writablePaths = [], agentIdentityProviders = [], platform = process.platform } = {}) {
   const sandboxMode = codexSandboxMode(behaviors);
   const lines = [begin, "# Source: manifests/inventory/agent-permissions.json", `approval_policy = ${quoteToml(codexApprovalPolicy(behaviors, arbitraryCommands))}`];
+  if (statesReviewer) lines.push(REVIEWER_LINE);
 
   const credentials = codexCredentialPermissions(behaviors, { platform });
   lines.push(...credentials.notes.map((note) => `# roborepo credential: ${note}`));
@@ -180,34 +200,26 @@ function foreignBlockContent(oldBlock) {
   const root = [];
   const tables = [];
   let section = null; // null: top level; { owned, lines }: inside a table
-  let continuation = null; // fate of the lines of a multi-line value still open
-  let depth = 0;
-  for (const line of oldBlock.split("\n")) {
-    const trimmed = line.trim();
-    if (continuation) {
-      if (continuation.keep) continuation.into.push(line);
-      depth += bracketDelta(line);
-      if (depth <= 0) continuation = null;
-      continue;
+  for (const { key: written, lines } of tomlStatements(oldBlock.split("\n"))) {
+    const trimmed = lines.length === 1 ? lines[0].trim() : null; // null: a value of several lines
+    if (trimmed !== null) {
+      if (trimmed === begin || trimmed === end || trimmed.startsWith("# BEGIN GENERATED") || trimmed === "# Source: manifests/inventory/agent-permissions.json" || trimmed.startsWith("# roborepo credential: ")) continue;
+      if (!section && trimmed === REVIEWER_LINE) continue;
+      const header = trimmed.match(/^\[\[?\s*([^\]]+?)\s*\]\]?$/);
+      if (header) {
+        const name = header[1].replace(/"/g, "");
+        section = { owned: ownedTable(name), lines: [...lines] };
+        if (!section.owned) tables.push(section);
+        continue;
+      }
+      if (!trimmed) {
+        if (section && !section.owned) section.lines.push(...lines);
+        continue;
+      }
     }
-    if (trimmed === begin || trimmed === end || trimmed.startsWith("# BEGIN GENERATED") || trimmed === "# Source: manifests/inventory/agent-permissions.json" || trimmed.startsWith("# roborepo credential: ")) continue;
-    const header = trimmed.match(/^\[\[?\s*([^\]]+?)\s*\]\]?$/);
-    if (header) {
-      const name = header[1].replace(/"/g, "");
-      section = { owned: ownedTable(name), lines: [line] };
-      if (!section.owned) tables.push(section);
-      continue;
-    }
-    if (!trimmed) {
-      if (section && !section.owned) section.lines.push(line);
-      continue;
-    }
-    const key = trimmed.match(/^([A-Za-z0-9_.-]+|"[^"]+")\s*=/)?.[1]?.replace(/"/g, "");
+    const key = written?.replace(/["']/g, "");
     const keep = section ? !section.owned : !(key && OWNED_ROOT_KEYS.has(key));
-    const into = section ? section.lines : root;
-    if (keep) into.push(line);
-    depth = bracketDelta(line);
-    if (key && depth > 0) continuation = { keep, into };
+    if (keep) (section ? section.lines : root).push(...lines);
   }
   return {
     root,
@@ -215,25 +227,10 @@ function foreignBlockContent(oldBlock) {
   };
 }
 
-// Net [ minus ] outside quoted strings, to follow a multi-line array to its closing bracket.
-function bracketDelta(line) {
-  let delta = 0;
-  let quote = null;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (quote) {
-      if (ch === "\\" && quote === '"') i += 1;
-      else if (ch === quote) quote = null;
-    } else if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === "#") break;
-    else if (ch === "[") delta += 1;
-    else if (ch === "]") delta -= 1;
-  }
-  return delta;
-}
-
 export function renderCodexConfig(current, behaviors, arbitraryCommands, target, options = {}) {
-  const block = renderCodexPermissionBlock(behaviors, arbitraryCommands, options);
+  const renderBlock = (statesReviewer) => renderCodexPermissionBlock(behaviors, arbitraryCommands, { ...options, statesReviewer });
+  // The block usually ends inside a table, and a line below it then belongs to that table.
+  const endsTopLevel = /^\[/m.test(renderBlock(false));
   const oldBegin = "# BEGIN GENERATED CODEX PERMISSIONS";
   const oldEnd = "# END GENERATED CODEX PERMISSIONS";
   const start = current.includes(begin) ? current.indexOf(begin) : current.indexOf(oldBegin);
@@ -246,10 +243,17 @@ export function renderCodexConfig(current, behaviors, arbitraryCommands, target,
     }
     const afterEnd = finish + markerEnd.length;
     const suffix = current.slice(afterEnd).replace(/^\n*/, "\n");
-    const foreign = foreignBlockContent(current.slice(start, finish));
+    let foreign;
+    try {
+      foreign = foreignBlockContent(current.slice(start, finish));
+    } catch (error) {
+      throw new Error(`malformed generated permissions block in ${target}: ${error.message}`);
+    }
     const above = foreign.root.length ? `${foreign.root.join("\n")}\n` : "";
     const below = foreign.tables.length ? `\n${foreign.tables.join("\n")}\n` : "";
-    return `${current.slice(0, start)}${above}${block}${below}${suffix}`;
+    const head = `${current.slice(0, start)}${above}`;
+    const userSets = setsReviewer(endsTopLevel ? head : `${head}${below}${suffix}`);
+    return `${head}${renderBlock(!userSets)}${below}${suffix}`;
   }
 
   const stripped = current
@@ -257,6 +261,7 @@ export function renderCodexConfig(current, behaviors, arbitraryCommands, target,
     .replace(/^sandbox_mode\s*=.*\n/m, "")
     .replace(/\n?\[sandbox_workspace_write\]\nnetwork_access\s*=.*\n/m, "\n");
 
+  const block = renderBlock(!setsReviewer(stripped));
   const marker = /^model_reasoning_effort\s*=.*\n/m;
   const match = marker.exec(stripped);
   if (!match) {

@@ -1,0 +1,16 @@
+{
+  "path": [
+    "dev",
+    "delivery-check"
+  ],
+  "kind": "command",
+  "title": "Delivery check",
+  "description": "Deliver one small change in each enabled harness and print what each agent did; without --deliver, only say what would run",
+  "order": 40,
+  "usage": "roborepo dev delivery-check [--deliver] [--harness <id>]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/dev-delivery-check.mjs",
+    "export": "devDeliveryCheckCommand"
+  }
+}

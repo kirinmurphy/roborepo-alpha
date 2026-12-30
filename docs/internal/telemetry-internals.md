@@ -437,7 +437,8 @@ enabled providers in registry order, skipping missing or malformed
 resolves a validated PATH runtime before a desktop runtime. The resolved path is spawned directly;
 the result's `cli` keeps the manifest's command name. Exactly one `{prompt}` argument is replaced by
 `DEEP_READ_PROMPT + insightsSummary(report)`. The 60-second timeout, nonzero exit, empty-output, and
-process-error paths return best-effort failures.
+process-error paths return best-effort failures. `roborepo dev delivery-check` starts its sessions from
+the same field ([Optional headless prompt arguments](harness-provider-interface.md#optional-headless-prompt-arguments)).
 
 The synthetic-provider check asserts literal argument transport (including quotes, newlines,
 leading dashes, and shell metacharacters), eligibility, registry order, and failure behavior.

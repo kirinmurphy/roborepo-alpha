@@ -114,6 +114,10 @@ export const CAPABILITY_REQUIRED_METHODS = Object.freeze({
 //   localPorts: which programs listen on ports only the harness may use, so Runtime lists them without
 //     sending a request. isPrivate(program) takes the listening program's name. A harness whose ports
 //     are safe to read, or serve a page a person opens, omits the group.
+//   sessionLog: what an agent did in one session, read from the log the harness keeps, for
+//     `roborepo dev delivery-check`. find({ marker, since }) returns a reference to the session whose
+//     first prompt holds `marker`, among those active since `since` (ms epoch), or null. read(ref,
+//     { cwd }) returns the record described in session-log.mjs; `cwd` is where the session was started.
 export const OPTIONAL_ADAPTER_GROUPS = Object.freeze({
   projectInventory: ["classify", "describe"],
   sandbox: ["commandEnvironment", "remoteBlock", "advice"],
@@ -121,6 +125,7 @@ export const OPTIONAL_ADAPTER_GROUPS = Object.freeze({
   safeguards: ["describe"],
   hostService: ["install", "remove", "check"],
   localPorts: ["isPrivate"],
+  sessionLog: ["find", "read"],
 });
 
 const PLATFORMS = new Set(["darwin", "linux", "win32"]);

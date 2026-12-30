@@ -11,6 +11,7 @@
 // the half of the check that needs it.
 
 import { isMainModule } from "./roots.mjs";
+import { sandboxHarnessRunning } from "./sandbox-preflight.mjs";
 
 export const NODE_RELEASES_URL = "https://nodejs.org/dist/index.json";
 export const NODE_SCHEDULE_URL = "https://raw.githubusercontent.com/nodejs/Release/main/schedule.json";
@@ -77,10 +78,17 @@ async function fetchJson(url) {
 }
 
 // --check is doctor's contract: exit 0 with a one-line summary when current, 1 with one warning per
-// line when outdated or end-of-life, 3 with the reason when nodejs.org could not be reached at all.
+// line when outdated or end-of-life, 3 with the reason when nodejs.org was not asked or could not be
+// reached at all.
 // doctor treats 1 as advisory, so a warning never turns doctor red.
 async function checkMode() {
   const version = process.version;
+  // Such a sandbox ends the whole command on a request to a host it does not allow, so everything
+  // doctor had left to check would go unchecked.
+  if (sandboxHarnessRunning()) {
+    console.log(`node ${version} release check skipped (this harness's sandbox ends a command that contacts nodejs.org)`);
+    return 3;
+  }
   const [releases, schedule] = await Promise.all([fetchJson(NODE_RELEASES_URL), fetchJson(NODE_SCHEDULE_URL)]);
   if (!releases && !schedule) {
     console.log(`node ${version} release check skipped (could not reach nodejs.org)`);

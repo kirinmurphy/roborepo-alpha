@@ -46,6 +46,16 @@ assert.deepEqual(
 );
 assert.deepEqual(assessNodeRelease({ version: "v26.12.1", releases, schedule, now }), [], "a supported non-LTS line is not flagged");
 
+// Under a harness whose sandbox ends a command on a blocked request, nothing is fetched.
+{
+  const stub = `data:text/javascript,${encodeURIComponent('globalThis.fetch = () => { console.log("fetched"); process.exit(9); };')}`;
+  const check = (thread) => spawnSync(process.execPath, ["--import", stub, path.join(repoRoot, "scripts/cli/node-release-health.mjs"), "--check"], { encoding: "utf8", env: { ...process.env, CODEX_THREAD_ID: thread } });
+  const skipped = check("thread");
+  assert.equal(skipped.status, 3, skipped.stdout + skipped.stderr);
+  assert.match(skipped.stdout, /release check skipped \(this harness's sandbox/);
+  assert.equal(check("").status, 9, "elsewhere it asks nodejs.org");
+}
+
 const behind = assessNodeRelease({ version: "v22.23.1", releases, schedule, now });
 assert.equal(behind.length, 1);
 assert.match(behind[0], /behind v22\.23\.4, the latest security release on the v22 line \(2026-10-20\)/);

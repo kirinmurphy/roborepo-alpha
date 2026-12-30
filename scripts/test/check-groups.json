@@ -142,6 +142,8 @@
     "delivery-pr-open-check.mjs",
     "delivery-move-edits-check.mjs",
     "dev-scratch-check.mjs",
+    "dev-delivery-check-check.mjs",
+    "session-log-check.mjs",
     "delivery-follow-up-check.mjs",
     "pr-followup-skill-check.mjs",
     "delivery-update-main-check.mjs",

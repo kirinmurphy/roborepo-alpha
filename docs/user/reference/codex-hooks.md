@@ -169,7 +169,9 @@ fills in (`"$EP"`, a double-quoted `$` query) stays denied.
 
 Human versus automatic review is a separate [Codex setting](https://learn.chatgpt.com/docs/sandboxing).
 With `approvals_reviewer = "user"`, native approval requests go to the person; with `auto_review`,
-eligible requests go to the reviewer agent. RoboRepo preserves this setting. An unmatched command
+eligible requests go to the reviewer agent. RoboRepo writes `user` when your config has no such
+line, because Codex's own default can be the reviewer agent; a value you set yourself is kept. With
+`user`, an unattended Codex session waits at each request until you answer. An unmatched command
 falls through to Codex's own approval policy; `on-request` does not mean every command prompts.
 
 **Verification limit:** the native rules and hook responses are covered separately. Actual desktop

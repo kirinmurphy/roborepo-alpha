@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { isMainModule } from "./roots.mjs";
 import { PERMISSION_BLOCK_BEGIN, PERMISSION_BLOCK_END, ownedTable } from "../harnesses/permissions-render.mjs";
+import { tomlStatements } from "../harnesses/toml-statements.mjs";
 
 function isPlainObject(value) {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -148,11 +149,6 @@ function tomlHeader(line) {
   return match?.[1] ?? null;
 }
 
-function tomlKey(line) {
-  const match = line.match(/^\s*([A-Za-z0-9_.-]+|"[^"]+"|'[^']+')\s*=/);
-  return match?.[1] ?? null;
-}
-
 function extractTomlBlocks(text) {
   const lines = String(text || "").split(/\r?\n/);
   const blocks = [];
@@ -201,29 +197,35 @@ function splitTomlSections(text) {
 function mergeTomlSection(repoSection, localSection) {
   if (!localSection) return repoSection.lines;
 
-  // Track each local key's complete value plus the comment/blank lines that immediately preceded
-  // it, so a user's hand-written comment stays attached to the key it documents when we re-emit
-  // local-only keys. Trailing comments with no following key are kept as loose extras.
+  // Track each local key's complete value plus the statements without a readable key (comments, blank
+  // lines, and settings such as `projects."/x".trust_level`) that immediately preceded it, so they stay
+  // with it wherever the key is emitted. Those with no following key are kept as loose extras.
   const localByKey = new Map();
   const pending = [];
-  const localExtras = [];
   for (const { key, lines } of tomlStatements(localSection.lines.slice(localSection.header ? 1 : 0))) {
     if (key) {
-      localByKey.set(key, { lines, comments: pending.slice() });
+      // A key the user added above the generated block repeats one inside it; theirs comes first.
+      if (!localByKey.has(key)) localByKey.set(key, { lines, held: pending.slice() });
       pending.length = 0;
     } else {
-      pending.push(...lines);
+      pending.push(lines);
     }
-  }
-  for (const line of pending) {
-    if (line.trim()) localExtras.push(line);
   }
 
   const seen = new Set();
   const merged = [];
-  for (const { key, lines } of tomlStatements(repoSection.lines)) {
+  const repoStatements = tomlStatements(repoSection.lines);
+  const fromRepo = new Set(repoStatements.map(({ lines }) => lines.join("\n")));
+  const isComment = (lines) => lines[0].trim().startsWith("#");
+  for (const [index, { key, lines }] of repoStatements.entries()) {
     if (key && localByKey.has(key)) {
-      merged.push(...localByKey.get(key).lines);
+      const local = localByKey.get(key);
+      // Where the template explains a key, its comment stands in for the user's. The generated block's own
+      // source line explains none.
+      const above = repoStatements[index - 1]?.lines;
+      const explained = Boolean(above) && isComment(above) && !above[0].startsWith("# Source: manifests/");
+      const kept = local.held.filter((held) => held.join("").trim() && !fromRepo.has(held.join("\n")) && !(explained && isComment(held)));
+      merged.push(...kept.flat(), ...local.lines);
       seen.add(key);
     } else {
       merged.push(...lines);
@@ -233,10 +235,12 @@ function mergeTomlSection(repoSection, localSection) {
 
   for (const [key, entry] of localByKey) {
     if (seen.has(key)) continue;
-    merged.push(...entry.comments, ...entry.lines);
+    merged.push(...entry.held.flat(), ...entry.lines);
   }
-  for (const line of localExtras) {
-    if (!merged.includes(line)) merged.push(line);
+  // Whole statements are compared: two arrays both end in a line that is only a bracket.
+  const present = new Set(tomlStatements(merged).map(({ lines }) => lines.join("\n")));
+  for (const lines of pending) {
+    if (lines.join("").trim() && !present.has(lines.join("\n"))) merged.push(...lines);
   }
   return merged;
 }
@@ -358,44 +362,6 @@ function withoutPermissionBlock(text) {
   const start = text.indexOf(PERMISSION_BLOCK_BEGIN);
   const finish = text.indexOf(PERMISSION_BLOCK_END);
   return start === -1 || finish < start ? text : `${text.slice(0, start)}${text.slice(finish + PERMISSION_BLOCK_END.length)}`;
-}
-
-// Split at value boundaries, not physical lines. Brackets and table-looking lines inside quoted
-// strings are data; comments cannot open or close an array. Refuse incomplete values before a
-// caller writes anything. This is a lexical boundary check, not a general TOML schema validator.
-function tomlStatements(lines) {
-  const entries = [];
-  let entry = null;
-  let quote = null;
-  const brackets = [];
-  for (const line of lines) {
-    entry ??= { key: tomlKey(line), lines: [] };
-    entry.lines.push(line);
-    for (let i = 0; i < line.length; i += 1) {
-      const ch = line[i];
-      if (quote) {
-        if (ch === "\\" && quote[0] === '"') { i += 1; continue; }
-        if (line.startsWith(quote, i)) {
-          const delimiter = quote;
-          i += delimiter.length - 1;
-          // A multiline closing delimiter may include one or two final quote characters.
-          if (delimiter.length === 3) while (line[i + 1] === delimiter[0]) i += 1;
-          quote = null;
-        }
-      } else if (ch === "#") break;
-      else if (ch === '"' || ch === "'") {
-        quote = line.startsWith(ch.repeat(3), i) ? ch.repeat(3) : ch;
-        i += quote.length - 1;
-      } else if (ch === "[" || ch === "{") brackets.push(ch);
-      else if (ch === "]" || ch === "}") {
-        if (brackets.pop() !== (ch === "]" ? "[" : "{")) throw new Error("unbalanced TOML value");
-      }
-    }
-    if (quote?.length === 1) throw new Error("unterminated TOML value");
-    if (!quote && brackets.length === 0) { entries.push(entry); entry = null; }
-  }
-  if (entry) throw new Error("unterminated TOML value");
-  return entries;
 }
 
 export function mergeRootConfig(harness, repoText, localText) {

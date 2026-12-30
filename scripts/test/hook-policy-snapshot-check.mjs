@@ -29,6 +29,7 @@ const HOOKS = {
   codexPermissions: path.join(repoRoot, "globals/harnesses/codex/hooks/permission-check.mjs"),
   prune: path.join(repoRoot, "globals/system/hooks/claude/prune-side-session-notes.mjs"),
   worktreeEntry: path.join(repoRoot, "globals/harnesses/claude/hooks/worktree-entry-trust.mjs"),
+  bridgeChild: path.join(repoRoot, "globals/system/safeguards/bridge-child.mjs"),
 };
 // The push guard and write-scope entries decide nothing themselves: the safeguards core they load
 // reads the policy, so the core is what must name the snapshot folder.

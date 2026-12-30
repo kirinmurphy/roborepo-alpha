@@ -30,7 +30,9 @@ const DEFAULT_TIME_LIMIT_MS = 10000
 //               throw means the event could not be read, which denies.
 //   context     the core context, as plain data (it crosses a process boundary):
 //               { gitHooksDir, backstopWired, shellIdentity: 'environment' | 'none', harnessHomes,
-//                 temporaryLocationsFor, guardedProjectFiles }
+//                 temporaryLocationsFor, guardedProjectFiles, writesInWorktrees }, where
+//               writesInWorktrees lets a write land in any registered worktree of the session's
+//               repo inside its worktree folder
 //   harness, acceptsAsk   as for harnessAnswer
 //   timeLimitMs how long the core may run
 //   coreDir     the safeguards folder holding bridge-child.mjs and the core (default: this folder)
