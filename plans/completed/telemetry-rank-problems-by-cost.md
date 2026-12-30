@@ -1,6 +1,6 @@
 ---
 id: ip6scchd
-next_action: Merged and every check has passed; run /plan-close to move this plan to completed and clean up
+next_action:
 blocked_by: []
 depends_on: []
 related: ["d460ure3", "57sy12d1"]
