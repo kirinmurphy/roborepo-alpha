@@ -1,6 +1,6 @@
 ---
 id: vttxofoy
-next_action: Pull request 201 merged on 2026-12-29 and the work is confirmed on `main`; four post-merge checks are still open, and the permission-prompt recount cannot run before 2027-01-05. Settle the three session checks, then run /plan-close on this plan on or after 2027-01-05.
+next_action:
 blocked_by: []
 depends_on: []
 related: [f0jwe76j, h7c3pz5k, w4n8tq2d, r7zlk6zh, dpgx0454]
