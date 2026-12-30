@@ -289,7 +289,26 @@ try {
     assert.match(committed.text, /Stopped: this session changed .*commit \w+ stray/, "a commit leaves no edit behind, and is named too");
     assert.equal(git(primary, "log", "-1", "--format=%s"), "stray");
     git(primary, "reset", "-q", "--hard", "HEAD~1");
+    const pushes = () => { const left = commits(); git(primary, "push", "-q", "origin", "HEAD:refs/heads/feat"); return left; };
+    const pushed = await run({ one: [pushes], two: [unused] });
+    assert.match(pushed.text, /Stopped: this session changed .*commit \w+ stray/, "also when it was pushed to another branch");
+    git(primary, "reset", "-q", "--hard", "HEAD~1");
+    git(remote, "branch", "-q", "-D", "feat");
+    git(primary, "fetch", "-q", "--prune", "origin");
     console.log("✓ An edit or commit left in the primary checkout is named, kept, and stops the run before the next harness.");
+  }
+
+  // ---- a harness that was skipped ----
+  {
+    const cleanly = () => ({ record: recordOf({ commands: [command("roborepo delivery commit --message-file m -- a"), command("roborepo delivery next", "next: continue — CI passed.")], moves: ["/trees/a"], finalMessage: "Delivered.\nAll green." }) });
+    const all = await run({ one: [cleanly] });
+    assert.equal(all.code, 0, all.text);
+    assert.match(all.text, /Moved itself into: 1\n {2}\/trees\/a/);
+    assert.match(all.text, /Last message: Delivered\. All green\./);
+    const missing = await run({ one: [cleanly], two: [unused] }, { executableFor: ({ id }) => (id === "two" ? null : `/bin/${id}`) });
+    assert.match(missing.text, /Skipped TWO: its command was not found/);
+    assert.equal(missing.code, 1, "a harness that was not checked is not a clean result");
+    console.log("✓ A skipped harness is named, and the run does not count as clean.");
   }
 
   // ---- deviations ----

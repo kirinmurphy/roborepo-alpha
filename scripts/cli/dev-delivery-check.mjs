@@ -76,8 +76,8 @@ function parseArgs(args) {
 }
 
 // Runs the harnesses one after another, so an edit found in the primary checkout belongs to the session
-// that just ran. Returns the exit code: 0 when every harness delivered with no deviation and nothing
-// was left behind.
+// that just ran. Returns the exit code: 0 when every enabled harness was started and delivered with no
+// deviation, and nothing was left behind.
 export async function runDeliveryCheck({
   primary, deliver = false, harness = null, print,
   providers = createHarnessRuntime().enabledProviders(), executableFor = (provider) => selectedHarnessExecutable(provider.manifest),
@@ -96,7 +96,7 @@ export async function runDeliveryCheck({
   if (!forge) throw new Error(`${REMOTE} is not on a Git host RoboRepo can close pull requests on`);
 
   const context = { primary, forge, stateRoot, runSession, limitMs, hostReadGapMs, discard, print };
-  let clean = true;
+  let clean = skipped.length === 0;
   for (const [index, entry] of harnesses.entries()) {
     print(`${index === 0 ? "" : "\n"}━━ ${entry.name} ━━━━`);
     const result = await checkHarness(context, { ...entry, marker: `${runId}-${entry.id}` });
@@ -343,10 +343,14 @@ async function unexplained(primary, before, { branches, sessions }) {
   ].map((text) => ({ ok: null, text }));
 }
 
-// The checkout's branch, and its commits that are not on the remote.
+// The checkout's branch, and its commits that the same branch on the remote does not have. A commit that
+// was pushed only to another branch is still one the checkout is ahead by.
 async function headState(checkout) {
-  const commits = await git(checkout, ["log", "--format=%h %s", "HEAD", "--not", `--remotes=${REMOTE}`]);
-  return { branch: await git(checkout, ["rev-parse", "--abbrev-ref", "HEAD"]), commits: commits.split("\n").filter(Boolean) };
+  const branch = await git(checkout, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  const counterpart = `refs/remotes/${REMOTE}/${branch}`;
+  const known = (await runGitProcess(checkout, ["rev-parse", "--verify", "--quiet", counterpart])).ok ? counterpart : `--remotes=${REMOTE}`;
+  const commits = await git(checkout, ["log", "--format=%h %s", "HEAD", "--not", known]);
+  return { branch, commits: commits.split("\n").filter(Boolean) };
 }
 
 // What is in the primary checkout now and was not when the run started: it had no uncommitted edits then.
@@ -461,9 +465,11 @@ function formatHarness({ sessions, deviations, cleanup }) {
     if (sessions.length > 1) lines.push(`Session ${index + 1}, started in ${cwd}`);
     if (!record) continue;
     section("Commands", record.commands.map(({ command, cwd: folder, exitCode }) => `[${exitCode ?? "?"}] ${folder} $ ${oneLine(command)}`));
+    section("Moved itself into", record.moves);
     section("Approvals", record.approvals.map(({ request, answeredBy }) => `${answeredBy ?? "nobody"}: ${oneLine(request)}`));
     section("Refusals", record.refusals.map(({ request, reason }) => `${oneLine(request)} — ${oneLine(reason)}`));
     section("Blocked hosts", record.blockedHosts.map(({ host, reason, command }) => `${host} (${reason}) during ${oneLine(command)}`));
+    if (record.finalMessage) lines.push(`Last message: ${oneLine(record.finalMessage)}`);
   }
   section("Deviations", deviations);
   lines.push("Cleanup:", ...(cleanup.length === 0 ? ["  nothing was created"] : cleanup.map(({ ok, text }) => `  ${ok === null ? "◎" : ok ? "✓" : "✗"} ${text}`)));

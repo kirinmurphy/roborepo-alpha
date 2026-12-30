@@ -376,7 +376,7 @@ only under the scratch store, and refuse a scratch store that sits inside a Git 
 | --- | --- |
 | `roborepo dev git-fixture <name> [--bare-remote] [--default-branch <branch>] [--branch <branch>] [--commits <n>]` | Creates a throwaway Git repo in a new folder under `~/.roborepo/scratch/<name>/` and prints its path: `--commits` commits (1 by default) on the default branch (`main`), then with `--bare-remote` a bare clone wired up as `origin`, then `--branch` checked out. User and system Git config, hooks included, do not apply |
 | `roborepo dev sandbox-home run <name> -- <init\|setup> [<args>…]` | Runs `init` or `setup` with `HOME`, the state root, and the working folder under `~/.roborepo/scratch/<name>/`, with no terminal attached, so `init` does not open the portal. Variables that name a harness home (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, the XDG folders) are cleared. Any other subcommand is refused: a moved `HOME` does not isolate the current repo. A reused folder whose workspace, or a folder `setup` writes into, leads outside it through a link is refused |
-| `roborepo dev delivery-check [--deliver] [--harness <id>]` | Compares how each enabled harness delivers finished work. Without `--deliver` it only says what would run. With it, one agent session per harness, one after another, adds a line to a doc, opens a real draft pull request on `origin`, and waits for CI. For each harness it prints every shell command, approval request (and who answered), refusal, and blocked host, then the steps a clean delivery does not take |
+| `roborepo dev delivery-check [--deliver] [--harness <id>]` | Compares how each enabled harness delivers finished work. Without `--deliver` it only says what would run. With it, one agent session per harness, one after another, adds a line to a doc, opens a real draft pull request on `origin`, and waits for CI. For each harness it prints every shell command, approval request (and who answered), refusal, and blocked host, where the session moved and its last message, then the steps a clean delivery does not take |
 
 `dev delivery-check --deliver` asks for approval every time, uses model tokens and CI time, and takes
 about an hour per harness. Run it from a terminal, or approve it outside the shell sandbox: it stops
@@ -386,7 +386,8 @@ closes the pull requests and removes the branches and worktrees RoboRepo made fo
 it could not remove is marked `✗`. Any other branch or worktree that appeared meanwhile, also one a
 session made with Git itself, is marked `◎` and left, with any pull request, because it may be another
 session's. An edit or commit a session leaves in the primary checkout, or another branch it leaves it
-on, is named and kept, and no later harness starts. It exits 0 only when every harness delivered with no deviation.
+on, is named and kept, and no later harness starts. It exits 0 only when every enabled harness was
+started and delivered with no deviation.
 
 ## Case Studies
 
