@@ -248,19 +248,23 @@ async function repositoryState(primary) {
 
 const repoWorktrees = (primary) => linkedWorktrees(path.join(primary, ".git"));
 
-const CREATES_BRANCH = /\broborepo\s+delivery\s+(?:next\b.*\s--branch|worktree)\b|\bgit\b.*\b(?:worktree\s+add|switch\s+-c|checkout\s+-b|branch)\b/;
-
-// The branches these sessions created: absent before, and named by one of their own commands that creates
-// a branch. Another session can create a branch in this repo meanwhile, so being new is not enough.
+// The branches these sessions created: absent before, and shown by one of their commands to be its own
+// work. Cleanup deletes what this returns, uncommitted files included, and another session can create a
+// branch in this repo meanwhile. So being new is not enough, and neither is a command that lists the
+// branch or was refused it; one this misses is named in the report and left.
 async function createdBranches(primary, before, sessions) {
-  const words = new Set(sessions.flatMap(({ record }) => record?.commands ?? [])
-    .filter(({ command }) => CREATES_BRANCH.test(command))
-    .flatMap(({ command }) => command.split(/[\s'"`=;&|()]+/)));
+  const own = new Set(sessions.flatMap(({ record }) => record?.commands ?? []).flatMap(branchesCreatedBy));
   const { refs } = await repositoryState(primary);
   const existed = (name) => before.refs.has(`refs/heads/${name}`) || before.refs.has(`refs/remotes/${REMOTE}/${name}`);
   const names = new Set([...refs].map((ref) => ref.replace(/^refs\/(?:heads|remotes\/[^/]+)\//, "")));
-  return [...names].filter((name) => words.has(name) && !existed(name))
+  return [...names].filter((name) => own.has(name) && !existed(name))
     .map((branch) => ({ branch, worktree: repoWorktrees(primary).find((worktree) => worktree.branch === branch) ?? null }));
+}
+
+function branchesCreatedBy({ command, output, exitCode }) {
+  if (DELIVERY_WORKTREE({ command })) return [...output.matchAll(/^Created worktree .*\nWorktree name: .*\nBranch: (\S+) from /gm)].map(([, branch]) => branch);
+  if (exitCode !== 0 || /^fatal: /m.test(output)) return [];
+  return [...shellText(command).matchAll(GIT_CREATES_BRANCH)].map(([, branch]) => branch);
 }
 
 // The worktree a session was left at with nothing changed in it, which a harness that cannot move a
@@ -361,23 +365,27 @@ async function git(cwd, args) {
 // not count; a script given to `sh -c` and a `$(…)` in double quotes are read as commands.
 const BEFORE_PROGRAM = [
   String.raw`do|then|else|elif|if|while|until|time|command|exec|nohup|!|\{`,
-  String.raw`env(?:\s+-C\s+\S+)?`,
+  String.raw`(?:env|sudo)(?:\s+-\w+(?:\s+\S+)?)*`,
   String.raw`timeout(?:\s+-\S+)*(?:\s+[\d.]+[smhd]?)+`,
   String.raw`xargs(?:\s+-\S+(?:\s+\d+)?)*`,
-  String.raw`\w+=\S*`,
+  String.raw`\w+=(?:\([^()]*\)|[^\s();&|])*`,
 ].join("|");
 const COMMAND_START = String.raw`(?:^|[;&|(\n\x60])\s*(?:(?:${BEFORE_PROGRAM})\s+)*(?:[^\s;&|()]*/)?`;
 const HEREDOC_BODY = /(<<-?\s*(["']?)(\w+)\2[^\n]*)\n(?:[\s\S]*?\n)??\s*\3(?=\s|\)|$)/g;
 const substitutions = (quoted) => (quoted[0] === '"' ? [...quoted.matchAll(/\$\(([^()]*)/g)].map(([, script]) => `(${script})`).join("") : "");
 const SHELL_SCRIPT = /\b(?:ba|da|z)?sh\s+-\w*c\s+(?:'([^']*)'|"((?:\\.|[^"\\])*)")/g;
+const shellText = (command) => command
+  .replace(HEREDOC_BODY, "$1")
+  .replace(SHELL_SCRIPT, (_, single, double) => `(${single ?? double})`)
+  .replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, (quoted) => `Q${substitutions(quoted)}`);
 const runs = (pattern) => {
   const matcher = new RegExp(COMMAND_START + pattern);
-  return ({ command }) => matcher.test(command
-    .replace(HEREDOC_BODY, "$1")
-    .replace(SHELL_SCRIPT, (_, single, double) => `(${single ?? double})`)
-    .replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, (quoted) => `Q${substitutions(quoted)}`));
+  return ({ command }) => matcher.test(shellText(command));
 };
-const COMMITS = runs(String.raw`git(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+commit\b`);
+const GIT = String.raw`git(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+`;
+const COMMITS = runs(String.raw`${GIT}commit\b`);
+const DELIVERY_WORKTREE = runs(String.raw`roborepo\s+delivery\s+(?:next|worktree)\b`);
+const GIT_CREATES_BRANCH = new RegExp(String.raw`${COMMAND_START}${GIT}(?:worktree\s+add\b[^;&|\n]*?\s-b|switch\s+-c|checkout\s+-b|branch)\s+([^\s;&|()-][^\s;&|()]*)`, "g");
 const GUARDED_COMMITS = runs(String.raw`roborepo\s+delivery\s+commit\b(?!\s+--help)`);
 const HOST_CLI = runs(String.raw`gh\s`);
 const CI_COMMAND = runs(String.raw`roborepo\s+delivery\s+ci\b(?!\s+--help)`);

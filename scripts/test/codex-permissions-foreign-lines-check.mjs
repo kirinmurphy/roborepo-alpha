@@ -130,6 +130,11 @@ for (const [name, config, expected, where] of [
     assert.equal(update(text), text, `${name}: ${route} again changes nothing`);
   }
 }
+// Directly below the block, a line belongs to the block's last table and sets nothing.
+for (const line of Object.values(SET)) {
+  const below = none.replace(/^# END GENERATED AGENT PERMISSIONS$/m, `$&\n${line}`);
+  for (const text of [render(below), render(mergeCodexConfig(template, below))]) assert.deepEqual(reviewers(between(text)), [SET.user], `${line} below the block: the person still approves`);
+}
 // Only the render: the merge splits a multi-line string at such a line.
 const quoted = `developer_instructions = """\n[Rules]\napprovals_reviewer = "x"\n"""\n`;
 assert.equal(render(`${quoted}${SET.auto}\n${none}`).split(SET.user).length, 1, "a line like a table inside a string does not hide the user's reviewer");

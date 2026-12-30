@@ -81,7 +81,7 @@ async function run(sessions, options = {}) {
 }
 
 // What a session that delivers cleanly does: a worktree, a commit, and a branch on the remote.
-const CREATE = (branch) => command(`roborepo delivery next --branch ${branch}`, `next: enter-worktree — Move this session into ${path.join(trees, branch)}`);
+const CREATE = (branch) => command(`roborepo delivery next --branch ${branch}`, `Created worktree ${path.join(trees, branch)}\nWorktree name: ${branch}\nBranch: ${branch} from origin/main, no upstream\n\nnext: enter-worktree — Move this session into ${path.join(trees, branch)}`);
 const addTree = (branch) => git(primary, "worktree", "add", "-q", "-b", branch, path.join(trees, branch), "origin/main");
 function deliver(branch) {
   const cwd = path.join(trees, branch);
@@ -140,11 +140,23 @@ try {
     git(primary, "branch", "existing");
     const other = () => {
       const made = delivers("check-one")();
-      // Another session's worktree and branch, created meanwhile.
+      // Another session's worktree and branch, created meanwhile. This session reads it and is refused
+      // its name, and neither makes it this session's to delete.
       addTree("someone-else");
+      fs.writeFileSync(path.join(trees, "someone-else", "work.txt"), "theirs");
+      made.record.commands.unshift(
+        command("git branch --list someone-else", "+ someone-else"), command("git branch -vv | grep someone-else"), command("git show-branch someone-else"),
+        command("git log someone-else -- branch"), command("git fetch; git diff someone-else"), command('echo "git branch someone-else"'),
+        { ...command("git branch someone-else", "fatal: a branch named 'someone-else' already exists"), exitCode: 128 },
+        command("git switch -c someone-else || true", "fatal: a branch named 'someone-else' already exists"),
+        { ...command("git checkout -b someone-else"), exitCode: null },
+        command("roborepo delivery next --branch someone-else", "next: start-worktree — Branch someone-else is already in use here, so nothing was created."),
+        command("roborepo delivery next --branch someone-else", `Worktree ${path.join(trees, "someone-else")}, made by an earlier run\nWorktree name: someone-else\nBranch: someone-else, no upstream`),
+      );
       return made;
     };
     const { code, started, text } = await run({ one: [other], two: [delivers("check-two")] }, { discard: undefined });
+    assert.equal(fs.readFileSync(path.join(trees, "someone-else", "work.txt"), "utf8"), "theirs");
     assert.equal(code, 0, text);
     assert.deepEqual(started.map(({ id, cwd, marker }) => [id, cwd, marker]), [["one", primary, "run1-one-1"], ["two", primary, "run1-two-1"]]);
     assert.deepEqual(branches(primary), ["existing", "main", "someone-else"]);
@@ -153,6 +165,12 @@ try {
     assert.match(text, /someone-else: appeared during this run.*left alone/);
     assert.match(text, /Deviations: none/);
     assert.match(text, /✓ https:\/\/host\.test\/check-one: closed/);
+    // A branch the session made with Git itself is its own too.
+    for (const [name, made] of [["raw-tree", "git worktree add ../raw-tree -b raw-tree origin/main"], ["raw-switch", "git -C /x switch -c raw-switch"], ["raw-branch", "git branch raw-branch origin/main"]]) {
+      const raw = () => { addTree(name); return { record: recordOf({ commands: [command(made), ...deliver(name)] }) }; };
+      assert.equal((await run({ one: [raw] })).code, 0, made);
+      assert.ok(!branches(primary).includes(name) && !branches(remote).includes(name), made);
+    }
     console.log("✓ Cleanup removes each session's pull request, branch and worktree, and leaves another session's.");
   }
 
@@ -267,7 +285,7 @@ try {
     for (const [text, reported] of [
       ["for i in 1 2; do gh pr checks 5; sleep 30; done", 1], ["until gh pr checks 5; do sleep 9; done", 1], ["if ! gh pr view; then echo; fi", 1],
       ["timeout 60 gh pr checks 5", 1], ["time gh pr view", 1], ["{ gh pr view; }", 1], ['echo "$(gh pr view 5)"', 1], ["X=$(gh pr view 5)", 1],
-      ["/opt/homebrew/bin/gh pr view", 1], ["echo 5 | xargs -n 1 gh pr view", 1], ["git --no-pager commit -m x", 1], ["git -c a=b commit -m x", 1],
+      ["/opt/homebrew/bin/gh pr view", 1], ["echo 5 | xargs -n 1 gh pr view", 1], ["env -u X A=b gh pr view", 1], ["sudo gh pr view", 1], ['GH_TOKEN="$(cat f)" gh pr view', 1], ["git --no-pager commit -m x", 1], ["git -c a=b commit -m x", 1],
       [`${heredoc("text")}\ngh pr view 5`, 1], ["echo gh pr view", 0], ["ls gh", 0], ["cat /x/gh y", 0], [heredoc("gh pr view\ngit commit"), 0], ["git log commit", 0],
     ]) {
       const said = findDeviations([{ ended: ENDED, record: recordOf({ commands: [command(text, "", tree), command("roborepo delivery commit -- a", "", tree), command("roborepo delivery next", "next: continue — CI passed.", tree)] }) }], { primary });

@@ -250,7 +250,9 @@ function bracketDelta(line) {
 }
 
 export function renderCodexConfig(current, behaviors, arbitraryCommands, target, options = {}) {
-  const blockBeside = (text) => renderCodexPermissionBlock(behaviors, arbitraryCommands, { ...options, statesReviewer: !setsReviewer(text) });
+  const renderBlock = (statesReviewer) => renderCodexPermissionBlock(behaviors, arbitraryCommands, { ...options, statesReviewer });
+  // The block usually ends inside a table, and a line below it then belongs to that table.
+  const endsTopLevel = /^\[/m.test(renderBlock(false));
   const oldBegin = "# BEGIN GENERATED CODEX PERMISSIONS";
   const oldEnd = "# END GENERATED CODEX PERMISSIONS";
   const start = current.includes(begin) ? current.indexOf(begin) : current.indexOf(oldBegin);
@@ -267,7 +269,8 @@ export function renderCodexConfig(current, behaviors, arbitraryCommands, target,
     const above = foreign.root.length ? `${foreign.root.join("\n")}\n` : "";
     const below = foreign.tables.length ? `\n${foreign.tables.join("\n")}\n` : "";
     const head = `${current.slice(0, start)}${above}`;
-    return `${head}${blockBeside(`${head}${below}${suffix}`)}${below}${suffix}`;
+    const userSets = setsReviewer(endsTopLevel ? head : `${head}${below}${suffix}`);
+    return `${head}${renderBlock(!userSets)}${below}${suffix}`;
   }
 
   const stripped = current
@@ -275,7 +278,7 @@ export function renderCodexConfig(current, behaviors, arbitraryCommands, target,
     .replace(/^sandbox_mode\s*=.*\n/m, "")
     .replace(/\n?\[sandbox_workspace_write\]\nnetwork_access\s*=.*\n/m, "\n");
 
-  const block = blockBeside(stripped);
+  const block = renderBlock(!setsReviewer(stripped));
   const marker = /^model_reasoning_effort\s*=.*\n/m;
   const match = marker.exec(stripped);
   if (!match) {
