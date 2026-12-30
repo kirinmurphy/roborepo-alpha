@@ -489,6 +489,7 @@ None.
 - [x] `__globals__` with literal keys reaches `warnings` and `dis` from `pathlib` and `re` — (held after three blocking passes) settled by the tenth decision: every dunder counts (73b168fa)
 - [x] The `(?<![A-Za-z0-9])_*` prefix went quadratic on a long run of `_` (153 s at 250K); the comment and docs overstated the trailing-`_` rule — fixed in review (73b168fa)
 - [x] The word-start lookbehind let `exec_exec_…/` rescan from each `exec` (12 s at 256K); the separate `__import__` alternative was redundant — fixed in review (997bfd75)
+- [x] No test timed the `exec_…/`, `spawn_…/`, dunder, or `_` runs whose backtracks were fixed — fixed in review (26be36c9)
 
 ### Verification
 
