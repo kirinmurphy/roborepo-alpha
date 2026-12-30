@@ -19,7 +19,12 @@ import { formatPostMerge, postMerge } from "../../modules/delivery/post-merge-co
 import { formatWrapUp, wrapUp } from "../../modules/delivery/wrap-up.mjs";
 import { commitPaths, formatCommit } from "../../modules/delivery/commit.mjs";
 import { resolveWorktreeFolder } from "../../modules/repositories/worktree-folder.mjs";
-import { formatSandboxBlock, sandboxBlockJson, sandboxPreflight } from "./sandbox-preflight.mjs";
+import { formatSandboxBlock, sandboxBlockJson, sandboxHarnessRunning, sandboxPreflight } from "./sandbox-preflight.mjs";
+
+// GitHub keeps job logs on storage servers outside its own hosts. Codex's network rules open only the
+// forge's hosts, and Codex ends the whole command when it asks for another, escalated or not, so a
+// failing check left the command with no output at all. Under such a harness no log is asked for.
+const logsUnread = () => (sandboxHarnessRunning() ? "this harness's sandbox ends a command that contacts the server that keeps logs" : null);
 
 // What each Git-writing delivery command writes and which remote it contacts, checked before it
 // changes anything. Returns true, after printing the block, when a sandbox would stop the command.
@@ -137,7 +142,7 @@ async function ciCommand(args) {
     const { options, positional } = parseOptions(args, { values: ["timeout"], flags: ["wait", "all", "json"] }, CI_USAGE);
     if (positional.length > 0 || (options.timeout !== undefined && !/^[1-9][0-9]{0,5}$/.test(options.timeout))) throw new Error(CI_USAGE);
     const report = await ciReport(process.cwd(), {
-      wait: Boolean(options.wait), all: Boolean(options.all), stateRoot: STATE_ROOT,
+      wait: Boolean(options.wait), all: Boolean(options.all), stateRoot: STATE_ROOT, logsUnread: logsUnread(),
       ...(options.timeout === undefined ? {} : { timeoutMs: Number(options.timeout) * 1000 }),
     });
     console.log(json ? JSON.stringify(report, null, 2) : formatCiReport(report));
@@ -178,7 +183,7 @@ async function nextCommand(args) {
     if (stoppedBySandbox("next", args, writes)) return;
     const carried = ["remote", "base", "timeout"].filter((name) => options[name] !== undefined).map((name) => ` --${name} ${shellWord(options[name])}`).join("");
     const outcome = await deliveryNext(process.cwd(), {
-      stateRoot: STATE_ROOT, remote: options.remote, base: options.base ?? null, branch: options.branch ?? null, title: options.title ?? null,
+      stateRoot: STATE_ROOT, logsUnread: logsUnread(), remote: options.remote, base: options.base ?? null, branch: options.branch ?? null, title: options.title ?? null,
       body: options["body-file"] ? readBodyFile(options["body-file"]) : null,
       ...(options.timeout === undefined ? {} : { timeoutMs: Number(options.timeout) * 1000 }),
       retryRun: options["retry-run"] ?? null, baseResults, resetFixes: Boolean(options["reset-fixes"]), resolved: Boolean(options.resolved), carry: carried,

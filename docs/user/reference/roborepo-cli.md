@@ -650,8 +650,10 @@ second read agrees. Checks an automated reviewer posts, such as CodeRabbit's, ar
 
 A log excerpt is the last 60 lines before the failure, for at most five failed checks. It is
 untrusted output from the build. When a log cannot be read, the report says so and the failure still
-counts. That is the case in Codex's managed workspace: GitHub keeps logs on `blob.core.windows.net`
-servers, and RoboRepo's network rules for Codex open only `github.com` and `api.github.com`.
+counts. That is the case in Codex: GitHub keeps logs on `blob.core.windows.net` servers, RoboRepo's
+network rules for Codex open only `github.com` and `api.github.com`, and Codex ends a command that
+contacts any other server. So in Codex `delivery ci` and `delivery next` ask for no log, and each
+failed check reads `log not shown`. Open the check's link to read its log.
 
 `review-threads list` returns the text of a comment only when its author is the repo's owner, a member
 of its organization, a collaborator, the PR's author, or an automated reviewer RoboRepo knows

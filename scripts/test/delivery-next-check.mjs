@@ -276,6 +276,13 @@ try {
   assert.deepEqual(outcome.failing.map((entry) => entry.logError), ["the log is gone"], "--json says why the excerpt is missing");
   assert.match(outcome.text, /^failed: CI \/ linux \(.*log not shown: the log is gone\)/m, "and so does the check's line");
   assert.doesNotMatch(outcome.text, /Last lines of the log/);
+  // Under a sandbox that ends the command for contacting the log's server, no log is asked for.
+  scene = newScene();
+  scene.baseChecks = BASE_PASSES;
+  scene.logs = { 701: "Error: never read" };
+  outcome = await next(scene, [{ checks: RED }], { logsUnread: "the sandbox forbids it" });
+  assert.deepEqual([shape(outcome), outcome.failing[0].logError, scene.calls.includes("jobLog")], [["pushed", "failed", "fix", null, 1], "the sandbox forbids it", false]);
+  assert.match(outcome.text, /log not shown: the sandbox forbids it\)/);
   console.log("✓ A failing check whose log cannot be read still ends on its next: line and says the log was not shown.");
 
   // ---- failed, base result unknown
