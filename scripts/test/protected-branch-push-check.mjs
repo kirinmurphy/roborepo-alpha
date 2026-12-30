@@ -730,6 +730,16 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
   decide(body("x = 1  # " + "_".repeat(250000) + "sy\n"));
   assert.ok(Date.now() - started < 5000, "long Python bodies took over 5 seconds");
 }
+// sed, awk, Perl, and Ruby code beside the policy command is searched in time linear in its size.
+{
+  const started = Date.now();
+  decide("echo roborepo update; sed -n '/" + "e".repeat(128000) + "x!' f; git push --force origin main");
+  decide("sed -i 's/roborepo update/" + "e".repeat(64000) + "x/' README.md");
+  decide("echo roborepo update; awk '{print}" + " ".repeat(128000) + "' f");
+  decide("echo roborepo update; perl -ne '" + "open x ".repeat(36000) + "' f");
+  decide("echo roborepo update; ruby -e '" + "open x ".repeat(36000) + "'");
+  assert.ok(Date.now() - started < 5000, "long sed, awk, Perl, or Ruby code took over 5 seconds");
+}
 // Codex runs a command whose hook result is "ask" without prompting, so its entry turns every ask
 // into a deny, in this repo and where it is installed beside its own core folder.
 const codexHook = path.join(codexHooks, "protected-branch-push.mjs");

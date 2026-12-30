@@ -142,33 +142,46 @@ the forge's `defaultBranchFiles` for the default branch's file list. The call ru
 path on disk matches that list by Git blob id, the two sets of paths are equal, no file is a link on
 either side, and `origin` still names the recorded repository. Anything else asks: a missing record,
 a different origin, a failed or truncated answer. An `--accept-repo` update always asks and names
-both repositories. When the call may run the guarded command (a command it launches runs `roborepo`
-and holds the verb after it, skipping option words, as `runsWords` reads them; `roborepo` runs when
-it is the program, follows a launcher such as `find -exec`, `env`, or `npm exec`, or sits in a
-package runner's call; a verb word the shell fills in, such as `$(… echo update)` or `${X:-update}`,
-matches any verb; or a line defines an alias, a function, a git or gh alias (`alias.x`, `gh alias
-set`), a hashed name (`hash -p`), or a `trap` action outside quotes; or a shell reader could run
-shell text, per `mayRunShellText` without its interpreter clause; or an interpreter's script could
-start a process; or, on a call that spans lines (heredoc bodies included), it runs any program
-outside the shapes agents were measured using (`runsUnjudgedProgram`), such as `npm test`, `less`,
-`ssh host`, or `at now <<< '…'`. The judged shapes are `roborepo` itself; `cd`, `ls`, `echo`,
-`grep`, `head`, `tail`, and a few more that run nothing; `rg` without `--pre` or `--hostname-bin`;
-`cat` and `tee`; `git add`, `commit`, `status`, `diff`, `log`, or `show` with no git-wide option
-such as `-C` or `--exec-path`; `gh pr` or `gh issue` with `create`, `edit`, `comment`, or `view`;
-and interpreters, sed, and awk, whose code the hook reads. An assignment or wrapper before a
-program, such as `GIT_EDITOR='…' git commit` or `env`, makes it unjudged. So does any word the shell
-rewrites first, which can become an option the shapes never see: `shellRewritesWords` reads the call
-once, left to right, and counts a `$` or backtick outside single quotes, a backslash outside quotes,
-a glob or brace expansion outside quotes (`rg ${HOME/*/--pre=./x.sh}`, `rg {--pre=./x.sh,x}`), or a
-quote left open. It splits words only where the shell does, at a space, tab, newline, or `;&|()`,
-and counts any other whitespace outside quotes, such as `\r`, which the program check would take for
-a blank, and any `#` that does not follow a space, tab, or newline or that comes while more unquoted
-`(` than `)` have been read, which zsh can read as part of a glob such as `<->#(N)` or `( #x|zz)`
-and both shells read as arithmetic in `(( #x ))`), two more rules apply: `unsharedCompanion` lets
-`update` and `web` share a call only with a `cd`, an output redirect, and a `head`, `tail`, `cat`,
-or `grep` reading the output, naming the companion it finds (a command on another line is named by
-its words), and a call whose words hold a `$`, backtick, backslash, or glob outside single quotes
-asks, since the hook cannot read the options they become.
+both repositories.
+
+Two more rules apply when the call may run the guarded command: `unsharedCompanion` lets `update`
+and `web` share a call only with a `cd`, an output redirect, and a `head`, `tail`, `cat`, or `grep`
+reading the output, naming the companion it finds (a command on another line is named by its words),
+and a call whose words hold a `$`, backtick, backslash, or glob outside single quotes asks, since
+the hook cannot read the options they become.
+
+The call may run it when any of these holds:
+
+- a command it launches runs `roborepo` and holds the verb after it, skipping option words, as
+  `runsWords` reads them. `roborepo` runs when it is the program, follows a launcher such as
+  `find -exec`, `env`, or `npm exec`, or sits in a package runner's call. A verb word the shell
+  fills in, such as `$(… echo update)` or `${X:-update}`, matches any verb;
+- a line defines an alias, a function, a git or gh alias (`alias.x`, `gh alias set`), a hashed name
+  (`hash -p`), or a `trap` action outside quotes;
+- a shell reader could run shell text, per `mayRunShellText` without its interpreter clause;
+- an interpreter's script could start a process;
+- on a call that spans lines (heredoc bodies included), it runs any program outside the shapes
+  agents were measured using (`runsUnjudgedProgram`), such as `npm test`, `less`, `ssh host`, or
+  `at now <<< '…'`.
+
+The judged shapes are `roborepo` itself; `cd`, `ls`, `echo`, `grep`, `head`, `tail`, and a few more
+that run nothing; `rg` without `--pre` or `--hostname-bin`; `cat` and `tee`; `git add`, `commit`,
+`status`, `diff`, `log`, or `show` with no git-wide option such as `-C` or `--exec-path`; `gh pr` or
+`gh issue` with `create`, `edit`, `comment`, or `view`; and interpreters, sed, and awk, whose code the
+hook reads. An assignment or wrapper before a program, such as `GIT_EDITOR='…' git commit` or `env`,
+makes it unjudged. So does any word the shell rewrites first, which can become an option the shapes
+never see. `shellRewritesWords` reads the call once, left to right, and counts:
+
+- a `$` or backtick outside single quotes;
+- a backslash outside quotes;
+- a glob or brace expansion outside quotes (`rg ${HOME/*/--pre=./x.sh}`, `rg {--pre=./x.sh,x}`);
+- a quote left open;
+- whitespace outside quotes other than a space, tab, or newline, such as `\r`, which the program
+  check would take for a blank (it splits words only where the shell does, at a space, tab,
+  newline, or `;&|()`);
+- a `#` that does not follow a space, tab, or newline, or that comes while more unquoted `(` than
+  `)` have been read, which zsh can read as part of a glob such as `<->#(N)` or `( #x|zz)` and both
+  shells read as arithmetic in `(( #x ))`.
 
 These rules read the call through `policyReading`, which places each heredoc body by its reader. A
 body fed to a shell or a runner such as `xargs`, a body piped onward, and a body written to a file

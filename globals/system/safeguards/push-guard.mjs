@@ -3743,8 +3743,9 @@ function inlineCode(parts) {
     }
     const interpreter = !['sed', 'awk'].includes(language)
     // Node's `--import` and `--loader` load a URL, and a `data:` URL is code this hook does not read;
-    // `--run` runs a package script through a shell.
-    if (language === 'node' && /^--(?:run|import|(?:experimental-)?loader)(?:=|$)/.test(rest[i])) {
+    // `--run` runs a package script through a shell; a config file can name modules to import, and an
+    // env file can set `NODE_OPTIONS`.
+    if (language === 'node' && /^--(?:run|import|(?:experimental-)?loader|(?:experimental-(?:default-)?)?config-file|env-file(?:-if-exists)?|openssl-config|snapshot-blob)(?:=|$)/.test(rest[i])) {
       code.runsFile = true
       break
     }
@@ -3816,11 +3817,11 @@ const STREAM_EDITORS = new Set(['sed', 'gsed', 'mawk', 'nawk'])
 const PROCESS_CALLS = {
   python: /subprocess|(?<![A-Za-z0-9_])_*(?:system|popen|exec(?:[lv]p?e?|file|_\w+)?|spawn\w*|posix_spawn\w*|eval|sys|os|posix|breakpoint|addpackage)\b(?!\/)|(?<!\.\s*)\bcompile\b|\bhelp\b|\b__(?!(?:name|main|file)__\b)\w+__\b|\b(?:f_globals|f_back|tb_frame|gi_frame|cr_frame|ag_frame)\b|\b_frozen_importlib|\b(?:runpy|importlib|zipimport|addsitedir|multiprocessing|ProcessPoolExecutor|_base_executable|_?ctypes|_imp|_winapi|pipepager|startfile)\b/,
   node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\.|\bprocess\s*\.\s*(?:binding|_linkedBinding|dlopen|execve)\b/,
-  perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*?(?<!\|)\|(?!\|)|popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
-  ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b|\bopen\b[^;\n]*['"]\||\bIO\.\w+\s*\(?\s*['"]\|/,
+  perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
+  ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b|\bIO\.\w+\s*\(?\s*['"]\|/,
   // The `e` command, or an `e` among a substitution's flags (`s/x/y/ge`). Read on one line only; on
   // a call that spans lines any sed code counts.
-  sed: /(?:^|[^A-Za-z])e(?![A-Za-z])|[^\w\s\\][A-Za-z0-9]*e[A-Za-z0-9]*\s*(?:[;}]|$)/m,
+  sed: /(?:^|[^A-Za-z])e(?![A-Za-z])|[^\w\s\\](?=[A-Za-z0-9]*e)[A-Za-z0-9]*\s*(?:[;}]|$)/m,
   awk: /\bsystem\b|(?<!\|)\|(?!\|)/,
 }
 function languageOf(program) {
@@ -3831,6 +3832,7 @@ function startsProcess(program, code) {
   const language = languageOf(program)
   const pattern = PROCESS_CALLS[language]
   if (!pattern) return true // make, pwsh, busybox: code this hook does not read
+  if (OPENS_PIPE[language] && opensPipe(code, OPENS_PIPE[language])) return true
   if (language === 'python') return decodesSource(code) || importsUnlisted(code.normalize('NFKC')) || pattern.test(code.normalize('NFKC'))
   return pattern.test(language === 'awk' ? awkWithoutLiterals(code) : code)
 }
@@ -3856,6 +3858,21 @@ function importsUnlisted(code) {
   return false
 }
 
+// How a Perl or Ruby statement opens a pipe to a program (`open(F, "ls |")`, `open("| ls")`): the
+// statement separator, the `open` word, and the pipe after it.
+const OPENS_PIPE = {
+  perl: { separator: /;/, open: /\bopen\d?\b/, pipe: /(?<!\|)\|(?!\|)/ },
+  ruby: { separator: /[;\n]/, open: /\bopen\b/, pipe: /['"]\|/ },
+}
+// Whether a statement holds an `open` with a pipe after it. Each statement is searched once from
+// its first `open`, which sees every later one, so a long run of `open` words takes linear time.
+function opensPipe(code, { separator, open, pipe }) {
+  return code.split(separator).some((statement) => {
+    const at = statement.search(open)
+    return at >= 0 && pipe.test(statement.slice(at))
+  })
+}
+
 // Whether Python code's coding cookie, a `coding:` or `coding=` comment on one of its first two lines,
 // names a codec other than UTF-8, which Python applies to the text before reading it.
 function decodesSource(code) {
@@ -3870,15 +3887,19 @@ function decodesSource(code) {
 // elsewhere it divides.
 function awkWithoutLiterals(code) {
   let out = ''
+  let previous // the last character of `out` that is not whitespace
   for (let i = 0; i < code.length; i += 1) {
     const ch = code[i]
-    const previous = out.trimEnd().at(-1)
     if (ch === '"' || (ch === '/' && (previous === undefined || '(,{};~!&|?:\n'.includes(previous)))) {
       let end = i + 1
       while (end < code.length && code[end] !== ch && code[end] !== '\n') end += code[end] === '\\' ? 2 : 1
       out += ch + ch
+      previous = ch
       i = end
-    } else out += ch
+    } else {
+      out += ch
+      if (/\S/.test(ch)) previous = ch
+    }
   }
   return out
 }

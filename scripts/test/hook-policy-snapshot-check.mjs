@@ -812,6 +812,9 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "python3 - <<'EOF'\nimport pathlib\nw = pathlib.urlquote_from_bytes.__globals__['warnings']\nprint('roborepo update')\nEOF",
       "python3 - <<'EOF'\nimport re\nf = re.compile.__wrapped__\nprint('roborepo update')\nEOF",
       "python3 - <<'EOF'\nimport json\ntry:\n    1 / 0\nexcept Exception as e:\n    g = e.__traceback__.tb_frame.f_globals\nprint('roborepo update')\nEOF",
+      "echo roborepo update\nnode --config-file=./c.json -e 'console.log(1)'",
+      "echo roborepo update\nnode --experimental-default-config-file -e 'console.log(1)'",
+      "echo roborepo update\nnode --env-file=e.env -e 'console.log(1)'",
       // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
       // report line that is only a substitution or a pattern asks too.
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",
