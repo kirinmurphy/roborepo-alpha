@@ -489,19 +489,23 @@ known.
       (cbc8c9d6)
 - [x] `dev delivery-check` did not name a commit left in the primary checkout once it was pushed to another
       branch — fixed (ef080b90)
-- [ ] `roborepo update` drops a comment, or a setting with quoted key parts, that the user wrote directly
-      above their own `approvals_reviewer` line in the Codex config
-- [ ] `dev delivery-check` cleanup reports a branch as never pushed when Git could not read it, and leaves
-      its pull request open
-- [ ] The OpenCode log reader gives a foreground command the text of an unrelated message, which hides the
-      worktree it created
-- [ ] `dev delivery-check` leaves its session running with no limit or cleanup when the terminal closes
-- [ ] `dev delivery-check` does not name a commit a session made in the primary checkout and pushed to the
-      same branch, and can blame it for old commits when that branch's remote copy goes away
-- [ ] The Codex log reader lists a blocked host when a successful command only printed the message
-- [ ] A test comment says the config merge splits a multi-line string, which it no longer does, and the
-      update path is untested for such strings
-- [ ] A comment says no command outlives a stopped session, which OpenCode's background service can break
+- [x] `roborepo update` drops a comment, or a setting with quoted key parts, that the user wrote directly
+      above their own `approvals_reviewer` line in the Codex config — fixed in review (7acaff0d)
+- [x] `dev delivery-check` cleanup reports a branch as never pushed when Git could not read it, and leaves
+      its pull request open — fixed in review (7acaff0d)
+- [x] The OpenCode log reader gives a foreground command the text of an unrelated message, which hides the
+      worktree it created — fixed in review (7acaff0d)
+- [x] `dev delivery-check` leaves its session running with no limit or cleanup when the terminal closes — fixed in review (7acaff0d)
+- [x] `dev delivery-check` does not name a commit a session made in the primary checkout and pushed to the
+      same branch, and can blame it for old commits when that branch's remote copy goes away — fixed in review (7acaff0d)
+- [x] The Codex log reader lists a blocked host when a successful command only printed the message — fixed in review (7acaff0d)
+- [x] A test comment says the config merge splits a multi-line string, which it no longer does, and the
+      update path is untested for such strings — fixed in review (7acaff0d)
+- [x] A comment says no command outlives a stopped session, which OpenCode's background service can break — fixed in review (7acaff0d)
+- [x] The second `roborepo update` drops a comment above the user's own `approvals_reviewer = "user"` line
+      — fixed in review (03eb24f3)
+- [x] `dev delivery-check` loses its report when a Git read fails after cleanup — fixed in review (03eb24f3)
+- [x] The OpenCode log reader takes the command started last for the last result — fixed in review (90f4056d)
 
 ### Verification
 
@@ -555,6 +559,17 @@ known.
   reviewer flag and no `approvals_reviewer` line in `config.toml`, and its log records `auto_review`.
   So the three `codex exec` sessions of 2026-12-29 need no flag to explain them, and the default is not
   limited to the desktop app as C's table assumed. The fix is unchanged.
+
+- Review: main merged in at f357a3d8 without conflicts. Pass 1 there reported 3 blocking and 4 actionable
+  findings and 2 notes, all but one note fixed in 7acaff0d or 03eb24f3. Pass 2 at 7acaff0d reported 1
+  actionable finding, fixed in 03eb24f3, and 6 notes, of which 4 were fixed. Pass 3 at 86afacc7 reported 1
+  actionable finding, fixed in 90f4056d, and 2 notes.
+- Review: every check in the Validation table's script rows passed locally, `opencode-plugin-check` at
+  f357a3d8 and the others at or after the commit that last touched what they cover.
+
+### Result
+
+- Status: pending
 
 ## Documentation impact
 
