@@ -127,3 +127,4 @@ because that leg is the only place the suites run in CI.
 
 Use clear phase output and a timeout around `docker run`. A sandbox that hangs silently is not a
 useful verifier.
+<!-- delivery check: 601d7170-claude-1 -->
