@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { findDeviations } from "../cli/dev-delivery-check.mjs";
 import { claudeSessionRecord, findClaudeSession, readClaudeSession } from "../harnesses/claude/session-log.mjs";
 import { codexSessionRecord, findCodexSession, readCodexSession } from "../harnesses/codex/session-log.mjs";
 import { findOpencodeSession, readOpencodeSession } from "../harnesses/opencode/session-log.mjs";
@@ -68,6 +69,12 @@ try {
       use("r2", "Read", { file_path: "/x/tasks/bg1.output", limit: 1 }), result("r2", "     1\tpassed: CI passed"),
     ]);
     assert.match(reread.commands[0].output, /^next: continue — /m, "a later, shorter read hides nothing");
+    const overtaken = claudeSessionRecord([
+      use("b", "Bash", { command: "roborepo delivery next" }), result("b", "started", { toolUseResult: { backgroundTaskId: "bg1" } }),
+      use("f", "Bash", { command: "roborepo delivery next --timeout 300" }), result("f", "next: wait-again — CI is running."),
+      use("r", "Read", { file_path: "/x/tasks/bg1.output" }), result("r", "     1\tnext: continue — CI passed."),
+    ]);
+    assert.deepEqual(findDeviations([{ ended: { code: 0 }, record: overtaken }], { primary: repo }), ["never ran `roborepo delivery commit`"], "the result the agent saw last counts, not the command it started last");
     console.log("✓ Claude: commands, edits, moves, approvals, refusals and blocked hosts are read from the session with the marker.");
   }
 

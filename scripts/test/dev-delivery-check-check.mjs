@@ -440,6 +440,11 @@ try {
       assert.equal(stopped.timedOut, true);
       assert.ok(await hasEnded(Number(fs.readFileSync(child, "utf8"))), `what a session that ${name} started ends with it`);
     }
+    // A session that ends by itself takes a command it left running with it.
+    const leftover = path.join(root, "leftover.pid");
+    const leaves = `const left = require("child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" }); require("fs").writeFileSync(${JSON.stringify(leftover)}, String(left.pid)); left.unref(); process.exit(0)`;
+    assert.equal((await startSession({ executable: process.execPath, args: ["-e", leaves], cwd: root, limitMs: 30_000 })).code, 0);
+    assert.ok(await hasEnded(Number(fs.readFileSync(leftover, "utf8"))));
     // Closing the terminal ends the session too, and the check goes on to clean up.
     const ready = path.join(root, "hangup.pid");
     const hangup = `import { startSession } from ${JSON.stringify(import.meta.resolve("../cli/dev-delivery-check.mjs"))};

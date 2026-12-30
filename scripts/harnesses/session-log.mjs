@@ -3,7 +3,8 @@
 //
 // The record: {
 //   commands: [{ command, cwd, exitCode, output }]  shell commands that ran, in order. exitCode is null
-//             while unknown; output is what the agent was shown.
+//             while unknown; output is what the agent was shown. A reader whose background commands show
+//             output later also sets shownAt on every command, a number that grows with each result.
 //   edits: [{ path, cwd }]                          files changed through the harness's own edit tools
 //   moves: [folder]                                 folders the session moved itself into
 //   approvals: [{ request, answeredBy }]            requests someone or something had to answer;

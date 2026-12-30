@@ -28,7 +28,7 @@ export function claudeSessionRecord(entries) {
   const calls = new Map();
   const hookAsks = new Set();
   const background = new Map(); // task id -> the command's entry in the record
-  for (const entry of entries) {
+  for (const [at, entry] of entries.entries()) {
     if (entry.isSidechain) continue;
     if (entry.type === "attachment" && hookAsked(entry.attachment)) hookAsks.add(entry.attachment.toolUseID);
     if (entry.origin?.kind === "task-notification") endBackgroundCommand(background, contentText(entry.message?.content));
@@ -37,17 +37,17 @@ export function claudeSessionRecord(entries) {
       if (entry.type === "assistant" && block?.type === "text" && block.text.trim()) record.finalMessage = block.text;
       if (entry.type === "assistant" && block?.type === "tool_use") calls.set(block.id, { name: block.name, input: block.input ?? {}, cwd: entry.cwd });
       if (entry.type === "user" && block?.type === "tool_result" && calls.has(block.tool_use_id)) {
-        addResult(record, calls.get(block.tool_use_id), { entry, block, hookAsk: hookAsks.has(block.tool_use_id), background });
+        addResult(record, calls.get(block.tool_use_id), { entry, block, hookAsk: hookAsks.has(block.tool_use_id), background, at });
         calls.delete(block.tool_use_id);
       }
     }
   }
   // A call with no result was cut off when the session ended.
-  for (const call of calls.values()) if (call.name === "Bash") record.commands.push(command(call, { exitCode: null, output: "" }));
+  for (const call of calls.values()) if (call.name === "Bash") record.commands.push(command(call, { exitCode: null, output: "", shownAt: entries.length }));
   return record;
 }
 
-function addResult(record, call, { entry, block, hookAsk, background }) {
+function addResult(record, call, { entry, block, hookAsk, background, at }) {
   const output = contentText(block.content);
   const { decision, source } = entry.permissionDecision ?? {};
   const request = describe(call);
@@ -66,12 +66,12 @@ function addResult(record, call, { entry, block, hookAsk, background }) {
   }
   if (call.name === "Bash") {
     const task = entry.toolUseResult?.backgroundTaskId;
-    const ran = command(call, { exitCode: task ? null : exitCode(block, output), output });
+    const ran = command(call, { exitCode: task ? null : exitCode(block, output), output, shownAt: at });
     record.commands.push(ran);
     if (task) background.set(task, ran);
   }
   if (block.is_error) return;
-  if (call.name === "Read") showBackgroundOutput(background, call.input.file_path, output);
+  if (call.name === "Read") showBackgroundOutput(background, call.input.file_path, output, at);
   if (EDIT_TOOLS.has(call.name)) record.edits.push({ path: call.input.file_path ?? call.input.notebook_path, cwd: call.cwd });
   if (call.name === "EnterWorktree" && call.input.path) record.moves.push(call.input.path);
 }
@@ -82,10 +82,12 @@ function endBackgroundCommand(background, notification) {
   if (ran && code !== undefined) ran.exitCode = Number(code);
 }
 
-function showBackgroundOutput(background, file, output) {
+function showBackgroundOutput(background, file, output, at) {
   const ran = background.get(/\/tasks\/([^/]+)\.output$/.exec(file ?? "")?.[1]);
   // The Read tool numbers each line. A later read can show less of the file, so each one adds.
-  if (ran) ran.output += `\n${output.replace(/^ *\d+\t/gm, "")}`;
+  if (!ran) return;
+  ran.output += `\n${output.replace(/^ *\d+\t/gm, "")}`;
+  ran.shownAt = at;
 }
 
 const command = ({ input, cwd }, result) => ({ command: input.command, cwd, ...result });

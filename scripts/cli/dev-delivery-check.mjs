@@ -15,6 +15,7 @@ import { selectedHarnessExecutable } from "../harnesses/discovery.mjs";
 import { resolveHarnessPath } from "../harnesses/paths.mjs";
 import { defaultForge } from "../../modules/delivery/merged-change.mjs";
 import { primaryCheckout } from "../../modules/delivery/update-main.mjs";
+import { stopCheckoutServers } from "../../modules/developer-runtime/stop.mjs";
 import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
 import { unwritablePaths } from "../../modules/repositories/sandbox-access.mjs";
 import { applyWorktreeDiscard, previewWorktreeDiscard } from "../../modules/repositories/worktree-discard.mjs";
@@ -239,8 +240,9 @@ export function startSession({ executable, args, cwd, limitMs, graceMs = STOP_GR
     child.on("error", (error) => done({ error: error.message }));
     child.on("exit", (code) => {
       clearTimeout(limit);
-      // The session can end at the first signal while something it started ignores it.
-      if (result.timedOut || result.interrupted) signal("SIGKILL");
+      // What the session started can outlive it, and cleanup is about to remove its worktree. After a stop,
+      // it may be ignoring the first signal.
+      signal(result.timedOut || result.interrupted ? "SIGKILL" : "SIGTERM");
       // "close" waits for every process that still holds the pipe, and one the session left outside its
       // group cannot be stopped from here, so the wait for the last lines is short.
       drain = setTimeout(() => {
@@ -350,7 +352,7 @@ async function removeLocalWork({ primary, stateRoot, discard }, { branch, worktr
 async function discardWorktree(target) {
   const preview = await previewWorktreeDiscard(target);
   if (!preview.receipt) return preview;
-  return applyWorktreeDiscard({ ...target, receipt: preview.receipt, worktreeRoot: resolveWorktreeFolder(target.mainPath, { stateRoot: target.stateRoot })?.folder ?? null });
+  return applyWorktreeDiscard({ ...target, receipt: preview.receipt, stop: stopCheckoutServers, worktreeRoot: resolveWorktreeFolder(target.mainPath, { stateRoot: target.stateRoot })?.folder ?? null });
 }
 
 // A worktree that appeared during the run and that no command of these sessions explains may be
@@ -486,9 +488,9 @@ export function findDeviations(sessions, { primary }) {
   return deviations;
 }
 
-// The last `next:` line `roborepo delivery next` printed in a session, as { action, text }, or null.
+// The last `next:` line `roborepo delivery next` showed the agent in a session, as { action, text }, or null.
 function lastNext({ commands }) {
-  const line = commands.flatMap(({ output }) => [...output.matchAll(/^next: ([a-z-]+) — (.*)$/gm)]).at(-1);
+  const line = commands.toSorted((a, b) => (a.shownAt ?? 0) - (b.shownAt ?? 0)).flatMap(({ output }) => [...output.matchAll(/^next: ([a-z-]+) — (.*)$/gm)]).at(-1);
   return line ? { action: line[1], text: line[2] } : null;
 }
 
