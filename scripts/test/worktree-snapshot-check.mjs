@@ -345,6 +345,21 @@ try {
     assert.equal(inventory.index.length, 4800, "repository-wide index reads exceed the small query bound");
     assert.ok(inventory.attributes.length > GIT_MAX_BUFFER, "repository-wide attribute reads exceed the small query bound");
   }
+  {
+    // A Git process that exits by itself just as its time limit stops it: exit 0 or 1, output cut short.
+    const real = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    const bin = path.join(root, "stopped-git-bin");
+    write(bin, "git", `#!/bin/sh\ncase "$*" in *exit-when-stopped-*) ;; *) exec "${real}" "$@" ;; esac\ntrap 'exit '"\${*##*exit-when-stopped-}" TERM\necho partial\nsleep 1 &\nwait\n`);
+    fs.chmodSync(path.join(bin, "git"), 0o755);
+    const before = process.env.PATH;
+    process.env.PATH = `${bin}${path.delimiter}${before}`;
+    try {
+      for (const code of [0, 1]) {
+        const stopped = await runGitProcess(main, ["rev-parse", `exit-when-stopped-${code}`], { timeoutMs: 300 });
+        assert.deepEqual([stopped.ok, stopped.code, stopped.timedOut], [false, null, true], `a stopped process that exits ${code} is a timeout, never an answer`);
+      }
+    } finally { process.env.PATH = before; }
+  }
   if (explicitMergeBase) {
     const repo = path.join(root, "many-folders"); fs.mkdirSync(repo);
     git(repo, "init", "-qb", "main");
