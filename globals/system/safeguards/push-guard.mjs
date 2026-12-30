@@ -3870,9 +3870,12 @@ function runsUnjudgedProgram(text) {
 // one pass: a `$` or backtick outside single quotes, a backslash outside quotes, a glob character or
 // brace expansion (`{a,b}`, `{1..3}`) outside quotes, or a quote left open, which leaves the rest of
 // the text unreadable. Words are split as the shell splits them: only a space, tab, or newline, or
-// one of `;&|()`, starts a word, so `\r` or a no-break space is part of one. A `#` comments out the
-// rest of the line only where a word starts, and a backslash-newline is dropped before words are
-// read, so `f\<newline>#` is the one word `f#`.
+// one of `;&|()`, starts a word, and a backslash-newline is dropped before words are read, so
+// `f\<newline>#` is the one word `f#`. Other whitespace outside quotes (`\r`, a no-break space)
+// counts too: the shell reads it as part of a word, but the comment and command readers that judge
+// the call's programs take it for a blank, so a `#` after it would hide the rest of the line from
+// them. A `#` comments out the rest of the line only where a word starts, and one right after `(`
+// or `|` counts, since zsh reads `(#|f)` as a glob pattern.
 function shellRewritesWords(text) {
   let brace = null // inside an unquoted `{` with no word break since: whether a `,` or `..` followed it
   let wordStart = true
@@ -3884,6 +3887,7 @@ function shellRewritesWords(text) {
     }
     const startsWord = wordStart
     wordStart = ' \t\n;&|()'.includes(ch)
+    if (/\s/.test(ch) && !' \t\n'.includes(ch)) return true
     if (ch === "'") {
       const end = text.indexOf("'", i + 1)
       if (end < 0) return true
@@ -3901,6 +3905,7 @@ function shellRewritesWords(text) {
       continue
     }
     if (ch === '\\') return true
+    if (ch === '#' && startsWord && '(|'.includes(text[i - 1] ?? '')) return true
     if (ch === '#' && startsWord) {
       const end = text.indexOf('\n', i)
       if (end < 0) break
