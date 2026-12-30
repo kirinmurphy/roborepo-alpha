@@ -617,8 +617,18 @@ removal, and the two delivery sections of `generated/claude/CLAUDE.md` total at 
       machine on either attempt, after the agent ran `roborepo delivery retry-ci` once. Of 84 shell
       calls 29 asked for an escalation, and `roborepo delivery next` after the push was stopped
       each time by Codex's network limits (localhost, GitHub log storage) even when escalated, so
-      the agent read CI with `gh`. Waits for the user's decision on OpenCode, and for an
-      interactive Codex run.
+      the agent read CI with `gh`. Codex, run live by the user the same day (one signed-in session
+      in the primary checkout, a second in the worktree it made): draft pull request 217 holds only
+      the one-line change, and `check (ubuntu-latest)`, `check (macos-latest)` and
+      `windows-installer` passed; the agent waited in the turn. The user saw no approval prompt.
+      Codex's session logs show both sessions ran with its approvals reviewer set to
+      `auto_review`: ten commands went to that reviewer and were allowed (nine attempts at the
+      local prose checks, which Codex's sandbox blocks on localhost, and one `gh pr view`), and no
+      `roborepo delivery` command or `git push` was among them. The agent also posted one
+      non-blocking question, whether to deliver with the skill-link test still blocked, and went on
+      without an answer. So the Codex half met its expectation with one limit: the automatic
+      reviewer, not the user, stood behind any prompt. Still open for the user's decision on the
+      OpenCode half.
 - [ ] Seven days after the merge, run
       `node scripts/dev/count-permission-prompts.mjs --since <merge date> --until <merge date plus 6 days>`
       in the primary checkout and compare it with the week of 2026-12-20 under Context. Expected: no
@@ -642,7 +652,12 @@ removal, and the two delivery sections of `generated/claude/CLAUDE.md` total at 
       returned nothing: `write_stdin failed: Unified exec process failed: Network access to
       "productionresultssa6.blob.core.windows.net" was blocked: domain is not on the allowlist for
       the current sandbox mode`. That host serves the failing check's log, so under an escalation
-      Codex still blocks the fetch and the run dies with no `next:` line.
+      Codex still blocks the fetch and the run dies with no `next:` line. Those two sessions ran
+      with Codex's approvals reviewer set to `auto_review`, which would have taken any prompt in
+      the user's place, though their logs show no review request. Run again by the user the same
+      day with `codex -c approvals_reviewer=user`, on pull request 217: the session log records the
+      reviewer as `user`, the command ran under `require_escalated` and returned a result object
+      with `action` `continue`, and the user reported no approval prompt.
 
 ## Documentation impact
 
