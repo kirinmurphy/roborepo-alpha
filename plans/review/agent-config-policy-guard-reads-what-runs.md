@@ -476,6 +476,7 @@ None.
 - [x] `multiprocessing` and `ctypes` start or load code with no process word, and a full-width spelling (`ｓystem`) runs as the plain one; dead `-r` option-value entries were left behind — fixed in review (7b6d9c49)
 - [x] A non-UTF-8 coding cookie (`# coding: utf-7`) hid every word; `_ctypes`, `_imp`, `ProcessPoolExecutor` with a set `sys.executable`, `_winapi`, `zipimport`, and `addsitedir` start or load code with no listed word — fixed in review (1709ab6d)
 - [x] A U+2028 before a coding cookie, and about 20 standard-library routes with no listed word (`_osx_support`, `uuid`, `ensurepip`, `pickle`, `logging.config`, `exec_module`, `evalfile`, `cProfile.run`, …) — (held after three blocking passes) settled by the ninth decision: an import allowlist
+- [x] `__loader__`, `__spec__`, and `_frozen_importlib` load a file with no import statement, and `help('m')` imports any module by name; the doc still said `import tool` skips the ask — fixed in review (66461ee6)
 
 ### Verification
 
