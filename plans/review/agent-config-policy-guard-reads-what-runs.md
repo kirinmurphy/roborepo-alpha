@@ -432,6 +432,7 @@ None.
 - [x] Judged programs kept options that run code: `less --lesskey-content`, a git-wide option's value read as the subcommand (`git -C status rebase --exec`), `git --exec-path`, and `gh config set browser` (the requirement was held after three blocking passes) — settled by the fifth 2026-12-29 decision: judged list shrunk to measured shapes
 - [x] A brace expansion outside quotes split into options the guard read as one word (`rg {--pre=./x.sh,x}`, `ruby -e 1 {-e,…}`, `node -e 1 {--import=…}`) — fixed in review (counts as unjudged)
 - [x] Node's glued `--run=<script>` runs a package script but was read as a plain flag beside `-e` code — fixed in review
+- [x] A judged program's word that the shell rewrites (`rg ${HOME/*/--pre=…}`, `$(echo --pre=…)`, `rg --pr?=…`, `node -e 1 ${…/-e} '…'`, a brace group holding `\ ` or `${HOME}`) became an option the shapes never saw — fixed in review (9d25f070)
 
 ### Verification
 
