@@ -3766,11 +3766,12 @@ function inlineCode(parts) {
   return code
 }
 // Whether an option loads a file before the inline code runs: Node's `-r`/`--require` (any value,
-// as `--import` does), and Ruby's `-r` with a path (`-r ./x.rb`, `-r./x`), not a library (`-rtime`).
+// as `--import` does), and Ruby's `-r`, alone or after other flags (`-wr./x`), with a value holding a
+// `/` or `.` (`-r ./x.rb`, `-r./x`), not a bare library name (`-rtime`).
 function preloadsFile(language, word, next) {
   if (language === 'node') return /^(?:-r|--require)(?:=|$)/.test(word)
-  if (language !== 'ruby' || !/^-r/.test(word)) return false
-  return /[/.]/.test(word.length === 2 ? next ?? '' : word.slice(2))
+  const preload = language === 'ruby' && /^-[acdlnpsvwyUW0-9]*r(.*)$/s.exec(word)
+  return Boolean(preload) && /[/.]/.test(preload[1] || (next ?? ''))
 }
 // Each language's code option, its glued value captured.
 const CODE_OPTION = {
@@ -3803,7 +3804,7 @@ const STREAM_EDITORS = new Set(['sed', 'gsed', 'mawk', 'nawk'])
 // Words that start a process in each interpreter's code. A word search, so it errs toward asking:
 // prose that names `os.system` counts.
 const PROCESS_CALLS = {
-  python: /subprocess|\b(?:system|popen|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|eval)\(|\b(?:exec|eval)\s+\(|\.\s*(?:system|exec[lv]?p?e?|spawn(?:[lv]p?e?)?|posix_spawnp?|popen)\b|(?:^|;)\s*(?:from\s+[\w.]+\s+)?import\b[^;\n]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bimport\s*\([^)]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bpopen\b|\brunpy\b|\bimportlib\b|__import__/m,
+  python: /subprocess|\b(?:system|popen|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|eval)\(|\b(?:exec|eval)\s+\(|\.\s*(?:system|exec[lv]?p?e?|spawn(?:[lv]p?e?)?|posix_spawnp?|popen)\b|(?:^|;)[ \t]*(?:from\s+[\w.]+\s+)?import\b[^;\n]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bimport\s*\((?:[^)#]|#[^\n\r]*(?=[\n\r]|$))*?\b(?:system|popen|exec\w*|spawn\w*)\b|\bpopen\b|\brunpy\b|\bimportlib\b|__import__/m,
   node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\.|\bprocess\s*\.\s*(?:binding|_linkedBinding|dlopen|execve)\b/,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*?(?<!\|)\|(?!\|)|popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
   ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b|\bopen\b[^;\n]*['"]\||\bIO\.\w+\s*\(?\s*['"]\|/,
@@ -3824,11 +3825,12 @@ function startsProcess(program, code) {
   return pattern.test(language === 'awk' ? awkWithoutLiterals(code) : code)
 }
 
-// Python code with each backslash-newline joined and each `#` comment removed, so an import split
-// over lines (`from os import \`, `from os import ( # …`) reads as one. Read as well as the code
+// Python code with each backslash-newline (LF, CRLF, or CR, as Python reads them) joined and each `#`
+// comment removed, so an import split over lines (`from os import \`) reads as one; a comment inside
+// `import ( # …` is read by the pattern itself, since a `#` in a string can sit before it. Read as well as the code
 // itself, never instead: removing a `#` inside a string could hide a call after it.
 function pythonLogicalLines(code) {
-  return code.replace(/\\\n/g, ' ').replace(/#[^\n]*/g, '')
+  return code.replace(/\\(?:\r\n?|\n)/g, ' ').replace(/#[^\n\r]*/g, '')
 }
 
 // awk code with each string emptied to `""` and each `/…/` pattern to `//`, so a pattern's `|` (an
