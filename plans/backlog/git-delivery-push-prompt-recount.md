@@ -1,6 +1,6 @@
 ---
 id: p1o5lnxt
-next_action: Nothing can run before 2027-01-05; on or after that date, run the two permission-prompt counts under Implementation plan in the primary checkout and record both weeks' figures in this plan with /plan-write.
+next_action: Nothing can run before 2027-01-05; on or after that date, run the two permission-prompt counts under Implementation plan on the machine that counted the baseline and record both weeks' figures in this plan with /plan-write.
 blocked_by: []
 depends_on: []
 related: [vttxofoy]
@@ -27,11 +27,13 @@ after the merge, compare them with the week counted before it, and record both. 
 | Term | Meaning |
 | --- | --- |
 | Permission prompt | A tool call that stopped and waited for the user to allow or reject it |
-| Push guard | The hook in `globals/system/safeguards/push-guard.mjs` that reads each shell call and allows, asks about, or refuses one that could push |
-| Hook refusal | A call the push guard rejected outright. It raises no prompt; the agent retries, so each one costs a round trip |
-| The counter | `scripts/dev/count-permission-prompts.mjs`, which reads Claude transcripts on this machine and tallies prompts and hook refusals for a range of days |
+| Push guard | The hook in `globals/system/safeguards/push-guard.mjs`. It reads each shell call and allows, asks about, or refuses it. Most of its answers concern pushes and deletes; it also asks about three RoboRepo commands that can apply permission changes |
+| Hook refusal | A call any hook rejected outright. It raises no prompt; the agent retries, so each one costs a round trip |
+| Push refusal | A hook refusal whose reason is one of the three push reasons listed under The baseline week |
+| The counter | `scripts/dev/count-permission-prompts.mjs`, which reads the Claude transcripts on this machine and tallies prompts and hook refusals for a range of days |
 | Baseline week | 2026-12-20 to 2026-12-26, counted before the merge |
 | Recount week | 2026-12-29 to 2027-01-04, the first seven days with the delivery command |
+| The push sentence | The sentence the delivery rule keeps for agents: push with a plain `git push -u <remote> <branch>`, alone in its shell call |
 
 ## Context
 
@@ -41,7 +43,7 @@ The delivery plan chose between two ways to push (its Decisions, item 2):
 
 | Option | What it is | Saving it claimed |
 | --- | --- | --- |
-| A, chosen | The agent runs a plain `git push`, alone in its shell call, as the command's `push` action prints it | Up to 7 prompts and 136 retries a week, "as far as agents follow the kept sentence" |
+| A, chosen | The agent runs the plain `git push` that `delivery next` prints, alone in its shell call | Up to 7 prompts and 136 retries a week, as far as agents follow the push sentence |
 | B, turned down | `delivery next` pushes itself, calling the push guard's decision | The same upper bounds by construction, because no agent-written call holds a delivery push |
 
 Option A's saving depends on agents writing the push the way the rule says. Option B's does not,
@@ -52,34 +54,40 @@ close without waiting a week (its Decision Log). It moved here.
 
 ### The baseline week
 
-Measured before the merge, in the primary checkout, with
-`node scripts/dev/count-permission-prompts.mjs --since 2026-12-20 --until 2026-12-26`:
+Measured before the merge, in the primary checkout, with:
+
+```sh
+node scripts/dev/count-permission-prompts.mjs --since 2026-12-20 --until 2026-12-26
+```
 
 | Count | Figure |
 | --- | --- |
 | Permission prompts | 83, in 30 sessions: 74 allowed, 8 rejected, 1 aborted |
 | From Bash | 74: ask rule 29, push guard 28, delete guard 17 |
 
-The counter labels a prompt "push guard" whenever the push guard hook asked about something other
-than a delete, whether or not a push was involved. Read against the hook's reasons, the 28 split
-this way:
+The counter's "push guard" label does not mean a push was involved. It labels a prompt "delete
+guard" when the push guard's reason names a delete, except a push that deletes a remote branch,
+and "push guard" for every other ask from that hook. Read against the hook's reasons, the 28 split
+this way. The middle column is the wording to look for in the counter's "Bash by reason" section,
+which prints the hook's own text with each backtick span replaced by `…`:
 
-| Reason the hook gave | Prompts | About a push? |
+| Reason the hook gave | Wording in the counter's output | Prompts | About a push? |
+| --- | --- | --- | --- |
+| A command shares its shell call with another command, a substitution, a heredoc, or a second line | "shares this shell call with" | 13 | No. The hook asks this only for `roborepo update`, `roborepo delivery post-merge`, and `roborepo web` |
+| The command would apply agent permission changes not yet approved | "agent permission changes" | 5 | No. The same three commands |
+| The call holds options the hook cannot read | Not matched to a wording here; any push guard reason that fits no other row | 2 | No. The same three commands |
+| A heredoc in the call unbalances the quotes the hook reads | "cannot tell which commands follow this heredoc" | 7 | Unknown. Whether those calls held a push was not checked |
+| The push deletes a remote branch | "this push deletes" | 1 | Yes, and not a delivery push |
+
+So at most 7 of the 28 came from how a push was written, and 20 came from three commands neither
+option changes. Push refusals that week:
+
+| Push refusal | Wording in the counter's output | Count |
 | --- | --- | --- |
-| A command shares its shell call with another command, a substitution, a heredoc, or a second line | 13 | No. The hook asks this only for `roborepo update`, `roborepo delivery post-merge`, and `roborepo web` |
-| The command would apply agent permission changes not yet approved | 5 | No. The same three commands |
-| The call holds options the hook cannot read | 2 | No. The same three commands |
-| A heredoc in the call unbalances the quotes the hook reads | 7 | Unknown. Whether those calls held a push was not checked |
-| The push deletes a remote branch | 1 | Yes, and not a delivery push |
-
-So at most 7 of the 28 came from how a push was written. Hook refusals that week:
-
-| Hook refusal | Count |
-| --- | --- |
-| A push behind a wrapper, subshell, substitution, script string, or alias | 117 |
-| A word the shell can turn into a push | 14 |
-| A script fed to an interpreter through a heredoc whose body mentions a push | 5 |
-| Total | 136 |
+| A push behind a wrapper, subshell, substitution, script string, or alias | "it runs behind a wrapper" | 117 |
+| A word the shell can turn into a push | "the shell can turn" | 14 |
+| A script fed to an interpreter through a heredoc whose body mentions a push | "its body mentions a push" | 5 |
+| Push refusals | | 136 |
 
 The counter does not say which task a call belonged to, so 7 prompts and 136 retries are upper
 bounds on what the delivery change could remove.
@@ -87,16 +95,26 @@ bounds on what the delivery change could remove.
 ### What the counter reports
 
 The counter takes `--since` and `--until` (local calendar days, both inclusive), `--json`, and
-`--root`. Its text report has the sections this plan reads: the `Prompts:` line, "By outcome",
-"Bash by cause", "Bash by reason" (each push guard prompt with the hook's reason), and "Hook
-refusals by reason (no prompt)". It reads Claude transcripts only, from this machine, so it must
-run in the primary checkout on the machine the baseline was counted on.
+`--root`. Its text report has the sections this plan reads:
+
+| Section | What this plan takes from it |
+| --- | --- |
+| The `Prompts:` line | Total prompts, and the number of sessions that had at least one prompt. It is not the number of sessions run |
+| "By outcome" | Allowed, rejected, aborted |
+| "Bash by cause" | Ask rule, push guard, delete guard |
+| "Bash by reason" | Each push guard prompt with the hook's reason |
+| "Hook refusals by reason (no prompt)" | Refusals from every hook, not only the push guard. Only the three push refusal reasons count toward the 136 |
+
+It reads the Claude transcripts under the user's home folder, for every project, whatever folder
+it runs from. The recount must therefore run on the machine the baseline was counted on; the
+primary checkout is where the baseline ran, and it holds the merged copy of the script.
 
 ## Goals
 
-- Both weeks' figures are recorded in this plan, in the same table shape, including the refusal
-  counts.
-- The plan states whether the expectation held, and if not, what to revisit.
+- Both weeks' figures are recorded in this plan, in the same table shape, including the push
+  refusals.
+- The plan states whether the carried-over expectation held and whether option A's saving
+  appeared, and if it did not, what to revisit.
 
 ## Non-goals
 
@@ -106,48 +124,60 @@ run in the primary checkout on the machine the baseline was counted on.
 
 ## Implementation plan
 
-Run on or after 2027-01-05, in the primary checkout.
+Run on or after 2027-01-05, in the primary checkout, on the machine that counted the baseline.
 
-- [ ] Run `node scripts/dev/count-permission-prompts.mjs --since 2026-12-29 --until 2027-01-04`
-      and keep its whole output.
-- [ ] Run `node scripts/dev/count-permission-prompts.mjs --since 2026-12-20 --until 2026-12-26`
-      again. If its figures differ from the baseline under Context, record both and say so:
-      transcripts from that week may have been removed since.
-- [ ] Split the recount week's push guard prompts by reason, from "Bash by reason", into the five
-      rows of the baseline table, adding a row for any new reason.
-- [ ] Sort the recount week's hook refusals into the three baseline rows, adding a row for any new
-      reason.
-- [ ] Add a `## Results` section to this plan with the two weeks side by side: prompts, sessions,
-      outcomes, Bash by cause, the push guard split, and the refusals. Include prompts per session
-      for each week.
-- [ ] State the verdict under `## Results`, using the table under Validation.
+- [ ] Count the recount week and keep the whole output:
+
+      ```sh
+      node scripts/dev/count-permission-prompts.mjs --since 2026-12-29 --until 2027-01-04
+      ```
+
+- [ ] Count the baseline week again with the command under The baseline week. If its figures
+      differ from the ones recorded there, record both and say so: transcripts from that week may
+      have been removed since.
+- [ ] Split the recount week's push guard prompts by reason into the five rows of the baseline
+      table, matching on the wording column. Add a row for any push guard reason that matches
+      none, and say whether it is about a push.
+- [ ] Count the recount week's push refusals in the three baseline rows, matching on the wording
+      column. List any other refusal whose reason names a push in a row of its own; leave out
+      refusals that are not about a push.
+- [ ] Add a `## Results` section to this plan with the two weeks side by side: prompts, sessions
+      with a prompt, outcomes, Bash by cause, the push guard split, and the push refusals.
+- [ ] Record the two answers under `## Results`, using Validation.
 
 ## Validation
 
-The expectation carried over from the delivery plan: **no more push guard prompts in the recount
-week than the 28 in the baseline week.**
+`## Results` records two answers.
 
-The 28 include 20 prompts the delivery change could not touch, so the verdict also reads the rows
-it could:
+**1. Did the carried-over expectation hold?** The delivery plan expected no more push guard
+prompts in the recount week than the 28 in the baseline week. Record held or not held. Because 21
+of the 28 had nothing to do with a delivery push, this answer alone says little about option A;
+when it does not hold, name the reasons that rose.
 
-| Recount week shows | Verdict | What to do |
+**2. Did option A's saving appear?** Read only the rows a delivery push can affect: the
+unbalanced-heredoc prompts (7 in the baseline) and the push refusals (136 in the baseline).
+
+| Recount week shows | Answer | What to do |
 | --- | --- | --- |
-| Push guard prompts at or under 28, and both the unbalanced-heredoc prompts (7) and the refusals (136) lower than baseline | Option A's saving appeared | Record it. Nothing to revisit |
-| Push guard prompts at or under 28, but those two rows not lower | The expectation held but the saving did not appear | Record it, and read which refusal reasons remain: they show how agents still write pushes |
-| Push guard prompts over 28, or those two rows higher than baseline | Worse | Revisit the delivery plan's Decisions, item 2: propose option B, where `delivery next` pushes through the push guard's decision, as new work. First check under "Bash by reason" whether the rise comes from pushes or from the three commands neither option changes |
+| Both rows lower than baseline | The saving appeared | Record it. Nothing to revisit |
+| Either row equal to or higher than baseline | The saving did not appear | Record which push refusal reasons remain, since they show how agents still write pushes. Then propose, as new work, revisiting the delivery plan's Decisions, item 2: option B, where `delivery next` pushes through the push guard's decision |
 
-The measurement is done when `## Results` holds both weeks' figures and one verdict.
+A lower count in a week with little activity proves nothing. Beside answer 2, record the sessions
+with a prompt for both weeks (30 in the baseline) and the recount week's "By day" figures, and say
+plainly when the recount week was much quieter.
+
+The measurement is done when `## Results` holds both weeks' figures and both answers.
 
 ## Risks
 
 - **The weeks are not alike.** The recount week spans the New Year holiday, and 2026-12-29 is the
-  merge day itself, so part of that day ran the old rule. Fewer sessions lower every count.
-  Prompts per session, and refusals set against the sessions counted, keep a quiet week from
-  reading as a saving.
+  merge day itself, so part of that day ran the old rule. The counter reports sessions that had a
+  prompt, not sessions run, so it cannot correct for a quiet week; Validation asks for that to be
+  said beside the answer.
 - **The counts are upper bounds.** The counter cannot tie a call to a delivery task, so a change
   in either direction can come from other work.
-- **One week is a small sample.** A verdict of "worse" is a reason to look at the reasons, not
-  proof that option A failed.
+- **One week is a small sample.** "The saving did not appear" is a reason to read the remaining
+  reasons and propose option B for a decision, not proof that option A failed.
 
 ## Documentation impact
 
@@ -157,6 +187,9 @@ figures stay in this plan; the delivery plan is closed and is not edited.
 ## Open questions
 
 - **How this plan ends.** It produces no code change, so no pull request will merge, and
-  `/plan-close` expects one. Recommended: once `## Results` is saved, retire it with
-  `/plan-archive`, giving "measurement recorded" as the reason. This does not block the
-  measurement.
+  `/plan-close` expects one. This does not block the measurement.
+
+  | Option | Result |
+  | --- | --- |
+  | Archive it with `/plan-archive` once `## Results` is saved (recommended) | The plan is kept as history, which the archived folder allows, and never reads as completed work |
+  | Leave it in backlog with its results | No command to run, but a finished measurement keeps showing as waiting work |
