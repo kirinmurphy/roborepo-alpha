@@ -33,8 +33,9 @@ export function findOpencodeSession({ marker, since, dbPath }) {
 export function readOpencodeSession({ dbPath, id }, { cwd }) {
   return withDatabase(dbPath, emptySessionRecord(), (db) => opencodeSessionRecord({
     cwd,
-    tools: db.prepare("SELECT data FROM session_part WHERE session_id = ? AND type = 'tool' ORDER BY rowid").all(id).map((row) => parsed(row.data)),
-    backgroundResults: db.prepare("SELECT data FROM session_message WHERE session_id = ? AND type = 'synthetic' ORDER BY rowid").all(id).map((row) => parsed(row.data)),
+    // A tool call's row is last updated when the call ends.
+    tools: db.prepare("SELECT data, time_updated AS shownAt FROM session_part WHERE session_id = ? AND type = 'tool' ORDER BY rowid").all(id).map(({ data, shownAt }) => ({ ...parsed(data), shownAt })),
+    backgroundResults: db.prepare("SELECT data, time_created AS shownAt FROM session_message WHERE session_id = ? AND type = 'synthetic' ORDER BY rowid").all(id).map(({ data, shownAt }) => ({ ...parsed(data), shownAt })),
     finalMessage: parsed(db.prepare("SELECT data FROM session_part WHERE session_id = ? AND type = 'text' ORDER BY rowid DESC LIMIT 1").get(id)?.data).text ?? null,
   }));
 }
@@ -44,12 +45,12 @@ export function readOpencodeSession({ dbPath, id }, { cwd }) {
 export function opencodeSessionRecord({ cwd, tools, backgroundResults = [], finalMessage = null }) {
   const record = { ...emptySessionRecord(), finalMessage };
   // Other synthetic messages, such as a subagent's result, name no shell.
-  const ended = new Map(backgroundResults.filter(({ metadata }) => metadata?.shellID).map(({ metadata, text }) => [metadata.shellID, { exitCode: metadata.exit ?? null, output: text ?? "" }]));
+  const ended = new Map(backgroundResults.filter(({ metadata }) => metadata?.shellID).map(({ metadata, text, shownAt }) => [metadata.shellID, { exitCode: metadata.exit ?? null, output: text ?? "", shownAt }]));
   let directory = cwd;
   const addEdits = (name, input) => {
     for (const file of EDITED[name]?.(input) ?? []) record.edits.push({ path: path.resolve(directory, file ?? ""), cwd: directory });
   };
-  for (const { name, state = {} } of tools) {
+  for (const { name, state = {}, shownAt } of tools) {
     const input = state.input ?? {};
     const request = input.command ?? input.code ?? `${name} ${input.path ?? ""}`.trim();
     if (state.error?.type === "permission.rejected") {
@@ -57,7 +58,7 @@ export function opencodeSessionRecord({ cwd, tools, backgroundResults = [], fina
       continue;
     }
     const output = contentText(state.content);
-    if (name === "shell") record.commands.push({ command: input.command ?? "", cwd: input.workdir ?? directory, exitCode: state.metadata?.exit ?? null, output, ...ended.get(state.metadata?.shellID) });
+    if (name === "shell") record.commands.push({ command: input.command ?? "", cwd: input.workdir ?? directory, exitCode: state.metadata?.exit ?? null, output, shownAt, ...ended.get(state.metadata?.shellID) });
     if (state.status === "completed") addEdits(name, input);
     // `execute` runs a script that calls other tools.
     for (const call of state.metadata?.toolCalls ?? []) {
@@ -66,7 +67,7 @@ export function opencodeSessionRecord({ cwd, tools, backgroundResults = [], fina
         record.refusals.push({ request: called.command ?? `${call.tool} ${called.directory ?? called.path ?? ""}`.trim(), reason: output });
         continue;
       }
-      if (typeof called.command === "string") record.commands.push({ command: called.command, cwd: called.workdir ?? directory, exitCode: null, output });
+      if (typeof called.command === "string") record.commands.push({ command: called.command, cwd: called.workdir ?? directory, exitCode: null, output, shownAt });
       addEdits(call.tool, called);
       if (call.tool !== MOVE_TOOL) continue;
       directory = called.directory ?? directory;

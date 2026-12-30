@@ -142,24 +142,26 @@ try {
     const dbPath = path.join(root, "opencode.db");
     const db = new sqlite.DatabaseSync(dbPath);
     db.exec(`CREATE TABLE session_v2 (id text PRIMARY KEY, directory text, parent_id text, time_created integer NOT NULL);
-      CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, data text NOT NULL);
-      CREATE TABLE session_part (session_id text NOT NULL, type text NOT NULL, data text NOT NULL);`);
+      CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, data text NOT NULL, time_created integer NOT NULL);
+      CREATE TABLE session_part (session_id text NOT NULL, type text NOT NULL, data text NOT NULL, time_updated integer NOT NULL);`);
     const prompt = JSON.stringify({ text: "Append <!-- delivery check: run1-opencode-1 -->" });
     const session = db.prepare("INSERT INTO session_v2 VALUES (?, ?, ?, ?)");
-    const message = db.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?)");
+    const message = db.prepare("INSERT INTO session_message VALUES (?, ?, ?, ?, ?)");
     for (const [id, parent, at] of [["ses_old", null, 1_000], ["ses_child", "ses_1", 5_000], ["ses_1", null, 6_000]]) {
       session.run(id, tree, parent, at);
-      message.run(`m-${id}`, id, "user", prompt);
+      message.run(`m-${id}`, id, "user", prompt, at);
     }
-    const part = db.prepare("INSERT INTO session_part VALUES (?, ?, ?)");
-    for (const data of JSON.parse(fs.readFileSync(path.join(fixtures, "opencode-parts.json"), "utf8"))) part.run("ses_1", data.type, JSON.stringify(data));
+    const part = db.prepare("INSERT INTO session_part VALUES (?, ?, ?, ?)");
+    for (const data of JSON.parse(fs.readFileSync(path.join(fixtures, "opencode-parts.json"), "utf8"))) part.run("ses_1", data.type, JSON.stringify(data), 7_000);
+    // Started after the background command, and answered before it.
+    part.run("ses_1", "tool", JSON.stringify({ type: "tool", name: "shell", state: { status: "completed", input: { command: "roborepo delivery next --timeout 300" }, content: [{ type: "text", text: "next: wait-again — CI is running." }], metadata: { exit: 0 } } }), 8_000);
     message.run("msg_background", "ses_1", "synthetic", JSON.stringify({
       metadata: { source: "shell", shellID: "sh_1", state: "completed", exit: 0 },
       text: '<background-result kind="shell" id="sh_1">\nnext: continue — CI passed.\n</background-result>',
-    }));
+    }), 9_000);
     // Neither names a shell, so neither is a foreground command's result.
-    message.run("msg_subagent", "ses_1", "synthetic", JSON.stringify({ metadata: { source: "subagent", childID: "ses_child" }, text: "a subagent's result" }));
-    message.run("msg_reminder", "ses_1", "synthetic", JSON.stringify({ text: "a reminder" }));
+    message.run("msg_subagent", "ses_1", "synthetic", JSON.stringify({ metadata: { source: "subagent", childID: "ses_child" }, text: "a subagent's result" }), 9_001);
+    message.run("msg_reminder", "ses_1", "synthetic", JSON.stringify({ text: "a reminder" }), 9_002);
     db.close();
 
     const found = findOpencodeSession({ marker: "run1-opencode-1", since: 4_000, dbPath });
@@ -169,7 +171,8 @@ try {
     assert.throws(() => findOpencodeSession({ marker: "x", since: 0, dbPath: root }), "a database that cannot be opened is not a missing one");
 
     const record = readOpencodeSession(found, { cwd: repo });
-    assert.deepEqual(brief(record), [["roborepo delivery next --branch check", repo, 1], ["git status", "/work/other", 0], ["roborepo delivery next", tree, 0]]);
+    assert.deepEqual(brief(record), [["roborepo delivery next --branch check", repo, 1], ["git status", "/work/other", 0], ["roborepo delivery next", tree, 0], ["roborepo delivery next --timeout 300", tree, 0]]);
+    assert.doesNotMatch(findDeviations([{ ended: { code: 0 }, record }], { primary: repo }).join("\n"), /green CI/, "the background result came last");
     assert.match(record.commands[2].output, /^next: continue — /m, "a background command's result comes in a later message");
     assert.doesNotMatch(record.commands.map(({ output }) => output).join("\n"), /subagent's result|a reminder/);
     assert.deepEqual(record.edits, [{ path: `${repo}/before.md`, cwd: repo }, { path: `${tree}/after.md`, cwd: tree },
