@@ -1,6 +1,6 @@
 ---
 id: q3ie7412
-next_action: Run /plan-execute on this plan; it starts with the command that runs one delivery in each harness and prints what the agent did.
+next_action: Finish the baseline run of `roborepo dev delivery-check` and save its output here, then check the Codex reviewer setting with the user.
 blocked_by: []
 depends_on: []
 related: ["vttxofoy", "r7zlk6zh", "dpgx0454"]
@@ -382,29 +382,29 @@ known.
 
 ## Implementation plan
 
-- [ ] E: Add log readers that list commands, approvals, refusals and blocked hosts for Claude,
+- [x] E: Add log readers that list commands, approvals, refusals and blocked hosts for Claude,
       Codex and OpenCode session logs, reusing the existing locators, with recorded fixtures.
-- [ ] E: Add `headlessPromptArgs` to OpenCode's provider data.
-- [ ] E: Add `roborepo dev delivery-check`, which starts the sessions and prints the readers' output,
+- [x] E: Add `headlessPromptArgs` to OpenCode's provider data.
+- [x] E: Add `roborepo dev delivery-check`, which starts the sessions and prints the readers' output,
       behind an explicit flag for real deliveries, with the second session for a harness that stops at
       `enter-worktree`, and the refusal inside a sandbox.
-- [ ] E: Give the command an `ask` entry in `manifests/inventory/agent-permissions.json` and re-render
+- [x] E: Give the command an `ask` entry in `manifests/inventory/agent-permissions.json` and re-render
       with `node scripts/build/render-agent-permissions.mjs`.
-- [ ] E: Have it close its own draft pull requests and remove its own worktrees and branches,
+- [x] E: Have it close its own draft pull requests and remove its own worktrees and branches,
       including after a failed or timed-out session.
 - [ ] E: Before starting A to D, run it from this branch
       (`node scripts/cli/main.mjs dev delivery-check` with its flag). The installed RoboRepo is still
       `main`'s, so keep the output as the baseline in this plan.
-- [ ] A: Check whether OpenCode can move a running session to another folder (Open question 1).
-- [ ] A: Add the write-scope option that lets `decideTarget` accept a worktree
+- [x] A: Check whether OpenCode can move a running session to another folder (Open question 1).
+- [x] A: Add the write-scope option that lets `decideTarget` accept a worktree
       `worktreeEntryDecision` trusts, load that function in `bridge-child.mjs`, and pass the option
       from OpenCode's plugin only.
-- [ ] A: In the same commit, have `evaluateFile` refuse a guarded file in the trusted worktree, also
+- [x] A: In the same commit, have `evaluateFile` refuse a guarded file in the trusted worktree, also
       through a link, and an edit aimed at the worktree's root folder.
-- [ ] A: Update the `write-scope.mjs` header and the `repo-write-boundary` description to match.
-- [ ] A: Reword the `enter-worktree` fallback: work in the folder by path, or stop.
-- [ ] B: Skip the Node release check under Codex.
-- [ ] B: Try to reproduce the `api.github.com` block; record its cause, or that it did not recur.
+- [x] A: Update the `write-scope.mjs` header and the `repo-write-boundary` description to match.
+- [x] A: Reword the `enter-worktree` fallback: work in the folder by path, or stop.
+- [x] B: Skip the Node release check under Codex.
+- [x] B: Try to reproduce the `api.github.com` block; record its cause, or that it did not recur.
 - [ ] C: Check that an `approvals_reviewer` line in `config.toml` decides the value in a session the
       desktop app starts. Needs the user, since an agent cannot start one: they add
       `approvals_reviewer = "user"` above the first table in `~/.codex/config.toml`, start a new
@@ -505,17 +505,30 @@ Settled from the code and logs while preparing this plan, on 2026-12-29:
 | What requested `nodejs.org` and `raw.githubusercontent.com`? | The Node release check, through `npm run check:prose` | Current state, B |
 | How does a Codex session reach the worktree in E? | A second session started in it | Proposed design, E |
 
+Decided while implementing, on 2026-12-30:
+
+| Decision | Alternatives | Why |
+| --- | --- | --- |
+| `dev delivery-check` runs three harnesses unless `--harness <id>` names one | Always all three | A rerun after a failure in one harness need not spend an hour of CI on the others |
+| Each session starts with a person's terminal environment, not the calling agent's | Pass the environment on | An agent shell's proxies, tokens and session variables would change how the harness signs in and behaves |
+| A session has 2.5 hours | The 90-minute wait of one `delivery next` | CI takes 45 to 90 minutes here, and a session may need more than one run |
+| A worktree that appeared during the run counts as the run's own only when one of its sessions' commands named the branch | Remove every new worktree | Other sessions create worktrees in the same repo meanwhile |
+| The plugin refuses a guarded file by name wherever the core leaves the write to it, as written and where links lead | Ask the core which worktree is trusted a second time | One test covers both checkouts, and it only ever refuses more |
+
 ## Open questions
 
 None needs the user before work starts. Each is an investigation, settled by the task that names it;
 question 3 needs a few minutes of the user's time during the work.
 
-1. **Can OpenCode move a running session to another folder at all?** `opencode run --help` (2.4.6)
-   lists no way: `--worktree` starts a new session in a worktree OpenCode creates itself. Its plugin
-   and server interfaces were not checked. If it cannot, the agent works in the worktree by passing it
-   as each shell call's working directory, and file tools take absolute paths; A's allowance covers
-   both.
-2. **Why was `api.github.com` blocked as a local/private address?** One event in one session. Not
-   reproduced.
+1. **Can OpenCode move a running session to another folder at all?** Answered 2026-12-30: yes. Its
+   `execute` tool can call `tools.opencode.session.move({ directory })`. In the delivery of
+   2026-12-29 (session `ses_d3c8c5522ffeQqkhnFE1SAUCY9`) the agent tried it, and RoboRepo's own write
+   boundary refused it with the outside-the-repository text. A's allowance covers that request too.
+   Not yet seen to succeed: the installed plugin has to carry the change first.
+2. **Why was `api.github.com` blocked as a local/private address?** Answered 2026-12-30 from Codex's
+   source, not reproduced. `host_resolves_to_non_public_ip` in `codex-rs/network-proxy/src/runtime.rs`
+   gives that reason to an allowed host when its DNS lookup fails or takes longer than two seconds. A
+   short DNS failure fits the one event. RoboRepo sends nothing wrong and cannot change it, so nothing
+   changed; the agent runs the command again.
 3. **Does an `approvals_reviewer` line in `config.toml` win in the Codex desktop app?** The first task
    in C checks it with the user, and C stops for their decision if it does not.
