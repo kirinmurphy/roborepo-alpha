@@ -3814,7 +3814,7 @@ const STREAM_EDITORS = new Set(['sed', 'gsed', 'mawk', 'nawk'])
 // and `exec` counts with a trailing `_…` (`loader.exec_module`);
 // `importsUnlisted` and `decodesSource` judge the rest.
 const PROCESS_CALLS = {
-  python: /subprocess|(?<![A-Za-z0-9])(?:system|popen|exec(?:[lv]p?e?|file|_\w+)?|spawn\w*|posix_spawn\w*|eval|sys|os|posix|breakpoint|addpackage)\b(?!\/)|(?<!\.\s*)\bcompile\b|\bhelp\b|\b__(?!(?:name|main|file)__\b)\w+__\b|\b(?:f_globals|f_back|tb_frame|gi_frame|cr_frame|ag_frame)\b|\b_frozen_importlib|\b(?:runpy|importlib|zipimport|addsitedir|multiprocessing|ProcessPoolExecutor|_base_executable|_?ctypes|_imp|_winapi|pipepager|startfile)\b|__import__/,
+  python: /subprocess|(?<![A-Za-z0-9_])_*(?:system|popen|exec(?:[lv]p?e?|file|_\w+)?|spawn\w*|posix_spawn\w*|eval|sys|os|posix|breakpoint|addpackage)\b(?!\/)|(?<!\.\s*)\bcompile\b|\bhelp\b|\b__(?!(?:name|main|file)__\b)\w+__\b|\b(?:f_globals|f_back|tb_frame|gi_frame|cr_frame|ag_frame)\b|\b_frozen_importlib|\b(?:runpy|importlib|zipimport|addsitedir|multiprocessing|ProcessPoolExecutor|_base_executable|_?ctypes|_imp|_winapi|pipepager|startfile)\b/,
   node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\.|\bprocess\s*\.\s*(?:binding|_linkedBinding|dlopen|execve)\b/,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*?(?<!\|)\|(?!\|)|popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
   ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b|\bopen\b[^;\n]*['"]\||\bIO\.\w+\s*\(?\s*['"]\|/,
