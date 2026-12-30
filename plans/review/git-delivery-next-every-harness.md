@@ -575,6 +575,11 @@ known.
 - Reviewed implementation commit: 90f4056d2d49ab952747b8ea43b6737ed1572ad3
 - Base commit: 4b1f98d721a36c316539e6d37d25d406a2f07768
 
+### Approval
+- Decision: approved
+- Reviewed implementation commit: 90f4056d2d49ab952747b8ea43b6737ed1572ad3
+- Confirmed by: human
+
 ## Documentation impact
 
 | Doc | Update |
