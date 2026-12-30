@@ -3732,7 +3732,7 @@ function inlineCode(parts) {
   }
   let operand
   for (let i = 0; i < rest.length; i += 1) {
-    if (preloadsFile(language, rest[i], rest[i + 1])) {
+    if (preloadsFile(language, rest[i])) {
       code.runsFile = true
       break
     }
@@ -3765,14 +3765,13 @@ function inlineCode(parts) {
   if (!code.length && ['sed', 'awk'].includes(language) && operand !== undefined) take(operand)
   return code
 }
-// Whether an option loads a file before the inline code runs: Node's `-r`/`--require` (any value,
-// as `--import` does), and Ruby's `-r`, alone or after flags that take no value or a fixed one
-// (`-wr./x`, `-Sr./x`, `-Kur./x`, `-W0r./x`), with a value holding a `/` or `.` (`-r ./x.rb`,
-// `-r./x`), not a bare library name (`-rtime`).
-function preloadsFile(language, word, next) {
+// Whether an option may load a file before the inline code runs: Node's `-r`/`--require` (as
+// `--import` does), and any Ruby flag group holding an `r` before a code `-e` (`-r ./x`, `-wr./x`,
+// `-T0r./x`, `-rtime`). Every `-r` counts, a library name too: telling a library from a path, or a
+// flag from a value, read Ruby's options one more way each time and was never complete.
+function preloadsFile(language, word) {
   if (language === 'node') return /^(?:-r|--require)(?:=|$)/.test(word)
-  const preload = language === 'ruby' && /^-(?:[acdlnpsvwySU]|W\d*|0[0-7]*|K.)*r(.*)$/s.exec(word)
-  return Boolean(preload) && /[/.]/.test(preload[1] || (next ?? ''))
+  return language === 'ruby' && /^-[A-Za-df-z0-9]*r/.test(word)
 }
 // Each language's code option, its glued value captured.
 const CODE_OPTION = {
@@ -3803,9 +3802,12 @@ const OPTION_TAKES_VALUE = {
 const STREAM_EDITORS = new Set(['sed', 'gsed', 'mawk', 'nawk'])
 
 // Words that start a process in each interpreter's code. A word search, so it errs toward asking:
-// prose that names `os.system` counts.
+// prose that names `os.system` counts. Python's is a bare-word search with no import grammar: any
+// `system`, `popen`, `exec` (and `execv`…), `spawn…`, or `eval` counts wherever it sits, since reading imports by
+// Python's syntax missed one more form each time (`from os import \`, `if 1: from os import …`).
+// A word with a `/` after it is a folder in a path (`globals/system/rules`), not a call.
 const PROCESS_CALLS = {
-  python: /subprocess|\b(?:system|popen|exec[lv]?p?e?|spawn[lv]p?e?|posix_spawnp?|eval)\(|\b(?:exec|eval)\s+\(|\.\s*(?:system|exec[lv]?p?e?|spawn(?:[lv]p?e?)?|posix_spawnp?|popen)\b|(?:^|;)[ \t\f]*(?:from\s+[\w.]+\s+)?import\b[^;\n\r]*\b(?:system|popen|exec\w*|spawn\w*)\b|\bimport\s*\((?:[^()#]|#[^\n\r]*(?=[\n\r]|$))*?\b(?:system|popen|exec\w*|spawn\w*)\b|\bpopen\b|\brunpy\b|\bimportlib\b|__import__/m,
+  python: /subprocess|\b(?:system|popen|exec(?:[lv]p?e?|file)?|spawn\w*|posix_spawn\w*|eval)\b(?!\/)|\brunpy\b|\bimportlib\b|__import__/,
   node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\.|\bprocess\s*\.\s*(?:binding|_linkedBinding|dlopen|execve)\b/,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*?(?<!\|)\|(?!\|)|popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
   ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b|\bopen\b[^;\n]*['"]\||\bIO\.\w+\s*\(?\s*['"]\|/,
@@ -3822,16 +3824,7 @@ function startsProcess(program, code) {
   const language = languageOf(program)
   const pattern = PROCESS_CALLS[language]
   if (!pattern) return true // make, pwsh, busybox: code this hook does not read
-  if (language === 'python' && pattern.test(pythonLogicalLines(code))) return true
   return pattern.test(language === 'awk' ? awkWithoutLiterals(code) : code)
-}
-
-// Python code with each backslash-newline (LF, CRLF, or CR, as Python reads them) joined and each `#`
-// comment removed, so an import split over lines (`from os import \`) reads as one; a comment inside
-// `import ( # …` is read by the pattern itself, since a `#` in a string can sit before it. Read as well as the code
-// itself, never instead: removing a `#` inside a string could hide a call after it.
-function pythonLogicalLines(code) {
-  return code.replace(/\\(?:\r\n?|\n)/g, ' ').replace(/#[^\n\r]*/g, '')
 }
 
 // awk code with each string emptied to `""` and each `/…/` pattern to `//`, so a pattern's `|` (an

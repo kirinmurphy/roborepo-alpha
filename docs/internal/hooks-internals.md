@@ -188,33 +188,33 @@ runs the command.
 An interpreter's script (a heredoc body, `-c`/`-e` inline code, a here-string) could start a process
 when it holds a word from `PROCESS_CALLS` for its language: Python, Node, Perl, Ruby, awk (any of
 `awk`, `gawk`, `mawk`, `nawk`), or sed (its `e` command or `s///e` flag). The words cover process
-calls such as `subprocess`, `os.system`, a process call imported by name, `child_process`,
-`execSync`, `process.execve`, Perl's `system`, backticks, and `qx`, awk's `system` and pipes (not
-the `|` of a `/…/` pattern, a string, or `||`), and code loaded from elsewhere such as `exec(` or
-`exec (`, `runpy`, `importlib`, a relative `require('./…')`, Perl's `do './…'` and `eval`, and
-Ruby's `require_relative` and `load`. On a call that spans lines, any Perl, sed, or awk code counts,
-whatever it holds: every reading of a substitution or pattern as only data had another way to hide
-code in it (`$\[…]`, `y/[/…/`, `\%…%`, `-M'5;…'`, awk's `/[/]"/`). On one line, Perl and awk code is
-searched for process words and sed code for its `e` command or flag. A heredoc whose delimiter is
-unquoted fills in `$1`, `$@`, and the other parameters too. An interpreter running a file, a module,
-or a pipe (a Node `-r`/`--require` or `--import` preload, or a Ruby `-r`, alone or after flags that
-take no value or a fixed one (`-wr./x`, `-Sr./x`, `-Kur./x`), whose value holds a `/` or `.`, unlike
-`-rtime`, runs a file first), an `awk -f` (gawk `-E`) or `sed -f` program file, interpreter, awk, or
-sed code, or a here-string the shell fills in (`python3 -c "$C"`), count as code that could start a
-process. Only code is searched: a code option's value, glued (`-e'…'`, `--eval=…`) or not, or sed's
-and awk's first operand, never a file operand (a file named `e` is not sed's `e` command) or another
-option's value such as `awk -F'|'`, `gawk -i inplace`, or `perl -Mre`. Combined flags such as `node
--pe` read the next word as the code. Python code is also searched with each backslash-newline (LF,
-CRLF, or CR) joined and each `#` comment removed, so an import split over lines (`from os import \`)
-still shows its process call; the `import (` pattern reads a comment inside its parentheses itself
-(`from os import ( # …`), since a `#` in an earlier string can sit before it. A plain `import tool`
-of a local module holds no such word, so that script relies on the file comparison and the sandbox.
-When the rules above find no other companion, the shared-call ask names that unread code. A call
-that only names the command, such as `grep -rn "roborepo update" docs`, `echo roborepo update`,
-`roborepo plans show x | grep update`, a `python3 -` edit script whose text names it, or a one-line
-`perl -pi -e 's/…/…/'`, gets the file comparison alone. A `python3 -` script fed on another
-descriptor (`3<<'EOF'`), or whose output is piped on (`| at now`), counts as code the hook cannot
-read.
+calls such as `subprocess`, `os.system`, `child_process`, `execSync`, `process.execve`, Perl's
+`system`, backticks, and `qx`, awk's `system` and pipes (not the `|` of a `/…/` pattern, a string,
+or `||`), and code loaded from elsewhere such as `runpy`, `importlib`, a relative `require('./…')`,
+Perl's `do './…'` and `eval`, and Ruby's `require_relative` and `load`. On a call that spans lines,
+any Perl, sed, or awk code counts, whatever it holds: every reading of a substitution or pattern as
+only data had another way to hide code in it (`$\[…]`, `y/[/…/`, `\%…%`, `-M'5;…'`, awk's `/[/]"/`).
+On one line, Perl and awk code is searched for process words and sed code for its `e` command or
+flag. A heredoc whose delimiter is unquoted fills in `$1`, `$@`, and the other parameters too. An
+interpreter running a file, a module, or a pipe (a Node `-r`/`--require` or `--import` preload, or
+any Ruby `-r`, alone or in a flag group such as `-wr./x` or `-T0r./x`, library names such as
+`-rtime` included, runs a file first), an `awk -f` (gawk `-E`) or `sed -f` program file,
+interpreter, awk, or sed code, or a here-string the shell fills in (`python3 -c "$C"`), count as
+code that could start a process. Only code is searched: a code option's value, glued (`-e'…'`,
+`--eval=…`) or not, or sed's and awk's first operand, never a file operand (a file named `e` is not
+sed's `e` command) or another option's value such as `awk -F'|'`, `gawk -i inplace`, or `perl -Mre`.
+Combined flags such as `node -pe` read the next word as the code. Python code is searched for bare
+words with no import grammar: any `system`, `popen`, `exec`, `execv` and its kin, `execfile`,
+`spawn…`, or `eval` counts wherever it sits, comments and strings included, so an import split over
+lines or behind a colon (`if 1: from os import system`) still shows it, and prose that names one
+asks too. A word with a `/` after it is a folder in a path (`globals/system/rules`), not a call. A
+plain `import tool` of a local module holds no such word, so that script relies on the file
+comparison and the sandbox. When the rules above find no other companion, the shared-call ask names
+that unread code. A call that only names the command, such as `grep -rn "roborepo update" docs`,
+`echo roborepo update`, `roborepo plans show x | grep update`, a `python3 -` edit script whose text
+names it, or a one-line `perl -pi -e 's/…/…/'`, gets the file comparison alone. A `python3 -` script
+fed on another descriptor (`3<<'EOF'`), or whose output is piped on (`| at now`), counts as code the
+hook cannot read.
 
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
 spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is

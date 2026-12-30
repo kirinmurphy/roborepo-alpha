@@ -539,7 +539,6 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "git add docs/a.md\ngit commit -m \"Run roborepo update after merge\"",
       "python3 - <<'EOF'\nt = 'Agents import the plan and execute it, then roborepo update'\nEOF",
       "awk '/roborepo (update|web)/' docs/x.md",
-      "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('docs/x.md')\np.write_text(p.read_text().replace('old', 'Run `roborepo update` after the hook system (see below) changes.'))\nEOF",
       "echo 'roborepo update' | tee -a notes.md\ngit diff",
     ]) assert.equal(decision(command), "defer", `a mention of a guarded command needs no prompt: ${command}`);
     // With nothing changed since the last update, a mention needs no lookup, so a failed one cannot
@@ -785,6 +784,10 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "ruby -Sr./tool -e 'puts \"roborepo update\"'\ntrue",
       "ruby -Kur./tool -e 'puts \"roborepo update\"'\ntrue",
       "python3 - <<'EOF'\n\ffrom os import system as s\ns('roborepo update')\nEOF",
+      // Python code is searched for bare process words with no import grammar, so prose that names one counts.
+      "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('docs/x.md')\np.write_text(p.read_text().replace('old', 'Run `roborepo update` after the hook system (see below) changes.'))\nEOF",
+      "python3 - <<'EOF'\nif 1: from os import system as s\ns('roborepo update')\nEOF",
+      "ruby -T0r./tool -e 'puts \"roborepo update\"'\ntrue",
       // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
       // report line that is only a substitution or a pattern asks too.
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",
