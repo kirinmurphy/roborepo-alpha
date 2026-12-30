@@ -121,6 +121,12 @@ assert.doesNotMatch(said({ outgoing: ["x"] }).next, /--body-file/, "an open pull
 assert.match(said({ stage: "not-pushed", outgoing: ["x"] }).next, /If a listed commit is not this task's, create a new worktree/);
 assert.match(said({ stage: "not-pushed", ...dirty }).next, /If a listed path is not yours, this worktree holds other work/);
 assert.doesNotMatch(said(dirty).next, /not yours/, "only before the first commit");
+// An agent told to commit is told the command, before its first edit as well as after it.
+const COMMIT = "roborepo delivery commit --message-file <file> -- <paths>";
+for (const patch of [{ stage: "not-pushed" }, { stage: "not-pushed", ...dirty }, dirty]) assert.ok(said(patch).commands.includes(COMMIT), `${said(patch).action} names the commit command`);
+assert.match(said({ stage: "not-pushed" }).next, /Make the change here, commit it with `roborepo delivery commit --message-file <file> -- <paths>`, then run `roborepo delivery next` again\.$/);
+// Every wait says to stay on this command, whatever the wait is for.
+for (const patch of [ci("pending"), { moves: 2 }, { restartUnconfirmed: true }]) assert.match(said(patch).next, /Keep waiting with this command however many times it answers this way: no other command takes over the wait\.$/);
 // --remote and the other repeated options reach every printed command.
 const upstream = { remote: "upstream", remoteGiven: true, carry: " --remote upstream --timeout 600" };
 assert.equal(said({ stage: "not-pushed", outgoing: ["x"], branch: "feature/$TASK" }).commands[0], "git push -u origin 'feature/$TASK'", "a name a shell would change is quoted");

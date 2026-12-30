@@ -56,6 +56,8 @@ const again = (f, extra = "") => `roborepo delivery next${extra}${f.carry ?? ""}
 const newWorktree = (f) => `roborepo delivery next --branch <name>${f.remoteGiven ? ` --remote ${f.remote}` : ""}`;
 const quoted = (checks) => checks.map((check) => JSON.stringify(failureLabel(check).slice(0, 120))).join(", ");
 const told = (next, ...commands) => ({ next, commands });
+// Named wherever an agent is told to commit, so no harness falls back to its own `git add && git commit`.
+const COMMIT = "roborepo delivery commit --message-file <file> -- <paths>";
 
 const SENTENCES = {
   "start-worktree": (f) => told(
@@ -69,13 +71,13 @@ const SENTENCES = {
     `Move this session into ${f.request.path} before the first edit, then run \`${again(f)}\` there. Where the harness cannot move a session, tell the user to open that folder as a new session.`,
     again(f)),
   "edit-here": (f) => told(
-    `This worktree holds no other work: ${f.branch} has no commit ahead of ${f.remote}/${f.base} and no edits. Make the change here, commit it, then run \`${again(f)}\` again.`,
-    again(f)),
+    `This worktree holds no other work: ${f.branch} has no commit ahead of ${f.remote}/${f.base} and no edits. Make the change here, commit it with \`${COMMIT}\`, then run \`${again(f)}\` again.`,
+    COMMIT, again(f)),
   commit: (f, { first, held }) => told(
     `${held ? `The ${held} needs a tree with no uncommitted edits to tracked files, so nothing was changed. ` : ""}`
-    + `Commit only your own paths with \`roborepo delivery commit --message-file <file> -- <paths>\`, then run \`${again(f)}\` again.`
+    + `Commit only your own paths with \`${COMMIT}\`, then run \`${again(f)}\` again.`
     + `${first ? ` If a listed path is not yours, this worktree holds other work: create a new one with \`${newWorktree(f)}\`.` : ""}`,
-    "roborepo delivery commit --message-file <file> -- <paths>", again(f)),
+    COMMIT, again(f)),
   push: (f, { first }) => {
     const push = `git push -u ${shellWord(f.remote)} ${shellWord(f.branch)}`;
     const after = f.pullRequest ? again(f) : again(f, " --body-file <file>");
@@ -87,7 +89,8 @@ const SENTENCES = {
   },
   "wait-again": (f, { why }) => told(
     `${{ moved: "The branch moved again during this run.", restart: "The restarted run has not shown as started yet.", pending: "CI has no result yet.", unseen: `The host reports a conflict, but merging ${f.remote}/${f.base} here changed nothing, so its answer may be behind. If a second run says the same, report it and stop.` }[why]} `
-    + `Run \`${again(f, f.retryRun ? ` --retry-run ${f.retryRun}` : "")}\` again, in the background where the harness wakes the session; do not end the turn with CI unread.`,
+    + `Run \`${again(f, f.retryRun ? ` --retry-run ${f.retryRun}` : "")}\` again, in the background where the harness wakes the session; do not end the turn with CI unread. `
+    + "Keep waiting with this command however many times it answers this way: no other command takes over the wait.",
     again(f, f.retryRun ? ` --retry-run ${f.retryRun}` : "")),
   fix: (f, { checks }) => {
     // A run this run already tried to restart is not offered again: the host has answered for it.
