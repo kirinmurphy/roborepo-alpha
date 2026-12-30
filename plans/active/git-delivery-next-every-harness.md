@@ -1,6 +1,6 @@
 ---
 id: q3ie7412
-next_action: Finish the independent validation of the whole branch, then hand off its draft pull request and move the plan to review.
+next_action: Review draft pull request 224 with /plan-review. After it and pull request 220 merge, run the two checks under Post-merge checks.
 blocked_by: []
 depends_on: []
 related: ["vttxofoy", "r7zlk6zh", "dpgx0454"]
@@ -487,6 +487,8 @@ known.
       — fixed (cbc8c9d6)
 - [x] The Codex log reader said nobody answered an approval that the reviewer or a hook had refused — fixed
       (cbc8c9d6)
+- [x] `dev delivery-check` did not name a commit left in the primary checkout once it was pushed to another
+      branch — fixed (ef080b90)
 
 ### Verification
 
@@ -526,6 +528,9 @@ known.
   Both were fixed in 57d71adb.
 - Validation: pass 7 at 57d71adb, over the whole branch, reported 2 actionable findings and 2 notes, none
   blocking. All four were fixed in cbc8c9d6.
+- Validation: pass 8 at cbc8c9d6, over the whole branch, reported 1 actionable finding and 2 notes, none
+  blocking. All three were fixed in ef080b90. The loop ended there, at its soft limit of 8 passes, so the
+  fixes in ef080b90 were tested but not validated again.
 - Stopping `opencode run` at a time limit also ends the session's work: a real session told to
   `touch started.txt; sleep 40; touch finished.txt` was stopped after 25 s, and 45 s later
   `finished.txt` did not exist.
