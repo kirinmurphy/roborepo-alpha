@@ -3783,14 +3783,14 @@ const CODE_OPTION = {
   awk: /^(?:--source=?)(.*)$/s,
 }
 // Options that take a value, as the count of words they span: 1 when the value is glued on
-// (`perl -Mautodie`), 2 when it is the next word (`awk -F '|'`, BSD `sed -i ''`, `ruby -r time`).
-// Read before the code option, so a value ending in `e` (`-Mre`, `-rtime`) is not taken for `-e`.
+// (`perl -Mautodie`), 2 when it is the next word (`awk -F '|'`, BSD `sed -i ''`, `ruby -I lib`).
+// Read before the code option, so a value ending in `e` (`-Mre`) is not taken for `-e`. Node's and
+// Ruby's `-r` never reach here: `preloadsFile` counts them as loading a file first.
 const gluedOrNext = (word) => (word.length === 2 ? 2 : 1)
 const OPTION_TAKES_VALUE = {
   python: (word) => (/^-[WX]/.test(word) ? gluedOrNext(word) : 0),
-  node: (word) => (/^(?:-r|--require)$/.test(word) ? 2 : 0),
   perl: (word) => (/^-[MmI]/.test(word) ? gluedOrNext(word) : 0),
-  ruby: (word) => (/^-[rI]/.test(word) ? gluedOrNext(word) : 0),
+  ruby: (word) => (/^-I/.test(word) ? gluedOrNext(word) : 0),
   // gawk's `-i`/`--include` and `-l`/`--load` name a library: `gawk -i inplace '…'`.
   awk: (word) => (/^(?:-[Fvil]|--include|--load)$/.test(word) ? 2 : 0),
   sed: (word, next) => ((word === '-i' && (next === '' || /^\./.test(next ?? ''))) || /^(?:-l|--line-length)$/.test(word) ? 2 : 0),
@@ -3802,12 +3802,13 @@ const OPTION_TAKES_VALUE = {
 const STREAM_EDITORS = new Set(['sed', 'gsed', 'mawk', 'nawk'])
 
 // Words that start a process in each interpreter's code. A word search, so it errs toward asking:
-// prose that names `os.system` counts. Python's is a bare-word search with no import grammar: any
-// `system`, `popen`, `exec` (and `execv`…), `spawn…`, or `eval` counts wherever it sits, since reading imports by
-// Python's syntax missed one more form each time (`from os import \`, `if 1: from os import …`).
-// A word with a `/` after it is a folder in a path (`globals/system/rules`), not a call.
+// prose that names `os.system` counts. Python's is a bare-word search with no import grammar, run
+// on the code as Python reads identifiers (NFKC, so a full-width `ｓystem` is `system`): any of its
+// words counts wherever it sits, since reading imports by Python's syntax missed one more form each
+// time (`from os import \`, `if 1: from os import …`). A word with a `/` after it is a folder in a
+// path (`globals/system/rules`), not a call.
 const PROCESS_CALLS = {
-  python: /subprocess|\b(?:system|popen|exec(?:[lv]p?e?|file)?|spawn\w*|posix_spawn\w*|eval)\b(?!\/)|\brunpy\b|\bimportlib\b|__import__/,
+  python: /subprocess|\b(?:system|popen|exec(?:[lv]p?e?|file)?|spawn\w*|posix_spawn\w*|eval)\b(?!\/)|\b(?:runpy|importlib|multiprocessing|ctypes|pipepager|startfile)\b|__import__/,
   node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\.|\bprocess\s*\.\s*(?:binding|_linkedBinding|dlopen|execve)\b/,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*?(?<!\|)\|(?!\|)|popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
   ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b|\bopen\b[^;\n]*['"]\||\bIO\.\w+\s*\(?\s*['"]\|/,
@@ -3824,7 +3825,7 @@ function startsProcess(program, code) {
   const language = languageOf(program)
   const pattern = PROCESS_CALLS[language]
   if (!pattern) return true // make, pwsh, busybox: code this hook does not read
-  return pattern.test(language === 'awk' ? awkWithoutLiterals(code) : code)
+  return pattern.test(language === 'awk' ? awkWithoutLiterals(code) : language === 'python' ? code.normalize('NFKC') : code)
 }
 
 // awk code with each string emptied to `""` and each `/…/` pattern to `//`, so a pattern's `|` (an

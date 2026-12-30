@@ -788,6 +788,9 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('docs/x.md')\np.write_text(p.read_text().replace('old', 'Run `roborepo update` after the hook system (see below) changes.'))\nEOF",
       "python3 - <<'EOF'\nif 1: from os import system as s\ns('roborepo update')\nEOF",
       "ruby -T0r./tool -e 'puts \"roborepo update\"'\ntrue",
+      "python3 - <<'EOF'\nimport multiprocessing as m\nm.set_executable('./tool')\nprint('roborepo update')\nEOF",
+      "python3 - <<'EOF'\nimport ctypes\nctypes.CDLL('./x.dylib')\nprint('roborepo update')\nEOF",
+      "python3 - <<'EOF'\nimport os; os.ｓystem('roborepo update')\nEOF",
       // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
       // report line that is only a substitution or a pattern asks too.
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",
