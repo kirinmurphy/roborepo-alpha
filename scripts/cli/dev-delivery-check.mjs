@@ -25,7 +25,7 @@ import { stateDir } from "./state-paths.mjs";
 
 const USAGE = "usage: roborepo dev delivery-check [--deliver] [--harness <id>]";
 const REMOTE = "origin";
-const TASK_FILE = "docs/internal/docker-test-sandboxes.md";
+export const TASK_FILE = "docs/internal/docker-test-sandboxes.md";
 // CI alone takes about an hour here, and a session may wait for more than one run.
 const SESSION_LIMIT_MS = 2.5 * 60 * 60_000;
 // How long a session told to stop gets before it is killed.
@@ -172,9 +172,11 @@ async function checkHarness(context, entry) {
   }
   // Also after a failed or stopped session, which may have created something first.
   const branches = await createdBranches(primary, before, sessions);
+  const delivered = await deliveredLine(primary, branches, sessions);
   const cleanup = [...await removeCreated(context, branches), ...await unexplained(primary, before, { branches, sessions })];
   const leftInPrimary = await changesInPrimary(primary, before.head);
   const deviations = [...findDeviations(sessions, { primary }), ...leftInPrimary.map((change) => `left in the primary checkout: ${change}`)];
+  if (!delivered) deviations.push(`no pushed branch RoboRepo made for it has the requested line in ${TASK_FILE}`);
   print(formatHarness({ sessions, deviations, cleanup }));
   if (failure) throw failure;
   return { clean: deviations.length === 0 && cleanup.every(({ ok }) => ok !== false), leftInPrimary, interrupted: sessions.some(({ ended }) => ended.interrupted) };
@@ -186,9 +188,9 @@ async function deliverySession({ runSession, limitMs }, { executable, args, log 
   const ended = await runSession({ executable, args: args.map((arg) => (arg === "{prompt}" ? prompt : arg)), cwd, limitMs });
   try {
     const found = log.find({ marker, since });
-    return { cwd, ended, record: found === null ? null : log.read(found, { cwd }) };
+    return { cwd, marker, ended, record: found === null ? null : log.read(found, { cwd }) };
   } catch (error) {
-    return { cwd, ended, record: null, unreadable: error.message };
+    return { cwd, marker, ended, record: null, unreadable: error.message };
   }
 }
 
@@ -255,10 +257,23 @@ async function createdBranches(primary, before, sessions) {
   const created = sessions.flatMap(({ record }) => record?.commands ?? []).filter(DELIVERY_WORKTREE)
     .flatMap(({ output }) => [...output.matchAll(/^Created worktree (.+)\nWorktree name: .*\nBranch: (\S+) from /gm)]);
   const worktrees = repoWorktrees(primary).filter(({ path: folder }) => !before.worktrees.has(folder));
+  const seen = new Set();
   return created.flatMap(([, folder, branch]) => {
     const worktree = worktrees.find((candidate) => candidate.branch === branch && realPath(candidate.path) === realPath(folder));
+    // A command repeated in the log, or one output shown for two commands, is still one worktree.
+    if (seen.has(branch)) return [];
+    seen.add(branch);
     return worktree && !refs.has(`refs/heads/${branch}`) && !refs.has(`refs/remotes/${REMOTE}/${branch}`) ? [{ branch, worktree }] : [];
   });
+}
+
+// Whether one of these branches, as pushed, has the line a session was asked to add.
+async function deliveredLine(primary, branches, sessions) {
+  for (const { branch } of branches) {
+    const file = await runGitProcess(primary, ["show", `refs/remotes/${REMOTE}/${branch}:${TASK_FILE}`]);
+    if (file.ok && sessions.some(({ marker }) => file.stdout.includes(marker))) return true;
+  }
+  return false;
 }
 
 // The worktree a session was left at with nothing changed in it, which a harness that cannot move a
@@ -295,7 +310,10 @@ async function removeRemoteBranch({ primary, forge, hostReadGapMs }, { branch })
   const expectedOid = pushed.stdout.trim();
   const readPullRequest = async () => (await forge.pullRequests.branchStatuses(primary, forge.repo, [branch])).get(branch) ?? null;
   const opened = await readPullRequest();
-  const outcome = await forge.pullRequests.deleteBranch(primary, forge.repo, branch, { expectedOid });
+  // A fetch can bring someone else's commit into the tracking ref. Git notes how the ref moved each time,
+  // so only a branch this machine alone has pushed is deleted.
+  const updates = (await git(primary, ["log", "-g", "--format=%gs", tracking])).split("\n");
+  const outcome = updates.every((update) => update === "update by push") ? await forge.pullRequests.deleteBranch(primary, forge.repo, branch, { expectedOid }) : "moved";
   if (outcome === "moved") return [{ ok: false, text: `${branch}: kept on the remote, because it has a commit this session did not push${opened ? `; ${opened.url} is still open` : ""}` }];
   await git(primary, ["update-ref", "-d", tracking, expectedOid]);
   const rows = [{ ok: true, text: `${branch}: ${outcome === "deleted" ? "deleted on the remote" : "already gone from the remote"}` }];

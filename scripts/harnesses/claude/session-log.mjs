@@ -84,8 +84,8 @@ function endBackgroundCommand(background, notification) {
 
 function showBackgroundOutput(background, file, output) {
   const ran = background.get(/\/tasks\/([^/]+)\.output$/.exec(file ?? "")?.[1]);
-  // The Read tool numbers each line.
-  if (ran) ran.output = output.replace(/^ *\d+\t/gm, "");
+  // The Read tool numbers each line. A later read can show less of the file, so each one adds.
+  if (ran) ran.output += `\n${output.replace(/^ *\d+\t/gm, "")}`;
 }
 
 const command = ({ input, cwd }, result) => ({ command: input.command, cwd, ...result });

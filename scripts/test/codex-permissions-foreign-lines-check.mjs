@@ -139,6 +139,14 @@ for (const line of Object.values(SET)) {
 const quoted = `developer_instructions = """\n[Rules]\napprovals_reviewer = "x"\n"""\n`;
 assert.equal(render(`${quoted}${SET.auto}\n${none}`).split(SET.user).length, 1, "a line like a table inside a string does not hide the user's reviewer");
 assert.match(between(render(`${quoted}${none}`)), /^approvals_reviewer = "user"$/m, "a line inside a string is not a setting");
+// An escaped delimiter does not end the string.
+const escaped = `developer_instructions = """\nUse \\""" for a delimiter.\n[Rules]\n"""\n`;
+assert.deepEqual(reviewers(render(`${escaped}${SET.auto}\nmodel_reasoning_effort = "high"\n`)), [SET.auto], "a string with an escaped delimiter does not hide the user's reviewer");
+// Text the user wrote inside a string is theirs, also when it reads like RoboRepo's own line.
+const instructions = `developer_instructions = """\n${SET.user}\n\n[Rules]\nask first\n"""`;
+const withInstructions = render(inBlock(instructions));
+assert.ok(withInstructions.includes(instructions), "a string inside the block is kept whole");
+assert.equal(render(withInstructions), withInstructions);
 const profile = render(`${none}\n[profiles.fast]\n${SET.auto}\n`);
 assert.deepEqual(reviewers(profile), [SET.user, SET.auto], "a profile's own reviewer does not stand in for the top-level one");
 

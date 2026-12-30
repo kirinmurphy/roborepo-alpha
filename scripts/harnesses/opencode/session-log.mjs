@@ -7,6 +7,7 @@
 //
 // A shell command that outlasts its timeout moves to the background, and its call then holds only a
 // shell id. Its exit code and output come later, in a `synthetic` message that names that id.
+import fs from "node:fs";
 import path from "node:path";
 import { contentText, emptySessionRecord } from "../session-log.mjs";
 import { loadSqlite } from "./transcripts.mjs";
@@ -77,12 +78,9 @@ export function opencodeSessionRecord({ cwd, tools, backgroundResults = [], fina
 function withDatabase(dbPath, fallback, read) {
   const sqlite = loadSqlite();
   if (!sqlite) throw new Error("reading OpenCode's sessions needs Node 22.13 or newer");
-  let db;
-  try {
-    db = new sqlite.DatabaseSync(dbPath, { readOnly: true });
-  } catch {
-    return fallback;
-  }
+  // Only a missing database means no session. One that cannot be read is an error the caller reports.
+  if (!fs.statSync(dbPath, { throwIfNoEntry: false })) return fallback;
+  const db = new sqlite.DatabaseSync(dbPath, { readOnly: true });
   try {
     return read(db);
   } finally {

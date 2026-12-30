@@ -12,6 +12,7 @@
 import os from "node:os";
 import { codexCredentialPermissions } from "./codex/credential-permissions.mjs";
 import { codexOmitsAllowRule } from "./codex/hook-approved-commands.mjs";
+import { tomlStatements } from "./toml-statements.mjs";
 import { applySafeguardFloor, safeguardFacts } from "./safeguard-floor.mjs";
 // The forge registry loads only provider data and modules/ code, so it adds no cycle back here.
 import { providersWithCapability } from "../../modules/forge/registry.mjs";
@@ -158,12 +159,15 @@ function renderCodexProfile(behaviors, workspaceRoots = [], writablePaths = [], 
 const REVIEWER_LINE = `approvals_reviewer = "user"`;
 
 function setsReviewer(text) {
-  let depth = 0;
-  // A line inside a multi-line string is text, whatever it looks like.
-  for (const line of text.replace(/"""[\s\S]*?"""|'''[\s\S]*?'''/g, '""').split("\n")) {
-    if (depth <= 0 && /^\s*\[/.test(line)) return false; // the first table ends the top level
-    if (depth <= 0 && /^\s*(["']?)approvals_reviewer\1\s*=/.test(line)) return true;
-    depth += bracketDelta(line);
+  let statements;
+  try {
+    statements = tomlStatements(text.split("\n"));
+  } catch {
+    return true; // Codex cannot read this file either; a line added to it could only repeat a key.
+  }
+  for (const { key, lines } of statements) {
+    if (/^\s*\[/.test(lines[0])) return false; // the first table ends the top level
+    if (key?.replace(/["']/g, "") === "approvals_reviewer") return true;
   }
   return false;
 }
@@ -196,57 +200,31 @@ function foreignBlockContent(oldBlock) {
   const root = [];
   const tables = [];
   let section = null; // null: top level; { owned, lines }: inside a table
-  let continuation = null; // fate of the lines of a multi-line value still open
-  let depth = 0;
-  for (const line of oldBlock.split("\n")) {
-    const trimmed = line.trim();
-    if (continuation) {
-      if (continuation.keep) continuation.into.push(line);
-      depth += bracketDelta(line);
-      if (depth <= 0) continuation = null;
-      continue;
+  for (const { key: written, lines } of tomlStatements(oldBlock.split("\n"))) {
+    const trimmed = lines.length === 1 ? lines[0].trim() : null; // null: a value of several lines
+    if (trimmed !== null) {
+      if (trimmed === begin || trimmed === end || trimmed.startsWith("# BEGIN GENERATED") || trimmed === "# Source: manifests/inventory/agent-permissions.json" || trimmed.startsWith("# roborepo credential: ")) continue;
+      if (!section && trimmed === REVIEWER_LINE) continue;
+      const header = trimmed.match(/^\[\[?\s*([^\]]+?)\s*\]\]?$/);
+      if (header) {
+        const name = header[1].replace(/"/g, "");
+        section = { owned: ownedTable(name), lines: [...lines] };
+        if (!section.owned) tables.push(section);
+        continue;
+      }
+      if (!trimmed) {
+        if (section && !section.owned) section.lines.push(...lines);
+        continue;
+      }
     }
-    if (trimmed === begin || trimmed === end || trimmed.startsWith("# BEGIN GENERATED") || trimmed === "# Source: manifests/inventory/agent-permissions.json" || trimmed.startsWith("# roborepo credential: ")) continue;
-    if (!section && trimmed === REVIEWER_LINE) continue;
-    const header = trimmed.match(/^\[\[?\s*([^\]]+?)\s*\]\]?$/);
-    if (header) {
-      const name = header[1].replace(/"/g, "");
-      section = { owned: ownedTable(name), lines: [line] };
-      if (!section.owned) tables.push(section);
-      continue;
-    }
-    if (!trimmed) {
-      if (section && !section.owned) section.lines.push(line);
-      continue;
-    }
-    const key = trimmed.match(/^([A-Za-z0-9_.-]+|"[^"]+")\s*=/)?.[1]?.replace(/"/g, "");
+    const key = written?.replace(/["']/g, "");
     const keep = section ? !section.owned : !(key && OWNED_ROOT_KEYS.has(key));
-    const into = section ? section.lines : root;
-    if (keep) into.push(line);
-    depth = bracketDelta(line);
-    if (key && depth > 0) continuation = { keep, into };
+    if (keep) (section ? section.lines : root).push(...lines);
   }
   return {
     root,
     tables: tables.map((table) => table.lines.join("\n").replace(/\n+$/, "")),
   };
-}
-
-// Net [ minus ] outside quoted strings, to follow a multi-line array to its closing bracket.
-function bracketDelta(line) {
-  let delta = 0;
-  let quote = null;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (quote) {
-      if (ch === "\\" && quote === '"') i += 1;
-      else if (ch === quote) quote = null;
-    } else if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === "#") break;
-    else if (ch === "[") delta += 1;
-    else if (ch === "]") delta -= 1;
-  }
-  return delta;
 }
 
 export function renderCodexConfig(current, behaviors, arbitraryCommands, target, options = {}) {
@@ -265,7 +243,12 @@ export function renderCodexConfig(current, behaviors, arbitraryCommands, target,
     }
     const afterEnd = finish + markerEnd.length;
     const suffix = current.slice(afterEnd).replace(/^\n*/, "\n");
-    const foreign = foreignBlockContent(current.slice(start, finish));
+    let foreign;
+    try {
+      foreign = foreignBlockContent(current.slice(start, finish));
+    } catch (error) {
+      throw new Error(`malformed generated permissions block in ${target}: ${error.message}`);
+    }
     const above = foreign.root.length ? `${foreign.root.join("\n")}\n` : "";
     const below = foreign.tables.length ? `\n${foreign.tables.join("\n")}\n` : "";
     const head = `${current.slice(0, start)}${above}`;

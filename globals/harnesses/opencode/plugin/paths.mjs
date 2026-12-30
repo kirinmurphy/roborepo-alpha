@@ -31,6 +31,30 @@ export function physicalPath(absolute, links = { left: LINK_LIMIT }) {
   return current
 }
 
+// The path the system reaches for `absolute`, also where nothing exists yet: each link is replaced by its
+// own text, so a `..` in that text applies after the links before it. Node's `realpathSync` tidies the
+// text first, and can name another file.
+function systemPath(absolute) {
+  const split = (text) => text.split(path.sep === '\\' ? /[\\/]/ : /\//)
+  let current = path.parse(absolute).root
+  let rest = split(absolute.slice(current.length))
+  let left = LINK_LIMIT
+  while (rest.length) {
+    const [part, ...later] = rest
+    rest = later
+    if (part === '' || part === '.') continue
+    if (part === '..') { current = path.dirname(current); continue }
+    const next = path.join(current, part)
+    const text = left > 0 ? linkText(next) : null
+    if (text === null) { current = next; continue }
+    left -= 1
+    const { root } = path.parse(text)
+    if (root) current = root
+    rest = [...split(text.slice(root.length)), ...rest]
+  }
+  return current
+}
+
 // The path with every link followed, or as given when it does not exist.
 export function realPath(file) {
   try {
@@ -91,7 +115,7 @@ export function filePaths(resource, cwd) {
   const written = path.isAbsolute(resource) ? resource : `${cwd}/${resource}`
   const folder = physicalPath(written)
   const plain = path.resolve(cwd, resource)
-  return [...new Set([plain, landingPath(plain), ...(folder ? [folder, landingPath(folder)] : [])])]
+  return [...new Set([plain, landingPath(plain), systemPath(written), ...(folder ? [folder, landingPath(folder)] : [])])]
 }
 
 // An OpenCode glob, where `*` spans folders and `?` is any one character, as a test in any letter

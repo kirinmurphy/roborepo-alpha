@@ -64,7 +64,7 @@ function addItem(record, item, { open, cwd }) {
 
 function closeCall(record, call, output) {
   const refusal = REFUSED.exec(output);
-  const request = call.commands[0] ?? quotedCommand(call.text);
+  const request = requestedCommand(call, Boolean(refusal));
   addBlockedHosts(record, output, request);
   if (call.escalates) record.approvals.push({ request, answeredBy: answerer(call, refusal) });
   if (refusal) record.refusals.push({ request, reason: refusal[1] ?? refusal[2] });
@@ -87,18 +87,59 @@ function addBlockedHosts(record, text, command) {
 // Whether this script asks to leave the sandbox: directly, or through a helper stored by this call or
 // an earlier one. Storing the helper alone asks for nothing. `helpers` keeps the names seen so far.
 function escalates(text, helpers) {
-  const [before, ...stores] = text.split(/\bstore\(\s*/);
-  let direct = before.includes(ESCALATION);
-  for (const stored of stores) {
-    const name = /^(['"`])([^'"`]+)\1/.exec(stored)?.[2];
-    if (name && stored.includes(ESCALATION)) helpers.add(name);
-    else if (stored.includes(ESCALATION)) direct = true;
+  const { stores, rest } = splitStores(text);
+  let direct = rest.includes(ESCALATION);
+  for (const stored of stores.filter((expression) => expression.includes(ESCALATION))) {
+    const name = /^\s*(['"`])([^'"`]+)\1/.exec(stored)?.[2];
+    if (name) helpers.add(name);
+    else direct = true;
   }
-  return direct || [...helpers].some((name) => new RegExp(`\\bload\\(\\s*(['"\`])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\1`).test(text));
+  return direct || [...helpers].some((name) => new RegExp(`\\bload\\(\\s*(['"\`])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\1`).test(rest));
 }
 
-// The command of a call that ran none: its last quoted argument that reads like one, else the script.
-function quotedCommand(text) {
-  const quoted = [...text.matchAll(/(['"`])((?:\\.|(?!\1).)*)\1/gs)].map((match) => match[2]);
-  return quoted.find((value) => /^(?:roborepo|git|gh|npm|npx|node|bash|sh|cat|ls|env|cd)\s/.test(value)) ?? text.slice(0, 200);
+// The arguments of each `store(…)` in a script, and the script without them.
+function splitStores(text) {
+  const stores = [];
+  let rest = "";
+  let from = 0;
+  for (const match of text.matchAll(/\bstore\(/g)) {
+    if (match.index < from) continue;
+    const start = match.index + match[0].length;
+    const end = closingParenthesis(text, start);
+    rest += text.slice(from, match.index);
+    stores.push(text.slice(start, end));
+    from = end;
+  }
+  return { stores, rest: rest + text.slice(from) };
+}
+
+// Where the parenthesis opened before `start` closes, or the end of a text cut short.
+function closingParenthesis(text, start) {
+  let depth = 1;
+  let quote = null;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === "\\") i += 1;
+      else if (ch === quote) quote = null;
+    } else if (ch === "'" || ch === '"' || ch === "`") quote = ch;
+    else if (ch === "(") depth += 1;
+    else if (ch === ")" && (depth -= 1) === 0) return i;
+  }
+  return text.length;
+}
+
+// The command a call's request or refusal is about. A script can run others first: a refused command is
+// the first one it names that did not run, and an answered request names the one passed with it.
+function requestedCommand({ text, commands }, refused) {
+  const named = quotedCommands(text);
+  const asking = splitStores(text).rest.split(/(?=\bexec_command\()/).find((call) => call.includes(ESCALATION)) ?? "";
+  const requested = refused ? named.find((value) => !commands.includes(value)) : quotedCommands(asking).find((value) => commands.includes(value));
+  return requested ?? commands[0] ?? named[0] ?? text.slice(0, 200);
+}
+
+// The quoted parts of a script that read like a command.
+function quotedCommands(text) {
+  return [...text.matchAll(/(['"`])((?:\\.|(?!\1).)*)\1/gs)].map((match) => match[2])
+    .filter((value) => /^(?:roborepo|git|gh|npm|npx|node|bash|sh|cat|ls|env|cd)\s/.test(value));
 }

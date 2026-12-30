@@ -690,11 +690,11 @@ function printInsights(insights, unpricedTokens) {
   });
 }
 
-// Optional LLM "deeper read": send the computed summary (not raw spool) to `claude -p` for a written
-// synthesis. Best-effort — degrades to a note if the claude CLI is unavailable.
+// Optional LLM "deeper read": send the computed summary (not raw spool) to an enabled harness for a
+// written synthesis. Best-effort — degrades to a note when none can run.
 function printDeepRead(report) {
   const result = runDeepRead(report);
-  console.log("\n══ deeper read (claude) ══");
+  console.log(`\n══ deeper read${result.cli ? ` (${result.cli})` : ""} ══`);
   console.log(result.ok ? indent(result.text.trim(), "  ") : `  (${result.note})`);
 }
 

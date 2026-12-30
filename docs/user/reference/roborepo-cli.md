@@ -383,7 +383,7 @@ about an hour per harness. Run it from a terminal, or approve it outside the she
 before starting anything when it cannot write a harness home or the worktree folder, or when the
 primary checkout has uncommitted changes. Afterwards, also when a session failed or ran out of time, it
 closes the pull requests and removes the branches and worktrees RoboRepo made for the sessions; anything
-it could not remove is marked `✗`. Any other branch or worktree that appeared meanwhile, also one a
+it could not remove, or that holds someone else's push, is marked `✗`. Any other branch or worktree that appeared meanwhile, also one a
 session made with Git itself, is marked `◎` and left, with any pull request, because it may be another
 session's. An edit or commit a session leaves in the primary checkout, or another branch it leaves it
 on, is named and kept, and no later harness starts. It exits 0 only when every enabled harness was

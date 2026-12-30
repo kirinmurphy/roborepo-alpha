@@ -445,6 +445,15 @@ try {
     fs.mkdirSync(path.join(tree, "sub", "dir"), { recursive: true });
     fs.symlinkSync("sub/dir", path.join(tree, "lk"));
     assert.equal(await edit(`${tree}/lk/../oc/x.js`), "deny", "`..` applied before links are followed names a guarded file");
+    // A link's own `..` applies after the link before it, also when the tidied path names a file.
+    fs.mkdirSync(path.join(tree, ".opencode", "dir"), { recursive: true });
+    for (const name of ["plain.txt", "config"]) fs.writeFileSync(path.join(tree, name), "x");
+    for (const [link, alias, to, file] of [["s1", "a1", ".opencode/dir", "plain.txt"], ["s2", "a2", path.join(work, ".git", "hooks"), "config"]]) {
+      fs.symlinkSync(to, path.join(tree, link));
+      fs.symlinkSync(`${link}/../${file}`, path.join(tree, alias));
+      assert.equal(await edit(path.join(tree, alias)), "deny", `${alias} lands beside ${to}, not on ${file}`);
+    }
+    assert.equal(await edit(path.join(tree, "plain.txt")), "allow");
     for (let n = 1; n <= 39; n += 1) fs.symlinkSync(n === 1 ? ".opencode/plug.js" : `c${n - 1}`, path.join(tree, `c${n}`));
     for (const n of [17, 31, 39]) assert.equal(await edit(path.join(tree, `c${n}`)), "deny", `a chain of ${n} links to a missing guarded file is denied`);
     await edit(path.join(tree, "d7")); // a link to itself must not hang

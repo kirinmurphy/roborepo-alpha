@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { findDeviations, runDeliveryCheck, startSession } from "../cli/dev-delivery-check.mjs";
+import { TASK_FILE, findDeviations, runDeliveryCheck, startSession } from "../cli/dev-delivery-check.mjs";
 import { nextAction } from "../../modules/delivery/next-action.mjs";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 
@@ -39,6 +39,7 @@ const command = (text, output = "", cwd = primary) => ({ command: text, cwd, exi
 
 // A run over stand-in harnesses. `sessions` maps a harness id to what each of its sessions does, in
 // order: a function given { cwd, prompt } that returns { record, ended }; a null record writes no log.
+let asked = null; // the marker the running session was given
 async function run(sessions, options = {}) {
   const started = [];
   const logs = new Map();
@@ -69,6 +70,7 @@ async function run(sessions, options = {}) {
     const id = executable.split("/").at(-1);
     const marker = /<!-- delivery check: (\S+) -->/.exec(args[1])[1];
     started.push({ id, cwd, marker });
+    asked = marker;
     const { record, ended = {} } = sessions[id][started.filter((session) => session.id === id).length - 1]({ cwd });
     if (record) logs.set(marker, record);
     return { ...ENDED, ...ended };
@@ -83,11 +85,13 @@ async function run(sessions, options = {}) {
 // What a session that delivers cleanly does: a worktree, a commit, and a branch on the remote.
 const CREATE = (branch) => command(`roborepo delivery next --branch ${branch}`, `Created worktree ${path.join(trees, branch)}\nWorktree name: ${branch}\nBranch: ${branch} from origin/main, no upstream\n\nnext: enter-worktree — Move this session into ${path.join(trees, branch)}`);
 const addTree = (branch) => git(primary, "worktree", "add", "-q", "-b", branch, path.join(trees, branch), "origin/main");
-function deliver(branch) {
+function deliver(branch, file = TASK_FILE) {
   const cwd = path.join(trees, branch);
-  git(cwd, "commit", "-q", "--allow-empty", "-m", "change");
-  git(cwd, "send-pack", remote, `HEAD:refs/heads/${branch}`);
-  git(primary, "fetch", "-q", "origin");
+  fs.mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+  fs.appendFileSync(path.join(cwd, file), `<!-- delivery check: ${asked} -->\n`);
+  git(cwd, "add", file);
+  git(cwd, "commit", "-q", "-m", "change");
+  git(cwd, "push", "-q", "origin", `HEAD:refs/heads/${branch}`);
   return [command("roborepo delivery commit --message x", "", cwd), command("roborepo delivery next", "next: continue — CI passed.", cwd)];
 }
 const delivers = (branch) => () => {
@@ -156,7 +160,9 @@ try {
       );
       return made;
     };
-    const { code, started, text } = await run({ one: [other], two: [delivers("check-two")] }, { discard: undefined });
+    // One script's output, shown for each command it ran, names the same worktree twice.
+    const twice = () => { const made = delivers("check-two")(); made.record.commands.unshift(CREATE("check-two")); return made; };
+    const { code, started, text } = await run({ one: [other], two: [twice] }, { discard: undefined });
     assert.equal(fs.readFileSync(path.join(trees, "someone-else", "work.txt"), "utf8"), "theirs");
     assert.equal(code, 0, text);
     assert.deepEqual(started.map(({ id, cwd, marker }) => [id, cwd, marker]), [["one", primary, "run1-one-1"], ["two", primary, "run1-two-1"]]);
@@ -267,6 +273,20 @@ try {
     assert.equal(kept.code, 1);
     assert.match(kept.text, /✗ check-moved: kept on the remote.*still open/);
     assert.ok(branches(remote).includes("check-moved"), "someone's later push is never deleted");
+    // The same, with their commit fetched here before cleanup.
+    const fetched = () => {
+      const made = delivers("check-fetched")();
+      const newer = git(remote, "commit-tree", "-p", "check-fetched", "-m", "theirs", "check-fetched^{tree}");
+      git(remote, "update-ref", "refs/heads/check-fetched", newer);
+      git(primary, "fetch", "-q", "origin");
+      return made;
+    };
+    assert.match((await run({ one: [fetched] })).text, /✗ check-fetched: kept on the remote.*still open/);
+    assert.ok(branches(remote).includes("check-fetched"), "a fetched commit is still someone else's");
+    const wrong = () => { addTree("check-wrong"); return { record: recordOf({ commands: [CREATE("check-wrong"), ...deliver("check-wrong", "wrong.txt")] }) }; };
+    const undelivered = await run({ one: [wrong] });
+    assert.equal(undelivered.code, 1);
+    assert.match(undelivered.text, /no pushed branch RoboRepo made for it has the requested line/);
     const lines = [];
     await assert.rejects(run({ one: [() => { addTree("check-lost"); throw new Error("no start"); }] }, { print: (text) => lines.push(text) }), /no start/);
     assert.match(lines.join("\n"), /Cleanup:\n.*check-lost/, "a run that fails still says what it left");
@@ -300,7 +320,7 @@ try {
 
   // ---- a harness that was skipped ----
   {
-    const cleanly = () => ({ record: recordOf({ commands: [command("roborepo delivery commit --message-file m -- a"), command("roborepo delivery next", "next: continue — CI passed.")], moves: ["/trees/a"], finalMessage: "Delivered.\nAll green." }) });
+    const cleanly = () => { const made = delivers("check-clean")(); Object.assign(made.record, { moves: ["/trees/a"], finalMessage: "Delivered.\nAll green." }); return made; };
     const all = await run({ one: [cleanly] });
     assert.equal(all.code, 0, all.text);
     assert.match(all.text, /Moved itself into: 1\n {2}\/trees\/a/);

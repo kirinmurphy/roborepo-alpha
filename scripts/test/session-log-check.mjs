@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { findClaudeSession, readClaudeSession } from "../harnesses/claude/session-log.mjs";
+import { claudeSessionRecord, findClaudeSession, readClaudeSession } from "../harnesses/claude/session-log.mjs";
 import { codexSessionRecord, findCodexSession, readCodexSession } from "../harnesses/codex/session-log.mjs";
 import { findOpencodeSession, readOpencodeSession } from "../harnesses/opencode/session-log.mjs";
 import { loadSqlite } from "../harnesses/opencode/transcripts.mjs";
@@ -60,6 +60,14 @@ try {
     assert.match(record.refusals[1].reason, /never move this checkout/);
     assert.deepEqual(record.blockedHosts.map(({ host, command }) => [host, command]), [["example.test", "curl https://example.test"]]);
     assert.equal(record.finalMessage, "Delivered.", "a subagent's words are not the session's");
+    const use = (id, name, input) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
+    const result = (id, content, more = {}) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content }] }, ...more });
+    const reread = claudeSessionRecord([
+      use("b", "Bash", { command: "roborepo delivery next" }), result("b", "started", { toolUseResult: { backgroundTaskId: "bg1" } }),
+      use("r1", "Read", { file_path: "/x/tasks/bg1.output" }), result("r1", "     1\tpassed: CI passed\n     2\tnext: continue — CI passed."),
+      use("r2", "Read", { file_path: "/x/tasks/bg1.output", limit: 1 }), result("r2", "     1\tpassed: CI passed"),
+    ]);
+    assert.match(reread.commands[0].output, /^next: continue — /m, "a later, shorter read hides nothing");
     console.log("✓ Claude: commands, edits, moves, approvals, refusals and blocked hosts are read from the session with the marker.");
   }
 
@@ -98,6 +106,20 @@ try {
     ]).approvals.map(({ answeredBy }) => answeredBy);
     assert.deepEqual(refusedBy('Rejected("not allowed")', { type: "event_msg", payload: { type: "raw_response_completed", guardian: {} } }), ["automatic reviewer"], "a refusal is an answer");
     assert.deepEqual(refusedBy("blocked by PreToolUse hook: use roborepo"), ["a hook"]);
+    const status = { type: "event_msg", payload: { type: "item_completed", item: { type: "CommandExecution", command: ["sh", "-c", "git status"], exit_code: 0 } } };
+    const scripted = (input, output, ...between) => codexSessionRecord([
+      { type: "response_item", payload: { type: "custom_tool_call", call_id: "c", input } }, ...between,
+      { type: "response_item", payload: { type: "custom_tool_call_output", call_id: "c", output } },
+    ]);
+    const asks = "await tools.exec_command({ cmd: 'gh pr view 1', sandbox_permissions: 'require_escalated' });";
+    const second = scripted(`await tools.exec_command({ cmd: 'git status' }); ${asks}`, 'Rejected("no")', status);
+    assert.deepEqual([second.approvals[0].request, second.refusals[0].request], ["gh pr view 1", "gh pr view 1"], "not the command that ran before it");
+    const viewed = structuredClone(status);
+    viewed.payload.item.command[2] = "gh pr view 1";
+    assert.deepEqual(scripted(`await tools.exec_command({ cmd: 'git status' }); ${asks}`, "ok", status, viewed).approvals.map(({ request }) => request), ["gh pr view 1"]);
+    const plain = "store('plain', async (cmd) => tools.exec_command({ cmd }));";
+    assert.deepEqual(scripted(`${plain} ${asks}`, 'Rejected("approval request failed")').approvals, [{ request: "gh pr view 1", answeredBy: null }], "a helper stored first does not hide a direct request");
+    assert.deepEqual(scripted(plain, "stored").approvals, []);
     console.log("✓ Codex: the same record is read from its log, and the automatic reviewer's own log is passed over.");
   }
 
@@ -129,6 +151,7 @@ try {
     assert.deepEqual(found, { dbPath, id: "ses_1" }, "an older session and a subagent's are passed over");
     assert.equal(findOpencodeSession({ marker: "run2-opencode-1", since: 4_000, dbPath }), null);
     assert.equal(findOpencodeSession({ marker: "x", since: 0, dbPath: path.join(root, "absent.db") }), null, "no database means no session");
+    assert.throws(() => findOpencodeSession({ marker: "x", since: 0, dbPath: root }), "a database that cannot be opened is not a missing one");
 
     const record = readOpencodeSession(found, { cwd: repo });
     assert.deepEqual(brief(record), [["roborepo delivery next --branch check", repo, 1], ["git status", "/work/other", 0], ["roborepo delivery next", tree, 0]]);
