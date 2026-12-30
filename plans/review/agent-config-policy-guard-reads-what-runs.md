@@ -430,6 +430,8 @@ None.
 - [x] Program-running options were matched by one spelling only: `rg --hostname-bin`, `sort --co=`, `ag --pag=`, `git grep --open=`, and `git grep -nO` skipped the closed list — fixed in review (per-program option table with accepted abbreviations)
 - [x] `test -v` and `[ -v ]` evaluate a subscript as `[[` does, but stayed judged — fixed in review
 - [x] Judged programs kept options that run code: `less --lesskey-content`, a git-wide option's value read as the subcommand (`git -C status rebase --exec`), `git --exec-path`, and `gh config set browser` (the requirement was held after three blocking passes) — settled by the fifth 2026-12-29 decision: judged list shrunk to measured shapes
+- [x] A brace expansion outside quotes split into options the guard read as one word (`rg {--pre=./x.sh,x}`, `ruby -e 1 {-e,…}`, `node -e 1 {--import=…}`) — fixed in review (counts as unjudged)
+- [x] Node's glued `--run=<script>` runs a package script but was read as a plain flag beside `-e` code — fixed in review
 
 ### Verification
 
