@@ -490,6 +490,7 @@ None.
 - [x] The `(?<![A-Za-z0-9])_*` prefix went quadratic on a long run of `_` (153 s at 250K); the comment and docs overstated the trailing-`_` rule — fixed in review (73b168fa)
 - [x] The word-start lookbehind let `exec_exec_…/` rescan from each `exec` (12 s at 256K); the separate `__import__` alternative was redundant — fixed in review (997bfd75)
 - [x] No test timed the `exec_…/`, `spawn_…/`, dunder, or `_` runs whose backtracks were fixed — fixed in review (26be36c9)
+- [x] The sed `e` pattern, Perl and Ruby `open … |`, and awk literal stripping were quadratic; Node `--config-file`, `--experimental-default-config-file`, and `--env-file` load code and lost main's ask; the docs hid the ask conditions in one long parenthetical — fixed in review (ca2741be)
 
 ### Verification
 
