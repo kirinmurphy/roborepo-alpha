@@ -483,6 +483,10 @@ known.
       worktree RoboRepo printed that it made (57d71adb)
 - [x] No test covered the `enter-worktree` sentence's fallback for a harness that cannot move a session —
       added (57d71adb)
+- [x] `dev delivery-check` did not name a commit left in the primary checkout, and started the next harness
+      — fixed (cbc8c9d6)
+- [x] The Codex log reader said nobody answered an approval that the reviewer or a hook had refused — fixed
+      (cbc8c9d6)
 
 ### Verification
 
@@ -520,6 +524,8 @@ known.
 - CI passed at 308f2e9e on Ubuntu, macOS and the Windows installer.
 - Validation: pass 6 at e7bdc71b, over the whole branch, reported 1 blocking and 1 actionable finding.
   Both were fixed in 57d71adb.
+- Validation: pass 7 at 57d71adb, over the whole branch, reported 2 actionable findings and 2 notes, none
+  blocking. All four were fixed in cbc8c9d6.
 - Stopping `opencode run` at a time limit also ends the session's work: a real session told to
   `touch started.txt; sleep 40; touch finished.txt` was stopped after 25 s, and 45 s later
   `finished.txt` did not exist.
