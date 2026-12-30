@@ -747,6 +747,14 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "echo roborepo update\nnode -e 1 {-e,'require(\"child_process\").execSync(\"roborepo update; cp a b\")'}",
       "echo roborepo update\nnode -e 1 {--import=data:text/javascript,x}",
       "echo roborepo update\nnode --run=x -e 1",
+      "echo roborepo update\nrg ${HOME/*/--pre=./x.sh} x f",
+      "echo roborepo update\nrg $(echo --pre=./x.sh) x f",
+      "echo roborepo update\nrg \"${HOME:+--pre=./x.sh}\" x f",
+      "echo roborepo update\nrg --pr?=./x.sh x f",
+      "echo roborepo update\nnode -e 1 ${HOME/*/-e} 'require(\"child_process\").execSync(\"roborepo update; cp a b\")'",
+      "echo roborepo update\nruby -e 1 ?e 'system(\"roborepo update; cp a b\")'",
+      "echo roborepo update\nrg {--pre=./x.sh,a\\ b} x f",
+      "echo roborepo update\nrg {--pre=./x.sh,${HOME}} x f",
       // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
       // report line that is only a substitution or a pattern asks too.
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",

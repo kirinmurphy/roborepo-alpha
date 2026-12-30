@@ -3844,12 +3844,16 @@ function spansLines(text) {
 // - `gh pr` or `gh issue` with one of `JUDGED_GH_ACTIONS`, which take text as data;
 // - interpreters, sed, and awk, whose code `codeMayStartProcess` judges.
 // Anything before the program, an assignment (`GIT_EDITOR='…' git commit`, or one on a line of its
-// own) or a wrapper (`env`, `sudo`, `nohup`), makes it unjudged, and so does a brace expansion outside
-// quotes, which the shell splits into words this reads as one (`rg {--pre=./x.sh,x}`).
+// own) or a wrapper (`env`, `sudo`, `nohup`), makes it unjudged. So does any word the shell rewrites
+// before the program sees it: one with a `$`, backtick, or backslash outside single quotes, or a glob
+// or brace expansion outside quotes, which can become an option these shapes never see
+// (`rg ${HOME/*/--pre=./x.sh}`, `rg --pr?=./x.sh`, `rg {--pre=./x.sh,x}`, `node -e 1 ?e '…'`).
 function runsUnjudgedProgram(text) {
-  const unquoted = withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, 'Q')
+  // Single-quoted text is plain; inside double quotes only `$`, a backtick, or a backslash expands.
+  const rewritten = withoutComments(text).replace(/'[^']*'|"((?:\\.|[^"\\])*)"/g, (_, inner) => (inner === undefined ? 'Q' : inner.replace(/[^$`\\]/g, 'Q')))
+  if (/[$`\\*?[]/.test(rewritten)) return true
   // Matched whole, then searched, so a long word with no closing brace is read once.
-  if ((unquoted.match(/(?<!\$)\{[^{}\s]*\}/g) ?? []).some((group) => /,|\.\./.test(group))) return true
+  if ((rewritten.match(/\{[^{}\s]*\}/g) ?? []).some((group) => /,|\.\./.test(group))) return true
   return splitCommands(exposeNestedCommands(withoutComments(text))).some((words) => {
     if (words[0] === SCOPE_OPEN || words[0] === SCOPE_CLOSE) return false
     const parts = commandParts(words)
