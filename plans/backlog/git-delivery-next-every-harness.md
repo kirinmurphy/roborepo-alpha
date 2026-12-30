@@ -361,6 +361,6 @@ cause is unknown.
    points at (`roborepo dev delivery-check --log <file>`), with sessions started by hand: no launch
    data, token cost or pull request cleanup, but no one-command reproduction.
 8. **Were the two Codex fixes installed for the one clean session?** If `roborepo update` had not
-   run before the 20:20 session, its clean record says nothing about `5a998c7f`. Checked before any host work in
+   run before the 20:20 session, its clean record says nothing about `5a998c7f`. This is checked before any host work in
    workstream B by comparing the session's `GH_TELEMETRY` with the installed config.
 9. **A: how does OpenCode's plugin reach `worktreeEntryDecision`?** Two routes, neither tried. The bridge (`globals/system/safeguards/bridge.mjs`, the one function through which the plugin asks shared safeguard code for a decision) could answer it as part of a write decision. Or the plugin could load the module from the hook snapshot (`~/.roborepo/hook-snapshot/`, the copy of the permission manifest and the modules hooks import, written by `roborepo update`; Claude's hook already loads `worktree-folder.mjs` from it). Recommended: the bridge, so the plugin keeps a single route to shared code.
