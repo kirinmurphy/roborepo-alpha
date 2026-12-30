@@ -6,26 +6,49 @@ import { defaultLandingBase, inspectBranchLanding, inspectCommitLanding, FIRST_P
 import { GIT_MAX_BINARY_BUFFER, runGitProcess } from "./git-exec.mjs";
 import { inventoryWorktree, inspectRawAttributes, required, writeTree } from "./worktree-snapshot.mjs";
 
+const ASSESSMENT_LIMIT_MS = 30000;
+const GIT_STEP_LIMIT_MS = 10000;
+
+// Runs one assessment's Git calls against one deadline. `limitReason` is null until a limit is hit,
+// then says so for a person to read, where Git's own error would only repeat the stopped command.
+function boundedGit(executeGit, timeoutMs, plumbing) {
+  const deadline = Date.now() + timeoutMs;
+  const unproven = "so it is not known whether this work is preserved";
+  const outOfTime = `the check reached its ${timeoutMs / 1000}-second time limit before it finished, ${unproven}`;
+  const bounded = {
+    deadline,
+    limitReason: null,
+    runGit: async (directory, args, options = {}) => {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        bounded.limitReason = outOfTime;
+        throw new Error(outOfTime);
+      }
+      const result = await executeGit(directory, args, { ...options, plumbing: { ...plumbing, ...options.plumbing }, timeoutMs: Math.min(GIT_STEP_LIMIT_MS, remaining) });
+      if (!result.timedOut) return result;
+      bounded.limitReason = remaining <= GIT_STEP_LIMIT_MS ? outOfTime : `one Git step of the check reached its ${GIT_STEP_LIMIT_MS / 1000}-second time limit, ${unproven}`;
+      return { ...result, stderr: "", error: bounded.limitReason };
+    },
+  };
+  return bounded;
+}
+
 // Every proof object is disposable. Neither preview nor a failed proof creates repository refs or
 // writes the user's index. Both staged and filesystem versions must be absorbed by ONE candidate.
 export async function assessWorktreePreservation(cwd, options = {}) {
   return withTemporaryStorage("preservation", (temporary) => inspectPreservation(cwd, temporary, options));
 }
 
-async function inspectPreservation(cwd, temporary, { branch, base = null, recorded = null, landedTip = null, timeoutMs = 30000, runGit: executeGit = runGitProcess } = {}) {
-  const deadline = Date.now() + timeoutMs;
+async function inspectPreservation(cwd, temporary, { branch, base = null, recorded = null, landedTip = null, timeoutMs = ASSESSMENT_LIMIT_MS, runGit: executeGit = runGitProcess } = {}) {
+  let bounded = null;
   let landing = null;
   let inventory = null;
   let remainingPaths = [];
   try {
     const objects = path.resolve(cwd, required(await executeGit(cwd, ["rev-parse", "--git-path", "objects"])).trim());
     fs.mkdirSync(path.join(temporary, "objects"));
-    const plumbing = { objectDirectory: path.join(temporary, "objects"), alternateObjects: objects };
-    const runGit = (directory, args, options = {}) => {
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) throw new Error("assessment time limit exceeded");
-      return executeGit(directory, args, { ...options, plumbing: { ...plumbing, ...options.plumbing }, timeoutMs: Math.min(10000, remaining) });
-    };
+    bounded = boundedGit(executeGit, timeoutMs, { objectDirectory: path.join(temporary, "objects"), alternateObjects: objects });
+    const { runGit, deadline } = bounded;
     const git = (args, options) => runGit(cwd, args, options);
     inventory = await inventoryWorktree(cwd, { git, deadline });
     if (!branch || inventory.branch !== `refs/heads/${branch}`) throw new Error("worktree branch changed or detached");
@@ -75,7 +98,8 @@ async function inspectPreservation(cwd, temporary, { branch, base = null, record
       // Committed differences are remaining work too; local paths alone omit an unlanded branch.
       const committed = await git(["diff", "--name-only", "-z", baseCommit, inventory.tip], { maxBuffer: GIT_MAX_BINARY_BUFFER });
       if (committed.ok) remainingPaths = [...new Set([...remainingPaths, ...committed.stdout.split("\0").filter(Boolean)])].sort();
-      return result(landing.reason === "not absorbed" || landing.reason === "no own work" ? "remaining" : "unknown", landing.reason, { hasLocalContent });
+      const remaining = landing.reason === "not absorbed" || landing.reason === "no own work";
+      return result(remaining ? "remaining" : "unknown", remaining ? landing.reason : bounded.limitReason || landing.reason, { hasLocalContent, limitReached: bounded.limitReason !== null });
     }
     if (!remainingPaths.length) return result("preserved", null, { evidenceCommit: landing.absorbingCommit, hasLocalContent: false });
     const candidates = required(await git(["rev-list", "--first-parent", "--reverse", `${landing.fork}..${baseCommit}`], { maxBuffer: GIT_MAX_BINARY_BUFFER })).trim().split("\n").filter(Boolean);
@@ -88,7 +112,7 @@ async function inspectPreservation(cwd, temporary, { branch, base = null, record
     }
     return result(proof.state, proof.reason, { hasLocalContent: true });
   } catch (error) {
-    return { state: "unknown", reason: error.message, landing, fingerprint: inventory?.fingerprint || null, hasLocalContent: null, remainingPaths, blockingPaths: [], cleanupWarnings: [...(landing?.cleanupWarnings || []), ...(error.cleanupWarnings || [])] };
+    return { state: "unknown", reason: bounded?.limitReason || error.message, limitReached: Boolean(bounded?.limitReason), landing, fingerprint: inventory?.fingerprint || null, hasLocalContent: null, remainingPaths, blockingPaths: [], cleanupWarnings: [...(landing?.cleanupWarnings || []), ...(error.cleanupWarnings || [])] };
   }
 }
 
@@ -111,20 +135,18 @@ async function syntheticCommit(tree, parent, git) {
 
 // Legacy manifests already identify immutable raw blobs. Assess those layers directly, without
 // restoring or dropping entries through the current disposable-artifact policy.
-export async function assessSnapshotPreservation(cwd, manifest, { base = "refs/heads/main", runGit: executeGit = runGitProcess } = {}) {
+export async function assessSnapshotPreservation(cwd, manifest, { base = "refs/heads/main", timeoutMs = ASSESSMENT_LIMIT_MS, runGit: executeGit = runGitProcess } = {}) {
   return withTemporaryStorage("preservation", async (temporary) => {
+    let bounded = null;
     try {
       const common = required(await executeGit(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
       fs.mkdirSync(path.join(temporary, "objects"));
-      const deadline = Date.now() + 30000;
-      const git = (args, options = {}) => {
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) throw new Error("assessment time limit exceeded");
-        return executeGit(cwd, args, { ...options, timeoutMs: Math.min(10000, remaining), plumbing: { objectDirectory: path.join(temporary, "objects"), alternateObjects: path.join(common, "objects"), ...options.plumbing } });
-      };
+      bounded = boundedGit(executeGit, timeoutMs, { objectDirectory: path.join(temporary, "objects"), alternateObjects: path.join(common, "objects") });
+      const { runGit } = bounded;
+      const git = (args, options) => runGit(cwd, args, options);
       const baseCommit = required(await git(["rev-parse", `${base}^{commit}`])).trim();
-      const landing = await inspectCommitLanding(cwd, manifest.tip, { base: baseCommit, runGit: executeGit });
-      if (!landing.landed) return { state: "unknown", reason: landing.reason, landing, baseCommit };
+      const landing = await inspectCommitLanding(cwd, manifest.tip, { base: baseCommit, runGit });
+      if (!landing.landed) return { state: "unknown", reason: bounded.limitReason || landing.reason, landing, baseCommit };
       if (manifest.entries.some((entry) => entry.mode === "directory")) return { state: "unknown", reason: "captured empty directories have no retained Git representation", landing, baseCommit };
       const baseline = parseTree(required(await git(["ls-tree", "-r", "-z", manifest.tip], { maxBuffer: GIT_MAX_BINARY_BUFFER })));
       const filesystem = manifest.entries;
@@ -134,27 +156,27 @@ export async function assessSnapshotPreservation(cwd, manifest, { base = "refs/h
       if (candidates.length > FIRST_PARENT_SCAN_LIMIT) throw new Error("scan limit exceeded");
       const proof = await assessLayers({ baseline, index: manifest.index, filesystem, tip: manifest.tip, candidates, landing: landing.proof === "reachable" ? { ...landing, absorbingCommit: candidates[0] } : landing, git, temporary });
       return { ...proof, baseCommit, landing, layers: proof.state === "preserved" ? ["committed", "index", "filesystem"] : [] };
-    } catch (error) { return { state: "unknown", reason: error.message }; }
+    } catch (error) { return { state: "unknown", reason: bounded?.limitReason || error.message }; }
   });
 }
 
 async function assessLayers({ baseline, index, filesystem, tip, candidates, landing, git, temporary }) {
   let reachedLanding = false;
   let conflicted = false;
+  // The local trees are the same for every candidate, so each is written once.
+  const parent = await syntheticCommit(await writeTree(baseline, git), tip, git);
+  const layers = [];
+  for (const layer of [index, filesystem]) layers.push(await syntheticCommit(await writeTree(layer, git), tip, git));
   for (const candidate of candidates) {
     if (candidate === landing.absorbingCommit) reachedLanding = true;
     if (!reachedLanding) continue;
     const candidateTree = required(await git(["rev-parse", `${candidate}^{tree}`])).trim();
     const target = parseTree(required(await git(["ls-tree", "-r", "-z", candidate], { maxBuffer: GIT_MAX_BINARY_BUFFER })));
     await inspectRawAttributes(git, target.map((entry) => entry.path), candidate, { indexFile: path.join(temporary, "attributes-index") });
-    const parentTree = await writeTree(baseline, git);
-    const parent = await syntheticCommit(parentTree, tip, git);
     let absorbs = true;
-    for (const layer of [index, filesystem]) {
-      const tree = await writeTree(layer, git);
-      const synthetic = await syntheticCommit(tree, tip, git);
+    for (const synthetic of layers) {
       const merge = await git(["merge-tree", "--write-tree", `--merge-base=${parent}`, candidate, synthetic], { maxBuffer: GIT_MAX_BINARY_BUFFER });
-      if (!merge.ok && merge.code !== 1) throw new Error(String(merge.stderr || "tree merge unavailable").trim());
+      if (!merge.ok && merge.code !== 1) throw new Error(String(merge.stderr || merge.error || "tree merge unavailable").trim());
       if (merge.code === 1) conflicted = true;
       if (!merge.ok || merge.stdout.trim().split("\n")[0] !== candidateTree) { absorbs = false; break; }
     }

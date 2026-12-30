@@ -181,7 +181,7 @@ async function cleanupWorktree(context, worktree) {
     path: worktree.path, name: worktree.name, branch: worktree.branch, action: "kept",
     state: landing.landed ? "landed" : ["not absorbed", "no own work"].includes(landing.reason) ? "not landed" : "unknown",
     eligible: guard.ok, warning: guard.warning,
-    reason: landing.reason === "scan unavailable" ? "landed scan unavailable" : guard.reason,
+    reason: landing.reason === "scan unavailable" && !preservation.limitReached ? "landed scan unavailable" : guard.reason,
     landingEvidence: landing.landed ? (landing.reused ? "reused" : "scanned") : null, landedAt: landedAt ?? null,
     preservation: preservation.state, assessedTip: preservation.tip || surveyTip, assessedBase: preservation.baseCommit || null, evidenceCommit: preservation.evidenceCommit || null,
     remainingPaths: preservation.remainingPaths || [], blockingPaths: preservation.blockingPaths || [], leftoverPaths: [],

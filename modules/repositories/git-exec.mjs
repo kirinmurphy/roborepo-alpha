@@ -124,6 +124,9 @@ export async function runGitProcess(cwd, args, { timeoutMs = GIT_TIMEOUT_MS, inp
       stderr: err?.stderr ?? "",
       code: err?.code ?? null,
       error: err?.message ?? String(err),
+      // Node kills the process at `timeoutMs` and leaves no exit code. An output overflow also kills
+      // it, but sets a code.
+      timedOut: err?.killed === true && (err.code ?? null) === null,
     };
   }
 }

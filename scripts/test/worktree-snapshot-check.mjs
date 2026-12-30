@@ -10,13 +10,13 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { GIT_MAX_BUFFER, GIT_MAX_BINARY_BUFFER, runGitProcessSync, runGitProcess } from "../../modules/repositories/git-exec.mjs";
 import { removeWorktree, retryBranchRetirement } from "../../modules/repositories/worktree-removal.mjs";
-import { restoreWorktreeSnapshot, listWorktreeSnapshots, inventoryWorktree, readSnapshot } from "../../modules/repositories/worktree-snapshot.mjs";
+import { restoreWorktreeSnapshot, listWorktreeSnapshots, inventoryWorktree, readSnapshot, writeTree } from "../../modules/repositories/worktree-snapshot.mjs";
 import { recordRepositoryDiscovery } from "../cli/repositories.mjs";
 import { previewRepositoryWorktree, removeRepositoryWorktree, cleanupWorktrees } from "../cli/worktree-cleanup.mjs";
 import { previewWorktreeDiscard } from "../../modules/repositories/worktree-discard.mjs";
 import { readTransaction } from "../../modules/repositories/worktree-transactions.mjs";
 import { linkedWorktrees } from "../../modules/repositories/worktree-inventory.mjs";
-import { assessWorktreePreservation } from "../../modules/repositories/worktree-preservation.mjs";
+import { assessSnapshotPreservation, assessWorktreePreservation } from "../../modules/repositories/worktree-preservation.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-snapshot-test-")));
 const restoreGitConfig = isolateGitConfig(root);
@@ -344,6 +344,67 @@ try {
     const inventory = await inventoryWorktree(repo);
     assert.equal(inventory.index.length, 4800, "repository-wide index reads exceed the small query bound");
     assert.ok(inventory.attributes.length > GIT_MAX_BUFFER, "repository-wide attribute reads exceed the small query bound");
+  }
+  if (explicitMergeBase) {
+    const repo = path.join(root, "many-folders"); fs.mkdirSync(repo);
+    git(repo, "init", "-qb", "main");
+    write(repo, ".gitignore", "*.local.json\n");
+    for (let i = 0; i < 300; i++) write(repo, `area-${i % 10}/part-${i % 60}/folder-${i}/file`, `${i}\n`);
+    git(repo, "add", "."); git(repo, "commit", "-qm", "many folders");
+    const checkout = path.join(root, "many-folders-work");
+    git(repo, "worktree", "add", "-qb", "feature", checkout);
+    write(checkout, "code", "feature\n"); git(checkout, "add", "."); git(checkout, "commit", "-qm", "feature");
+    git(repo, "merge", "--squash", "feature"); git(repo, "commit", "-qm", "squash");
+    for (const later of ["one", "two", "three"]) { write(repo, later, "later\n"); git(repo, "add", "."); git(repo, "commit", "-qm", later); }
+    write(checkout, "settings.local.json", "{}\n");
+
+    const counted = () => {
+      const run = async (cwd, args, options) => { if (args[0] === "mktree") run.trees += 1; return runGitProcess(cwd, args, options); };
+      run.trees = 0;
+      return run;
+    };
+    const objects = git(checkout, "count-objects", "-v");
+    // Three trees (baseline, index, filesystem), each four levels deep, whatever the number of
+    // folders or of base commits to compare with.
+    let runGit = counted();
+    let proof = await assessWorktreePreservation(checkout, { branch: "feature", runGit });
+    assert.deepEqual([proof.state, proof.reason, proof.remainingPaths], ["remaining", "local layers not absorbed within assessed history", ["settings.local.json"]], "an ignored file the base lacks still counts as remaining");
+    assert.equal(runGit.trees, 12, "tree writes do not grow with folders or candidate commits");
+    assert.equal(git(checkout, "count-objects", "-v"), objects, "batched trees stay in the temporary object folder");
+
+    const { index, tip, entries } = await inventoryWorktree(checkout);
+    const plainGit = (args, options) => runGitProcess(checkout, args, { timeoutMs: 10000, ...options });
+    assert.equal(await writeTree(index, plainGit), git(checkout, "rev-parse", "HEAD^{tree}"), "a batched tree is the tree Git wrote");
+    assert.equal(await writeTree([], plainGit), git(checkout, "hash-object", "-t", "tree", "/dev/null"), "no entries write the empty tree");
+
+    // Kills the real Git process, so the reason comes from a real timeout.
+    const stopAt = (subcommand) => (cwd, args, options) => runGitProcess(cwd, args, args[0] === subcommand ? { ...options, timeoutMs: 1 } : options);
+    const unproven = "so it is not known whether this work is preserved";
+    const whole = `the check reached its 9-second time limit before it finished, ${unproven}`;
+    const oneStep = `one Git step of the check reached its 10-second time limit, ${unproven}`;
+    const oids = new Map(index.map((entry) => [entry.path, entry.oid]));
+    const manifest = { tip, index, entries: entries.map(({ bytes, ...entry }) => ({ ...entry, oid: oids.get(entry.path) || git(checkout, "hash-object", "-w", entry.path) })) };
+    // `merge-tree` first runs in the landing scan, `mktree` only after it.
+    for (const subcommand of ["mktree", "merge-tree"]) {
+      for (const [timeoutMs, reason] of [[9000, whole], [30000, oneStep]]) {
+        proof = await assessWorktreePreservation(checkout, { branch: "feature", timeoutMs, runGit: stopAt(subcommand) });
+        assert.deepEqual([proof.state, proof.reason, proof.limitReached], ["unknown", reason, true], `a stopped ${subcommand} says a limit was reached`);
+        proof = await assessSnapshotPreservation(checkout, manifest, { timeoutMs, runGit: stopAt(subcommand) });
+        assert.deepEqual([proof.state, proof.reason], ["unknown", reason], `a stopped ${subcommand} says so for a recovery copy too`);
+      }
+    }
+    proof = await assessWorktreePreservation(checkout, { branch: "feature", timeoutMs: 0 });
+    assert.deepEqual([proof.state, proof.reason], ["unknown", `the check reached its 0-second time limit before it finished, ${unproven}`]);
+    const overflow = await runGitProcess(checkout, ["ls-files"], { maxBuffer: 10 });
+    assert.deepEqual([overflow.ok, overflow.timedOut], [false, false], "an output overflow is not reported as a timeout");
+
+    // The base later takes the same bytes: only then is the local file preserved.
+    write(repo, "settings.local.json", "{}\n"); git(repo, "add", "-f", "settings.local.json"); git(repo, "commit", "-qm", "take the local file");
+    runGit = counted();
+    proof = await assessWorktreePreservation(checkout, { branch: "feature", runGit });
+    assert.deepEqual([proof.state, proof.evidenceCommit], ["preserved", git(repo, "rev-parse", "HEAD")], proof.reason);
+    assert.equal(runGit.trees, 12, "another candidate commit writes no more trees");
+    console.log("worktree snapshots: many-folder trees are written in batches, and a reached limit is stated in words");
   }
   for (const format of ["sha1", "sha256"]) {
     const repo = path.join(root, `raw-identities-${format}`); fs.mkdirSync(repo);
