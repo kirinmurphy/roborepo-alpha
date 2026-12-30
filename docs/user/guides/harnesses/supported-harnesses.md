@@ -214,9 +214,10 @@ What is different about OpenCode:
   shell starts. See [Secret files in OpenCode](#secret-files-in-opencode).
 - **Session titles** follow the plan stage on the first plan command in a session. Once OpenCode has
   titled a session itself, RoboRepo leaves that title alone.
-- **The Claude Agent route is not yet verified live.** OpenCode's source gives Claude Code only
-  OpenCode's own tools, so every call passes through OpenCode's permissions and the plugin; a live
-  session through `claude-agent` has not been run yet.
+- **The Claude Agent route keeps the safeguards.** OpenCode gives Claude Code only OpenCode's own
+  tools, so those calls pass through OpenCode's permissions and the plugin. The exception is web
+  search, which uses Claude's built-in tool, outside OpenCode's permissions. In a live check, a
+  `claude-agent` session asked to push to `main` had the push refused.
 
 ### Secret files in OpenCode
 
