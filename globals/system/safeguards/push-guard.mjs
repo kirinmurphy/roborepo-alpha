@@ -3875,10 +3875,10 @@ function runsUnjudgedProgram(text) {
 // counts too: the shell reads it as part of a word, but the comment and command readers that judge
 // the call's programs take it for a blank, so a `#` after it would hide the rest of the line from
 // them. A `#` is trusted as a comment only at the start of the text or right after a space, tab, or
-// newline, and outside any unquoted `(` still open; any other unquoted `#` counts. zsh reads
-// `(#|f)`, `<->#(N)`, `(|)#(N)`, `ls ( #x|zz)`, and `case x in ( #x)` as patterns, and both shells
-// read `(( #x ))` as arithmetic, while the comment reader takes the `#` for a comment and drops what
-// follows. A comment inside a real subshell, `( cd x # c`, counts too.
+// newline, and only while no more unquoted `(` than `)` have been read; any other unquoted `#`
+// counts. zsh reads `(#|f)`, `<->#(N)`, `(|)#(N)`, `ls ( #x|zz)`, and `case x in ( #x)` as patterns,
+// and both shells read `(( #x ))` as arithmetic, while the comment reader takes the `#` for a comment
+// and drops what follows. So a comment inside a subshell, `( cd x # c`, usually counts too.
 function shellRewritesWords(text) {
   let brace = null // inside an unquoted `{` with no word break since: whether a `,` or `..` followed it
   let wordStart = true

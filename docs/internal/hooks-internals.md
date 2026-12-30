@@ -162,13 +162,13 @@ once, left to right, and counts a `$` or backtick outside single quotes, a backs
 a glob or brace expansion outside quotes (`rg ${HOME/*/--pre=./x.sh}`, `rg {--pre=./x.sh,x}`), or a
 quote left open. It splits words only where the shell does, at a space, tab, newline, or `;&|()`,
 and counts any other whitespace outside quotes, such as `\r`, which the program check would take for
-a blank, and any `#` that does not follow a space, tab, or newline or that sits inside an unquoted
-`(` still open, which zsh can read as part of a glob such as `<->#(N)` or `( #x|zz)` and both shells
-read as arithmetic in `(( #x ))`), two more rules apply: `unsharedCompanion` lets `update` and `web`
-share a call only with a `cd`, an output redirect, and a `head`, `tail`, `cat`, or `grep` reading
-the output, naming the companion it finds (a command on another line is named by its words), and a
-call whose words hold a `$`, backtick, backslash, or glob outside single quotes asks, since the hook
-cannot read the options they become.
+a blank, and any `#` that does not follow a space, tab, or newline or that comes while more unquoted
+`(` than `)` have been read, which zsh can read as part of a glob such as `<->#(N)` or `( #x|zz)`
+and both shells read as arithmetic in `(( #x ))`), two more rules apply: `unsharedCompanion` lets
+`update` and `web` share a call only with a `cd`, an output redirect, and a `head`, `tail`, `cat`,
+or `grep` reading the output, naming the companion it finds (a command on another line is named by
+its words), and a call whose words hold a `$`, backtick, backslash, or glob outside single quotes
+asks, since the hook cannot read the options they become.
 
 These rules read the call through `policyReading`, which places each heredoc body by its reader. A
 body fed to a shell or a runner such as `xargs`, a body piped onward, and a body written to a file
