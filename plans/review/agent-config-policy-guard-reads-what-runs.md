@@ -442,6 +442,7 @@ None.
 - [x] The doc's sentence on assignments and rewritten words had a stray comma and nested parentheses — fixed in review
 - [x] The scanner split words and opened comments on any JavaScript whitespace (`\r`, a no-break space) and after a backslash-newline, so `rg x f\r# ${HOME/*/--pre=…}` hid a rewritten word in what the shell reads as one word — fixed in review (words split as the shell splits them)
 - [x] The `runsUnjudgedProgram` comment still said a backslash counts outside single quotes, where the scanner counts it outside all quotes — fixed in review
+- [x] The program check's comment reader still took `\r`, a no-break space, and other non-shell whitespace for a blank, so `git log -1\r# ; roborepo update ; cp …` hid commands the shell runs; and zsh reads `(#|f)` as a glob, not a comment — fixed in review (the scanner counts both)
 
 ### Verification
 
