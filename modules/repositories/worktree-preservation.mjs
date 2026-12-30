@@ -18,6 +18,14 @@ function boundedGit(executeGit, timeoutMs, plumbing) {
   const bounded = {
     deadline,
     limitReason: null,
+    // For work between Git calls that stops itself at `deadline`.
+    within: async (work) => {
+      try { return await work(); }
+      catch (error) {
+        if (Date.now() >= deadline) bounded.limitReason ||= outOfTime;
+        throw error;
+      }
+    },
     runGit: async (directory, args, options = {}) => {
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
@@ -50,7 +58,7 @@ async function inspectPreservation(cwd, temporary, { branch, base = null, record
     bounded = boundedGit(executeGit, timeoutMs, { objectDirectory: path.join(temporary, "objects"), alternateObjects: objects });
     const { runGit, deadline } = bounded;
     const git = (args, options) => runGit(cwd, args, options);
-    inventory = await inventoryWorktree(cwd, { git, deadline });
+    inventory = await bounded.within(() => inventoryWorktree(cwd, { git, deadline }));
     if (!branch || inventory.branch !== `refs/heads/${branch}`) throw new Error("worktree branch changed or detached");
     base ||= await defaultLandingBase(git);
     if (!base) throw new Error("base unavailable");
@@ -106,7 +114,7 @@ async function inspectPreservation(cwd, temporary, { branch, base = null, record
     if (candidates.length > FIRST_PARENT_SCAN_LIMIT) throw new Error("scan limit exceeded");
     const proof = await assessLayers({ baseline, index: inventory.index, filesystem, tip: inventory.tip, candidates, landing, git, temporary });
     if (proof.state === "preserved") {
-      const fresh = await inventoryWorktree(cwd, { git, deadline });
+      const fresh = await bounded.within(() => inventoryWorktree(cwd, { git, deadline }));
       if (fresh.fingerprint !== inventory.fingerprint || required(await git(["rev-parse", base])).trim() !== baseCommit) throw new Error("state changed during assessment");
       return result("preserved", null, { ...proof, hasLocalContent: true, remainingPaths: [] });
     }

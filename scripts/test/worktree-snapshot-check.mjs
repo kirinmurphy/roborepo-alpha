@@ -410,6 +410,16 @@ try {
     }
     proof = await assessWorktreePreservation(checkout, { branch: "feature", timeoutMs: 0 });
     assert.deepEqual([proof.state, proof.reason], ["unknown", `the check reached its 0-second time limit before it finished, ${unproven}`]);
+    // Time runs out while files are read, after the last Git call before the walk has answered.
+    const clock = Date.now;
+    try {
+      proof = await assessWorktreePreservation(checkout, { branch: "feature", timeoutMs: 9000, runGit: async (cwd, args, options) => {
+        const result = await runGitProcess(cwd, args, options);
+        if (args[0] === "ls-files" && args.includes("--ignored")) Date.now = () => clock() + 9000;
+        return result;
+      } });
+    } finally { Date.now = clock; }
+    assert.deepEqual([proof.state, proof.reason, proof.limitReached], ["unknown", whole, true], "a limit reached while listing files reads the same");
     const overflow = await runGitProcess(checkout, ["ls-files"], { maxBuffer: 10 });
     assert.deepEqual([overflow.ok, overflow.timedOut], [false, false], "an output overflow is not reported as a timeout");
 
