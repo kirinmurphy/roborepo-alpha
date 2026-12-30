@@ -203,6 +203,20 @@ When that check fails, add the file to a runner. Only if it is genuinely not a s
 a child process, a benchmark, a manual smoke that binds a port — add it to `EXEMPT` in
 `scripts/test/orphan-test-check.mjs` along with the reason it is not automated.
 
+## Delivery In Every Harness
+
+`roborepo dev delivery-check --deliver` is the one check that runs real agents. Run it after a change
+to the delivery rules, `roborepo delivery next`, a permission hook or plugin, or a harness's rendered
+permissions, once `roborepo update` has installed that change: the sessions use the installed
+RoboRepo, not the checkout the command runs from. It is never part of CI, because it uses model tokens, opens real
+pull requests, and takes about an hour per harness. See
+[Development checkout helpers](../user/reference/roborepo-cli.md#development-checkout-helpers).
+
+What CI covers instead: `dev-delivery-check-check.mjs` runs the command with stand-in sessions and a
+stand-in Git host, and `session-log-check.mjs` reads one trimmed log in each harness's own format
+(`scripts/test/fixtures/session-logs/`). A harness that changes its log format passes both and fails
+only the real run, which then reports no log or an empty command list.
+
 ## Temporary Files
 
 `scripts/test/run-checks.mjs` and `scripts/test/test-cli.sh` give each run its own temp folder,
@@ -222,6 +236,8 @@ Codex and Claude sandboxes can block checks that are valid on the host machine:
 | --- | --- |
 | `scripts/test/agent-git-hook-trust-check.mjs` cannot write `.git/config` under the checkout's `.tmp/` | Rerun it outside the sandbox. Its fixtures cannot use the system temp folder, because the agent Git hooks never trust a checkout there, and Claude's sandbox refuses Git metadata inside the checkout. CI runs it unsandboxed. |
 | `npm pack` reports it could not write `~/.npm/_logs` | Rerun `npm run test:package-install` once outside the sandbox. |
+| `node-release-health.mjs --check` says the Node release check was skipped, in Codex | Expected: Codex's sandbox ends a command that contacts nodejs.org. |
+| A Codex command ends with `Network access to "<allowed host>" was blocked: local/private network addresses…` | Run it again. Codex's proxy gives that reason when the host's DNS lookup fails or takes over two seconds. |
 | localhost bind or fetch returns `EPERM` | Rerun the `roborepo web` or `curl` smoke outside the sandbox. |
 | `roborepo harness refresh` cannot write `~/.roborepo/harnesses/state.json` | Rerun it outside the sandbox when validating real machine state. |
 
