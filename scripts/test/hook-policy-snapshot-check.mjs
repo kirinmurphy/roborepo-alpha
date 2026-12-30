@@ -534,6 +534,7 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "roborepo --no-presets-onboard update",
       // A `python3 -` edit script, and a mention in a program that runs nothing, run nothing it guards.
       "python3 - <<'EOF'\nimport pathlib\nbody = 'Then run `roborepo update`; then cp the notes'\npathlib.Path('pr.md').write_text(body)\nEOF",
+      "python3 - <<'EOF'\n# -*- coding: utf-8 -*-\nimport pathlib\npathlib.Path('pr.md').write_text('Then run roborepo update')\nEOF",
       "python3 - <<'EOF'\nimport re, pathlib\nr = re.compile('x')\npathlib.Path('a.md').write_text(r.sub('Run `roborepo update`', 'x'))\nEOF",
       "python3 - <<'EOF'\nimport re, pathlib; p = pathlib.Path('globals/system/rules/a.md')\np.write_text('Run `roborepo update`')\nEOF",
       "git add docs/a.md\ngit commit -m \"Run roborepo update after merge\"",
@@ -791,6 +792,9 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "python3 - <<'EOF'\nimport multiprocessing as m\nm.set_executable('./tool')\nprint('roborepo update')\nEOF",
       "python3 - <<'EOF'\nimport ctypes\nctypes.CDLL('./x.dylib')\nprint('roborepo update')\nEOF",
       "python3 - <<'EOF'\nimport os; os.ｓystem('roborepo update')\nEOF",
+      "python3 - <<'EOF'\n# coding: utf-7\nimport os; os.+AHM-ystem('roborepo update')\nEOF",
+      "python3 - <<'EOF'\nimport _ctypes; _ctypes.dlopen('./x.dylib')\nprint('roborepo update')\nEOF",
+      "python3 - <<'EOF'\nimport sys; sys.executable = './tool'\nfrom concurrent.futures import ProcessPoolExecutor as P\nP(1).submit(len, 'roborepo update')\nEOF",
       // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
       // report line that is only a substitution or a pattern asks too.
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",

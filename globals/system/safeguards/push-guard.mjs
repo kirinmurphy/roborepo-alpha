@@ -3803,12 +3803,14 @@ const STREAM_EDITORS = new Set(['sed', 'gsed', 'mawk', 'nawk'])
 
 // Words that start a process in each interpreter's code. A word search, so it errs toward asking:
 // prose that names `os.system` counts. Python's is a bare-word search with no import grammar, run
-// on the code as Python reads identifiers (NFKC, so a full-width `ｓystem` is `system`): any of its
-// words counts wherever it sits, since reading imports by Python's syntax missed one more form each
-// time (`from os import \`, `if 1: from os import …`). A word with a `/` after it is a folder in a
-// path (`globals/system/rules`), not a call.
+// on the code as Python reads identifiers (NFKC, so a full-width `ｓystem` is `system`), and code
+// whose coding cookie names a codec other than UTF-8 (`# coding: utf-7`) counts as unread, since
+// Python decodes it before reading any word. Any of its words counts wherever it sits, since
+// reading imports by Python's syntax missed one more form each time (`from os import \`, `if 1:
+// from os import …`). A word with a `/` after it is a folder in a path (`globals/system/rules`),
+// not a call.
 const PROCESS_CALLS = {
-  python: /subprocess|\b(?:system|popen|exec(?:[lv]p?e?|file)?|spawn\w*|posix_spawn\w*|eval)\b(?!\/)|\b(?:runpy|importlib|multiprocessing|ctypes|pipepager|startfile)\b|__import__/,
+  python: /subprocess|\b(?:system|popen|exec(?:[lv]p?e?|file)?|spawn\w*|posix_spawn\w*|eval)\b(?!\/)|\b(?:runpy|importlib|zipimport|addsitedir|multiprocessing|ProcessPoolExecutor|_base_executable|_?ctypes|_imp|_winapi|pipepager|startfile)\b|__import__/,
   node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\.|\bprocess\s*\.\s*(?:binding|_linkedBinding|dlopen|execve)\b/,
   perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|\bopen\d?\b[^;]*?(?<!\|)\|(?!\|)|popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
   ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b|\bopen\b[^;\n]*['"]\||\bIO\.\w+\s*\(?\s*['"]\|/,
@@ -3825,7 +3827,15 @@ function startsProcess(program, code) {
   const language = languageOf(program)
   const pattern = PROCESS_CALLS[language]
   if (!pattern) return true // make, pwsh, busybox: code this hook does not read
+  if (language === 'python' && decodesSource(code)) return true
   return pattern.test(language === 'awk' ? awkWithoutLiterals(code) : language === 'python' ? code.normalize('NFKC') : code)
+}
+
+// Whether Python code's coding cookie, a `coding:` or `coding=` comment on one of its first two lines,
+// names a codec other than UTF-8, which Python applies to the text before reading it.
+function decodesSource(code) {
+  const cookie = /^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)/m.exec(code.split(/\r\n?|\n/, 2).join('\n'))
+  return Boolean(cookie) && !/^utf[-_]?8(?:[-_]sig)?$/i.test(cookie[1])
 }
 
 // awk code with each string emptied to `""` and each `/…/` pattern to `//`, so a pattern's `|` (an
