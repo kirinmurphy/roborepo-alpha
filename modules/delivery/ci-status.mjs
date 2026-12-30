@@ -31,7 +31,9 @@ export const systemClock = { now: () => Date.now(), sleep: (ms) => delay(ms) };
 // Returns the report for the state CI is in, or, with `wait`, for the first final state it reaches
 // before the timeout. Throws a refusal when there is no one pull request at a pushed commit to read,
 // or when the host keeps failing. Tests pass their own `providers`, `reviewers`, and `clock`.
-export async function ciReport(cwd, { wait = false, all = false, timeoutMs = DEFAULT_TIMEOUT_MS, stateRoot, providers, reviewers = PROVIDERS, clock = systemClock }) {
+// `logsUnread` is the caller's reason to ask for no log at all; each failure then carries it as its
+// `logError`.
+export async function ciReport(cwd, { wait = false, all = false, timeoutMs = DEFAULT_TIMEOUT_MS, stateRoot, providers, reviewers = PROVIDERS, clock = systemClock, logsUnread = null }) {
   const started = clock.now();
   const deadline = started + (wait ? timeoutMs : 0);
   const pause = () => clock.sleep(wait ? Math.max(1_000, Math.min(POLL_MS, deadline - clock.now())) : CONFIRM_MS);
@@ -59,7 +61,7 @@ export async function ciReport(cwd, { wait = false, all = false, timeoutMs = DEF
   const finish = async (state, judged, mergeable) => ({
     ok: true, state, head, pullRequest: { number: pr.number, url: pr.url }, mergeable,
     passed: names(judged, "succeeded"), skipped: names(judged, "skipped"), running: names(judged, "running"),
-    failing: await describeFailures({ cwd, host, repo, failures: judged.filter((check) => check.outcome === "failed") }),
+    failing: await describeFailures({ cwd, host, repo, logsUnread, failures: judged.filter((check) => check.outcome === "failed") }),
   });
 
   // When the host first showed the local commit; its checks get their time to appear from then.
@@ -205,7 +207,7 @@ function baseComparison({ cwd, host, target }) {
   };
 }
 
-async function describeFailures({ cwd, host, repo, failures }) {
+async function describeFailures({ cwd, host, repo, logsUnread, failures }) {
   const runs = new Map();
   const stoppedJobs = new Map();
   const once = async (cache, key, read) => {
@@ -226,14 +228,15 @@ async function describeFailures({ cwd, host, repo, failures }) {
       timedOut: check.conclusion === "timed_out" || stoppedFor("timedOut"),
       noMachine: stoppedFor("noMachine"),
       failedHeads: check.failedHeads,
-      ...await logExcerpt({ cwd, host, repo, check, skip: described.filter((entry) => entry.logExcerpt).length >= MAX_LOGS }),
+      ...await logExcerpt({ cwd, host, repo, check, logsUnread, skip: described.filter((entry) => entry.logExcerpt).length >= MAX_LOGS }),
     });
   }
   return described;
 }
 
-async function logExcerpt({ cwd, host, repo, check, skip }) {
+async function logExcerpt({ cwd, host, repo, check, logsUnread, skip }) {
   if (!check.jobId) return { logExcerpt: null, logError: "the host keeps no log for this check" };
+  if (logsUnread) return { logExcerpt: null, logError: logsUnread };
   if (skip) return { logExcerpt: null, logError: `only the first ${MAX_LOGS} logs are shown` };
   try {
     const lines = (await host.jobLog(cwd, repo, check.jobId)).split("\n");

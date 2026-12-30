@@ -397,6 +397,24 @@ if (!sqlite) {
   assert.deepEqual(stats.tools, { Bash: 1, mcp__docs__find: 1 }, "tools are counted under the names captures use");
   assert.deepEqual([stats.mcp_calls, stats.mcp_servers], [1, { docs: 1 }], "and MCP calls by server");
 
+  // OpenCode can leave the session's model null for its whole life; each assistant message still names its own.
+  let modelDatabases = 0;
+  const modelIn = (sessionModel, messageModels) => {
+    const file = path.join(tmp, `models-${modelDatabases++}.db`);
+    fs.copyFileSync(dbPath, file);
+    const m = new sqlite.DatabaseSync(file);
+    m.prepare("UPDATE session_v2 SET model = ?").run(sessionModel && JSON.stringify(sessionModel));
+    for (const [id, model] of Object.entries(messageModels)) m.prepare("UPDATE session_message SET data = json_set(data, '$.model', json(?)) WHERE id = ?").run(JSON.stringify(model), id);
+    m.close();
+    return parseOpencodeSession(file, { sessionId: "ses_1" }).stats.model;
+  };
+  const opus = { id: "opus", providerID: "claude-agent" };
+  const pickle = { id: "big-pickle", providerID: "opencode", variant: "default" };
+  assert.equal(modelIn(null, {}), null, "a session that names no model anywhere stays unknown");
+  assert.equal(modelIn(null, { m1: opus }), "claude-agent/opus", "a session with no model takes its messages' model");
+  assert.equal(modelIn(null, { m1: opus, m2: pickle }), "opencode/big-pickle", "the latest message that names one wins");
+  assert.equal(modelIn(opus, { m2: pickle }), "claude-agent/opus", "a model on the session itself comes first");
+
   // Skill loads: the agent's completed skill calls, a person's picks kept in their own message, and a
   // load through OpenCode's API. Each record keeps the skill's id, which its display name can differ from.
   assert.deepEqual(stats.skills_loaded, [], "a session with no load has an empty list");
