@@ -234,7 +234,15 @@ names the command while the files differ.
 
 ## Open questions
 
-None.
+- Held requirement (since 2026-12-30): a call that keeps main's shared-call ask when an interpreter
+  preloads a file or Python code imports a process call. Passes 3, 4, and 5 after the seventh
+  decision each found another form the syntax-aware reading missed or ran slowly on: Ruby `-r` in
+  flag groups (`-wr`, `-Sr`, `-Kur`, `-T0r`), Python imports split over lines or after a
+  compound-statement colon (`if 1: from os import system`), and quadratic `import (` input.
+  Options: search Python code for the bare process words with no import grammar and count every
+  Ruby and Node `-r`; or count all Python, Ruby, and Node code on such a call as unread, as Perl,
+  sed, and awk already are; or keep the syntax-aware reading and fix each new form. Waiting on the
+  owner.
 
 ## Related plans
 
@@ -455,6 +463,7 @@ None.
 - [x] Node `-r`/`--require` and Ruby `-r <path>` preload a file, `exec (` with a space, and a Python import split over lines hid a process call (CodeRabbit) — fixed in review (cfdba8a6)
 - [x] Ruby `-r` inside a flag group (`-wr./tool`), a CRLF or CR backslash join, and a `#` in a string before `import (` still hid it; the joined reading made the import-line pattern quadratic on blank lines — fixed in review (423c8b50)
 - [x] Ruby `-r` after `-S` or `-K<kcode>` and a form feed before a Python import still hid a process call, and repeated `import (` or CR-only bodies were quadratic — fixed in review (7270c092), with a timing check for long Python bodies
+- [ ] Ruby `-T0r./x`, a Python import after a compound-statement colon, and a one-line `import (#` repeat (quadratic) — held requirement, escalated to the owner
 
 ### Verification
 
