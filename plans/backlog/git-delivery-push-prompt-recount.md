@@ -29,7 +29,8 @@ after the merge, compare them with the week counted before it, and record both. 
 | Permission prompt | A tool call that stopped and waited for the user to allow or reject it |
 | Push guard | The hook in `globals/system/safeguards/push-guard.mjs`. It reads each shell call and allows, asks about, or refuses it. Most of its answers concern pushes and deletes; it also asks about three RoboRepo commands that can apply permission changes |
 | Hook refusal | A call any hook rejected outright. It raises no prompt; the agent retries, so each one costs a round trip |
-| Push refusal | A hook refusal whose reason is one of the three push reasons listed under The baseline week |
+| Push refusal | A hook refusal whose reason names a push. Three such reasons appeared in the baseline week and are listed under The baseline week |
+| Carried-over expectation | What the delivery plan expected of the recount: no more push guard prompts in the recount week than the 28 in the baseline week |
 | The counter | `scripts/dev/count-permission-prompts.mjs`, which reads the Claude transcripts on this machine and tallies prompts and hook refusals for a range of days |
 | Baseline week | 2026-12-20 to 2026-12-26, counted before the merge |
 | Recount week | 2026-12-29 to 2027-01-04, the first seven days with the delivery command |
@@ -74,13 +75,21 @@ which prints the hook's own text with each backtick span replaced by `…`:
 | Reason the hook gave | Wording in the counter's output | Prompts | About a push? |
 | --- | --- | --- | --- |
 | A command shares its shell call with another command, a substitution, a heredoc, or a second line | "shares this shell call with" | 13 | No. The hook asks this only for `roborepo update`, `roborepo delivery post-merge`, and `roborepo web` |
-| The command would apply agent permission changes not yet approved | "agent permission changes" | 5 | No. The same three commands |
-| The call holds options the hook cannot read | Not matched to a wording here; any push guard reason that fits no other row | 2 | No. The same three commands |
+| The command would apply agent permission changes not yet approved | "would apply agent permission changes" | 5 | No. The same three commands |
+| The call holds options the hook cannot read | "would apply options this hook cannot read" | 2 | No. The same three commands |
 | A heredoc in the call unbalances the quotes the hook reads | "cannot tell which commands follow this heredoc" | 7 | Unknown. Whether those calls held a push was not checked |
 | The push deletes a remote branch | "this push deletes" | 1 | Yes, and not a delivery push |
 
 So at most 7 of the 28 came from how a push was written, and 20 came from three commands neither
-option changes. Push refusals that week:
+option changes.
+
+Those 7 can no longer appear as prompts, whatever agents do. On 2026-12-23, inside the baseline
+week, pull request 180 (commit `c6a9bece`) changed the unbalanced-heredoc answer from a prompt to
+a refusal. From then on the same wording shows under the counter's hook refusals instead, and it
+does not name a push. The delivery plan's "up to 7 prompts" therefore cannot be measured as a
+drop in prompts; this plan records where those calls went and judges option A on push refusals.
+
+Push refusals that week:
 
 | Push refusal | Wording in the counter's output | Count |
 | --- | --- | --- |
@@ -103,7 +112,7 @@ The counter takes `--since` and `--until` (local calendar days, both inclusive),
 | "By outcome" | Allowed, rejected, aborted |
 | "Bash by cause" | Ask rule, push guard, delete guard |
 | "Bash by reason" | Each push guard prompt with the hook's reason |
-| "Hook refusals by reason (no prompt)" | Refusals from every hook, not only the push guard. Only the three push refusal reasons count toward the 136 |
+| "Hook refusals by reason (no prompt)" | Refusals from every hook, not only the push guard. Only push refusals are compared with the 136; the unbalanced-heredoc refusals are recorded beside them |
 
 It reads the Claude transcripts under the user's home folder, for every project, whatever folder
 it runs from. The recount must therefore run on the machine the baseline was counted on; the
@@ -128,9 +137,9 @@ Run on or after 2027-01-05, in the primary checkout, on the machine that counted
 
 - [ ] Count the recount week and keep the whole output:
 
-      ```sh
-      node scripts/dev/count-permission-prompts.mjs --since 2026-12-29 --until 2027-01-04
-      ```
+  ```sh
+  node scripts/dev/count-permission-prompts.mjs --since 2026-12-29 --until 2027-01-04
+  ```
 
 - [ ] Count the baseline week again with the command under The baseline week. If its figures
       differ from the ones recorded there, record both and say so: transcripts from that week may
@@ -138,11 +147,15 @@ Run on or after 2027-01-05, in the primary checkout, on the machine that counted
 - [ ] Split the recount week's push guard prompts by reason into the five rows of the baseline
       table, matching on the wording column. Add a row for any push guard reason that matches
       none, and say whether it is about a push.
-- [ ] Count the recount week's push refusals in the three baseline rows, matching on the wording
-      column. List any other refusal whose reason names a push in a row of its own; leave out
+- [ ] Count the push refusals in both weeks' output, from the two runs above: the three baseline
+      rows, matched on the wording column, plus a row for any other refusal whose reason names a
+      push. Every such row counts toward the push refusal total, in both weeks. Leave out
       refusals that are not about a push.
+- [ ] Count, in both weeks' output, the refusals worded "cannot tell which commands follow this
+      heredoc", and record them beside the baseline's 7 prompts.
 - [ ] Add a `## Results` section to this plan with the two weeks side by side: prompts, sessions
-      with a prompt, outcomes, Bash by cause, the push guard split, and the push refusals.
+      with a prompt, outcomes, Bash by cause, the push guard split, the push refusals, and the
+      unbalanced-heredoc prompts and refusals.
 - [ ] Record the two answers under `## Results`, using Validation.
 
 ## Validation
@@ -154,13 +167,17 @@ prompts in the recount week than the 28 in the baseline week. Record held or not
 of the 28 had nothing to do with a delivery push, this answer alone says little about option A;
 when it does not hold, name the reasons that rose.
 
-**2. Did option A's saving appear?** Read only the rows a delivery push can affect: the
-unbalanced-heredoc prompts (7 in the baseline) and the push refusals (136 in the baseline).
+**2. Did option A's saving appear?** Read the one figure a delivery push can affect and that
+both weeks count the same way: the push refusal total (136 in the baseline, from the three
+reasons seen then; use the rerun's total if it found a fourth).
 
-| Recount week shows | Answer | What to do |
+| Recount week's push refusals | Answer | What to do |
 | --- | --- | --- |
-| Both rows lower than baseline | The saving appeared | Record it. Nothing to revisit |
-| Either row equal to or higher than baseline | The saving did not appear | Record which push refusal reasons remain, since they show how agents still write pushes. Then propose, as new work, revisiting the delivery plan's Decisions, item 2: option B, where `delivery next` pushes through the push guard's decision |
+| Lower than baseline | The saving appeared | Record it. Nothing to revisit |
+| Equal to or higher than baseline | The saving did not appear | Record which push refusal reasons remain, since they show how agents still write pushes. Then propose, as new work, revisiting the delivery plan's Decisions, item 2: option B, where `delivery next` pushes through the push guard's decision |
+
+The unbalanced-heredoc figures are recorded but decide nothing: the baseline's 7 prompts became
+refusals through a different change, and whether those calls held a push is unknown.
 
 A lower count in a week with little activity proves nothing. Beside answer 2, record the sessions
 with a prompt for both weeks (30 in the baseline) and the recount week's "By day" figures, and say
