@@ -1,5 +1,6 @@
 import { sessionKeyOf } from "./captures.mjs";
 import { approxTokens } from "./results.mjs";
+import { newTextStake } from "./pricing.mjs";
 import { LARGE_DOCUMENT_READ_CHARS, REPEATED_DOCUMENT_READ_COUNT, DOC_EXTS } from "./policy.mjs";
 export function readWarnings(events, ledger, repositoryNameOf) {
   const warnings = [];
@@ -10,7 +11,7 @@ export function readWarnings(events, ledger, repositoryNameOf) {
     const fileHash = event.tool?.file_path_hash;
     const ext = event.tool?.file_ext;
     if (event.event === "PostToolUse" && result?.chars >= LARGE_DOCUMENT_READ_CHARS && DOC_EXTS.has(ext)) {
-      ledger.add(event, "reads", approxTokens(result.chars));
+      nominateRead(ledger, event);
       warnings.push(readWarningRow("large_document_read", event, repositoryNameOf, {
         file_ext: ext,
         file_path_hash: fileHash,
@@ -32,7 +33,7 @@ export function readWarnings(events, ledger, repositoryNameOf) {
   }
   for (const cur of byDoc.values()) {
     if (cur.count >= REPEATED_DOCUMENT_READ_COUNT && cur.chars >= LARGE_DOCUMENT_READ_CHARS) {
-      for (const event of cur.rereads) ledger.add(event, "reads", approxTokens(event.last_result?.chars || 0));
+      for (const event of cur.rereads) nominateRead(ledger, event);
       warnings.push(readWarningRow("repeated_document_read", cur.event, repositoryNameOf, {
         file_ext: cur.event.tool?.file_ext,
         file_path_hash: cur.event.tool?.file_path_hash,
@@ -44,6 +45,12 @@ export function readWarnings(events, ledger, repositoryNameOf) {
     }
   }
   return warnings.filter(Boolean).sort((a, b) => (b.result_chars || 0) - (a.result_chars || 0));
+}
+
+// A result that enters context is new text to the model, so it is priced as such.
+function nominateRead(ledger, event) {
+  const tokens = approxTokens(event.last_result?.chars || 0);
+  ledger.add(event, "reads", tokens, newTextStake(event, tokens));
 }
 
 function readWarningRow(type, event, repositoryNameOf, extra) {

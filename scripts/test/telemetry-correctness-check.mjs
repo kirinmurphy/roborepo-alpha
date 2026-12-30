@@ -27,6 +27,9 @@ try {
   testAnalyzerIndexedSummaries();
   testCollectorPrunesStaleSessionCursors();
   testResponseSplitAcrossCapturesCountsOnce();
+  testCacheLifetimesCountOncePerResponse();
+  testCacheLifetimesFromOlderCursorStayUnknown();
+  testCacheLifetimesAbsentWhenNotReported();
   testHarnessNoticeIsNotAModelCall();
   testRepeatedCodexUsageIsNotAModelCall();
   testClaudeSkillLoads();
@@ -211,6 +214,57 @@ function testSkillLoadsUnknownWhenClaudeNameUnreadable() {
     fs.appendFileSync(transcript, JSON.stringify(claudeSkillCall("late")) + "\n");
     assert.equal(transcriptStats(transcript, options).skills_loaded, null, `${label} stays unknown`);
   }
+}
+
+function withLifetimes(usage, fiveMinutes, oneHour) {
+  return {
+    ...usage,
+    cache_creation_input_tokens: fiveMinutes + oneHour,
+    cache_creation: { ephemeral_5m_input_tokens: fiveMinutes, ephemeral_1h_input_tokens: oneHour },
+  };
+}
+
+function cacheWrites({ tokens }) {
+  return [tokens.cache_creation, tokens.cache_creation_5m, tokens.cache_creation_1h];
+}
+
+function testCacheLifetimesCountOncePerResponse() {
+  const dir = fs.mkdtempSync(path.join(tmp, "lifetimes-"));
+  const transcript = path.join(dir, "session.jsonl");
+  const options = { sessionId: "lifetimes", collectorDir: dir };
+  const first = responseEntry("msg_1", withLifetimes(USAGE_A, 40, 60));
+  fs.writeFileSync(transcript, first + first);
+  assert.deepEqual(cacheWrites(transcriptStats(transcript, options)), [100, 40, 60]);
+  fs.appendFileSync(transcript, first + responseEntry("msg_2", withLifetimes(USAGE_B, 0, 25)));
+  const stats = transcriptStats(transcript, options);
+  assert.deepEqual(cacheWrites(stats), [125, 40, 85], "a response repeated across captures counts once");
+  assert.equal(stats.tokens.total, 10 + 5 + 1000 + 20 + 7 + 1200 + 125, "the lifetimes are parts of cache_creation, not added to the total");
+}
+
+// A session under way at the upgrade resumes from a cursor that kept only the sum.
+function testCacheLifetimesFromOlderCursorStayUnknown() {
+  const dir = fs.mkdtempSync(path.join(tmp, "old-cursor-"));
+  const transcript = path.join(dir, "session.jsonl");
+  const options = { sessionId: "old-cursor", collectorDir: dir };
+  const first = responseEntry("msg_1", withLifetimes(USAGE_A, 0, 100));
+  const second = responseEntry("msg_2", withLifetimes(USAGE_A, 0, 30));
+  fs.writeFileSync(transcript, first + second);
+  transcriptStats(transcript, options);
+  const cursorFile = path.join(dir, fs.readdirSync(dir).find((name) => name.startsWith("transcript-")));
+  const cursor = JSON.parse(fs.readFileSync(cursorFile, "utf8"));
+  delete cursor.tokens.cache_creation_5m;
+  delete cursor.tokens.cache_creation_1h;
+  delete cursor.lastResponseUsage.cache_creation;
+  fs.writeFileSync(cursorFile, JSON.stringify(cursor));
+  fs.appendFileSync(transcript, second + responseEntry("msg_3", withLifetimes(USAGE_B, 0, 7)));
+  assert.deepEqual(cacheWrites(transcriptStats(transcript, options)), [137, 0, 37], "only the 100 written before the upgrade stay unexplained");
+}
+
+function testCacheLifetimesAbsentWhenNotReported() {
+  const dir = fs.mkdtempSync(path.join(tmp, "no-lifetimes-"));
+  const transcript = path.join(dir, "session.jsonl");
+  fs.writeFileSync(transcript, responseEntry("msg_1", USAGE_A));
+  assert.deepEqual(cacheWrites(transcriptStats(transcript)), [100, undefined, undefined], "an unknown lifetime is left out, never written as 0");
 }
 
 function testClaudeTranscriptFailureText() {

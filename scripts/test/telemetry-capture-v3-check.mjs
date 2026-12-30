@@ -26,6 +26,7 @@ try {
   testMovedTranscriptContinuesItsCounter();
   testAlternatingTranscriptsKeepTheirOwnCounters();
   testCaptureRecordsContextSizeAndModelCalls();
+  testCaptureRecordsCacheLifetimes();
   testCaptureRecordsLoadedSkills();
   testOperationClassificationOnBashCommand();
   testRawCommandNeverPersisted();
@@ -155,6 +156,16 @@ function testAlternatingTranscriptsKeepTheirOwnCounters() {
   assert.equal(records[1].counter, records[3].counter);
   assert.notEqual(records[0].counter, records[1].counter, "the two transcripts are different counters");
   assert.ok(!JSON.stringify(records).includes("codex-basic.jsonl"), "the transcript's name is never stored");
+}
+
+function testCaptureRecordsCacheLifetimes() {
+  const transcript = path.join(tmp, "cache-lifetimes.jsonl");
+  const usage = { input_tokens: 3, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 90,
+    cache_creation: { ephemeral_5m_input_tokens: 30, ephemeral_1h_input_tokens: 60 } };
+  fs.writeFileSync(transcript, `${JSON.stringify({ type: "assistant", message: { id: "msg_1", model: "claude-test", usage, content: [] } })}\n`);
+  capture({ session_id: "cache-lifetimes", cwd: repoRoot, transcript_path: transcript }, { event: "Stop" });
+  const { tokens } = spoolRecords().find((entry) => entry.session_id === "cache-lifetimes");
+  assert.deepEqual(tokens, { input: 3, output: 2, cache_creation: 90, cache_read: 0, cache_creation_5m: 30, cache_creation_1h: 60, total: 95 });
 }
 
 function testCaptureRecordsContextSizeAndModelCalls() {

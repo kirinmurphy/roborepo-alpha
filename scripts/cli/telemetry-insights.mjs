@@ -1,5 +1,5 @@
-// Turns the report's facts into the changes worth making, each sized by how many tokens it could
-// plausibly remove and given a status. Pure functions over the report object (no I/O), shared by
+// Turns the report's facts into the changes worth making, each sized by the tokens it could
+// plausibly remove and what they cost, and given a status. Pure functions over the report object (no I/O), shared by
 // the text and JSON reports so both name the same actions with the same status.
 //
 // Each action carries:
@@ -7,7 +7,9 @@
 //   lever              which thing the reader can change
 //   problem            what is wrong, in a few words
 //   title              the change, as an instruction
-//   tokens_at_stake    tokens the change could plausibly remove; the ranking value
+//   cost_at_stake      what the change could plausibly save, in cost units; the ranking value
+//   cost_share         cost_at_stake as a share of what all sessions cost
+//   tokens_at_stake    tokens the change could plausibly remove
 //   share              tokens_at_stake as a share of the report's tokens
 //   measured           whether the rule had the data it needs; unmeasured_reason says what is missing
 //   evidence           the numbers behind it
@@ -25,6 +27,7 @@
 import { formatCount } from "./telemetry-format.mjs";
 import { OVERSIZED_RESULT_CAUSES } from "./telemetry-analysis/spikes.mjs";
 import { ACTION_MIN_SHARE } from "./telemetry-analysis/policy.mjs";
+import { addStake, emptyStake, unpricedStake } from "./telemetry-analysis/pricing.mjs";
 
 const LEVERS = Object.freeze({
   startup: "What loads on every model call",
@@ -41,19 +44,31 @@ export function deriveInsights(report) {
   if (!report || !report.capture_count) return [];
   const periodTokens = report.composition?.all?.total ?? 0;
   if (!(periodTokens > 0)) return [];
-  return sizeActions(candidateActions(report), periodTokens);
+  return sizeActions(candidateActions(report), periodTokens, report.composition.session_cost);
 }
 
 // Every action keeps its place in the list: the floor decides between To do and Checked, and a
-// rule without data reads Not measured. Largest first.
-export function sizeActions(candidates, periodTokens) {
+// rule without data reads Not measured. Highest cost first. `periodCost` is what all sessions cost.
+export function sizeActions(candidates, periodTokens, periodCost) {
   return candidates
-    .map((action) => {
+    .map(({ stake, when_unpriced: whenUnpriced, ...action }) => {
       const share = action.tokens_at_stake / periodTokens;
-      const status = !action.measured ? "not_measured" : action.tokens_at_stake > 0 && share >= ACTION_MIN_SHARE ? "todo" : "checked";
-      return { ...action, share, status, attempt: null, note: null };
+      const costShare = periodCost > 0 ? stake.cost / periodCost : 0;
+      const sized = { ...action, cost_at_stake: Math.round(stake.cost), cost_share: costShare, share, attempt: null, note: null };
+      if (!action.measured) return { ...sized, status: "not_measured" };
+      if (stake.cost > 0 && costShare >= ACTION_MIN_SHARE) return { ...sized, status: "todo" };
+      // Below the floor only because most of it has no price: that is not the same as nothing to do.
+      if (stake.unpriced_tokens > action.tokens_at_stake / 2) {
+        return { ...sized, ...whenUnpriced, status: "not_measured", measured: false, unmeasured_reason: noPriceReason(stake.unpriced_models) };
+      }
+      return { ...sized, status: "checked" };
     })
-    .sort((a, b) => b.tokens_at_stake - a.tokens_at_stake || a.kind.localeCompare(b.kind));
+    .sort((a, b) => b.cost_at_stake - a.cost_at_stake || b.tokens_at_stake - a.tokens_at_stake || a.kind.localeCompare(b.kind));
+}
+
+function noPriceReason(models) {
+  return models.length ? `No price is known for most of these tokens (${[...models].sort().join(", ")}).`
+    : "No price is known for most of these tokens: their captures do not say which model or which kind of token they are.";
 }
 
 function candidateActions(report) {
@@ -78,32 +93,35 @@ function action(fields) {
   return { metric: null, watching_kinds: [], measured: true, unmeasured_reason: null, sessions: [], ...fields };
 }
 
-// The sessions behind an action, largest first, at most five: rows of { harness, session_id, tokens },
-// merged when one session appears more than once.
+// The sessions behind an action, highest cost first (or most tokens first, by "tokens"), at most five:
+// rows of { harness, session_id, tokens, cost }, merged when one session appears more than once.
 const ACTION_SESSION_LIMIT = 5;
-function topSessions(rows) {
+function topSessions(rows, by = "cost") {
   const merged = new Map();
   for (const row of rows) {
-    if (!(row.tokens > 0)) continue;
+    if (!(row.tokens > 0) && !(row.cost > 0)) continue;
     const key = JSON.stringify([row.harness ?? null, row.session_id]);
-    const entry = merged.get(key) ?? { harness: row.harness ?? null, session_id: row.session_id, tokens: 0 };
+    const entry = merged.get(key) ?? { harness: row.harness ?? null, session_id: row.session_id, tokens: 0, cost: 0 };
     entry.tokens += row.tokens;
+    entry.cost += row.cost;
     merged.set(key, entry);
   }
-  return [...merged.values()].sort((a, b) => b.tokens - a.tokens).slice(0, ACTION_SESSION_LIMIT)
-    .map((entry) => ({ ...entry, tokens: Math.round(entry.tokens) }));
+  return [...merged.values()].sort((a, b) => b[by] - a[by] || b.tokens - a.tokens).slice(0, ACTION_SESSION_LIMIT)
+    .map((entry) => ({ ...entry, tokens: Math.round(entry.tokens), cost: Math.round(entry.cost) }));
 }
 
+const wasteStake = (report, category) => report.waste?.all?.stakes?.[category] ?? emptyStake();
 const wasteSessions = (report, category) => topSessions(report.waste?.all?.sessions?.[category] ?? []);
 
 function unmeasured(fields, reason) {
-  return action({ ...fields, tokens_at_stake: 0, measured: false, unmeasured_reason: reason, evidence: reason });
+  return action({ ...fields, tokens_at_stake: 0, stake: emptyStake(), measured: false, unmeasured_reason: reason, evidence: reason });
 }
 
-// The cost of each step above the typical session's: for each session whose tokens per tool call
-// is above the median across sessions, its tool calls times the amount above. A session whose
-// tool-call count cannot be trusted (tokens_per_tool_call is null) enters neither the median nor
-// the sum.
+// The cost of each step above the typical session's: for each session whose cost per tool call is
+// above the median across sessions, its tool calls times the amount above; and the same in tokens. A
+// session whose tool-call count cannot be trusted (tokens_per_tool_call is null) enters neither
+// median nor sum. One with unpriced usage enters no cost, so its tokens at stake count as unpriced
+// in full.
 function longSessions(report) {
   const base = {
     kind: "long_sessions", problem: "Steps get expensive as sessions run long", name: "expensive steps in long sessions", lever: LEVERS.session, title: "Compact or hand off before each step gets expensive",
@@ -113,22 +131,48 @@ function longSessions(report) {
       "New task: start a fresh session with a short summary.",
       "Split big plans into steps that fit one session.",
     ],
-    metric: "tokens.per_tool_call",
+    metric: "cost.per_tool_call",
   };
   const trusted = (report.sessions || []).filter((session) => session.tokens_per_tool_call != null);
   if (!trusted.length) return unmeasured(base, "No session has a tool-call count that can be trusted yet.");
-  const typical = median(trusted.map((session) => session.total_tokens / session.tool_calls));
-  const above = trusted.filter((session) => session.total_tokens / session.tool_calls > typical);
-  const tokens = Math.round(above.reduce((sum, session) => sum + session.total_tokens - session.tool_calls * typical, 0));
-  const dearest = Math.max(...trusted.map((session) => session.tokens_per_tool_call));
+  const inTokens = aboveMedian(trusted, (session) => session.total_tokens);
+  const priced = trusted.filter((session) => session.cost_per_tool_call != null);
+  const inCost = aboveMedian(priced, (session) => session.cost);
+  const stake = { ...emptyStake(), cost: inCost.total };
+  for (const session of inTokens.above) {
+    if (session.cost_per_tool_call != null) continue;
+    const excess = inTokens.excess(session);
+    const models = session.unpriced_models.length ? session.unpriced_models : [null];
+    for (const model of models) addStake(stake, unpricedStake(excess / models.length, model));
+  }
+  const sessionsAbove = ({ above }, by) => topSessions(above.map((session) => ({
+    ...session, tokens: inTokens.excess(session), cost: session.cost_per_tool_call == null ? 0 : inCost.excess(session),
+  })), by);
+  const byTokens = { sessions: sessionsAbove(inTokens, "tokens"), evidence: longSessionEvidence(inTokens, trusted.length, "tokens") };
   return action({
     ...base,
-    tokens_at_stake: tokens,
-    sessions: topSessions(above.map((session) => ({ ...session, tokens: session.total_tokens - session.tool_calls * typical }))),
-    evidence: above.length
-      ? `${formatCount(above.length)} of ${formatCount(trusted.length)} sessions cost more per tool call than the typical ${formatCount(Math.round(typical))} (up to ${formatCount(dearest)}).`
-      : `Every session costs about the typical ${formatCount(Math.round(typical))} tokens per tool call.`,
+    tokens_at_stake: Math.round(inTokens.total),
+    stake,
+    ...(priced.length ? { sessions: sessionsAbove(inCost, "cost"), evidence: longSessionEvidence(inCost, priced.length, "cost units") } : byTokens),
+    // The priced sessions say nothing about a size that comes mostly from the others.
+    when_unpriced: byTokens,
   });
+}
+
+// The sessions whose amount per tool call is above the median, and how much each is above it.
+function aboveMedian(sessions, amountOf) {
+  const perCall = (session) => amountOf(session) / session.tool_calls;
+  const typical = sessions.length ? median(sessions.map(perCall)) : 0;
+  const excess = (session) => Math.max(0, amountOf(session) - session.tool_calls * typical);
+  const above = sessions.filter((session) => perCall(session) > typical);
+  return { typical, above, excess, total: above.reduce((sum, session) => sum + excess(session), 0), highest: Math.max(0, ...sessions.map(perCall)) };
+}
+
+function longSessionEvidence({ typical, above, highest }, count, unit) {
+  const rounded = formatCount(Math.round(typical));
+  return above.length
+    ? `${formatCount(above.length)} of ${formatCount(count)} sessions cost more per tool call than the typical ${rounded} ${unit} (up to ${formatCount(Math.round(highest))}).`
+    : `Every session costs about the typical ${rounded} ${unit} per tool call.`;
 }
 
 function startupContext(report) {
@@ -145,10 +189,16 @@ function startupContext(report) {
   const measured = (report.sessions || []).filter((session) => session.startup_context > 0 && session.model_calls > 0);
   if (!measured.length) return unmeasured(base, "Startup context is recorded for new sessions from now on.");
   const median = report.startup_context?.median ?? 0;
+  const tokensOf = (session) => session.startup_context * session.model_calls;
+  const stake = emptyStake();
+  for (const session of measured) {
+    addStake(stake, session.startup_cost == null ? unpricedStake(tokensOf(session), session.startup_model) : { ...emptyStake(), cost: session.startup_cost });
+  }
   return action({
     ...base,
-    tokens_at_stake: measured.reduce((sum, session) => sum + session.startup_context * session.model_calls, 0),
-    sessions: topSessions(measured.map((session) => ({ ...session, tokens: session.startup_context * session.model_calls }))),
+    tokens_at_stake: measured.reduce((sum, session) => sum + tokensOf(session), 0),
+    stake,
+    sessions: topSessions(measured.map((session) => ({ ...session, tokens: tokensOf(session), cost: session.startup_cost ?? 0 }))),
     evidence: `${formatCount(median)} tokens load at session start (median across ${formatCount(measured.length)} session${measured.length === 1 ? "" : "s"}) and are re-read on every model call.`,
   });
 }
@@ -170,8 +220,8 @@ function oversizedToolOutput(report, evidence) {
   return action({
     ...base,
     tokens_at_stake: causes.reduce((sum, row) => sum + row.total_delta, 0),
-    sessions: topSessions((report.spikes || []).filter((row) => OVERSIZED_RESULT_CAUSES.has(row.cause))
-      .map((row) => ({ ...row, tokens: row.delta_tokens }))),
+    stake: causes.reduce((sum, row) => addStake(sum, row.stake), emptyStake()),
+    sessions: topSessions(causes.flatMap((row) => row.sessions)),
     evidence: causes.length
       ? `${formatCount(spikes)} spike${spikes === 1 ? "" : "s"} followed a tool result measured as oversized (${causes.map((row) => `${row.cause} ×${row.spikes}`).join(", ")}).`
       : "No spike followed an oversized tool result.",
@@ -197,6 +247,7 @@ function documentReads(report, evidence) {
   return action({
     ...base,
     tokens_at_stake: report.waste?.all?.categories?.reads ?? 0,
+    stake: wasteStake(report, "reads"),
     sessions: wasteSessions(report, "reads"),
     evidence: `${formatCount(warnings)} large or repeated document read${warnings === 1 ? "" : "s"} entered context.`,
   });
@@ -218,7 +269,8 @@ function repeatedCommands(report, evidence) {
   return action({
     ...base,
     tokens_at_stake: loops.reduce((sum, loop) => sum + (loop.wasted_tokens || 0), 0),
-    sessions: topSessions(loops.map((loop) => ({ ...loop, tokens: loop.wasted_tokens || 0 }))),
+    stake: loops.reduce((sum, loop) => addStake(sum, loop.stake), emptyStake()),
+    sessions: topSessions(loops.map((loop) => ({ ...loop, tokens: loop.wasted_tokens || 0, cost: loop.stake.cost }))),
     evidence: loops.length
       ? `${formatCount(loops.length)} session${loops.length === 1 ? "" : "s"} ran the same command or read the same file ${worst.max_repeat === loops.at(-1).max_repeat ? "" : "up to "}${worst.max_repeat}× in a row (longest: ${worst.tool} in ${worst.repo}).`
       : "No session repeated a command or file read 8 times in a row.",
@@ -240,6 +292,7 @@ function redundantTestRuns(report, evidence) {
   return action({
     ...base,
     tokens_at_stake: report.waste?.all?.categories?.testing ?? 0,
+    stake: wasteStake(report, "testing"),
     sessions: wasteSessions(report, "testing"),
     evidence: `Counts full-suite runs with no edit since the run before (${formatCount(evidence.full_suite_runs)} full-suite run${evidence.full_suite_runs === 1 ? "" : "s"} captured).`,
   });
@@ -261,6 +314,7 @@ function repeatedFailingRuns(report, evidence) {
   return action({
     ...base,
     tokens_at_stake: report.waste?.all?.categories?.failing_reruns ?? 0,
+    stake: wasteStake(report, "failing_reruns"),
     sessions: wasteSessions(report, "failing_reruns"),
     evidence: `${formatCount(runs)} full-suite run${runs === 1 ? "" : "s"} failed again the same way as the run before.`,
   });
@@ -311,8 +365,10 @@ function metricStatus(comparison, band, noSession) {
   const eligible = comparison.eligible ?? { before: comparison.before.sessions, after: comparison.after.sessions };
   const detail = metricDetail(comparison, eligible);
   if (comparison.confidence === "can't compare fairly") return cantJudge("the change's scope is unknown", detail);
+  const { compared_model: model, left_out_for_cost: leftOut } = comparison;
+  if (leftOut && !model) return cantJudge(`none of the sessions this change covers has a cost that can be compared (${sessions(leftOut)} left out)`, detail);
   if (!hasSessions(comparison, eligible)) return cantJudge(noSession, detail);
-  if (eligible.before < minimum) return cantJudge(`only ${sessions(eligible.before)} before the change`, detail);
+  if (eligible.before < minimum) return cantJudge(`only ${sessions(eligible.before)}${model ? ` on ${model}` : ""} before the change`, detail);
   if (comparison.before.value == null) return cantJudge(`${comparison.metric_label.toLowerCase()} could not be measured before the change`, detail);
   if (eligible.after < minimum) return collecting(eligible.after, minimum, detail);
   if (comparison.after.value == null) return cantJudge(`${comparison.metric_label.toLowerCase()} could not be measured after the change`, detail);
@@ -380,6 +436,8 @@ function metricDetail(comparison, eligible) {
     `${sessions(eligible.before)} before, ${eligible.after} after`,
     spanning ? `${sessions(spanning)} running when the change was marked, left out` : "",
     ambiguous ? `${sessions(ambiguous)} at the change's moment, left out` : "",
+    comparison.compared_model ? `compared on ${comparison.compared_model} only` : "",
+    comparison.left_out_for_cost ? `${sessions(comparison.left_out_for_cost)} left out for an incomplete cost or another model` : "",
     comparison.unknown_condition ? unknownSkillUse(comparison) : "",
     ...dominant,
     "association only",
@@ -412,6 +470,7 @@ export function insightsSummary(report) {
   const all = report.composition?.all;
   if (all?.total) {
     lines.push(`tokens: ${all.total} total — re-read context ${all.cache_read}, new context ${all.input + all.cache_creation}, output ${all.output}`);
+    lines.push(`cost units (${COST_UNIT}): ${all.cost.total} total — re-read context ${all.cost.cache_read}, new context ${all.cost.input + all.cost.cache_creation}, output ${all.cost.output}; ${all.unpriced_tokens} tokens have no known price`);
   }
   lines.push("cost per call by group (approx tokens):");
   for (const g of report.group_cost || []) lines.push(`  ${g.group}: ${g.avg_tokens}/call, ${g.calls} calls, ${g.total_tokens} total`);
@@ -420,16 +479,21 @@ export function insightsSummary(report) {
     for (const g of report.spike_anatomy.groups.slice(0, 6)) lines.push(`  ${g.group}: lift ${g.lift ?? "only-in-spikes"}, ${percent(g.spike_share)}% of spikes`);
   }
   if (report.loops?.length) lines.push(`loops: ${report.loops.length} (longest ${report.loops[0].tool} x${report.loops[0].max_repeat} in ${report.loops[0].repo})`);
-  lines.push("changes to make or being tried, ranked by tokens at stake:");
+  lines.push("changes to make or being tried, ranked by cost at stake:");
   for (const item of (report.insights ?? deriveInsights(report)).filter((row) => row.status === "todo" || row.status === "trying")) {
     lines.push(`  ${actionLine(item)} · ${actionStatusLabel(item)} — ${item.evidence}`);
   }
   return lines.join("\n");
 }
 
+// What a cost unit is, for the text renderings that show one.
+export const COST_UNIT = "1 = the price of one fresh input token on the same model";
+
 // One line naming an action and its size, shared by every text rendering of the list.
 export function actionLine(item) {
-  return `${item.title}: ~${formatCount(item.tokens_at_stake)} tokens at stake (${shareLabel(item.share)} of all tokens)`;
+  const tokens = `~${formatCount(item.tokens_at_stake)} tokens`;
+  if (!item.measured && item.tokens_at_stake > 0 && !item.cost_at_stake) return `${item.title}: ${tokens}, with no known price`;
+  return `${item.title}: ${shareLabel(item.cost_share)} of cost (~${formatCount(item.cost_at_stake)} cost units; ${tokens})`;
 }
 
 // The status in words: the attempt's own label while it is collecting, the reason when

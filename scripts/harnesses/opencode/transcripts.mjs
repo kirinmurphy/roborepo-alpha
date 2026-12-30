@@ -4,8 +4,8 @@
 //
 // Columns read (OpenCode 2 schema): session_v2.id, model, cost, tokens_input, tokens_output,
 // tokens_reasoning, tokens_cache_read, tokens_cache_write, title; session_message.session_id, type,
-// data (JSON: one assistant message per model call, with tokens.input, output, and cache.read and
-// cache.write; the skills a user message or a skill message loaded); session_part.message_id,
+// data (JSON: one assistant message per model call, with its model, tokens.input, output, and cache.read
+// and cache.write; the skills a user message or a skill message loaded); session_part.message_id,
 // session_id, type, data (JSON: a tool part's name and state). OpenCode changes its
 // schema often, so a query that fails returns the empty stats, never a throw; one on session_part
 // alone leaves the tokens and gives no tools and unknown skills. A database with no session_part table
@@ -112,6 +112,8 @@ export function parseOpencodeSession(dbPath, { sessionId, mcpServers = [] } = {}
       .map((row) => ({ id: row.id ?? Symbol(), type: row.type, data: parsed(row.data) }))
     const assistantMessages = messages.filter((message) => message.type === "assistant")
     for (const message of assistantMessages) countAssistantMessage(stats, message.data)
+    // The session's own model can stay null for its whole life; the latest message that names one stands in.
+    stats.model ??= assistantMessages.map(({ data }) => modelId(data?.model)).findLast(Boolean) ?? null;
     const parts = toolParts(db, sessionId, assistantMessages)
     for (const { part } of parts ?? []) if (typeof part?.name === "string") countTool(stats, claudeToolName(part.name, mcpServers))
     stats.skills_loaded = parts && loadedSkills(messages, parts)
@@ -126,12 +128,16 @@ export function parseOpencodeSession(dbPath, { sessionId, mcpServers = [] } = {}
 function modelName(value) {
   if (typeof value !== "string" || !value) return null;
   try {
-    const parsed = JSON.parse(value);
-    if (parsed && typeof parsed === "object") return [parsed.providerID, parsed.id].filter(Boolean).join("/") || null;
-    return typeof parsed === "string" ? parsed : null;
+    return modelId(JSON.parse(value));
   } catch {
     return value;
   }
+}
+
+// `provider/model` from a model record ({ id, providerID }), or a plain name as it is.
+function modelId(model) {
+  if (model && typeof model === "object") return [model.providerID, model.id].filter(Boolean).join("/") || null;
+  return typeof model === "string" ? model : null;
 }
 
 // A stored record, or null when it is not readable as one.

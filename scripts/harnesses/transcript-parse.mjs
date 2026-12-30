@@ -436,15 +436,27 @@ function addUsage(tokens, usage, sign = 1) {
   tokens.output += sign * (usage.output_tokens || 0);
   tokens.cache_creation += sign * (usage.cache_creation_input_tokens || 0);
   tokens.cache_read += sign * (usage.cache_read_input_tokens || 0);
+  // The counts by cache lifetime appear only once a response reports them. Whatever part of
+  // `cache_creation` they do not cover was written with an unknown lifetime.
+  for (const [count, field] of CACHE_LIFETIMES) {
+    const written = numberOrNull(usage.cache_creation?.[field]);
+    if (written !== null) tokens[count] = (tokens[count] ?? 0) + sign * written;
+  }
 }
 
-// The four usage numbers alone, so the cursor saves no other part of a message.
+const CACHE_LIFETIMES = [
+  ["cache_creation_5m", "ephemeral_5m_input_tokens"],
+  ["cache_creation_1h", "ephemeral_1h_input_tokens"],
+];
+
+// The usage numbers alone, so the cursor saves no other part of a message.
 function usageParts(usage) {
   return {
     input_tokens: usage.input_tokens || 0,
     output_tokens: usage.output_tokens || 0,
     cache_creation_input_tokens: usage.cache_creation_input_tokens || 0,
     cache_read_input_tokens: usage.cache_read_input_tokens || 0,
+    cache_creation: Object.fromEntries(CACHE_LIFETIMES.map(([, field]) => [field, numberOrNull(usage.cache_creation?.[field])])),
   };
 }
 

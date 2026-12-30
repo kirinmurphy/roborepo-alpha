@@ -50,6 +50,18 @@ export function testCaptureV3Validation() {
   assert.throws(() => validateCaptureV3({ ...measured, session: { ...measured.session, context_tokens: -1 } }), /context_tokens must be a non-negative integer/);
   assert.throws(() => validateCaptureV3({ ...measured, session: { ...measured.session, model_calls: 1.5 } }), /model_calls must be a non-negative integer/);
 
+  // Cache lifetimes are optional: a record written before they were kept has only their sum.
+  const tokens = { input: 10, output: 5, cache_creation: 300, cache_read: 0, total: 315 };
+  for (const lifetimes of [{}, { cache_creation_5m: 100, cache_creation_1h: 200 }, { cache_creation_1h: 0 }]) {
+    const withTokens = { ...olderRecord, tokens: { ...tokens, ...lifetimes } };
+    assert.deepEqual(validateCaptureV3(withTokens), withTokens);
+  }
+  for (const field of ["cache_creation_5m", "cache_creation_1h"]) {
+    for (const value of [-1, 1.5, "100"]) {
+      assert.throws(() => validateCaptureV3({ ...olderRecord, tokens: { ...tokens, [field]: value } }), new RegExp(`${field} must be a non-negative integer`));
+    }
+  }
+
   // Loaded skills are optional too: absent and null both mean unknown, an empty list means none.
   for (const skills_loaded of [null, [], ["code-style", "plugin:skill"]]) {
     const withSkills = { ...olderRecord, session: { ...olderRecord.session, skills_loaded } };
