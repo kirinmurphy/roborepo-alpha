@@ -1,6 +1,6 @@
 ---
 id: q3ie7412
-next_action: Review draft pull request 224 with /plan-review. After it merges, run the two checks under Post-merge checks.
+next_action: "The review is finished and waits for the user's approval of draft pull request 224; answer in the /plan-review session or rerun /plan-review."
 blocked_by: []
 depends_on: []
 related: ["vttxofoy", "r7zlk6zh", "dpgx0454"]
@@ -567,9 +567,13 @@ known.
 - Review: every check in the Validation table's script rows passed locally, `opencode-plugin-check` at
   f357a3d8 and the others at or after the commit that last touched what they cover.
 
+- Review: pass 4 at 90f4056d was clean. CI passed there on Ubuntu, macOS and the Windows installer.
+
 ### Result
 
-- Status: pending
+- Status: complete
+- Reviewed implementation commit: 90f4056d2d49ab952747b8ea43b6737ed1572ad3
+- Base commit: 4b1f98d721a36c316539e6d37d25d406a2f07768
 
 ## Documentation impact
 
