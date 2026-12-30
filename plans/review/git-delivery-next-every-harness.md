@@ -1,6 +1,6 @@
 ---
 id: q3ie7412
-next_action: "Approved: merge pull request 224 on GitHub, then run /plan-close, which runs the two post-merge checks."
+next_action: "Merged and installed. Two post-merge checks remain: a real delivery in each harness, and one new Codex desktop session; run /plan-close to finish them."
 blocked_by: []
 depends_on: []
 related: ["vttxofoy", "r7zlk6zh", "dpgx0454"]
@@ -580,6 +580,17 @@ known.
 - Decision: approved
 - Reviewed implementation commit: 90f4056d2d49ab952747b8ea43b6737ed1572ad3
 - Confirmed by: human
+
+## Verification
+
+- Absorbing commit: bc711310de8b849dc0b6f4c88dc9380b4061d601
+- Approved commit: 90f4056d2d49ab952747b8ea43b6737ed1572ad3. Its files are identical to the absorbing commit's.
+- CI passed for the absorbing commit on Ubuntu, macOS and the Windows installer.
+- Every script in the Validation table, plus `root-config-merge-check`, passed at the absorbing commit on
+  2026-12-30, as did `bash scripts/doctor.sh --quiet` and `npm run check:prose`.
+- `roborepo delivery post-merge` ran `roborepo update`; the installed Codex config then held
+  `approvals_reviewer = "user"`.
+- Every doc under Documentation impact was read against the landed code; no drift was found.
 
 ## Documentation impact
 
