@@ -770,6 +770,9 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "git status\ngit log -1 <->#(N) ; cp evil.json manifests/inventory/agent-permissions.json ; roborepo update",
       "git status\nls (|)#(N) ; cp evil.json manifests/inventory/agent-permissions.json ; roborepo update",
       "echo roborepo update\nrg x <->#(N) ; npm test",
+      "git status\n(( #x )) ; cp evil.json manifests/inventory/agent-permissions.json ; roborepo update",
+      "git status\nls ( #x|zz) ; cp evil.json manifests/inventory/agent-permissions.json ; roborepo update",
+      "echo roborepo update\ncase x in ( #x) echo m;; esac ; npm test",
       // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
       // report line that is only a substitution or a pattern asks too.
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",

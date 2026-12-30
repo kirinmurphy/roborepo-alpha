@@ -3875,11 +3875,14 @@ function runsUnjudgedProgram(text) {
 // counts too: the shell reads it as part of a word, but the comment and command readers that judge
 // the call's programs take it for a blank, so a `#` after it would hide the rest of the line from
 // them. A `#` is trusted as a comment only at the start of the text or right after a space, tab, or
-// newline; any other unquoted `#` counts, since zsh reads `(#|f)`, `<->#(N)`, and `(|)#(N)` as glob
-// words while the comment reader takes the `#` for a comment and drops what follows.
+// newline, and outside any unquoted `(` still open; any other unquoted `#` counts. zsh reads
+// `(#|f)`, `<->#(N)`, `(|)#(N)`, `ls ( #x|zz)`, and `case x in ( #x)` as patterns, and both shells
+// read `(( #x ))` as arithmetic, while the comment reader takes the `#` for a comment and drops what
+// follows. A comment inside a real subshell, `( cd x # c`, counts too.
 function shellRewritesWords(text) {
   let brace = null // inside an unquoted `{` with no word break since: whether a `,` or `..` followed it
   let wordStart = true
+  let openParens = 0
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i]
     if (ch === '\\' && text[i + 1] === '\n') {
@@ -3906,7 +3909,9 @@ function shellRewritesWords(text) {
       continue
     }
     if (ch === '\\') return true
-    if (ch === '#' && i > 0 && !' \t\n'.includes(text[i - 1])) return true
+    if (ch === '#' && (openParens > 0 || (i > 0 && !' \t\n'.includes(text[i - 1])))) return true
+    if (ch === '(') openParens += 1
+    else if (ch === ')' && openParens > 0) openParens -= 1
     if (ch === '#' && startsWord) {
       const end = text.indexOf('\n', i)
       if (end < 0) break
