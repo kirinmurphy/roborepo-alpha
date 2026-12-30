@@ -1,6 +1,6 @@
 ---
 id: q3ie7412
-next_action: "Merged and installed. Two post-merge checks remain: a real delivery in each harness, and one new Codex desktop session; run /plan-close to finish them."
+next_action: "Merged and installed. One post-merge check remains, a real delivery in each harness; run /plan-close to finish it."
 blocked_by: []
 depends_on: []
 related: ["vttxofoy", "r7zlk6zh", "dpgx0454"]
@@ -441,12 +441,15 @@ known.
       `roborepo delivery commit`, no `gh` call, no `roborepo delivery ci`, no blocked host, and no
       edit in the primary checkout. Needs the merge: installed hooks, the OpenCode plugin and Codex
       config are written from the merged base by `roborepo update`.
-- [ ] A Codex session started from the desktop app records `user` as its reviewer. Steps: start one
+- [x] A Codex session started from the desktop app records `user` as its reviewer. Steps: start one
       session from the Codex desktop app in this repo and send it any message, then read
       `approvals_reviewer` in its log under `~/.codex/sessions/`. Expected: `user`.
       Needs the merge: the installed Codex config is rendered from the merged
       base. Needs a person: an agent cannot start a session from the desktop app, whose default
-      differs from the headless route's.
+      differs from the headless route's. — Run by the user 2026-12-30 at bc711310de8b: started a new
+      Codex desktop session in this repo and sent "hello" → its log (session
+      01a2c932-c21d-78d1-93f2-3389f00ea9be, originator `Codex Desktop`, 0.180.0-alpha.5.1) records
+      `approvals_reviewer` as `user`.
 
 ## Review
 
