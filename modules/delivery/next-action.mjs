@@ -89,8 +89,9 @@ const SENTENCES = {
   },
   "wait-again": (f, { why }) => told(
     `${{ moved: "The branch moved again during this run.", restart: "The restarted run has not shown as started yet.", pending: "CI has no result yet.", unseen: `The host reports a conflict, but merging ${f.remote}/${f.base} here changed nothing, so its answer may be behind. If a second run says the same, report it and stop.` }[why]} `
-    + `Run \`${again(f, f.retryRun ? ` --retry-run ${f.retryRun}` : "")}\` again, in the background where the harness wakes the session; do not end the turn with CI unread. `
-    + "Keep waiting with this command however many times it answers this way: no other command takes over the wait.",
+    + `Run \`${again(f, f.retryRun ? ` --retry-run ${f.retryRun}` : "")}\` again, in the background where the harness wakes the session; do not end the turn with CI unread.`
+    // A conflict no merge here can show is reported on its second run, so that wait has an end.
+    + `${why === "unseen" ? "" : " Keep waiting with this command however many times it answers this way: no other command takes over the wait."}`,
     again(f, f.retryRun ? ` --retry-run ${f.retryRun}` : "")),
   fix: (f, { checks }) => {
     // A run this run already tried to restart is not offered again: the host has answered for it.
