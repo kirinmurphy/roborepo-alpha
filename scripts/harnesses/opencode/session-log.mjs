@@ -43,7 +43,8 @@ export function readOpencodeSession({ dbPath, id }, { cwd }) {
 // a move changes.
 export function opencodeSessionRecord({ cwd, tools, backgroundResults = [], finalMessage = null }) {
   const record = { ...emptySessionRecord(), finalMessage };
-  const ended = new Map(backgroundResults.map(({ metadata, text }) => [metadata?.shellID, { exitCode: metadata?.exit ?? null, output: text ?? "" }]));
+  // Other synthetic messages, such as a subagent's result, name no shell.
+  const ended = new Map(backgroundResults.filter(({ metadata }) => metadata?.shellID).map(({ metadata, text }) => [metadata.shellID, { exitCode: metadata.exit ?? null, output: text ?? "" }]));
   let directory = cwd;
   const addEdits = (name, input) => {
     for (const file of EDITED[name]?.(input) ?? []) record.edits.push({ path: path.resolve(directory, file ?? ""), cwd: directory });

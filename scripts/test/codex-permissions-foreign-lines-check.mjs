@@ -135,13 +135,30 @@ for (const line of Object.values(SET)) {
   const below = none.replace(/^# END GENERATED AGENT PERMISSIONS$/m, `$&\n${line}`);
   for (const text of [render(below), render(mergeCodexConfig(template, below))]) assert.deepEqual(reviewers(between(text)), [SET.user], `${line} below the block: the person still approves`);
 }
-// Only the render: the merge splits a multi-line string at such a line.
+// What the user wrote above their own reviewer stays above it: a comment, and a setting whose key has
+// quoted parts.
+for (const held of ["# why the AI reviews", 'projects."/x".trust_level = "trusted"']) {
+  for (const config of [`${held}\n${SET.auto}\n${none}`, `${held}\n${SET.auto}\n${firstUpdate}`, `${held}\n${SET.auto}\nmodel_reasoning_effort = "high"\n`]) {
+    const once = render(mergeCodexConfig(template, config));
+    assert.ok(before(once).includes(`${held}\n${SET.auto}\n`), `an update keeps ${held}`);
+    assert.equal(once.split(held).length, 2, "once");
+    assert.equal(render(mergeCodexConfig(template, once)), once);
+  }
+}
 const quoted = `developer_instructions = """\n[Rules]\napprovals_reviewer = "x"\n"""\n`;
 assert.equal(render(`${quoted}${SET.auto}\n${none}`).split(SET.user).length, 1, "a line like a table inside a string does not hide the user's reviewer");
 assert.match(between(render(`${quoted}${none}`)), /^approvals_reviewer = "user"$/m, "a line inside a string is not a setting");
 // An escaped delimiter does not end the string.
 const escaped = `developer_instructions = """\nUse \\""" for a delimiter.\n[Rules]\n"""\n`;
 assert.deepEqual(reviewers(render(`${escaped}${SET.auto}\nmodel_reasoning_effort = "high"\n`)), [SET.auto], "a string with an escaped delimiter does not hide the user's reviewer");
+for (const text of [quoted, escaped]) {
+  for (const [config, expected] of [[`${text}${SET.auto}\n${none}`, SET.auto], [`${text}${none}`, SET.user]]) {
+    const once = render(mergeCodexConfig(template, config));
+    assert.ok(once.includes(text), "an update keeps a multi-line string whole");
+    assert.deepEqual(reviewers(once.replace(text, "")), [expected]);
+    assert.equal(render(mergeCodexConfig(template, once)), once);
+  }
+}
 // Text the user wrote inside a string is theirs, also when it reads like RoboRepo's own line.
 const instructions = `developer_instructions = """\n${SET.user}\n\n[Rules]\nask first\n"""`;
 const withInstructions = render(inBlock(instructions));

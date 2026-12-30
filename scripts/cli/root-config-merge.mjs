@@ -197,30 +197,37 @@ function splitTomlSections(text) {
 function mergeTomlSection(repoSection, localSection) {
   if (!localSection) return repoSection.lines;
 
-  // Track each local key's complete value plus the comment/blank lines that immediately preceded
-  // it, so a user's hand-written comment stays attached to the key it documents when we re-emit
-  // local-only keys. Trailing comments with no following key are kept as loose extras.
+  // Track each local key's complete value plus the statements without a readable key (comments, blank
+  // lines, and settings such as `projects."/x".trust_level`) that immediately preceded it, so they stay
+  // with it wherever the key is emitted. Those with no following key are kept as loose extras.
   const localByKey = new Map();
   const pending = [];
   const localExtras = [];
   for (const { key, lines } of tomlStatements(localSection.lines.slice(localSection.header ? 1 : 0))) {
     if (key) {
       // A key the user added above the generated block repeats one inside it; theirs comes first.
-      if (!localByKey.has(key)) localByKey.set(key, { lines, comments: pending.slice() });
+      if (!localByKey.has(key)) localByKey.set(key, { lines, held: pending.slice() });
       pending.length = 0;
     } else {
-      pending.push(...lines);
+      pending.push(lines);
     }
   }
-  for (const line of pending) {
+  for (const line of pending.flat()) {
     if (line.trim()) localExtras.push(line);
   }
 
   const seen = new Set();
   const merged = [];
-  for (const { key, lines } of tomlStatements(repoSection.lines)) {
+  const repoStatements = tomlStatements(repoSection.lines);
+  const fromRepo = new Set(repoStatements.map(({ lines }) => lines.join("\n")));
+  const isComment = (lines) => lines[0].trim().startsWith("#");
+  for (const [index, { key, lines }] of repoStatements.entries()) {
     if (key && localByKey.has(key)) {
-      merged.push(...localByKey.get(key).lines);
+      const local = localByKey.get(key);
+      // Where the template explains a key, its comment stands in for the user's.
+      const explained = index > 0 && isComment(repoStatements[index - 1].lines);
+      const kept = local.held.filter((held) => held.join("").trim() && !fromRepo.has(held.join("\n")) && !(explained && isComment(held)));
+      merged.push(...kept.flat(), ...local.lines);
       seen.add(key);
     } else {
       merged.push(...lines);
@@ -230,7 +237,7 @@ function mergeTomlSection(repoSection, localSection) {
 
   for (const [key, entry] of localByKey) {
     if (seen.has(key)) continue;
-    merged.push(...entry.comments, ...entry.lines);
+    merged.push(...entry.held.flat(), ...entry.lines);
   }
   for (const line of localExtras) {
     if (!merged.includes(line)) merged.push(line);

@@ -40,7 +40,7 @@ export function codexSessionRecord(entries) {
     if (type !== "response_item") continue;
     if (/_call$/.test(payload.type ?? "")) {
       const text = String(payload.input ?? payload.arguments ?? "");
-      open.set(payload.call_id, { text, escalates: escalates(text, helpers), commands: [], reviewed: false });
+      open.set(payload.call_id, { text, escalates: escalates(text, helpers), commands: [], quotedHosts: new Set(), reviewed: false });
     } else if (/_call_output$/.test(payload.type ?? "") && open.has(payload.call_id)) {
       closeCall(record, open.get(payload.call_id), typeof payload.output === "string" ? payload.output : contentText(payload.output));
       open.delete(payload.call_id);
@@ -58,14 +58,19 @@ function addItem(record, item, { open, cwd }) {
   const command = Array.isArray(item.command) ? item.command.at(-1) : String(item.command ?? "");
   const output = item.aggregated_output ?? "";
   record.commands.push({ command, cwd: String(item.cwd ?? "").startsWith("file:") ? fileURLToPath(item.cwd) : (item.cwd ?? cwd), exitCode: item.exit_code ?? null, output });
-  addBlockedHosts(record, output, command);
-  for (const call of open.values()) call.commands.push(command);
+  // Codex ends a command whose request it blocks, so one that succeeded only quotes the message.
+  const quotedHosts = item.exit_code === 0 ? [...output.matchAll(BLOCKED_HOST)].map(([, host]) => host) : [];
+  if (item.exit_code !== 0) addBlockedHosts(record, output, command);
+  for (const call of open.values()) {
+    call.commands.push(command);
+    for (const host of quotedHosts) call.quotedHosts.add(host);
+  }
 }
 
 function closeCall(record, call, output) {
   const refusal = REFUSED.exec(output);
   const request = requestedCommand(call, Boolean(refusal));
-  addBlockedHosts(record, output, request);
+  addBlockedHosts(record, output, request, call.quotedHosts);
   if (call.escalates) record.approvals.push({ request, answeredBy: answerer(call, refusal) });
   if (refusal) record.refusals.push({ request, reason: refusal[1] ?? refusal[2] });
 }
@@ -78,8 +83,9 @@ function answerer(call, refusal) {
 }
 
 // The same block is in the command's own output and in what the agent was shown.
-function addBlockedHosts(record, text, command) {
+function addBlockedHosts(record, text, command, quotedHosts = new Set()) {
   for (const [, host, reason] of text.matchAll(BLOCKED_HOST)) {
+    if (quotedHosts.has(host)) continue;
     if (!record.blockedHosts.some((blocked) => blocked.host === host && blocked.command === command)) record.blockedHosts.push({ host, reason: reason.trim(), command });
   }
 }

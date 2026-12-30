@@ -120,6 +120,11 @@ try {
     const plain = "store('plain', async (cmd) => tools.exec_command({ cmd }));";
     assert.deepEqual(scripted(`${plain} ${asks}`, 'Rejected("approval request failed")').approvals, [{ request: "gh pr view 1", answeredBy: null }], "a helper stored first does not hide a direct request");
     assert.deepEqual(scripted(plain, "stored").approvals, []);
+    // A search that prints the message succeeded, so nothing was blocked; one that failed was.
+    const message = 'Network access to "api.test" was blocked: no';
+    const searched = (exit) => { const item = structuredClone(status); Object.assign(item.payload.item, { exit_code: exit, aggregated_output: message }); return item; };
+    const hosts = (...items) => scripted("await tools.exec_command({ cmd: 'git status' });", message, ...items).blockedHosts.map(({ host }) => host);
+    assert.deepEqual([hosts(searched(0)), hosts(searched(-1)), hosts(searched(0), searched(-1)), hosts()], [[], ["api.test"], ["api.test"], ["api.test"]]);
     console.log("✓ Codex: the same record is read from its log, and the automatic reviewer's own log is passed over.");
   }
 
@@ -145,6 +150,9 @@ try {
       metadata: { source: "shell", shellID: "sh_1", state: "completed", exit: 0 },
       text: '<background-result kind="shell" id="sh_1">\nnext: continue — CI passed.\n</background-result>',
     }));
+    // Neither names a shell, so neither is a foreground command's result.
+    message.run("msg_subagent", "ses_1", "synthetic", JSON.stringify({ metadata: { source: "subagent", childID: "ses_child" }, text: "a subagent's result" }));
+    message.run("msg_reminder", "ses_1", "synthetic", JSON.stringify({ text: "a reminder" }));
     db.close();
 
     const found = findOpencodeSession({ marker: "run1-opencode-1", since: 4_000, dbPath });
@@ -156,6 +164,7 @@ try {
     const record = readOpencodeSession(found, { cwd: repo });
     assert.deepEqual(brief(record), [["roborepo delivery next --branch check", repo, 1], ["git status", "/work/other", 0], ["roborepo delivery next", tree, 0]]);
     assert.match(record.commands[2].output, /^next: continue — /m, "a background command's result comes in a later message");
+    assert.doesNotMatch(record.commands.map(({ output }) => output).join("\n"), /subagent's result|a reminder/);
     assert.deepEqual(record.edits, [{ path: `${repo}/before.md`, cwd: repo }, { path: `${tree}/after.md`, cwd: tree },
       { path: "/work/other/a.md", cwd: tree }, { path: `${tree}/b.md`, cwd: tree }, { path: `${tree}/nested.md`, cwd: tree }], "a relative path follows the session's move, and a patch names its files");
     assert.deepEqual(record.moves, [tree]);

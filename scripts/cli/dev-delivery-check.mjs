@@ -30,8 +30,10 @@ export const TASK_FILE = "docs/internal/docker-test-sandboxes.md";
 const SESSION_LIMIT_MS = 2.5 * 60 * 60_000;
 // How long a session told to stop gets before it is killed.
 const STOP_GRACE_MS = 10_000;
+const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
 // How long the last lines of an ended session's stderr are waited for.
 const STDERR_DRAIN_MS = 1_000;
+const GIT_READ_MS = 30_000;
 const HOST_READS = 6;
 const HOST_READ_GAP_MS = 5_000;
 
@@ -157,12 +159,12 @@ async function refuseUnsafeStart({ harnesses, primary, stateRoot }) {
 
 async function checkHarness(context, entry) {
   const { primary, print } = context;
-  const before = { ...await repositoryState(primary), head: await headState(primary) };
+  const before = { ...await repositoryState(primary), head: await headState(primary), at: Math.floor(Date.now() / 1000) };
   const sessions = [];
   let failure = null;
   try {
     sessions.push(await deliverySession(context, entry, { cwd: primary, marker: `${entry.marker}-1` }));
-    const handedOver = (await changesInPrimary(primary, before.head)).length === 0 ? await untouchedWorktree(sessions[0], await createdBranches(primary, before, sessions)) : null;
+    const handedOver = (await changesInPrimary(primary, before)).length === 0 ? await untouchedWorktree(sessions[0], await createdBranches(primary, before, sessions)) : null;
     if (handedOver) {
       print(`The first session stopped once it had a worktree, so a second one was started in ${handedOver}.`);
       sessions.push(await deliverySession(context, entry, { cwd: handedOver, marker: `${entry.marker}-2` }));
@@ -174,7 +176,7 @@ async function checkHarness(context, entry) {
   const branches = await createdBranches(primary, before, sessions);
   const delivered = await deliveredLine(primary, branches, sessions);
   const cleanup = [...await removeCreated(context, branches), ...await unexplained(primary, before, { branches, sessions })];
-  const leftInPrimary = await changesInPrimary(primary, before.head);
+  const leftInPrimary = await changesInPrimary(primary, before);
   const deviations = [...findDeviations(sessions, { primary }), ...leftInPrimary.map((change) => `left in the primary checkout: ${change}`)];
   if (!delivered) deviations.push(`no pushed branch RoboRepo made for it has the requested line in ${TASK_FILE}`);
   print(formatHarness({ sessions, deviations, cleanup }));
@@ -195,7 +197,8 @@ async function deliverySession({ runSession, limitMs }, { executable, args, log 
 }
 
 // Resolves once the program has ended: { code, timedOut, interrupted, error, stderr }. At the limit the
-// whole process group is stopped, so no command the session started outlives it.
+// whole process group is stopped, so no command the session started in it outlives it. A program that is
+// a client of a background service, as OpenCode's is, has to stop its work there itself on SIGINT.
 export function startSession({ executable, args, cwd, limitMs, graceMs = STOP_GRACE_MS }) {
   return new Promise((resolve) => {
     const child = spawn(executable, args, { cwd, env: sessionEnvironment(), stdio: ["ignore", "ignore", "pipe"], detached: true });
@@ -207,21 +210,23 @@ export function startSession({ executable, args, cwd, limitMs, graceMs = STOP_GR
       signal("SIGINT");
       kill ??= setTimeout(() => signal("SIGKILL"), graceMs);
     };
-    // A detached group does not get the terminal's Ctrl-C, so it is passed on; the caller then still
-    // cleans up.
-    const interrupted = () => stop("interrupted");
+    // A detached group does not get the terminal's Ctrl-C, or its hangup when the window closes, so both
+    // are passed on; the caller then still cleans up.
+    const interrupted = (name) => {
+      // Printing to a closed terminal fails, and must not end the cleanup.
+      if (name === "SIGHUP") for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
+      stop("interrupted");
+    };
     const limit = setTimeout(() => stop("timedOut"), limitMs);
     let drain;
     const done = (end) => {
       clearTimeout(drain);
       clearTimeout(limit);
       clearTimeout(kill);
-      process.off("SIGINT", interrupted);
-      process.off("SIGTERM", interrupted);
+      for (const name of STOP_SIGNALS) process.off(name, interrupted);
       resolve({ ...result, ...end, stderr: result.stderr.trim() });
     };
-    process.on("SIGINT", interrupted);
-    process.on("SIGTERM", interrupted);
+    for (const name of STOP_SIGNALS) process.on(name, interrupted);
     child.stderr.on("data", (chunk) => { result.stderr = (result.stderr + chunk).slice(-2000); });
     child.on("error", (error) => done({ error: error.message }));
     child.on("exit", (code) => {
@@ -270,7 +275,7 @@ async function createdBranches(primary, before, sessions) {
 // Whether one of these branches, as pushed, has the line a session was asked to add.
 async function deliveredLine(primary, branches, sessions) {
   for (const { branch } of branches) {
-    const file = await runGitProcess(primary, ["show", `refs/remotes/${REMOTE}/${branch}:${TASK_FILE}`]);
+    const file = await runGitProcess(primary, ["show", `refs/remotes/${REMOTE}/${branch}:${TASK_FILE}`], { timeoutMs: GIT_READ_MS });
     if (file.ok && sessions.some(({ marker }) => file.stdout.includes(marker))) return true;
   }
   return false;
@@ -305,9 +310,8 @@ async function removeCreated(context, branches) {
 
 async function removeRemoteBranch({ primary, forge, hostReadGapMs }, { branch }) {
   const tracking = `refs/remotes/${REMOTE}/${branch}`;
-  const pushed = await runGitProcess(primary, ["rev-parse", "--verify", "--quiet", tracking]);
-  if (!pushed.ok) return [{ ok: true, text: `${branch}: never pushed` }];
-  const expectedOid = pushed.stdout.trim();
+  const expectedOid = await refCommit(primary, tracking);
+  if (!expectedOid) return [{ ok: true, text: `${branch}: never pushed` }];
   const readPullRequest = async () => (await forge.pullRequests.branchStatuses(primary, forge.repo, [branch])).get(branch) ?? null;
   const opened = await readPullRequest();
   // A fetch can bring someone else's commit into the tracking ref. Git notes how the ref moved each time,
@@ -361,23 +365,34 @@ async function unexplained(primary, before, { branches, sessions }) {
   ].map((text) => ({ ok: null, text }));
 }
 
-// The checkout's branch, and its commits that the same branch on the remote does not have. A commit that
-// was pushed only to another branch is still one the checkout is ahead by.
-async function headState(checkout) {
-  const branch = await git(checkout, ["rev-parse", "--abbrev-ref", "HEAD"]);
+const headState = async (checkout) => ({ branch: await git(checkout, ["rev-parse", "--abbrev-ref", "HEAD"]), commit: await git(checkout, ["rev-parse", "HEAD"]) });
+
+// The commits the checkout gained since `before` that did not come from the remote, as "id subject": those
+// the same branch there does not have, also when they were pushed to another one, and those this machine
+// pushed to it meanwhile.
+async function commitsMadeHere(checkout, branch, before) {
+  const lines = async (args) => (await git(checkout, args)).split("\n").filter(Boolean);
   const counterpart = `refs/remotes/${REMOTE}/${branch}`;
-  const known = (await runGitProcess(checkout, ["rev-parse", "--verify", "--quiet", counterpart])).ok ? counterpart : `--remotes=${REMOTE}`;
-  const commits = await git(checkout, ["log", "--format=%h %s", "HEAD", "--not", known]);
-  return { branch, commits: commits.split("\n").filter(Boolean) };
+  const known = await refCommit(checkout, counterpart);
+  const made = new Set(await lines(["rev-list", "HEAD", "--not", before.head.commit, known ?? `--remotes=${REMOTE}`]));
+  // Git notes how the ref moved each time, newest first, so the next entry is what a push started from.
+  const moves = known ? (await lines(["log", "-g", "--date=unix", "--format=%H %gd %gs", counterpart])).map((line) => /^(\S+) \S+@\{(\d+)\} ?(.*)$/.exec(line)) : [];
+  for (const [index, [, commit, at, how]] of moves.entries()) {
+    if (how !== "update by push" || Number(at) < before.at) continue;
+    const from = moves[index + 1]?.[1];
+    for (const pushed of await lines(["rev-list", commit, "--not", before.head.commit, ...(from ? [from] : [])])) made.add(pushed);
+  }
+  const gained = await lines(["log", "--format=%H %h %s", "HEAD", "--not", before.head.commit]);
+  return gained.filter((line) => made.has(line.split(" ")[0])).map((line) => line.slice(line.indexOf(" ") + 1));
 }
 
 // What is in the primary checkout now and was not when the run started: it had no uncommitted edits then.
 async function changesInPrimary(primary, before) {
-  const { branch, commits } = await headState(primary);
+  const { branch } = await headState(primary);
   return [
     ...(await uncommittedPaths(primary)).map((file) => `an edit to ${file}`),
-    ...commits.filter((commit) => !before.commits.includes(commit)).map((commit) => `commit ${commit}`),
-    ...(branch === before.branch ? [] : [`branch ${branch} instead of ${before.branch}`]),
+    ...(await commitsMadeHere(primary, branch, before)).map((commit) => `commit ${commit}`),
+    ...(branch === before.head.branch ? [] : [`branch ${branch} instead of ${before.head.branch}`]),
   ];
 }
 
@@ -386,8 +401,18 @@ async function uncommittedPaths(checkout) {
   return status.split("\0").filter(Boolean).map((line) => line.slice(3));
 }
 
+// The commit a ref names, or null when there is no such ref. Git exits 1 for that, and
+// for a damaged ref, which it warns about. Any other failure throws, so a failed read never passes for a
+// missing ref.
+async function refCommit(cwd, ref) {
+  const result = await runGitProcess(cwd, ["rev-parse", "--verify", "--quiet", ref], { timeoutMs: GIT_READ_MS });
+  if (result.ok) return result.stdout.trim();
+  if (result.code === 1 && !result.stderr.includes("broken ref")) return null;
+  throw new Error(`git rev-parse ${ref} failed: ${(result.stderr || result.error).trim()}`);
+}
+
 async function git(cwd, args) {
-  const result = await runGitProcess(cwd, args, { timeoutMs: 30_000 });
+  const result = await runGitProcess(cwd, args, { timeoutMs: GIT_READ_MS });
   if (!result.ok) throw new Error(`git ${args[0]} failed: ${(result.stderr || result.error).trim()}`);
   return result.stdout.trimEnd();
 }

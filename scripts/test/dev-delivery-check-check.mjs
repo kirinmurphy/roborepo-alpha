@@ -3,7 +3,7 @@
 // --deliver or from an unsafe state, a session handed a worktree is continued there, an edit left in
 // the primary checkout stops the run, and cleanup removes what the sessions created and nothing else.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -259,6 +259,18 @@ try {
     git(remote, "update-ref", "-d", "refs/heads/check-down");
     git(primary, "update-ref", "-d", "refs/remotes/origin/check-down");
 
+    // A ref that cannot be read is not one that was never pushed.
+    const unreadable = () => {
+      const made = delivers("check-broken")();
+      fs.writeFileSync(path.join(primary, ".git/refs/remotes/origin/check-broken"), "not a commit\n");
+      return made;
+    };
+    const broken = await run({ one: [unreadable] }).then(({ text }) => text, (error) => error.message);
+    assert.doesNotMatch(broken, /never pushed/);
+    fs.rmSync(path.join(primary, ".git/refs/remotes/origin/check-broken"));
+    git(remote, "update-ref", "-d", "refs/heads/check-broken");
+    if (fs.existsSync(path.join(trees, "check-broken"))) await quickDiscard({ worktree: { path: path.join(trees, "check-broken"), branch: "check-broken" } });
+
     const open = await run({ one: [delivers("check-open")] }, { neverCloses: true });
     assert.equal(open.code, 1);
     assert.match(open.text, /✗ https:\/\/host\.test\/check-open: still open \(draft\)/);
@@ -315,6 +327,29 @@ try {
     git(primary, "reset", "-q", "--hard", "HEAD~1");
     git(remote, "branch", "-q", "-D", "feat");
     git(primary, "fetch", "-q", "--prune", "origin");
+    // Also when it was pushed to the same branch, with someone else's commit fetched on top. A commit that
+    // was only pulled is not the session's.
+    const start = git(primary, "rev-parse", "HEAD");
+    const theirs = () => {
+      git(remote, "update-ref", "refs/heads/main", git(remote, "commit-tree", "-p", "main", "-m", "theirs", "main^{tree}"));
+      git(primary, "pull", "-q", "--ff-only", "origin", "main");
+    };
+    const pushesMain = () => { const left = commits(); git(primary, "push", "-q", "origin", "main"); theirs(); return left; };
+    const onMain = await run({ one: [pushesMain], two: [unused] });
+    assert.match(onMain.text, /Stopped: this session changed [^\n]*: commit \w+ stray\. That/);
+    const pulls = () => { theirs(); return { record: recordOf() }; };
+    assert.doesNotMatch((await run({ one: [pulls] })).text, /left in the primary checkout|Stopped/);
+    git(primary, "reset", "-q", "--hard", start);
+    git(remote, "update-ref", "refs/heads/main", start);
+    git(primary, "fetch", "-q", "origin");
+    // A branch that was already checked out, and whose remote copy goes away meanwhile, is not new work.
+    git(primary, "switch", "-q", "-c", "old");
+    git(primary, "commit", "-q", "--allow-empty", "-m", "earlier");
+    git(primary, "push", "-q", "origin", "old");
+    const prunes = () => { git(remote, "branch", "-q", "-D", "old"); git(primary, "fetch", "-q", "--prune", "origin"); return { record: recordOf() }; };
+    assert.doesNotMatch((await run({ one: [prunes] })).text, /left in the primary checkout|Stopped/);
+    git(primary, "switch", "-q", "main");
+    git(primary, "branch", "-q", "-D", "old");
     console.log("✓ An edit or commit left in the primary checkout is named, kept, and stops the run before the next harness.");
   }
 
@@ -396,6 +431,17 @@ try {
       assert.equal(stopped.timedOut, true);
       assert.ok(await hasEnded(Number(fs.readFileSync(child, "utf8"))), `what a session that ${name} started ends with it`);
     }
+    // Closing the terminal ends the session too, and the check goes on to clean up.
+    const ready = path.join(root, "hangup.pid");
+    const hangup = `import { startSession } from ${JSON.stringify(new URL("../cli/dev-delivery-check.mjs", import.meta.url).href)};
+      const { interrupted } = await startSession({ executable: process.execPath, args: ["-e", ${JSON.stringify(`require("fs").writeFileSync(${JSON.stringify(ready)}, String(process.pid)); setInterval(() => {}, 1000)`)}], cwd: ${JSON.stringify(root)}, limitMs: 30_000 });
+      process.exit(interrupted ? 7 : 1);`;
+    const parent = spawn(process.execPath, ["--input-type=module", "-e", hangup], { stdio: "ignore" });
+    const parentCode = new Promise((resolve) => parent.on("exit", resolve));
+    for (let tries = 0; tries < 200 && !(fs.existsSync(ready) && fs.readFileSync(ready, "utf8")); tries += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+    parent.kill("SIGHUP");
+    assert.equal(await parentCode, 7);
+    assert.ok(await hasEnded(Number(fs.readFileSync(ready, "utf8"))), "the session ends with the terminal");
     // A process outside the session's group that holds its stderr cannot keep the check waiting.
     const holds = `const left = require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 15000)"], { detached: true, stdio: ["ignore", "ignore", "inherit"] }); left.unref(); console.error("bye"); process.exit(0)`;
     const began = Date.now();
