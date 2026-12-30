@@ -1206,6 +1206,21 @@
       "category": "files"
     },
     {
+      "id": "run-delivery-check",
+      "label": "Run the delivery check",
+      "description": "Run `roborepo dev delivery-check`. With `--deliver` it starts one agent session in each enabled harness, each of which opens a real draft pull request, then closes the pull requests and removes the branches and worktrees they created. It uses model tokens and CI time.",
+      "kind": "commands",
+      "commands": [
+        [
+          "roborepo",
+          "dev",
+          "delivery-check"
+        ]
+      ],
+      "bucket": "ask",
+      "category": "git"
+    },
+    {
       "id": "dev-helpers",
       "label": "Build throwaway Git fixtures and setup homes",
       "description": "Create a throwaway Git repo (and bare remote) under the scratch folder, and run `init` or `setup` against a throwaway home under it. Each refuses a path inside a real checkout or outside the scratch folder, and runs inside the shell sandbox.",

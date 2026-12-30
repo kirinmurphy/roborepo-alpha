@@ -174,6 +174,7 @@ them; a provider may omit one, and one it supplies must have every method.
 | `sandbox` | `commandEnvironment()`, `remoteBlock({ remoteUrl, env, secretsHidden })`, `advice({ kind, primary, commandWords, command, hookApproved, env })` | The guarded-command preflight, which stops a command the harness's sandbox would block and prints the provider's next step ([Guarded commands under a harness sandbox](#guarded-commands-under-a-harness-sandbox)) |
 | `hostService` | `install({ dryRun })`, `remove({ dryRun })`, `check()` | Settings a harness keeps in a background service, reached only through its own CLI (OpenCode's service environment). Bundle apply calls `install` with the `base` bundle; uninstall and withdraw call `remove` through `scripts/cli/harness-host-service.mjs`; `doctor --installed` prints `check()`'s findings, each `{ level: ok \| warn \| fail, message }` |
 | `localPorts` | `isPrivate(program)` | Runtime's scan, which lists a private program's process once and sends its ports no request. Codex's network proxy ends the running command when anything sends it one |
+| `sessionLog` | `find({ marker, since })`, `read(ref, { cwd })` | `roborepo dev delivery-check`, which starts a session with a unique marker in its prompt, then reads what the agent did. `find` returns a reference to the session whose first prompt holds the marker, among those active since `since`, or null; `read` returns the record described in `scripts/harnesses/session-log.mjs`, the same shape for every harness. A harness without it is skipped by the command |
 
 `agentShell.envValue` reads one variable from the environment the harness gives its agents' shell
 commands, in the harness's own config layout (Claude: `env`; Codex:
@@ -483,17 +484,19 @@ The `policy-engine-toml-directory` permissions storage mode went with it.
   harness whose hooks are an in-process plugin
 - `scripts/harnesses/codex/` — a worked example of a shell-hook provider with a hooks sidecar
 
-### Optional headless summary arguments
+### Optional headless prompt arguments
 
-`extensions.app.headlessPromptArgs` makes a provider eligible for telemetry's optional synthesis.
+`extensions.app.headlessPromptArgs` is how RoboRepo starts one session with no person at it: telemetry's
+optional synthesis, and `roborepo dev delivery-check` for a provider that also has `sessionLog`.
 It is a nonempty array of nonempty strings containing exactly one whole argument `{prompt}`;
 embedded or repeated placeholders and nonstring values are rejected by the runtime contract and
 JSON Schema (2020-12). Omission means ineligible. For example, Claude declares
-`["-p", "--", "{prompt}"]` and Codex declares
-`["exec", "--skip-git-repo-check", "--", "{prompt}"]`.
+`["-p", "--", "{prompt}"]`, Codex declares
+`["exec", "--skip-git-repo-check", "--", "{prompt}"]`, and OpenCode declares `["run", "--", "{prompt}"]`.
+Never add a flag that approves requests by itself, such as OpenCode's `--auto`.
 Verify each template against the selected runtime's own help before adding it. Selection uses
 `createHarnessRuntime().enabledProviders()` in registry order and `selectedHarnessExecutable`;
-the consumer substitutes the summary directly into argv and never invokes a shell.
+the consumer substitutes the prompt directly into argv and never invokes a shell.
 
 ## Codex credential projection
 

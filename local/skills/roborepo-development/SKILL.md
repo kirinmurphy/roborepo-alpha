@@ -354,7 +354,9 @@ Subcommands, grouped by category:
 - `web` / `web stop` / `telemetry ...` / `runtime` — local portal, telemetry capture/reporting, and
   the Runtime service.
 - `dev start|stop|status`, `dev fixture start|stop|status` (`cli/dev.mjs`), `dev git-fixture` and
-  `dev sandbox-home run` (`cli/dev-scratch.mjs`) — development-checkout-only tooling, gated by
+  `dev sandbox-home run` (`cli/dev-scratch.mjs`), `dev delivery-check` (`cli/dev-delivery-check.mjs`:
+  one real delivery per harness, compared; run it after changing delivery rules, hooks, or
+  permissions, and let its approval reach the user) — development-checkout-only tooling, gated by
   `requireDevelopmentCheckout()`. See the `dev` namespace note above before adding to it.
 - `update`/`uninstall`/`doctor` — lifecycle verbs that dispatch to the existing scripts. `update`
   re-runs `scripts/install/main.sh`; in package mode it aliases to `config apply`.

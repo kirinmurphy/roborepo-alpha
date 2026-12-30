@@ -221,7 +221,8 @@
       "Bash(roborepo case-study config:*)",
       "Bash(roborepo telemetry disable:*)",
       "Bash(roborepo telemetry purge:*)",
-      "Bash(roborepo git worktrees discard:*)"
+      "Bash(roborepo git worktrees discard:*)",
+      "Bash(roborepo dev delivery-check:*)"
     ]
   },
   "hooks": {

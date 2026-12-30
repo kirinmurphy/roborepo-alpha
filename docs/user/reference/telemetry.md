@@ -357,7 +357,7 @@ Any other option, and JSON with `--deep` or `--conditions`, is refused.
 
 `--deep` adds an LLM summary of those findings. It selects the first enabled provider in registry order that declares a valid headless argument
 template and has an available runtime, preferring its validated PATH executable over a desktop
-runtime. Claude uses `-p`; Codex uses `exec`. Providers without verified templates
+runtime. Claude uses `-p`; Codex uses `exec`; OpenCode uses `run`. Providers without verified templates
 are skipped. Missing runtimes, failed commands, timeouts, and empty output return an unavailable
 result without interrupting the report. Only the computed summary is passed as one literal argument,
 never raw capture or transcript content.

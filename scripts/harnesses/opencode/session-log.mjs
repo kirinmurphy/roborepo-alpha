@@ -1,0 +1,82 @@
+// Reads what an agent did from OpenCode's database, for the `sessionLog` adapter group. A tool call is a
+// `session_part` row: { name, state: { status, input, content, error, metadata } }.
+//
+// OpenCode records no answered approval: the RoboRepo plugin allows or refuses a request itself, and a
+// refused call is an error of type `permission.rejected`. It has no network sandbox, so no host is
+// blocked.
+import path from "node:path";
+import { contentText, emptySessionRecord } from "../session-log.mjs";
+import { loadSqlite } from "./transcripts.mjs";
+
+const EDIT_TOOLS = new Set(["edit", "patch", "write"]);
+const MOVE_TOOL = "opencode.session.move";
+
+// The reference is { dbPath, id }. A subagent's session has a parent, and is not one someone started.
+export function findOpencodeSession({ marker, since, dbPath }) {
+  return withDatabase(dbPath, null, (db) => {
+    const sessions = db.prepare("SELECT id FROM session_v2 WHERE time_created >= ? AND parent_id IS NULL ORDER BY time_created").all(since);
+    const firstPrompt = db.prepare("SELECT data FROM session_message WHERE session_id = ? AND type = 'user' ORDER BY rowid LIMIT 1");
+    const found = sessions.find(({ id }) => parsed(firstPrompt.get(id)?.data).text?.includes(marker));
+    return found ? { dbPath, id: found.id } : null;
+  });
+}
+
+export function readOpencodeSession({ dbPath, id }, { cwd }) {
+  return withDatabase(dbPath, emptySessionRecord(), (db) => opencodeSessionRecord({
+    cwd,
+    tools: db.prepare("SELECT data FROM session_part WHERE session_id = ? AND type = 'tool' ORDER BY rowid").all(id).map((row) => parsed(row.data)),
+    finalMessage: parsed(db.prepare("SELECT data FROM session_part WHERE session_id = ? AND type = 'text' ORDER BY rowid DESC LIMIT 1").get(id)?.data).text ?? null,
+  }));
+}
+
+// `cwd` is the folder the session was started in: the database keeps only the one it is in now, which
+// a move changes.
+export function opencodeSessionRecord({ cwd, tools, finalMessage = null }) {
+  const record = { ...emptySessionRecord(), finalMessage };
+  let directory = cwd;
+  for (const { name, state = {} } of tools) {
+    const input = state.input ?? {};
+    const request = input.command ?? input.code ?? `${name} ${input.path ?? ""}`.trim();
+    if (state.error?.type === "permission.rejected") {
+      record.refusals.push({ request, reason: state.error.message ?? "" });
+      continue;
+    }
+    const output = contentText(state.content);
+    if (name === "shell") record.commands.push({ command: input.command ?? "", cwd: input.workdir ?? directory, exitCode: state.metadata?.exit ?? null, output });
+    if (EDIT_TOOLS.has(name) && state.status === "completed") record.edits.push({ path: path.resolve(directory, input.path ?? ""), cwd: directory });
+    // `execute` runs a script that calls other tools.
+    for (const call of state.metadata?.toolCalls ?? []) {
+      if (typeof call.input?.command === "string") record.commands.push({ command: call.input.command, cwd: call.input.workdir ?? directory, exitCode: null, output });
+      if (call.tool !== MOVE_TOOL) continue;
+      if (call.status === "completed") {
+        directory = call.input?.directory ?? directory;
+        record.moves.push(directory);
+      } else record.refusals.push({ request: `${MOVE_TOOL} ${call.input?.directory ?? ""}`.trim(), reason: output });
+    }
+  }
+  return record;
+}
+
+function withDatabase(dbPath, fallback, read) {
+  const sqlite = loadSqlite();
+  if (!sqlite) throw new Error("reading OpenCode's sessions needs Node 22.13 or newer");
+  let db;
+  try {
+    db = new sqlite.DatabaseSync(dbPath, { readOnly: true });
+  } catch {
+    return fallback;
+  }
+  try {
+    return read(db);
+  } finally {
+    db.close();
+  }
+}
+
+function parsed(text) {
+  try {
+    return JSON.parse(text) ?? {};
+  } catch {
+    return {};
+  }
+}

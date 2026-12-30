@@ -30,6 +30,7 @@ import { hooksWriteRemove } from "./hooks-withdraw.mjs";
 import { transcriptStats } from "../transcript-parse.mjs";
 import { jsonConfigEdit } from "../config-edit/json.mjs";
 import { locateTranscriptIn } from "../transcript-locate.mjs";
+import { findClaudeSession, readClaudeSession } from "./session-log.mjs";
 
 const PACKAGES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "globals", "packages");
 
@@ -160,6 +161,7 @@ export const claudeProvider = defineHarnessProvider({
       locate,
       parse,
     },
+    sessionLog: { find: (query) => findClaudeSession({ ...query, root: CLAUDE_TRANSCRIPT_ROOT }), read: readClaudeSession },
     // 4th param (target path) is Codex-only (used in an error message). The optional 5th param lets
     // the generated build render a deterministic home while live config renders keep using os.homedir().
     permissions: {

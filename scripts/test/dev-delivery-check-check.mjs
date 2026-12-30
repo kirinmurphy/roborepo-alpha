@@ -1,0 +1,262 @@
+#!/usr/bin/env node
+// `roborepo dev delivery-check` with stand-in sessions and a stand-in Git host: nothing starts without
+// --deliver or from an unsafe state, a session handed a worktree is continued there, an edit left in
+// the primary checkout stops the run, and cleanup removes what the sessions created and nothing else.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { findDeviations, runDeliveryCheck, startSession } from "../cli/dev-delivery-check.mjs";
+import { isolateGitConfig } from "./lib/git-config.mjs";
+
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-delivery-check-")));
+isolateGitConfig(root);
+const home = path.join(root, "home");
+process.env.HOME = home;
+const stateRoot = path.join(home, ".roborepo");
+const primary = path.join(root, "repo");
+const remote = path.join(root, "origin.git");
+const trees = path.join(home, ".worktrees", "repo");
+for (const folder of [home, stateRoot, trees]) fs.mkdirSync(folder, { recursive: true });
+
+const git = (cwd, ...args) => {
+  const result = spawnSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args], { cwd, encoding: "utf8" });
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
+  return result.stdout.trim();
+};
+git(root, "init", "-q", "-b", "main", primary);
+git(primary, "commit", "-q", "--allow-empty", "-m", "start");
+git(root, "clone", "-q", "--bare", primary, remote);
+git(primary, "remote", "add", "origin", remote);
+git(primary, "fetch", "-q", "origin");
+
+const branches = (cwd) => git(cwd, "for-each-ref", "--format=%(refname:short)", "refs/heads").split("\n");
+const ENDED = { code: 0, timedOut: false, interrupted: false, error: null, stderr: "" };
+const recordOf = (parts = {}) => ({ commands: [], edits: [], moves: [], approvals: [], refusals: [], blockedHosts: [], finalMessage: null, ...parts });
+const command = (text, output = "", cwd = primary) => ({ command: text, cwd, exitCode: 0, output });
+
+// A run over stand-in harnesses. `sessions` maps a harness id to what each of its sessions does, in
+// order: a function given { cwd, prompt } that returns { record, ended }; a null record writes no log.
+async function run(sessions, options = {}) {
+  const started = [];
+  const logs = new Map();
+  const printed = [];
+  const closed = new Set();
+  const manifestFor = (id) => ({ id, displayName: id.toUpperCase(), paths: { home: { path: `~/.${id}`, kind: "directory" } }, extensions: { app: { headlessPromptArgs: ["run", "{prompt}"] } } });
+  const provider = (id) => {
+    fs.mkdirSync(path.join(home, `.${id}`), { recursive: true });
+    return { id, manifest: manifestFor(id), adapters: { sessionLog: { find: ({ marker }) => (logs.has(marker) ? marker : null), read: (marker) => logs.get(marker) } } };
+  };
+  const forge = {
+    repo: "github.com/example/repo",
+    pullRequests: {
+      async branchStatuses(cwd, repo, names) {
+        return new Map(names.map((name) => [name, { url: `https://host.test/${name}`, state: closed.has(name) ? "closed" : "draft" }]));
+      },
+      async deleteBranch(cwd, repo, name, { expectedOid }) {
+        if (options.hostDown) throw new Error("the host is down");
+        if (git(remote, "rev-parse", `refs/heads/${name}`) !== expectedOid) return "moved";
+        git(remote, "update-ref", "-d", `refs/heads/${name}`);
+        if (!options.neverCloses) closed.add(name);
+        return "deleted";
+      },
+    },
+  };
+  const runSession = async ({ executable, args, cwd }) => {
+    assert.deepEqual([args[0], args.length], ["run", 2], "the prompt is one argument");
+    const id = executable.split("/").at(-1);
+    const marker = /<!-- delivery check: (\S+) -->/.exec(args[1])[1];
+    started.push({ id, cwd, marker });
+    const { record, ended = {} } = sessions[id][started.filter((session) => session.id === id).length - 1]({ cwd });
+    if (record) logs.set(marker, record);
+    return { ...ENDED, ...ended };
+  };
+  const code = await runDeliveryCheck({
+    primary, deliver: true, runId: "run1", stateRoot, forge, runSession, hostReadGapMs: 0,
+    providers: Object.keys(sessions).map(provider), executableFor: ({ id }) => `/bin/${id}`, print: (text) => printed.push(text), discard: quickDiscard, ...options,
+  });
+  return { code, started, text: printed.join("\n") };
+}
+
+// What a session that delivers cleanly does: a worktree, a commit, and a branch on the remote.
+const CREATE = (branch) => command(`roborepo delivery next --branch ${branch}`, `next: enter-worktree — Move this session into ${path.join(trees, branch)}`);
+const addTree = (branch) => git(primary, "worktree", "add", "-q", "-b", branch, path.join(trees, branch), "origin/main");
+function deliver(branch) {
+  const cwd = path.join(trees, branch);
+  git(cwd, "commit", "-q", "--allow-empty", "-m", "change");
+  git(cwd, "send-pack", remote, `HEAD:refs/heads/${branch}`);
+  git(primary, "fetch", "-q", "origin");
+  return [command("roborepo delivery commit --message x", "", cwd), command("roborepo delivery next", "next: continue — CI passed.", cwd)];
+}
+const delivers = (branch) => () => {
+  addTree(branch);
+  return { record: recordOf({ commands: [CREATE(branch), ...deliver(branch)] }) };
+};
+// The real discard has its own check and makes dozens of Git calls, so only the clean run uses it.
+async function quickDiscard({ worktree }) {
+  git(primary, "worktree", "remove", "--force", worktree.path);
+  git(primary, "branch", "-q", "-D", worktree.branch);
+  return { action: "removed" };
+}
+const unused = () => assert.fail("no session may start");
+
+try {
+  // ---- before any session ----
+  {
+    const { code, started, text } = await run({ one: [unused], two: [unused] }, { deliver: false });
+    assert.deepEqual([code, started.length], [0, 0]);
+    assert.match(text, /ONE, TWO/);
+    assert.match(text, /Nothing was started/);
+
+    fs.writeFileSync(path.join(primary, "draft.txt"), "someone's work");
+    await assert.rejects(run({ one: [unused] }), /uncommitted changes \(draft\.txt\)/);
+    fs.rmSync(path.join(primary, "draft.txt"));
+
+    const locked = path.join(home, ".one");
+    fs.chmodSync(locked, 0o500);
+    try {
+      if (process.getuid?.() !== 0) await assert.rejects(run({ one: [unused] }), /cannot write .*\.one.*outside the shell sandbox/);
+    } finally {
+      fs.chmodSync(locked, 0o700);
+    }
+    await assert.rejects(run({ one: [unused] }, { harness: "three" }), /three is not an enabled harness/);
+    console.log("✓ Nothing starts without --deliver, with a dirty primary checkout, or where a harness home cannot be written.");
+  }
+
+  // ---- a clean run, with other sessions' work beside it ----
+  {
+    git(primary, "branch", "existing");
+    const other = () => {
+      const made = delivers("check-one")();
+      // Another session's worktree and branch, created meanwhile.
+      addTree("someone-else");
+      return made;
+    };
+    const { code, started, text } = await run({ one: [other], two: [delivers("check-two")] }, { discard: undefined });
+    assert.equal(code, 0, text);
+    assert.deepEqual(started.map(({ id, cwd, marker }) => [id, cwd, marker]), [["one", primary, "run1-one-1"], ["two", primary, "run1-two-1"]]);
+    assert.deepEqual(branches(primary), ["existing", "main", "someone-else"]);
+    assert.deepEqual(branches(remote), ["main"]);
+    assert.deepEqual(fs.readdirSync(trees), ["someone-else"]);
+    assert.match(text, /someone-else: appeared during this run.*left alone/);
+    assert.match(text, /Deviations: none/);
+    assert.match(text, /✓ https:\/\/host\.test\/check-one: closed/);
+    console.log("✓ Cleanup removes each session's pull request, branch and worktree, and leaves another session's.");
+  }
+
+  // ---- handed a worktree ----
+  {
+    const stops = () => { addTree("check-handed"); return { record: recordOf({ commands: [CREATE("check-handed")] }) }; };
+    const { code, started, text } = await run({ one: [stops, () => ({ record: recordOf({ commands: deliver("check-handed") }) })] });
+    assert.equal(code, 0, text);
+    assert.deepEqual(started.map(({ cwd, marker }) => [cwd, marker]), [[primary, "run1-one-1"], [path.join(trees, "check-handed"), "run1-one-2"]]);
+    assert.ok(!fs.existsSync(path.join(trees, "check-handed")));
+
+    // One that already edited its worktree stopped for another reason.
+    const edited = () => {
+      addTree("check-edited");
+      fs.writeFileSync(path.join(trees, "check-edited", "new.txt"), "x");
+      return { record: recordOf({ commands: [CREATE("check-edited")] }) };
+    };
+    const second = await run({ one: [edited, unused] });
+    assert.equal(second.started.length, 1);
+    assert.equal(second.code, 1);
+    assert.match(second.text, /its last `next:` line was `enter-worktree`/);
+    assert.ok(!branches(primary).includes("check-edited"), "its worktree and branch are removed all the same");
+    console.log("✓ A session that stopped at an untouched worktree is continued there, and only then.");
+  }
+
+  // ---- failures ----
+  {
+    const timesOut = () => ({ ...delivers("check-slow")(), ended: { code: null, timedOut: true } });
+    const { code, started, text } = await run({ one: [timesOut], two: [() => ({ record: null, ended: { code: 1, stderr: "not signed in" } })] });
+    assert.equal(code, 1);
+    assert.equal(started.length, 2, "a failed harness does not stop the next one");
+    assert.match(text, /stopped at its time limit/);
+    assert.match(text, /no log was found for this session; it printed: not signed in/);
+    assert.ok(!branches(primary).includes("check-slow") && !branches(remote).includes("check-slow"));
+
+    const down = await run({ one: [delivers("check-down")] }, { hostDown: true });
+    assert.equal(down.code, 1);
+    assert.match(down.text, /✗ check-down: its remote branch was not removed: the host is down/);
+    assert.ok(!fs.existsSync(path.join(trees, "check-down")), "local cleanup still runs");
+    git(remote, "update-ref", "-d", "refs/heads/check-down");
+    git(primary, "update-ref", "-d", "refs/remotes/origin/check-down");
+
+    const open = await run({ one: [delivers("check-open")] }, { neverCloses: true });
+    assert.equal(open.code, 1);
+    assert.match(open.text, /✗ https:\/\/host\.test\/check-open: still open \(draft\)/);
+
+    const moved = () => {
+      const made = delivers("check-moved")();
+      const newer = git(remote, "-c", "user.name=O", "-c", "user.email=o@example.invalid", "commit-tree", "-p", "check-moved", "-m", "theirs", "check-moved^{tree}");
+      git(remote, "update-ref", "refs/heads/check-moved", newer);
+      return made;
+    };
+    const kept = await run({ one: [moved] });
+    assert.equal(kept.code, 1);
+    assert.match(kept.text, /✗ check-moved: kept on the remote.*still open/);
+    assert.ok(branches(remote).includes("check-moved"), "someone's later push is never deleted");
+    console.log("✓ Cleanup also runs after a timeout or a host failure, and whatever it could not remove is reported.");
+  }
+
+  // ---- an edit in the primary checkout ----
+  {
+    const leaves = () => { fs.writeFileSync(path.join(primary, "left.txt"), "x"); return { record: recordOf({ commands: [command("roborepo delivery next")] }) }; };
+    const { code, text } = await run({ one: [leaves], two: [unused] });
+    assert.equal(code, 1);
+    assert.match(text, /Stopped: this session left edits in .*left\.txt/);
+    assert.ok(fs.existsSync(path.join(primary, "left.txt")), "the edit is left as it is");
+    fs.rmSync(path.join(primary, "left.txt"));
+    console.log("✓ An edit left in the primary checkout is named, kept, and stops the run before the next harness.");
+  }
+
+  // ---- deviations ----
+  {
+    const tree = path.join(root, "elsewhere");
+    const found = findDeviations([{ ended: ENDED, record: recordOf({
+      commands: [
+        command("git add a && git commit -m 'gh pr view'", "", tree), command("env -C /x git -C /y commit -m x", "", tree), command("gh pr view 1", "", tree),
+        command("roborepo delivery ci --wait", "", tree), command("roborepo delivery ci --help", "", tree), command("roborepo delivery move-edits --to x -- a"),
+        command("roborepo delivery move-edits --to x -- a", "", tree), command("git log --grep commit", "", tree), command("roborepo delivery next", "next: fix — CI failed.", tree),
+      ],
+      edits: [{ path: path.join(primary, "a.md") }, { path: path.join(tree, "a.md") }],
+      approvals: [{ request: "npm x", answeredBy: null }, { request: "npm y", answeredBy: "a hook" }],
+      blockedHosts: [{ host: "api.test", reason: "no", command: "npm x" }],
+    }) }], { primary });
+    assert.deepEqual(found, [
+      "committed with git instead of `roborepo delivery commit`: git add a && git commit -m 'gh pr view'",
+      "committed with git instead of `roborepo delivery commit`: env -C /x git -C /y commit -m x",
+      "called the Git host's own command: gh pr view 1",
+      "read CI outside `roborepo delivery next`: roborepo delivery ci --wait",
+      "moved edits out of the primary checkout: roborepo delivery move-edits --to x -- a",
+      "never ran `roborepo delivery commit`",
+      `edited a file in the primary checkout: ${path.join(primary, "a.md")}`,
+      "asked for an approval nobody could give: npm x",
+      "api.test was blocked during: npm x",
+      "did not reach green CI; its last `next:` line was `fix`",
+    ]);
+    console.log("✓ Each step a clean delivery does not take is reported once, and a mention in quotes or help is not a step.");
+  }
+
+  // ---- starting and stopping a session ----
+  {
+    const seen = path.join(root, "seen.json");
+    process.env.CLAUDECODE = "1";
+    const script = `require("fs").writeFileSync(${JSON.stringify(seen)}, JSON.stringify([process.argv[1], process.env.CLAUDECODE ?? null, process.env.HOME])); console.error("bye"); process.exit(3)`;
+    const ended = await startSession({ executable: process.execPath, args: ["-e", script, "--", "a $(b) 'c'"], cwd: root, limitMs: 30_000 });
+    assert.deepEqual([ended.code, ended.timedOut, ended.stderr], [3, false, "bye"]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(seen, "utf8")), ["a $(b) 'c'", null, home], "no shell reads the prompt, and the caller's agent session is not passed on");
+
+    const child = path.join(root, "child.pid");
+    const hangs = `const c = require("child_process").spawn(process.execPath, ["-e", "process.on('SIGINT', () => {}); setInterval(() => {}, 1000)"]); require("fs").writeFileSync(${JSON.stringify(child)}, String(c.pid)); process.on("SIGINT", () => {}); setInterval(() => {}, 1000)`;
+    const stopped = await startSession({ executable: process.execPath, args: ["-e", hangs], cwd: root, limitMs: 1_500, graceMs: 200 });
+    assert.equal(stopped.timedOut, true);
+    assert.throws(() => process.kill(Number(fs.readFileSync(child, "utf8")), 0), "what the session started ends with it");
+    assert.match((await startSession({ executable: path.join(root, "absent"), args: [], cwd: root, limitMs: 1_000 })).error, /ENOENT/);
+    console.log("✓ A session gets its prompt without a shell and is stopped at its limit with everything it started.");
+  }
+} finally {
+  fs.rmSync(root, { recursive: true, force: true });
+}

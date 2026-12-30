@@ -46,7 +46,8 @@
       "hooksStorage": "dedicated-json-sidecar",
       "mcpStorage": "json-mcp-servers-key",
       "transcriptFormat": "sqlite",
-      "projectSkills": false
+      "projectSkills": false,
+      "headlessPromptArgs": ["run", "--", "{prompt}"]
     }
   }
 }

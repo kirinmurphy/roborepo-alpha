@@ -1,0 +1,125 @@
+[
+  {
+    "type": "tool",
+    "name": "shell",
+    "state": {
+      "status": "completed",
+      "input": {
+        "command": "roborepo delivery next --branch check"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "next: enter-worktree — Move this session"
+        }
+      ],
+      "metadata": {
+        "exit": 1
+      }
+    }
+  },
+  {
+    "type": "tool",
+    "name": "execute",
+    "state": {
+      "status": "completed",
+      "input": {
+        "code": "tools.opencode.session.move(…)"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "Error: This path is outside the repository"
+        }
+      ],
+      "metadata": {
+        "toolCalls": [
+          {
+            "tool": "opencode.session.move",
+            "status": "error",
+            "input": {
+              "directory": "/elsewhere"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "tool",
+    "name": "write",
+    "state": {
+      "status": "error",
+      "input": {
+        "path": "/elsewhere/x"
+      },
+      "error": {
+        "type": "permission.rejected",
+        "message": "outside the repo"
+      }
+    }
+  },
+  {
+    "type": "tool",
+    "name": "edit",
+    "state": {
+      "status": "completed",
+      "input": {
+        "path": "before.md"
+      },
+      "content": []
+    }
+  },
+  {
+    "type": "tool",
+    "name": "execute",
+    "state": {
+      "status": "completed",
+      "input": {
+        "code": "tools.opencode.session.move(…)"
+      },
+      "content": [],
+      "metadata": {
+        "toolCalls": [
+          {
+            "tool": "opencode.session.move",
+            "status": "completed",
+            "input": {
+              "directory": "/work/trees/check"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "tool",
+    "name": "edit",
+    "state": {
+      "status": "completed",
+      "input": {
+        "path": "after.md"
+      },
+      "content": []
+    }
+  },
+  {
+    "type": "tool",
+    "name": "shell",
+    "state": {
+      "status": "completed",
+      "input": {
+        "command": "git status",
+        "workdir": "/work/other"
+      },
+      "content": [],
+      "metadata": {
+        "exit": 0
+      }
+    }
+  },
+  {
+    "type": "text",
+    "text": "Delivered."
+  }
+]

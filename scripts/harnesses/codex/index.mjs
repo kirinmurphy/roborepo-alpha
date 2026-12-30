@@ -24,6 +24,7 @@ import { transcriptStats, privacySafeRateLimits } from "../transcript-parse.mjs"
 import { tomlConfigEdit } from "../config-edit/toml.mjs";
 import { codexProjectInventory } from "./project-inventory.mjs";
 import { locateTranscriptIn } from "../transcript-locate.mjs";
+import { findCodexSession, readCodexSession } from "./session-log.mjs";
 import { codexPairedSkillGate } from "./paired-skill-gate.mjs";
 import { turnEndContextAdapter } from "../turn-end-context.mjs";
 
@@ -170,6 +171,7 @@ export const codexProvider = defineHarnessProvider({
       locate,
       parse,
     },
+    sessionLog: { find: (query) => findCodexSession({ ...query, root: TRANSCRIPT_ROOT }), read: readCodexSession },
     rootConfig: {
       merge: (repoText, localText) => mergeCodexConfig(repoText, localText),
       render: (content) => normalizeRootConfigContent("codex", content),

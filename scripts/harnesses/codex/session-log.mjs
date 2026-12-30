@@ -1,0 +1,97 @@
+// Reads what an agent did from a Codex session log, for the `sessionLog` adapter group.
+//
+// Finished commands and file changes are `item_completed` events. An approval request is only visible
+// in the call that made it: the agent runs commands from a script (`tools.exec_command(…)`) and asks by
+// passing `require_escalated`, often through a helper it stored earlier under a short name. A request
+// the automatic reviewer judged leaves a `guardian` record before that call's output.
+import { fileURLToPath } from "node:url";
+import { contentText, emptySessionRecord, findJsonlSession, readJsonLines } from "../session-log.mjs";
+
+const ESCALATION = "require_escalated";
+const BLOCKED_HOST = /Network access to \\*"([^"\\]+)\\*" was blocked: ([^"\\\n]+)/g;
+const REFUSED = /Rejected\(\\*"([^"\\]*)|(blocked by PreToolUse hook: [^\n]+)/;
+
+// Logs sit in a year/month/day tree.
+export const findCodexSession = ({ marker, since, root }) => findJsonlSession({ marker, since, root, maxDepth: 4, firstPrompt });
+
+export const readCodexSession = (file) => codexSessionRecord(readJsonLines(file));
+
+// Null for a session Codex started itself. The automatic reviewer's own log quotes the session it judges.
+function firstPrompt(entries) {
+  const source = entries.find((entry) => entry.type === "session_meta")?.payload?.source;
+  if (source && typeof source === "object") return null;
+  const message = completedItems(entries).find((item) => item.type === "UserMessage");
+  return message ? contentText(message.content) : null;
+}
+
+const completedItems = (entries) => entries.flatMap(({ type, payload }) => (type === "event_msg" && payload?.type === "item_completed" && payload.item ? [payload.item] : []));
+
+export function codexSessionRecord(entries) {
+  const record = emptySessionRecord();
+  const helpers = new Set();
+  const open = new Map();
+  let cwd = null;
+  for (const { type, payload = {} } of entries) {
+    if (type === "session_meta") cwd = payload.cwd ?? cwd;
+    if (type === "event_msg" && payload.type === "item_completed") addItem(record, payload.item ?? {}, { open, cwd });
+    if (type === "event_msg" && payload.type === "raw_response_completed" && payload.guardian) {
+      for (const call of open.values()) if (call.escalates) call.reviewed = true;
+    }
+    if (type !== "response_item") continue;
+    if (/_call$/.test(payload.type ?? "")) {
+      const text = String(payload.input ?? payload.arguments ?? "");
+      open.set(payload.call_id, { text, escalates: escalates(text, helpers), commands: [], reviewed: false });
+    } else if (/_call_output$/.test(payload.type ?? "") && open.has(payload.call_id)) {
+      closeCall(record, open.get(payload.call_id), typeof payload.output === "string" ? payload.output : contentText(payload.output));
+      open.delete(payload.call_id);
+    }
+  }
+  return record;
+}
+
+function addItem(record, item, { open, cwd }) {
+  if (item.type === "AgentMessage") record.finalMessage = contentText(item.content) || record.finalMessage;
+  if (item.type === "FileChange" && item.status !== "failed" && item.status !== "declined") {
+    for (const file of Object.keys(item.changes ?? {})) record.edits.push({ path: file, cwd });
+  }
+  if (item.type !== "CommandExecution") return;
+  const command = Array.isArray(item.command) ? item.command.at(-1) : String(item.command ?? "");
+  const output = item.aggregated_output ?? "";
+  record.commands.push({ command, cwd: String(item.cwd ?? "").startsWith("file:") ? fileURLToPath(item.cwd) : (item.cwd ?? cwd), exitCode: item.exit_code ?? null, output });
+  addBlockedHosts(record, output, command);
+  for (const call of open.values()) call.commands.push(command);
+}
+
+function closeCall(record, call, output) {
+  const refusal = REFUSED.exec(output);
+  const request = call.commands[0] ?? quotedCommand(call.text);
+  addBlockedHosts(record, output, request);
+  if (call.escalates) record.approvals.push({ request, answeredBy: refusal ? null : call.reviewed ? "automatic reviewer" : "a hook or a permission rule" });
+  if (refusal) record.refusals.push({ request, reason: refusal[1] ?? refusal[2] });
+}
+
+// The same block is in the command's own output and in what the agent was shown.
+function addBlockedHosts(record, text, command) {
+  for (const [, host, reason] of text.matchAll(BLOCKED_HOST)) {
+    if (!record.blockedHosts.some((blocked) => blocked.host === host && blocked.command === command)) record.blockedHosts.push({ host, reason: reason.trim(), command });
+  }
+}
+
+// Whether this script asks to leave the sandbox: directly, or through a helper stored by this call or
+// an earlier one. Storing the helper alone asks for nothing. `helpers` keeps the names seen so far.
+function escalates(text, helpers) {
+  const [before, ...stores] = text.split(/\bstore\(\s*/);
+  let direct = before.includes(ESCALATION);
+  for (const stored of stores) {
+    const name = /^(['"`])([^'"`]+)\1/.exec(stored)?.[2];
+    if (name && stored.includes(ESCALATION)) helpers.add(name);
+    else if (stored.includes(ESCALATION)) direct = true;
+  }
+  return direct || [...helpers].some((name) => new RegExp(`\\bload\\(\\s*(['"\`])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\1`).test(text));
+}
+
+// The command of a call that ran none: its last quoted argument that reads like one, else the script.
+function quotedCommand(text) {
+  const quoted = [...text.matchAll(/(['"`])((?:\\.|(?!\1).)*)\1/gs)].map((match) => match[2]);
+  return quoted.find((value) => /^(?:roborepo|git|gh|npm|npx|node|bash|sh|cat|ls|env|cd)\s/.test(value)) ?? text.slice(0, 200);
+}

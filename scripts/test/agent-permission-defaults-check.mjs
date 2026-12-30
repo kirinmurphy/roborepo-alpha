@@ -126,9 +126,12 @@ for (const command of ["roborepo skill audit --check", "roborepo skill triggers 
   assert.ok(codex.includes(`pattern=${JSON.stringify(command.split(" ")).replaceAll(",", ", ")}, decision="allow"`), `Codex allows ${command}`);
 }
 for (const command of ["roborepo config apply", "roborepo skill sync-global", "roborepo workspace use", "roborepo package dev create", "roborepo dev fixture start",
-  "roborepo dev start", "roborepo dev stop"]) {
+  "roborepo dev start", "roborepo dev stop", "roborepo dev delivery-check"]) {
   assert.ok(claude.ask.includes(`Bash(${command}:*)`), `Claude asks for ${command}`);
 }
+// It starts agent sessions and opens real pull requests, so every harness asks each time.
+assert.ok(codex.includes('prefix_rule(pattern=["roborepo", "dev", "delivery-check"], decision="prompt")'), "Codex asks for the delivery check");
+assert.ok(!ROBOREPO_UNSANDBOXED_SUBCOMMANDS.some((prefix) => "dev delivery-check".startsWith(prefix)), "the delivery check leaves Claude's sandbox only when approved");
 // The discard preview deletes nothing, so no harness's ask on `discard` may reach it. Each harness
 // matches whole words: Claude's `Bash(x:*)`, Codex's token patterns, and OpenCode's `x *` globs.
 {
