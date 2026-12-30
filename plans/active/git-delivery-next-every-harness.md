@@ -1,6 +1,6 @@
 ---
 id: q3ie7412
-next_action: Finish the baseline run of `roborepo dev delivery-check` and save its output here, then check the Codex reviewer setting with the user.
+next_action: Check with the user whether an `approvals_reviewer` line in the Codex config wins in a desktop session, then write that line from RoboRepo; the other workstreams are built and in a draft pull request.
 blocked_by: []
 depends_on: []
 related: ["vttxofoy", "r7zlk6zh", "dpgx0454"]
@@ -413,7 +413,7 @@ known.
       workstream C for a decision if the log does not say `user`.
 - [ ] C: Render `approvals_reviewer = "user"` in the generated block when the user has none,
       with the re-render rules in the design, and regenerate `generated/codex/config.toml`.
-- [ ] D: Run `npm run check:prose` in a Codex session from this branch and follow D's table.
+- [x] D: Run `npm run check:prose` in a Codex session from this branch and follow D's table.
 - [ ] Update the docs listed under Documentation impact.
 
 ## Validation
@@ -447,6 +447,19 @@ known.
       Needs the merge: the installed Codex config is rendered from the merged
       base. Needs a person: an agent cannot start a session from the desktop app, whose default
       differs from the headless route's.
+
+## Review
+
+### Findings
+
+### Verification
+
+- `npm run check:prose` in a Codex session (`codex exec`, Codex 0.180.0, workspace-write sandbox, from
+  this branch, 2026-12-30): exit 0, 5/5 passed, one command, no approval asked, no host blocked.
+- Codex 0.180.0 picks the automatic reviewer for `codex exec` too: that session was started with no
+  reviewer flag and no `approvals_reviewer` line in `config.toml`, and its log records `auto_review`.
+  So the three `codex exec` sessions of 2026-12-29 need no flag to explain them, and the default is not
+  limited to the desktop app as C's table assumed. The fix is unchanged.
 
 ## Documentation impact
 
