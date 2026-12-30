@@ -18,6 +18,7 @@ testFullSuiteWithoutInterveningEdit();
 testTargetedToFullRatio();
 testTestShareOfToolTime();
 testTokensTotalUsesSessionMax();
+testCostPerToolCallPoolsComparableSessions();
 testOutcomeCompletionRateNeedsMarkers();
 testReliabilityCaptureCoverage();
 console.log("telemetry metrics registry checks passed");
@@ -34,7 +35,7 @@ function testEveryMetricHasRequiredFields() {
   for (const metric of REGISTRY.values()) {
     assert.equal(typeof metric.id, "string");
     assert.equal(typeof metric.label, "string");
-    assert.ok(["count", "ratio", "percent", "tokens", "ms", "tokens_per_task"].includes(metric.unit), `${metric.id} has unexpected unit ${metric.unit}`);
+    assert.ok(["count", "ratio", "percent", "tokens", "ms", "tokens_per_task", "cost_units"].includes(metric.unit), `${metric.id} has unexpected unit ${metric.unit}`);
     assert.ok(["lower", "higher", "neutral"].includes(metric.direction_good), `${metric.id} has unexpected direction_good`);
     assert.equal(typeof metric.minimum_sample, "number");
   }
@@ -44,6 +45,22 @@ function testUnknownMetricReturnsNull() {
   assert.equal(isKnownMetric("bogus.metric"), false);
   assert.equal(computeMetric("bogus.metric", []), null);
   assert.equal(getMetric("bogus.metric"), null);
+}
+
+// Only sessions priced in full, with a trusted tool count and one model, enter the figure.
+function testCostPerToolCallPoolsComparableSessions() {
+  const session = (id, tokens, toolCalls, model = "claude-opus-5-5") => {
+    const parts = { input: 0, cache_creation: 0, cache_read: 0, output: 0, ...tokens };
+    return { schema: 3, harness: "claude", session_id: id, ts: "2026-12-01T00:00:00.000Z", counter: id, session: { model, tool_calls: toolCalls },
+      tokens: { ...parts, total: parts.input + parts.cache_creation + parts.cache_read + parts.output } };
+  };
+  const captures = [
+    session("a", { input: 1000 }, 10), session("b", { cache_read: 100_000 }, 40),
+    session("assumed", { cache_creation: 9000 }, 1), session("unpriced", { input: 9000 }, 1, "some-new-model"), session("no-tools", { input: 9000 }, 0),
+  ];
+  assert.equal(computeMetric("cost.per_tool_call", captures), (1000 + 5000) / 50);
+  assert.equal(getMetric("cost.per_tool_call").measuredSessions(captures), 2);
+  assert.equal(computeMetric("cost.per_tool_call", captures.slice(2)), null);
 }
 
 function testTrimmedMeanDropsOutliers() {

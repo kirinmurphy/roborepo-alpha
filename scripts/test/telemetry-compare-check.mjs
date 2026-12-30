@@ -8,6 +8,10 @@ import { sessionSkillUse } from "../cli/telemetry-skill-use.mjs";
 
 // Marker-relative comparisons and their confidence and data-quality gates.
 
+// Rereads cost 0.1x on the first and 0.05x on the second.
+const DEARER_REREADS = "claude-haiku-5-5";
+const CHEAPER_REREADS = "claude-opus-5-5";
+
 testSplitCohortsExcludesSpanningSessions();
 testEqualizeCohortsBySessionCount();
 testCompareAcrossMarkerInsufficientEvidence();
@@ -18,6 +22,13 @@ testCompareCountsGrowthSeenBeforeTheTool();
 testCompareKeepsOnlySessionsUsingTheSkill();
 testSessionsLeftOutAreNotMissing();
 testUnknownMetricThrows();
+testCostIsComparedOnOneModel();
+testAModelIsChosenByWhatCanBeJudged();
+testAnEstimatedCostIsNotCompared();
+testCostSessionsAreChosenBeforeTrimming();
+testCostWithinSessionsUsingTheSkill();
+testAnExperimentsOwnMinimumChoosesTheModel();
+testSessionsTrimmedOutOfACostAreNotCounted();
 console.log("telemetry compare checks passed");
 
 function marker(overrides) {
@@ -167,6 +178,104 @@ function testSessionsLeftOutAreNotMissing() {
     compareAcrossMarker(captures, marker({ session_skill: "code-style" }), "tokens.total"), { skill: "code-style" }).label;
   assert.equal(labelOf(spanning), "Can't judge: only 0 sessions before the change");
   assert.equal(labelOf([]), "Can't judge: no session is known to have used code-style");
+}
+
+// The same habit on every model: 10 tool calls over 100,000 rereads and 1,000 one-hour cache writes.
+function costed(model, extra = {}) {
+  return (id, minute) => [{
+    ...event({ sessionId: id, minutesFromMarker: minute, tokensTotal: 101_000 }), counter: id, session: { model, tool_calls: 10, ...extra.session },
+    tokens: { input: 0, cache_creation: 1000, cache_creation_1h: 1000, cache_read: 100_000, output: 0, total: 101_000, ...extra.tokens },
+  }];
+}
+
+function costVerdict(captures, overrides = {}, options = {}) {
+  const comparison = compareAcrossMarker(captures, marker(overrides), "cost.per_tool_call", options);
+  return { comparison, status: changeStatus(comparison, { skill: overrides.session_skill ?? null }) };
+}
+
+function testCostIsComparedOnOneModel() {
+  const { comparison, status } = costVerdict([
+    ...manySessions("old-b", 12, -1000, costed(DEARER_REREADS)), ...manySessions("new-b", 10, -500, costed(CHEAPER_REREADS)),
+    ...manySessions("old-a", 2, 10, costed(DEARER_REREADS)), ...manySessions("new-a", 11, 50, costed(CHEAPER_REREADS)),
+  ]);
+  assert.equal(status.label, "No clear change", "moving to a model with cheaper rereads is no saving");
+  assert.deepEqual([comparison.compared_model, comparison.left_out_for_cost, comparison.eligible], [CHEAPER_REREADS, 14, { before: 10, after: 11 }]);
+  assert.equal(comparison.before.value, (100_000 * 0.05 + 1000 * 2) / 10);
+  assert.equal(comparison.compared_sessions.length, 21);
+  assert.match(status.detail, /compared on claude-opus-5-5 only · 14 sessions left out/);
+  assert.equal(comparison.unknown_condition, 0, "that count is about skill use alone");
+}
+
+function testAModelIsChosenByWhatCanBeJudged() {
+  const before = manySessions("old-b", 10, -1000, costed(DEARER_REREADS));
+  assert.equal(costVerdict(before).status.label, "Collecting: 0 of 10 sessions since the change", "a change just recorded can still be judged");
+  const moved = costVerdict([...before, ...manySessions("few-b", 9, -500, costed(CHEAPER_REREADS)), ...manySessions("new-a", 30, 10, costed(CHEAPER_REREADS))]);
+  assert.equal(moved.comparison.compared_model, DEARER_REREADS, "nine before cannot be judged, however many follow");
+  assert.equal(moved.status.state, "collecting");
+  const thin = costVerdict([...before.slice(0, 7), ...manySessions("few-b", 4, -500, costed(CHEAPER_REREADS)), ...manySessions("new-a", 30, 10, costed(CHEAPER_REREADS))]);
+  assert.equal(thin.status.label, "Can't judge: only 7 sessions on claude-haiku-5-5 before the change");
+  const tie = costVerdict([...before, ...manySessions("more-b", 11, -500, costed(CHEAPER_REREADS))]);
+  assert.equal(tie.comparison.compared_model, CHEAPER_REREADS, "level after the change, the one with more before it");
+}
+
+// Captures from before lifetimes were recorded are priced at the lowest write ratio. Comparing them
+// with later ones would read the way they are priced as a change of habit.
+function testAnEstimatedCostIsNotCompared() {
+  const old = costed(CHEAPER_REREADS, { tokens: { cache_creation_1h: undefined } });
+  const { status } = costVerdict([...manySessions("b", 12, -1000, old), ...manySessions("a", 12, 10, costed(CHEAPER_REREADS))]);
+  assert.equal(status.label, "Can't judge: only 0 sessions on claude-opus-5-5 before the change");
+  const none = costVerdict([...manySessions("b", 12, -1000, old), ...manySessions("a", 12, 10, costed("some-new-model"))]);
+  assert.equal(none.status.label, "Can't judge: none of the sessions this change covers has a cost that can be compared (24 sessions left out)");
+  assert.equal(costVerdict([]).status.label, "Can't judge: no session is in this change's scope");
+}
+
+function testCostSessionsAreChosenBeforeTrimming() {
+  const unpriced = costed("some-new-model");
+  const { comparison, status } = costVerdict([
+    ...manySessions("b", 10, -1000, costed(CHEAPER_REREADS)), ...manySessions("recent", 15, -500, unpriced),
+    ...manySessions("early", 15, 10, unpriced), ...manySessions("a", 10, 500, costed(CHEAPER_REREADS)),
+  ]);
+  assert.deepEqual([comparison.before.sessions, comparison.after.sessions, comparison.left_out_for_cost], [10, 10, 30]);
+  assert.equal(status.state, "no_change");
+}
+
+function testCostWithinSessionsUsingTheSkill() {
+  const using = (list, tokens) => costed(CHEAPER_REREADS, { session: list ? { skills_loaded: list } : {}, tokens });
+  const dear = { cache_read: 0, input: 100_000 };
+  const { comparison, status } = costVerdict([
+    ...manySessions("used-b", 10, -1000, using(["code-style"])), ...manySessions("used-a", 10, 10, using(["code-style"])),
+    ...manySessions("estimated", 2, 100, using(["code-style"], { cache_creation_1h: undefined })),
+    ...manySessions("not-b", 10, -500, using([], dear)), ...manySessions("unknown", 3, 700, using(null, dear)),
+  ], { session_skill: "code-style" });
+  assert.deepEqual([comparison.eligible, comparison.unknown_condition, comparison.left_out_for_cost], [{ before: 10, after: 10 }, 3, 2]);
+  assert.equal(comparison.before.value, 700);
+  assert.equal(status.label, "No clear change");
+  assert.match(status.detail, /2 sessions left out for an incomplete cost or another model · 3 sessions with unknown skill use, left out/);
+}
+
+function testAnExperimentsOwnMinimumChoosesTheModel() {
+  const captures = [
+    ...manySessions("b", 5, -1000, costed(CHEAPER_REREADS)), ...manySessions("other", 8, -500, costed(DEARER_REREADS)),
+    ...manySessions("a", 6, 10, costed(CHEAPER_REREADS)),
+  ];
+  const { comparison } = costVerdict(captures, {}, { minimumSessionsPerCohort: 5 });
+  assert.equal(comparison.compared_model, CHEAPER_REREADS);
+  assert.deepEqual(comparison.data_quality_issues, ["compared on claude-opus-5-5 only; 8 session(s) left out for an incomplete cost or another model"]);
+  assert.equal(comparison.confidence, "emerging pattern", "a note about the model is no defect");
+  assert.equal(costVerdict(captures).comparison.confidence, "insufficient evidence");
+}
+
+// Comparing equal lengths of time can cut a session down to captures that name no model. It then adds
+// nothing to the figure, so it must not count towards the sessions behind it.
+function testSessionsTrimmedOutOfACostAreNotCounted() {
+  const [named] = costed(CHEAPER_REREADS)("x", 0);
+  const at = (id, minute, model) => ({ ...named, ...event({ sessionId: id, minutesFromMarker: minute, tokensTotal: 101_000 }), counter: id, tokens: named.tokens, session: { ...named.session, model } });
+  const before = Array.from({ length: 10 }, (_, index) => [at(`b${index}`, -1000 + index, CHEAPER_REREADS), at(`b${index}`, -20 + index, "<synthetic>")]).flat();
+  const after = manySessions("a", 10, 10, costed(CHEAPER_REREADS));
+  const { comparison } = costVerdict([...before, at("last", -5, CHEAPER_REREADS), ...after], {}, { equalize: "equal-duration" });
+  assert.deepEqual(comparison.eligible, { before: 11, after: 10 });
+  assert.equal(comparison.before.sessions, 1);
+  assert.equal(comparison.confidence, "insufficient evidence");
 }
 
 function testUnknownMetricThrows() {

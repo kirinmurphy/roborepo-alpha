@@ -25,6 +25,7 @@ try {
   testActionKind();
   testSessionsUsing();
   testExperimentLifecycle();
+  testExperimentOnCost();
   console.log("telemetry marker/experiment CLI checks passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -146,6 +147,31 @@ function testSessionsUsing() {
     assert.equal(refused.status, 2, extra.join(" "));
     assert.match(refused.stderr, message);
   }
+}
+
+// An experiment prints no verdict, so the model it was compared on and the sessions left out appear
+// among its warnings. They are information: they must not keep it from being ready.
+function testExperimentOnCost() {
+  const start = run(["telemetry", "experiment", "start", "--title", "Shorter sessions", "--metric", "cost.per_tool_call", "--expect", "decrease", "--minimum-sessions", "5"]);
+  assert.equal(start.status, 0, start.stderr);
+  const experimentId = /^experiment: (exp_[a-f0-9]{16})$/m.exec(start.stdout)[1];
+  const exported = JSON.parse(run(["telemetry", "export"]).stdout);
+  const marker = exported.markers.find((row) => row.marker_id === exported.experiments.find((row) => row.experiment_id === experimentId).start_marker_id);
+  const session = (id, hours, model) => ({
+    schema: 3, harness: "claude", event: "PostToolUse", session_id: id, counter: id, capture_id: `cap_${id}`,
+    ts: new Date(Date.parse(marker.ts) + hours * 3_600_000).toISOString(), repo: { label: "demo", repository_id: marker.repository_id },
+    tool: { name: "Edit", is_mcp: false }, session: { tool_calls: 10, model },
+    tokens: { input: 1000, output: 0, cache_creation: 0, cache_read: 0, total: 1000 },
+  });
+  const side = (prefix, hours, count, model) => Array.from({ length: count }, (_, index) => session(`${prefix}-${index}`, hours + index / 10, model));
+  const captures = [...side("before", -9, 5, "claude-opus-5-5"), ...side("after", 1, 5, "claude-opus-5-5"), ...side("elsewhere", 2, 3, "claude-haiku-5-5")];
+  const spool = path.join(tmp, ".roborepo", "telemetry", "spool");
+  fs.mkdirSync(spool, { recursive: true });
+  fs.writeFileSync(path.join(spool, "claude.jsonl"), captures.map((row) => `${JSON.stringify(row)}\n`).join(""));
+  const { stdout } = run(["telemetry", "experiment", "status", experimentId]);
+  assert.match(stdout, /ready: true/, stdout);
+  assert.match(stdout, /before=5 sessions \(100\), after=5 sessions \(100\)/);
+  assert.match(stdout, /warning: compared on claude-opus-5-5 only; 3 session\(s\) left out/);
 }
 
 function testExperimentLifecycle() {

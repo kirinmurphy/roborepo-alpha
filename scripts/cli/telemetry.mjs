@@ -55,7 +55,7 @@ import {
   applyAgentGitRouting, dismissAgentIdentityOffer, inviteAgentBot, launchAgentIdentitySetup, listPortalForgeProviders, loadAgentIdentityAccount, loadRepositoryAgentIdentity, turnOnAgentIdentity,
 } from "./repository-agent-identity.mjs";
 import { packageStatusSummary } from "./package-status.mjs";
-import { ACTION_DEFINITIONS, insightsSummary, actionLine, actionStatusLabel } from "./telemetry-insights.mjs";
+import { ACTION_DEFINITIONS, COST_UNIT, insightsSummary, actionLine, actionStatusLabel } from "./telemetry-insights.mjs";
 import { formatCount } from "./telemetry-format.mjs";
 import { hookFilePath, writeHooksFile } from "./hook-composition.mjs";
 import { getHarnessProvider, listHarnessProviders, harnessDisplayName } from "../harnesses/registry.mjs";
@@ -490,7 +490,7 @@ function telemetryReport(args) {
   const report = analyzeTelemetry(events, { markers, snapshots: readSnapshots(), repositoryNameOf });
   if (conditions) console.log(JSON.stringify(report.conditions, null, 2));
   // The ranked actions come first, before any raw table.
-  printInsights(report.insights);
+  printInsights(report.insights, report.composition.all.unpriced_tokens);
   printDataQualityWarnings(report.data_quality_warnings);
   printReadWarnings(report.read_warnings);
   printCodexProviderRateLimits(report.codex_provider_rate_limits);
@@ -676,13 +676,16 @@ function printSpikeCauses(causes) {
   }
 }
 
-// Every action, largest first, with its status.
-function printInsights(insights) {
+// Every action, highest cost first, with its status. One that lacks only a price still has a size and
+// evidence to show.
+function printInsights(insights, unpricedTokens) {
   if (!insights || insights.length === 0) return;
   console.log("\n══ changes worth making ══");
+  console.log(`  cost units: ${COST_UNIT}`);
+  if (unpricedTokens > 0) console.log(`  ${formatCount(unpricedTokens)} tokens have no known price and are left out of cost`);
   insights.forEach((action, index) => {
     console.log(`  ${index + 1}. ${actionLine(action)} · ${actionStatusLabel(action)}`);
-    if (action.status !== "not_measured") console.log(`      ${action.evidence}`);
+    if (action.status !== "not_measured" || action.tokens_at_stake > 0) console.log(`      ${action.evidence}`);
     if (action.status === "todo") console.log(`      change: ${action.change}`);
   });
 }

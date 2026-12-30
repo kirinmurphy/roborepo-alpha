@@ -46,13 +46,17 @@ instead: sessions were captured, but their tokens could not be read. Do not reco
 If `capture_enabled` is false but there are captures, say the report covers old sessions only and
 continue.
 
-**Data gaps:** open the chat report with one line per `data_quality_warnings` entry that hides tokens,
-naming its `harness` and `events`, so the user knows which figures are incomplete before reading them:
+**Data gaps:** open the chat report with one line per `data_quality_warnings` entry that hides tokens or
+cost, naming its `harness` and `events`, so the user knows which figures are incomplete before reading them:
 
 | `type` | Say |
 | --- | --- |
 | `missing_token_data` | No token counts could be read for this harness, so its usage is missing from the figures |
 | `unsupported_usage_schema` | Some token records were in a format RoboRepo cannot read, so this harness's figures may be too low |
+| `unpriced_model` | No price is known for `model`, so its `tokens` are left out of every cost. With more than three, name the three largest and count the rest |
+
+When `composition.all.unpriced_tokens` is above 0, also give it as a share of `composition.all.total`: tokens
+left out of cost. It counts usage whose capture names no model too, which no warning can name.
 
 For any other type, give its `hint`, except `rate_limit_unavailable`: it changes no figure in this
 report, so leave it out. With no such entry, say nothing about data gaps.
@@ -91,23 +95,30 @@ so the user answers both in one reply, and record the answers as step 5 describe
 Read [references/concepts.md](references/concepts.md) for why each problem costs tokens; its headings
 are the actions' `kind`.
 
-1. **Top problems:** `insights` with status `todo`, in the order given (largest first), at most three.
+Sizes are in **cost units**: 1 is the price of one new token on the same model. Say that once, before the
+first size, and give shares before unit counts. They are not dollars.
+
+1. **Top problems:** `insights` with status `todo`, in the order given (highest cost first), at most three.
    For each:
    - what is wrong: `problem`;
    - why it happens: its entry in the concepts reference, in one or two sentences;
-   - how big: `tokens_at_stake` and `share`, as a possible saving, not a promise;
-   - evidence: `evidence` and the largest of `sessions`;
+   - how big: `cost_share` of cost, with `cost_at_stake` and `tokens_at_stake` beside it, as a possible
+     saving, not a promise;
+   - evidence: `evidence` and the first of `sessions`;
    - the fix: `change` and `steps`, plus `note` when a past attempt left one.
 2. **Trying:** one line per `trying` action, with `attempt.status.label`.
-3. **Not measured:** one line per `not_measured` action, with `unmeasured_reason`.
-4. **Where the tokens go:** one line from `composition.all` and `startup_context.median`: the total, its
-   largest parts, the median startup context.
-5. **Setups:** from `setups.ranked`, the best (first) and worst (last) setup with a
-   `tokens_per_tool_call`: their figures, session counts, and what differs (packages and skills one has
-   and the other lacks, harness, model). Then up to three `conditions`, largest `relative_delta` first:
+3. **Not measured:** one line per `not_measured` action, with `unmeasured_reason`. When its
+   `tokens_at_stake` is above 0, only the price is missing: give that size and its `evidence` too.
+4. **Where the tokens go:** one line from `composition.all` and `startup_context.median`: the total
+   tokens and their largest parts, the largest parts of `cost`, the median startup context.
+5. **Setups:** `setups.ranked` is grouped by model. For each model with at least two setups that have a
+   `cost_per_tool_call`, the best (first) and worst (last) of those: `cost_per_tool_call` with
+   `tokens_per_tool_call` beside it, `cost_sessions`, and what differs (packages and skills one has and
+   the other lacks, harness). Never compare setups on different models: a cost unit is relative to each
+   model's own price. Then up to three `conditions`, largest `relative_delta` first:
    "sessions with skill X have loops 40% less often". Say how many setups were too small to rank
-   (`too_small.setups`) and how many sessions could not be placed (`unplaced`). With fewer than two
-   ranked setups, say so and show only the conditions.
+   (`too_small.setups`) and how many sessions could not be placed (`unplaced`). With no such
+   model, say that no two setups on one model can be compared yet, and show only the conditions.
 
 With no `todo` action, say that nothing is worth changing now, and still give the rest.
 
@@ -160,7 +171,7 @@ names no aim, and the change is then judged on spikes, loops and read warnings.
 
 ```bash
 roborepo telemetry mark --type change --title "Shorter CLAUDE.md in roborepo" \
-  --metric tokens.per_tool_call --expect decrease
+  --metric context.startup --expect decrease
 ```
 
 | Flag | Use |
@@ -170,7 +181,7 @@ roborepo telemetry mark --type change --title "Shorter CLAUDE.md in roborepo" \
 | `--package`, `--skill` | The package or skill the change is about |
 | `--sessions-using` | An edit inside one skill: only sessions that loaded that skill are compared. Not for turning a skill on or off, which leaves no such sessions on one side |
 | `--supersedes` | The id of the marker `roborepo update` recorded for the same change |
-| `--metric` | `tokens.per_tool_call` or `context.startup`, the two that fit most changes. Never beside `--action-kind` |
+| `--metric` | `cost.per_tool_call` for a change about how long or how expensive sessions get, `context.startup` for one about what loads at the start. Never beside `--action-kind` |
 
 A change made before today still gets today's boundary, unless it supersedes an earlier marker. Say so,
 because sessions in between count as "before".

@@ -1,4 +1,5 @@
 import { sessionKeyOf } from "./captures.mjs";
+import { addStake, captureStake, emptyStake } from "./pricing.mjs";
 import { LOOP_REPEAT_THRESHOLD, REPEATABLE_FILE_TOOLS } from "./policy.mjs";
 // A loop is one command repeated in a row, found independently within each harness-scoped session.
 export function detectLoops(captures, ledger, repositoryNameOf) {
@@ -17,7 +18,12 @@ export function detectLoops(captures, ledger, repositoryNameOf) {
     // The first call did the work; each repeat after it re-spent tokens.
     const repeats = best.calls.slice(1);
     const wasted = repeats.reduce((sum, event) => sum + (event.delta_tokens || 0), 0);
-    for (const event of repeats) ledger.add(event, "loops", event.delta_tokens || 0);
+    const stake = emptyStake();
+    for (const event of repeats) {
+      const spent = captureStake(event);
+      ledger.add(event, "loops", event.delta_tokens || 0, spent);
+      addStake(stake, spent);
+    }
     const tool = toolLabel(best.calls[0]);
     // A file read is matched by its file only, so repeated reads may cover different parts of it.
     const repeated = best.calls[0].tool.command_hash ? "command" : "file";
@@ -29,6 +35,7 @@ export function detectLoops(captures, ledger, repositoryNameOf) {
       max_repeat: best.calls.length,
       ts: best.calls[0].ts,
       wasted_tokens: wasted,
+      stake,
       hint: `${tool} ${repeatedPhrase(repeated)} ${best.calls.length}× in a row — reuse the first result, or change the call before repeating it`,
     });
   }

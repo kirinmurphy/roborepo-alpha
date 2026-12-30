@@ -37,7 +37,19 @@ export function validateCaptureV3(record) {
   if (record.repo != null) validateRepo(record.repo);
   if (record.counter != null && (typeof record.counter !== "string" || !record.counter)) throw new Error("capture counter must be a non-empty string");
   if (record.session != null) validateSession(record.session);
+  if (record.tokens != null) validateCacheLifetimes(record.tokens);
   return record;
+}
+
+// How much of `cache_creation` was written for each cache lifetime. A record omits them when its
+// transcript does not say, and a reader treats the part they do not cover as an unknown lifetime.
+const CACHE_LIFETIME_FIELDS = ["cache_creation_5m", "cache_creation_1h"];
+function validateCacheLifetimes(tokens) {
+  for (const field of CACHE_LIFETIME_FIELDS) {
+    if (tokens[field] != null && !(Number.isSafeInteger(tokens[field]) && tokens[field] >= 0)) {
+      throw new Error(`capture tokens ${field} must be a non-negative integer`);
+    }
+  }
 }
 
 // Optional per-counter measurements. A record written before they existed omits them, and a reader
