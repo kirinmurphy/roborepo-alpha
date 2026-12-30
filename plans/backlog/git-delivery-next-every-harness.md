@@ -45,7 +45,7 @@ answers and config, which RoboRepo installs:
 | --- | --- | --- | --- |
 | Claude | `EnterWorktree`, trusted by `globals/harnesses/claude/hooks/worktree-entry-trust.mjs` | Fails the request | Asks the user |
 | Codex | Starting in the folder; `.git` writes by escalation | Ends the whole command | Asks the user or an automatic reviewer |
-| OpenCode | Nothing found yet (see Open questions) | Not observed | Cannot ask: an ask becomes a deny |
+| OpenCode | Nothing found yet (Open question 3) | Not observed | Cannot ask: an ask becomes a deny |
 
 Terms used below:
 
@@ -61,8 +61,8 @@ Terms used below:
   `manifests/inventory/agent-permissions.json`: `allow`, `ask` or `deny`.
 - **Generated block**: the part of `~/.codex/config.toml` RoboRepo writes, between
   `# BEGIN GENERATED AGENT PERMISSIONS` and its end marker. Lines outside it are the user's.
-- **Rules fragment**: a file under `globals/system/rules/` or a harness's own rules folder; the
-  fragments are rendered into the rule text each harness loads in every session.
+- **Rules fragment**: a file under `globals/system/rules/` (`shared/`, `capabilities/<capability>/`,
+  or `<harness>/`); the fragments are rendered into the rule text each harness loads in every session.
 
 ## Goals
 
@@ -122,7 +122,7 @@ the block message. Blocked hosts in the day's eleven session logs:
 | --- | --- | --- | --- |
 | `productionresultssa6.blob.core.windows.net` | not on the allowlist | Failing-check log download | Pull request 218 skips it in Codex; open, draft |
 | `cafe.github.com` | not on the allowlist | `gh` usage reports | Fixed by `5a998c7f` (`GH_TELEMETRY=false` in Codex shells) |
-| `nodejs.org`, `raw.githubusercontent.com` | not on the allowlist | `scripts/cli/node-release-health.mjs`, run by `scripts/doctor.sh`. The only code in the repo that names either host; not matched to the log events one by one | Open. `ROBOREPO_SKIP_NODE_RELEASE_CHECK=1` already skips it, and `scripts/test/pre-push-check.sh` sets it |
+| `nodejs.org`, `raw.githubusercontent.com` | not on the allowlist | `scripts/cli/node-release-health.mjs`, run by `scripts/doctor.sh`. The only code in the repo that requests either host; not matched to the log events one by one | Open. `ROBOREPO_SKIP_NODE_RELEASE_CHECK=1` already skips it, and `scripts/test/pre-push-check.sh` sets it |
 | `api.github.com` | "local/private network addresses are blocked" | Not identified | Open. Two events in one session; the host is on the allowlist |
 | `127.0.0.1` | "local/private network addresses are blocked" | Not identified | Open. See D |
 
@@ -147,8 +147,9 @@ the user wrote (`docs/internal/hooks-internals.md`, `docs/user/reference/codex-h
 
 What changed between 08:46 and 10:18 is the Codex version (0.175.0 to 0.180.0) and the name the app
 records for itself (`Codex Desktop` to `codex-tui`). The one session started from a terminal on the
-new version still had `user`. So the value follows where the session was started, not the config
-file. Its source is not found.
+new version still had `user`. That one session suggests the value follows where a session is started and not the
+config file, but it is a single case and a changed default in 0.180.0 is not ruled out (Open
+question 4). Its source is not found.
 
 One cause is ruled out. The three 15:17 to 15:19 runs are reported to have passed
 `codex exec --approvals-reviewer auto-review`, and Codex's help says a resumed session saves that
@@ -178,7 +179,7 @@ By reading session logs and recalling what each agent did. What exists today:
 | Piece | Where | Covers |
 | --- | --- | --- |
 | Count of approval prompts | `scripts/dev/count-permission-prompts.mjs` | Claude transcripts only |
-| Finding a session's log | `locateTranscriptIn` (`scripts/harnesses/transcript-locate.mjs`), used by `scripts/harnesses/codex/index.mjs`; `scripts/harnesses/opencode/transcripts.mjs` | Codex files, OpenCode's database; read for telemetry totals |
+| Finding a session's log | `locateTranscriptIn` (`scripts/harnesses/transcript-locate.mjs`), used by `scripts/harnesses/claude/index.mjs` and `scripts/harnesses/codex/index.mjs`; `scripts/harnesses/opencode/transcripts.mjs` | Claude and Codex files, OpenCode's database; read for telemetry totals |
 | Starting a headless session | `headlessPromptArgs` in `globals/harnesses/<id>/provider.json` | Claude and Codex; OpenCode has none |
 
 Nothing lists the commands an agent ran, its approval requests, refusals or blocked hosts, and
@@ -213,8 +214,7 @@ A smaller version, readers only, is Open question 7.
 Recommended: let an OpenCode session write into a registered worktree of its own repo inside the
 worktree folder. `evaluateOutside` asks `worktreeEntryDecision` before it denies, and allows the
 target when that function trusts it. The plugin imports only its own files and reaches shared code
-through `deps.bridgeDecision`; how it reaches `worktreeEntryDecision` (through the bridge, or the
-hook snapshot Claude's hook loads it from) is settled in `/plan-promote`.
+through `deps.bridgeDecision`; how it reaches `worktreeEntryDecision` is Open question 9.
 
 This is wider than what Claude has. Claude's trust moves the session, after which writes are
 bounded to the one worktree it moved into. An OpenCode session stays rooted in the primary checkout
@@ -253,7 +253,7 @@ First find what reaches `127.0.0.1`. The cause decides the change:
 | Cause found | Change | Check |
 | --- | --- | --- |
 | RoboRepo's own code (a hook, the CLI, a check) | Do not make the request under Codex | The check for that code, with `CODEX_THREAD_ID` set, makes no request; `npm run check:prose` then passes in a Codex session |
-| Something RoboRepo cannot stop | One line in Codex's rules fragment naming the checks to leave to CI | `node scripts/test/agent-workflow-rules-check.mjs` and the rendered-rules check pass with the line present |
+| Something RoboRepo cannot stop | One line in Codex's rules fragment naming the checks to leave to CI | `node scripts/test/agent-workflow-rules-check.mjs` and `bash scripts/build/render-rules.sh --check` pass with the line present |
 
 The second row is the fallback. A rule that tells Codex to skip checks is not written while the
 cause is unknown.
@@ -269,9 +269,13 @@ cause is unknown.
 - [ ] A: Update the `write-scope.mjs` header and the `repo-write-boundary` description to match.
 - [ ] A: Reword the `enter-worktree` fallback to a stop instruction.
 - [ ] B: Land pull request 218, or rebase this work on it.
+- [ ] B: Compare the 20:20 session's `GH_TELEMETRY` with the installed config (Open question 8).
+- [ ] B: Confirm `node-release-health.mjs` is what requested `nodejs.org` and `raw.githubusercontent.com`.
 - [ ] B: Skip the Node release check under Codex.
 - [ ] B: Reproduce the `api.github.com` block and record its cause.
 - [ ] C: Find what sets `approvals_reviewer` to `auto_review` in sessions on Codex 0.180.0.
+- [ ] C: Check that an `approvals_reviewer` line in `config.toml` decides the value in a session the
+      desktop app starts; stop workstream C for a decision if it does not.
 - [ ] C: Render `approvals_reviewer` in the generated block when the user has none.
 - [ ] D: Identify the process that reaches `127.0.0.1` in Codex sessions.
 - [ ] D: Apply the change for the cause found.
@@ -292,7 +296,8 @@ cause is unknown.
 ## Post-merge checks
 
 - [ ] `roborepo dev delivery-check` reports no deviation in any harness. Steps: run
-      `roborepo update`, then `roborepo dev delivery-check`. Expected: each harness lists
+      `roborepo update`, then `roborepo dev delivery-check` in the form the answer to Open question 7
+      settles (with its real-delivery flag, if it gains one). Expected: each harness lists
       `roborepo delivery commit`, no `gh` call, no `roborepo delivery ci`, no blocked host, and no
       edit in the primary checkout. Needs the merge: installed hooks, the OpenCode plugin and Codex
       config are written from the merged base by `roborepo update`.
@@ -321,7 +326,7 @@ cause is unknown.
   worktree folder, but it is wider than Claude's, which covers only the one worktree a session
   moved into.
 - **C may not hold.** If the app passes the reviewer per session, a config line changes nothing.
-  The first task of C checks this before any render change.
+  A task in C checks this before any render change.
 - **E costs real sessions and real pull requests.** Each run uses model tokens in three harnesses and
   opens draft pull requests. It is a development command run on purpose, never part of CI.
 - **Pull request 218 edits `modules/delivery/next-action.mjs`**, as does the quick change. Whichever
@@ -358,3 +363,4 @@ cause is unknown.
 8. **Were the two Codex fixes installed for the one clean session?** If `roborepo update` had not
    run before the 20:20 session, its clean record says nothing about `5a998c7f`. Checked first in
    workstream B by comparing the session's `GH_TELEMETRY` with the installed config.
+9. **A: how does OpenCode's plugin reach `worktreeEntryDecision`?** Two routes, neither tried. The bridge (`globals/system/safeguards/bridge.mjs`, the one function through which the plugin asks shared safeguard code for a decision) could answer it as part of a write decision. Or the plugin could load the module from the hook snapshot (`~/.roborepo/hook-snapshot/`, the copy of hook code that `roborepo update` installs and Claude's hook already loads it from). Recommended: the bridge, so the plugin keeps a single route to shared code.
