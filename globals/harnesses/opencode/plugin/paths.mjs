@@ -3,10 +3,14 @@ import path from 'node:path'
 
 // Path questions more than one part of the plugin asks.
 
+// How many links to missing targets one path may lead through. No system this runs on follows more, so a
+// write through a longer chain fails.
+const LINK_LIMIT = 40
+
 // The path with every link in its parent folders followed. The last part is left as it is, because
 // deleting a link removes the link, unless a trailing slash or dot makes it the folder behind it.
 // `links` is how many more links to missing targets may be followed.
-export function physicalPath(absolute, links = { left: 16 }) {
+export function physicalPath(absolute, links = { left: LINK_LIMIT }) {
   const separator = path.sep === '\\' ? /[\\/]/ : /\//
   const { root } = path.parse(absolute)
   const parts = absolute.slice(root.length).split(separator).filter(Boolean)
@@ -38,7 +42,7 @@ export function realPath(file) {
 
 // Where a write to `file` lands. A link to a target that does not exist yet still leads there, though
 // the system cannot resolve it.
-function landingPath(file, links = { left: 16 }) {
+function landingPath(file, links = { left: LINK_LIMIT }) {
   let dir = file
   const trailing = []
   for (;;) {
@@ -81,11 +85,13 @@ export function repositoryRoot(start) {
 }
 
 // A file resource as absolute paths: as written, and with its links followed, also where they lead to
-// a file that does not exist yet.
+// a file that does not exist yet. A tool can apply `..` before the system follows links, or leave it to
+// the system, and the two can name different files, so both are here.
 export function filePaths(resource, cwd) {
   const written = path.isAbsolute(resource) ? resource : `${cwd}/${resource}`
   const folder = physicalPath(written)
-  return [...new Set([path.resolve(cwd, resource), ...(folder ? [folder, landingPath(folder)] : [])])]
+  const plain = path.resolve(cwd, resource)
+  return [...new Set([plain, landingPath(plain), ...(folder ? [folder, landingPath(folder)] : [])])]
 }
 
 // An OpenCode glob, where `*` spans folders and `?` is any one character, as a test in any letter

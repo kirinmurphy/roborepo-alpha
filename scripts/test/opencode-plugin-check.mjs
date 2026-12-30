@@ -442,6 +442,11 @@ try {
     assert.equal(await edit(path.join(tree, "d6")), "deny", "a link's own text is walked as the system walks it");
     assert.equal(await edit("to-tree/d1"), "deny");
     assert.equal(await edit(path.join(tree, "d8")), "allow", "a link to a missing ordinary file is an ordinary write");
+    fs.mkdirSync(path.join(tree, "sub", "dir"), { recursive: true });
+    fs.symlinkSync("sub/dir", path.join(tree, "lk"));
+    assert.equal(await edit(`${tree}/lk/../oc/x.js`), "deny", "`..` applied before links are followed names a guarded file");
+    for (let n = 1; n <= 39; n += 1) fs.symlinkSync(n === 1 ? ".opencode/plug.js" : `c${n - 1}`, path.join(tree, `c${n}`));
+    for (const n of [17, 31, 39]) assert.equal(await edit(path.join(tree, `c${n}`)), "deny", `a chain of ${n} links to a missing guarded file is denied`);
     await edit(path.join(tree, "d7")); // a link to itself must not hang
     assert.equal(await edit(tree), "deny", "the worktree's own folder is not a file to edit");
 

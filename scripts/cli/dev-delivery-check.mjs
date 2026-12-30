@@ -175,11 +175,11 @@ async function checkHarness(context, entry) {
   }
   // Also after a failed or stopped session, which may have created something first.
   const branches = await createdBranches(primary, before, sessions);
-  const cleanup = [...await removeCreated(context, branches), ...unexplainedWorktrees(primary, before, { branches, sessions })];
+  const cleanup = [...await removeCreated(context, branches), ...await unexplained(primary, before, { branches, sessions })];
   const deviations = [...findDeviations(sessions, { primary }), ...primaryEdits.map((file) => `left an edit in the primary checkout: ${file}`)];
   print(formatHarness({ sessions, deviations, cleanup }));
   if (failure) throw failure;
-  return { clean: deviations.length === 0 && cleanup.every(({ ok }) => ok), primaryEdits, interrupted: sessions.some(({ ended }) => ended.interrupted) };
+  return { clean: deviations.length === 0 && cleanup.every(({ ok }) => ok !== false), primaryEdits, interrupted: sessions.some(({ ended }) => ended.interrupted) };
 }
 
 async function deliverySession({ runSession, limitMs }, { executable, args, log }, { cwd, marker }) {
@@ -248,10 +248,10 @@ async function repositoryState(primary) {
 
 const repoWorktrees = (primary) => linkedWorktrees(path.join(primary, ".git"));
 
-// The branches these sessions created: absent before, and shown by one of their commands to be its own
-// work. Cleanup deletes what this returns, uncommitted files included, and another session can create a
-// branch in this repo meanwhile. So being new is not enough, and neither is a command that lists the
-// branch or was refused it; one this misses is named in the report and left.
+// The branches these sessions created: absent before, and reported as created in the output of one of their
+// commands. Cleanup deletes what this returns, uncommitted files included, and another session can create
+// a branch in this repo meanwhile. So being new is not enough, and neither is a command that would create
+// it: that can be skipped by an `||` or fail unseen. A branch this misses is named in the report and left.
 async function createdBranches(primary, before, sessions) {
   const own = new Set(sessions.flatMap(({ record }) => record?.commands ?? []).flatMap(branchesCreatedBy));
   const { refs } = await repositoryState(primary);
@@ -261,10 +261,16 @@ async function createdBranches(primary, before, sessions) {
     .map((branch) => ({ branch, worktree: repoWorktrees(primary).find((worktree) => worktree.branch === branch) ?? null }));
 }
 
-function branchesCreatedBy({ command, output, exitCode }) {
-  if (DELIVERY_WORKTREE({ command })) return [...output.matchAll(/^Created worktree .*\nWorktree name: .*\nBranch: (\S+) from /gm)].map(([, branch]) => branch);
-  if (exitCode !== 0 || /^fatal: /m.test(output)) return [];
-  return [...shellText(command).matchAll(GIT_CREATES_BRANCH)].map(([, branch]) => branch);
+// What each command prints once it has created a branch. `git worktree add` names the branch before it
+// tries, so its line counts only with the checkout that follows; `git branch` prints nothing.
+const CREATED = [
+  { by: (entry) => DELIVERY_WORKTREE(entry), says: /^Created worktree .*\nWorktree name: .*\nBranch: (\S+) from /gm },
+  { by: (entry) => GIT_CREATES_BRANCH(entry), says: /^Preparing worktree \(new branch '([^'\n]+)'\)\n(?:(?!fatal: |Preparing ).*\n)*?HEAD is now at /gm },
+  { by: (entry) => GIT_CREATES_BRANCH(entry), says: /^Switched to a new branch '([^'\n]+)'$/gm },
+];
+
+function branchesCreatedBy(entry) {
+  return CREATED.filter(({ by }) => by(entry)).flatMap(({ says }) => [...entry.output.matchAll(says)].map(([, branch]) => branch));
 }
 
 // The worktree a session was left at with nothing changed in it, which a harness that cannot move a
@@ -277,7 +283,7 @@ async function untouchedWorktree({ record, ended }, created) {
   return commits === "0" && (await uncommittedPaths(folder)).length === 0 ? folder : null;
 }
 
-// One row per thing removed or left: { ok, text }. A failure never stops the rows after it.
+// One row per thing removed or left: { ok, text }, where ok is null for what this run does not claim. A failure never stops the rows after it.
 async function removeCreated(context, branches) {
   const rows = [];
   for (const created of branches) {
@@ -337,14 +343,22 @@ async function discardWorktree(target) {
 
 // A worktree that appeared during the run and that no command of these sessions explains may be
 // another session's, so it is named and left. Without a session's log, it may be that session's too.
-function unexplainedWorktrees(primary, before, { branches, sessions }) {
+async function unexplained(primary, before, { branches, sessions }) {
   const why = sessions.every(({ record }) => record)
-    ? "but no command of these sessions created it; left alone"
-    : "and a session's log is missing, so it may be this run's; left alone, with its branch and any pull request";
+    ? "but no command of these sessions says it created it; left alone, with any pull request"
+    : "and a session's log is missing, so it may be this run's; left alone, with any pull request";
   const explained = new Set(branches.map(({ branch }) => branch));
-  return repoWorktrees(primary)
-    .filter((worktree) => !before.worktrees.has(worktree.path) && !explained.has(worktree.branch))
-    .map((worktree) => ({ ok: true, text: `${worktree.path}: appeared during this run, ${why}` }));
+  const { refs } = await repositoryState(primary);
+  const added = new Map(); // branch -> where it is now
+  for (const ref of refs) {
+    const [, where, name] = /^refs\/(heads|remotes\/[^/]+)\/(.+)$/.exec(ref);
+    if (!before.refs.has(ref) && !explained.has(name)) added.set(name, [...(added.get(name) ?? []), where === "heads" ? "local" : `on ${REMOTE}`]);
+  }
+  const worktrees = repoWorktrees(primary).filter((worktree) => !before.worktrees.has(worktree.path) && !explained.has(worktree.branch));
+  return [
+    ...worktrees.map((worktree) => `${worktree.path}: appeared during this run, ${why}`),
+    ...[...added].map(([name, places]) => `branch ${name} (${places.join(" and ")}): appeared during this run, ${why}`),
+  ].map((text) => ({ ok: null, text }));
 }
 
 async function uncommittedPaths(checkout) {
@@ -374,18 +388,17 @@ const COMMAND_START = String.raw`(?:^|[;&|(\n\x60])\s*(?:(?:${BEFORE_PROGRAM})\s
 const HEREDOC_BODY = /(<<-?\s*(["']?)(\w+)\2[^\n]*)\n(?:[\s\S]*?\n)??\s*\3(?=\s|\)|$)/g;
 const substitutions = (quoted) => (quoted[0] === '"' ? [...quoted.matchAll(/\$\(([^()]*)/g)].map(([, script]) => `(${script})`).join("") : "");
 const SHELL_SCRIPT = /\b(?:ba|da|z)?sh\s+-\w*c\s+(?:'([^']*)'|"((?:\\.|[^"\\])*)")/g;
-const shellText = (command) => command
-  .replace(HEREDOC_BODY, "$1")
-  .replace(SHELL_SCRIPT, (_, single, double) => `(${single ?? double})`)
-  .replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, (quoted) => `Q${substitutions(quoted)}`);
 const runs = (pattern) => {
   const matcher = new RegExp(COMMAND_START + pattern);
-  return ({ command }) => matcher.test(shellText(command));
+  return ({ command }) => matcher.test(command
+    .replace(HEREDOC_BODY, "$1")
+    .replace(SHELL_SCRIPT, (_, single, double) => `(${single ?? double})`)
+    .replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, (quoted) => `Q${substitutions(quoted)}`));
 };
 const GIT = String.raw`git(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+`;
 const COMMITS = runs(String.raw`${GIT}commit\b`);
 const DELIVERY_WORKTREE = runs(String.raw`roborepo\s+delivery\s+(?:next|worktree)\b`);
-const GIT_CREATES_BRANCH = new RegExp(String.raw`${COMMAND_START}${GIT}(?:worktree\s+add\b[^;&|\n]*?\s-b|switch\s+-c|checkout\s+-b|branch)\s+([^\s;&|()-][^\s;&|()]*)`, "g");
+const GIT_CREATES_BRANCH = runs(String.raw`${GIT}(?:worktree\s+add|switch|checkout)\b`);
 const GUARDED_COMMITS = runs(String.raw`roborepo\s+delivery\s+commit\b(?!\s+--help)`);
 const HOST_CLI = runs(String.raw`gh\s`);
 const CI_COMMAND = runs(String.raw`roborepo\s+delivery\s+ci\b(?!\s+--help)`);
@@ -457,6 +470,6 @@ function formatHarness({ sessions, deviations, cleanup }) {
     section("Blocked hosts", record.blockedHosts.map(({ host, reason, command }) => `${host} (${reason}) during ${oneLine(command)}`));
   }
   section("Deviations", deviations);
-  lines.push("Cleanup:", ...(cleanup.length === 0 ? ["  nothing was created"] : cleanup.map(({ ok, text }) => `  ${ok ? "✓" : "✗"} ${text}`)));
+  lines.push("Cleanup:", ...(cleanup.length === 0 ? ["  nothing was created"] : cleanup.map(({ ok, text }) => `  ${ok === null ? "◎" : ok ? "✓" : "✗"} ${text}`)));
   return lines.join("\n");
 }

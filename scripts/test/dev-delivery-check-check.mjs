@@ -147,9 +147,10 @@ try {
       made.record.commands.unshift(
         command("git branch --list someone-else", "+ someone-else"), command("git branch -vv | grep someone-else"), command("git show-branch someone-else"),
         command("git log someone-else -- branch"), command("git fetch; git diff someone-else"), command('echo "git branch someone-else"'),
-        { ...command("git branch someone-else", "fatal: a branch named 'someone-else' already exists"), exitCode: 128 },
-        command("git switch -c someone-else || true", "fatal: a branch named 'someone-else' already exists"),
-        { ...command("git checkout -b someone-else"), exitCode: null },
+        command("git branch someone-else"), command("git show-ref -q --verify refs/heads/someone-else || git branch someone-else"),
+        command("git switch -c someone-else 2>/dev/null || true"), command("git switch -c someone-else || true", "fatal: a branch named 'someone-else' already exists"),
+        command("git worktree add -b someone-else ../x || true", "Preparing worktree (new branch 'someone-else')\nfatal: a branch named 'someone-else' already exists"),
+        command("cat notes.txt", "Switched to a new branch 'someone-else'"),
         command("roborepo delivery next --branch someone-else", "next: start-worktree — Branch someone-else is already in use here, so nothing was created."),
         command("roborepo delivery next --branch someone-else", `Worktree ${path.join(trees, "someone-else")}, made by an earlier run\nWorktree name: someone-else\nBranch: someone-else, no upstream`),
       );
@@ -162,15 +163,29 @@ try {
     assert.deepEqual(branches(primary), ["existing", "main", "someone-else"]);
     assert.deepEqual(branches(remote), ["main"]);
     assert.deepEqual(fs.readdirSync(trees), ["someone-else"]);
-    assert.match(text, /someone-else: appeared during this run.*left alone/);
+    assert.match(text, /◎ .*someone-else: appeared during this run.*left alone/);
+    assert.match(text, /◎ branch someone-else \(local\): appeared during this run.*left alone/);
     assert.match(text, /Deviations: none/);
     assert.match(text, /✓ https:\/\/host\.test\/check-one: closed/);
-    // A branch the session made with Git itself is its own too.
-    for (const [name, made] of [["raw-tree", "git worktree add ../raw-tree -b raw-tree origin/main"], ["raw-switch", "git -C /x switch -c raw-switch"], ["raw-branch", "git branch raw-branch origin/main"]]) {
-      const raw = () => { addTree(name); return { record: recordOf({ commands: [command(made), ...deliver(name)] }) }; };
-      assert.equal((await run({ one: [raw] })).code, 0, made);
-      assert.ok(!branches(primary).includes(name) && !branches(remote).includes(name), made);
+    // A branch Git said it created is the session's own too. `git branch` says nothing, so its branch stays,
+    // and the report names it, on the remote as well.
+    const HEAD = "HEAD is now at 917125b start";
+    for (const [name, made, output] of [
+      ["raw-tree", "git worktree add ../raw-tree -b raw-tree origin/main", `Preparing worktree (new branch 'raw-tree')\nbranch 'raw-tree' set up to track 'origin/main'.\n${HEAD}`],
+      ["raw-switch", "git -C /x switch -c raw-switch", "Switched to a new branch 'raw-switch'"],
+      ["raw-branch", "git branch raw-branch origin/main", ""],
+    ]) {
+      const raw = () => { addTree(name); return { record: recordOf({ commands: [command(made, output), ...deliver(name)] }) }; };
+      const { code: ended, text: report } = await run({ one: [raw] });
+      assert.equal(ended, 0, made);
+      assert.equal(branches(primary).includes(name), output === "", made);
+      assert.equal(branches(remote).includes(name), output === "", made);
+      if (output === "") assert.match(report, /◎ branch raw-branch \(local and on origin\): appeared during this run.*any pull request/);
     }
+    git(primary, "worktree", "remove", "--force", path.join(trees, "raw-branch"));
+    git(primary, "branch", "-D", "raw-branch");
+    git(remote, "branch", "-D", "raw-branch");
+    git(primary, "update-ref", "-d", "refs/remotes/origin/raw-branch");
     console.log("✓ Cleanup removes each session's pull request, branch and worktree, and leaves another session's.");
   }
 

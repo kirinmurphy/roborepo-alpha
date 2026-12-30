@@ -383,7 +383,8 @@ about an hour per harness. Run it from a terminal, or approve it outside the she
 before starting anything when it cannot write a harness home or the worktree folder, or when the
 primary checkout has uncommitted changes. Afterwards, also when a session failed or ran out of time, it
 closes the pull requests and removes the branches and worktrees the sessions created; anything it could
-not remove is marked `✗`. An edit a session leaves in the primary checkout is named and kept, and no
+not remove is marked `✗`. A branch or worktree that appeared meanwhile, and that no session's output says
+it created, may be another session's: it is marked `◎` and left, with any pull request. An edit a session leaves in the primary checkout is named and kept, and no
 later harness starts. It exits 0 only when every harness delivered with no deviation.
 
 ## Case Studies
