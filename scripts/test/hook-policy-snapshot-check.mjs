@@ -782,6 +782,9 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "ruby -wr./tool -e 'puts \"roborepo update\"'\ntrue",
       "python3 - <<'EOF'\nprint('#'); from os import ( # )\nsystem as s)\ns('roborepo update')\nEOF",
       "python3 - <<'EOF'\nfrom os import \\\r\nsystem as s\r\ns('roborepo update')\r\nEOF",
+      "ruby -Sr./tool -e 'puts \"roborepo update\"'\ntrue",
+      "ruby -Kur./tool -e 'puts \"roborepo update\"'\ntrue",
+      "python3 - <<'EOF'\n\ffrom os import system as s\ns('roborepo update')\nEOF",
       // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
       // report line that is only a substitution or a pattern asks too.
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",

@@ -716,6 +716,16 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
   decide("echo " + "${TMPDIR".repeat(20000) + "; rm -rf $TMPDIR/x");
   assert.ok(Date.now() - started < 5000, "long chains of assignments or lines took over 5 seconds");
 }
+// A long Python body on a call that names the policy command is searched in time linear in its size.
+{
+  const started = Date.now();
+  const body = (text) => `python3 - <<'EOF'\n${text}print('roborepo update')\nEOF`;
+  decide(body("import (\n".repeat(20000)));
+  decide(body("import ( #a\r".repeat(15000)));
+  decide(body("import x\r".repeat(20000)));
+  decide(body("from x import (" + "a#\n#".repeat(40000)));
+  assert.ok(Date.now() - started < 5000, "long Python bodies took over 5 seconds");
+}
 // Codex runs a command whose hook result is "ask" without prompting, so its entry turns every ask
 // into a deny, in this repo and where it is installed beside its own core folder.
 const codexHook = path.join(codexHooks, "protected-branch-push.mjs");
