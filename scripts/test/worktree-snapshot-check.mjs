@@ -360,6 +360,27 @@ try {
       }
     } finally { process.env.PATH = before; }
   }
+  if (process.platform !== "win32") {
+    // The first call fills the Git config guard's cache, so the second reaches the process start itself.
+    const script = path.join(root, "no-file-handles.mjs");
+    write(root, "no-file-handles.mjs", `
+import fs from "node:fs";
+const [moduleUrl, repo] = process.argv.slice(2);
+const { runGitProcess } = await import(moduleUrl);
+const first = await runGitProcess(repo, ["rev-parse", "HEAD"]);
+const handles = [];
+try { for (;;) handles.push(fs.openSync("/dev/null", "r")); } catch (err) { if (err.code !== "EMFILE") throw err; }
+const starved = await runGitProcess(repo, ["rev-parse", "HEAD"]);
+for (const handle of handles) fs.closeSync(handle);
+console.log(JSON.stringify({ first, starved }));
+`);
+    const moduleUrl = new URL("../../modules/repositories/git-exec.mjs", import.meta.url).href;
+    const child = spawnSync("sh", ["-c", 'ulimit -n 256; exec "$@"', "sh", process.execPath, script, moduleUrl, main], { encoding: "utf8" });
+    assert.equal(child.status, 0, child.stderr);
+    const { first, starved } = JSON.parse(child.stdout);
+    assert.equal(first.ok, true, first.error);
+    assert.deepEqual([starved.ok, starved.code, starved.timedOut], [false, "EMFILE", false], `Git that cannot start for lack of file handles is a failed result, never an exception: ${starved.error}`);
+  }
   if (explicitMergeBase) {
     const repo = path.join(root, "many-folders"); fs.mkdirSync(repo);
     git(repo, "init", "-qb", "main");
