@@ -176,6 +176,9 @@ What is different about OpenCode:
   It runs the same push guard and write-scope check as on Claude, and answers pushes, deletes, gh
   writes, and outside-repo access itself: allowed when they check out, refused otherwise. It never
   leaves one of them to an unattended approval.
+- **A session can write in every worktree of its repo** that is in the repo's worktree folder, not
+  only in the one made for its own work, because it stays in the folder it started in. Keep that in
+  mind when several sessions work on one repo. Files that decide what an agent may do stay refused.
 - **If the plugin fails to load**, OpenCode carries on without it. Pushes, deletes, and outside-repo
   access then ask you, and the hard denies still hold, but commands only the push guard catches
   (`git reset --hard`, `git clean -f`, `git merge` or `git rebase` in a checkout on `main`)

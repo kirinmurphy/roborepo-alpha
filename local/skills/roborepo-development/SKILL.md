@@ -119,7 +119,7 @@ Everything else (the two symlink levels, the layer table) lives in
   Edit sources, re-render, then check. `doctor.sh` flags drift.
 - **Installed hooks read a snapshot, not this checkout.** Edits to
   `manifests/inventory/agent-permissions.json` and to a module a hook imports (`modules/retention/`, and `modules/repositories/`,
-  `modules/plan-suite/` and `modules/forge/` for the EnterWorktree trust hook)
+  `modules/plan-suite/` and `modules/forge/` for the EnterWorktree trust hook and OpenCode's write check)
   reach the installed hooks only after `roborepo update`, which refreshes `~/.roborepo/hook-snapshot/`
   (`scripts/cli/hook-snapshot.mjs`). Agents run `roborepo update` and `roborepo delivery post-merge` without a prompt unless those
   files, or the permission hooks' source (`POLICY_ENTRIES`), differ from what the last update

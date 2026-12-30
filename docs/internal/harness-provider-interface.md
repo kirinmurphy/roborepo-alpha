@@ -537,6 +537,10 @@ uses to replace the default:
 | Codex | Override returning `[]`: an agent edits a feature worktree from a session opened in it, where Codex already allows writes, and guarded commands reach Git data through the approval hook (below) |
 | Claude | Override returning `[]`: the `EnterWorktree` safety check ignores every rendered setting, so the `PermissionRequest` hook `globals/harnesses/claude/hooks/worktree-entry-trust.mjs` asks `worktreeEntryDecision` at runtime and answers allow or nothing |
 
+OpenCode has no override and renders no roots; its plugin decides each write. A session there cannot enter a
+worktree without being asked, so the write-scope check accepts any worktree `worktreeEntryDecision`
+trusts (`writesInWorktrees` in the bridge context).
+
 A provider without an override renders per repository, so doctor's drift preview skips it from
 other folders. `scripts/test/delivery-synthetic-provider-check.mjs` proves a fabricated provider
 gets the default and one with an override gets only its own answer.

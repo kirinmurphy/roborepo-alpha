@@ -40,7 +40,9 @@ permissions render also installs any core file missing from `~/.claude/safeguard
 write-scope entry it copies to `hooks/provider/` (`ensureClaudePermissionHookAssets` in
 `scripts/cli/permissions-render.mjs`); it never replaces an existing one, which the base bundle
 updates under your conflict policy. It imports only
-Node built-ins, because it runs as installed files with no repository modules beside it.
+Node built-ins, because it runs as installed files with no repository modules beside it. The one
+exception is `bridge-child.mjs`: for a file write from an entry that sets `writesInWorktrees`, it
+loads `worktreeEntryDecision` from the hook snapshot, and trusts no worktree when that fails.
 
 **Requests, context, decisions.** A request is `{ kind: 'shell' | 'file-read' | 'file-write',
 command, filePath, cwd, sandboxBypassRequested }`. The entry supplies the context only its side
@@ -50,7 +52,8 @@ or sit inside one), `temporaryLocationsFor` (the harness whose `temporaryLocatio
 guard counts every entry when it is absent, as Codex's is; `TMPDIR` counts too unless the list gives
 it to other harnesses only), and for the write-scope check `guardedProjectFiles`
 (files in a checkout, such as Claude's project settings and `.mcp.json`, whose writes it never
-approves). A decision is `{ decision: 'allow' | 'ask' | 'deny' | 'defer', reason }`; `defer` is no
+approves) and `trustsWorktree(cwd, checkoutRoot)` (whether a write may also land in that other
+checkout; the bridge supplies it for `writesInWorktrees`, which only OpenCode's plugin sets). A decision is `{ decision: 'allow' | 'ask' | 'deny' | 'defer', reason }`; `defer` is no
 answer, which leaves the call to the harness's own rules. The core never knows which harness called
 it: Codex's `config.toml` reading, paths resolved from the entry's own folder, the `ask` to `deny`
 rewording, the harness homes and project files, and the tool-name lists all live in the entries. A

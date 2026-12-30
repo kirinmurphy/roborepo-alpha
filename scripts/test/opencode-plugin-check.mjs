@@ -434,6 +434,15 @@ try {
       assert.equal(await edit(path.join(tree, file)), "deny", `edit ${file} there is denied`);
     }
     assert.equal(await edit("to-tree/oc/x.js"), "deny", "also when a link in the session's own repo leads there");
+    // A write through a link to a missing file creates that file.
+    const missingHook = path.join(work, ".git", "hooks", "post-commit");
+    assert.ok(!fs.existsSync(missingHook) && !fs.existsSync(path.join(tree, ".opencode", "plugins")));
+    for (const [name, target] of [["d1", ".opencode/plug.js"], ["d2", "opencode.json"], ["d3", ".opencode/plugins"], ["d4", missingHook], ["d5", "d1"], ["d6", "./oc/../opencode.json"], ["d7", "d7"], ["d8", "later.js"]]) fs.symlinkSync(target, path.join(tree, name));
+    for (const file of ["d1", "d2", "d3/x.js", "d4", "d5"]) assert.equal(await edit(path.join(tree, file)), "deny", `edit through ${file}, a link to a missing guarded file, is denied`);
+    assert.equal(await edit(path.join(tree, "d6")), "deny", "a link's own text is walked as the system walks it");
+    assert.equal(await edit("to-tree/d1"), "deny");
+    assert.equal(await edit(path.join(tree, "d8")), "allow", "a link to a missing ordinary file is an ordinary write");
+    await edit(path.join(tree, "d7")); // a link to itself must not hang
     assert.equal(await edit(tree), "deny", "the worktree's own folder is not a file to edit");
 
     for (const [name, dir] of [["the plan store", path.join(folder, "store")], ["another repo in the folder", stranger], ["the folder itself", folder], ["a worktree elsewhere", sibling]]) {

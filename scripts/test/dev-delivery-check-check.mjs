@@ -46,7 +46,7 @@ async function run(sessions, options = {}) {
   const manifestFor = (id) => ({ id, displayName: id.toUpperCase(), paths: { home: { path: `~/.${id}`, kind: "directory" } }, extensions: { app: { headlessPromptArgs: ["run", "{prompt}"] } } });
   const provider = (id) => {
     fs.mkdirSync(path.join(home, `.${id}`), { recursive: true });
-    return { id, manifest: manifestFor(id), adapters: { sessionLog: { find: ({ marker }) => (logs.has(marker) ? marker : null), read: (marker) => logs.get(marker) } } };
+    return { id, manifest: manifestFor(id), adapters: { sessionLog: { find: ({ marker }) => (logs.has(marker) ? marker : null), read: (marker) => logs.get(marker), ...options.log } } };
   };
   const forge = {
     repo: "github.com/example/repo",
@@ -129,6 +129,7 @@ try {
     } finally {
       fs.chmodSync(locked, 0o700);
     }
+    await assert.rejects(run({ one: [unused] }, { log: { find: () => { throw new Error("needs a newer Node"); } } }), /ONE session log could not be read \(needs a newer Node\)\. Nothing was started/);
     await assert.rejects(run({ one: [unused] }, { harness: "three" }), /three is not an enabled harness/);
     console.log("✓ Nothing starts without --deliver, with a dirty primary checkout, or where a harness home cannot be written.");
   }
@@ -185,6 +186,14 @@ try {
     assert.match(text, /stopped at its time limit/);
     assert.match(text, /no log was found for this session; it printed: not signed in/);
     assert.ok(!branches(primary).includes("check-slow") && !branches(remote).includes("check-slow"));
+
+    const unread = await run({ one: [delivers("check-unread")], two: [() => ({ record: null })] }, { log: { read: () => { throw new Error("bad query"); } } });
+    assert.deepEqual([unread.code, unread.started.length], [1, 2]);
+    assert.match(unread.text, /log could not be read: bad query/);
+    assert.match(unread.text, /check-unread: appeared during this run, and a session's log is missing.*any pull request/, "what it cannot attribute is named");
+    await quickDiscard({ worktree: { path: path.join(trees, "check-unread"), branch: "check-unread" } });
+    git(remote, "update-ref", "-d", "refs/heads/check-unread");
+    git(primary, "update-ref", "-d", "refs/remotes/origin/check-unread");
 
     const down = await run({ one: [delivers("check-down")] }, { hostDown: true });
     assert.equal(down.code, 1);

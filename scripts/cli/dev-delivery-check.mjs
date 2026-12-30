@@ -140,6 +140,14 @@ async function refuseUnsafeStart({ harnesses, primary, stateRoot }) {
     throw new Error(`cannot write ${blocked.join(", ")}, so the sessions could not run. Nothing was started. Run this from a terminal, or as an approved call outside the shell sandbox`);
   }
   const edits = await uncommittedPaths(primary);
+  // A log that cannot be read is found out now, not after a session has made what only its log names.
+  for (const { name, log } of harnesses) {
+    try {
+      log.find({ marker: "no session has this marker", since: Date.now() });
+    } catch (error) {
+      throw new Error(`the ${name} session log could not be read (${error.message}). Nothing was started`);
+    }
+  }
   if (edits.length > 0) throw new Error(`${primary} has uncommitted changes (${edits.join(", ")}), so an edit a session leaves there could not be told apart. Nothing was started`);
 }
 
@@ -163,7 +171,7 @@ async function checkHarness(context, entry) {
   } finally {
     // Also after a failed or stopped session, which may have created something first.
     const branches = await createdBranches(primary, before, sessions);
-    cleanup.push(...await removeCreated(context, branches), ...unexplainedWorktrees(primary, before, branches));
+    cleanup.push(...await removeCreated(context, branches), ...unexplainedWorktrees(primary, before, { branches, sessions }));
   }
   const deviations = [...findDeviations(sessions, { primary }), ...primaryEdits.map((file) => `left an edit in the primary checkout: ${file}`)];
   print(formatHarness({ sessions, deviations, cleanup }));
@@ -174,8 +182,12 @@ async function deliverySession({ runSession, limitMs }, { executable, args, log 
   const since = Date.now();
   const prompt = deliveryTask(marker);
   const ended = await runSession({ executable, args: args.map((arg) => (arg === "{prompt}" ? prompt : arg)), cwd, limitMs });
-  const found = log.find({ marker, since });
-  return { cwd, ended, record: found === null ? null : log.read(found, { cwd }) };
+  try {
+    const found = log.find({ marker, since });
+    return { cwd, ended, record: found === null ? null : log.read(found, { cwd }) };
+  } catch (error) {
+    return { cwd, ended, record: null, unreadable: error.message };
+  }
 }
 
 // Resolves once the program has ended: { code, timedOut, interrupted, error, stderr }. At the limit the
@@ -305,12 +317,15 @@ async function discardWorktree(target) {
 }
 
 // A worktree that appeared during the run and that no command of these sessions explains may be
-// another session's, so it is named and left.
-function unexplainedWorktrees(primary, before, branches) {
+// another session's, so it is named and left. Without a session's log, it may be that session's too.
+function unexplainedWorktrees(primary, before, { branches, sessions }) {
+  const why = sessions.every(({ record }) => record)
+    ? "but no command of these sessions created it; left alone"
+    : "and a session's log is missing, so it may be this run's; left alone, with its branch and any pull request";
   const explained = new Set(branches.map(({ branch }) => branch));
   return repoWorktrees(primary)
     .filter((worktree) => !before.worktrees.has(worktree.path) && !explained.has(worktree.branch))
-    .map((worktree) => ({ ok: true, text: `${worktree.path}: appeared during this run, but no command of these sessions created it; left alone` }));
+    .map((worktree) => ({ ok: true, text: `${worktree.path}: appeared during this run, ${why}` }));
 }
 
 async function uncommittedPaths(checkout) {
@@ -342,12 +357,13 @@ const MOVES_EDITS = runs(String.raw`roborepo\s+delivery\s+move-edits\b(?!\s+--he
 // What the sessions did that a clean delivery does not, one line each.
 export function findDeviations(sessions, { primary }) {
   const deviations = [];
-  for (const { ended, record } of sessions) {
+  for (const { ended, record, unreadable } of sessions) {
     const said = ended.stderr ? `; it printed: ${oneLine(ended.stderr)}` : "";
     if (ended.timedOut) deviations.push("the session was stopped at its time limit");
     else if (ended.interrupted) deviations.push("the session was interrupted");
     else if (ended.error || ended.code !== 0) deviations.push(`the session ended with ${ended.error ?? `exit code ${ended.code}`}${said}`);
-    if (!record) deviations.push(`no log was found for this session${said}`);
+    if (unreadable) deviations.push(`this session's log could not be read: ${oneLine(unreadable)}${said}`);
+    else if (!record) deviations.push(`no log was found for this session${said}`);
   }
   const records = sessions.flatMap(({ record }) => (record ? [record] : []));
   const commands = records.flatMap((record) => record.commands);

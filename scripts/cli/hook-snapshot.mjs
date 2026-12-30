@@ -31,8 +31,8 @@ export const HOOK_SNAPSHOT_DIRNAME = "hook-snapshot";
 export const HOOK_SNAPSHOT_ENTRIES = Object.freeze([
   "manifests/inventory/agent-permissions.json",
   "modules/retention",
-  // The EnterWorktree trust hook's worktreeEntryDecision (modules/repositories/worktree-folder.mjs)
-  // and what it imports, including the files they read beside themselves.
+  // worktreeEntryDecision (modules/repositories/worktree-folder.mjs), which the EnterWorktree trust hook
+  // and the safeguards bridge ask, and what it imports, including the files they read beside themselves.
   "modules/repositories",
   "modules/plan-suite",
   "modules/forge",
