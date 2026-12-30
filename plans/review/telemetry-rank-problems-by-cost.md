@@ -1,6 +1,6 @@
 ---
 id: ip6scchd
-next_action: Checked and waiting for the owner's approval; run /plan-review to approve it, then merge pull request 208 and after it 209
+next_action: Merged; open any new Claude session, then run /plan-close to confirm that it recorded its cache lifetime
 blocked_by: []
 depends_on: []
 related: ["d460ure3", "57sy12d1"]
@@ -372,7 +372,7 @@ recorded with it.
       `scripts/test/test-cli.sh` builds file by file.
 - [x] Carry the lifetimes through `splitDelta` in `scripts/cli/telemetry-analysis/counters.mjs`. Add cost,
       unpriced, and assumed usage to `rollupSessions` and `tokenComposition`.
-- [x] Carry cost beside tokens in the waste ledger, spike causes, spike rows, and loops.
+- [x] Carry cost beside tokens in the waste ledger, spike causes, and loops.
 - [x] Size, sort, and set status by cost in `scripts/cli/telemetry-insights.mjs`, including its text lines
       and the `--deep` summary.
 - [x] Register `cost.per_tool_call` with a new unit, `cost_units`, and make it the `long_sessions` metric. In
@@ -422,10 +422,13 @@ CI runs the full gate.
 - [ ] A new Claude session records its cache lifetime. Run `roborepo telemetry export` after it. Expected:
       its captures have `tokens.cache_creation_1h` above 0. Needs the merge: installed hooks run the merged
       code only once `roborepo update` has applied it.
-- [ ] The installed audit reads the cost fields. Run `/telemetry-audit`. Expected: it names sizes as shares of cost
+- [x] The installed audit reads the cost fields. Run `/telemetry-audit`. Expected: it names sizes as shares of cost
       in cost units with tokens beside them, explains the unit once, reads out any `unpriced_model` warning, and
       compares setups within one model only. Needs the merge: it must run the skill text that `roborepo update`
-      installs. The figures behind it are already checked, see Verification.
+      installs. The figures behind it are already checked, see Verification. — Verified by agent 2026-12-29 at
+      6ac7704a: `/telemetry-audit` with the installed skill (identical to main's) → long sessions 17% of cost and startup
+      context 10%, in cost units with tokens beside them; the unit explained once; two `unpriced_model` warnings read out;
+      setups compared only within `gpt-6.1-sol`, the one model with two priced setups.
 
 This work records no change marker. It corrects the measurement and does not make long sessions cheaper.
 
@@ -522,6 +525,11 @@ snapshots only, so it does not overlap.
 - After approval (the user answered "I approve" on 2026-12-29), main at 286e3235 merged in cleanly at
   3fba5dc1ad16ac9d6693a87e0274f4c8f59d6608, with no authored changes. All 37 telemetry checks pass there, and CI is green
   there on Linux, macOS and Windows.
+- After the merge: pull request 209 landed as the commit below, and all 37 telemetry checks pass there. Pull request 208
+  was closed unmerged at the user's request, because its change landed through 209.
+- Review at close: a fresh-context pass over the landed commit found nothing to fix in code or docs. One task said spike
+  rows carry cost; spike causes carry it, and the task now says so.
+- Absorbing commit: 6ac7704a9f0ba37cda2854ac589f7ae69776a0c2
 
 ### Result
 - Status: complete
