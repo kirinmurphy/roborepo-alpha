@@ -440,6 +440,8 @@ None.
 - [x] A judged program's word that the shell rewrites (`rg ${HOME/*/--pre=…}`, `$(echo --pre=…)`, `rg --pr?=…`, `node -e 1 ${…/-e} '…'`, a brace group holding `\ ` or `${HOME}`) became an option the shapes never saw — fixed in review (9d25f070)
 - [x] A comment's apostrophe paired with a later quote hid a rewritten word from the quote masking (`echo roborepo update # it's` … `rg ${HOME/*/--pre=…}` … `"'"`), and the double-quote pattern took ~17 s on 100k escaped characters (the requirement was held after three blocking passes) — settled by the sixth decision: single-pass scanner
 - [x] The doc's sentence on assignments and rewritten words had a stray comma and nested parentheses — fixed in review
+- [x] The scanner split words and opened comments on any JavaScript whitespace (`\r`, a no-break space) and after a backslash-newline, so `rg x f\r# ${HOME/*/--pre=…}` hid a rewritten word in what the shell reads as one word — fixed in review (words split as the shell splits them)
+- [x] The `runsUnjudgedProgram` comment still said a backslash counts outside single quotes, where the scanner counts it outside all quotes — fixed in review
 
 ### Verification
 
