@@ -464,6 +464,10 @@ known.
 - [x] No test held OpenCode's ask for `roborepo dev delivery-check` — added (7a2bf4c2)
 - [x] Two comments and a doc row misdescribed the other `dev` commands and said OpenCode cannot move a
       session — fixed (7a2bf4c2)
+- [x] `dev delivery-check` missed a `gh` call or `git commit` in a loop, behind a wrapper such as
+      `timeout`, or by path — fixed (3c3f57fe)
+- [x] The OpenCode log reader recorded a `patch` edit as an edit of the session's folder — fixed (3c3f57fe)
+- [x] A comment on the stop delay sat on the wrong constant — fixed (3c3f57fe)
 
 ### Verification
 
@@ -490,6 +494,9 @@ known.
 - Validation: pass 2 at 2f46dab4, over the whole branch with main merged in, reported 4 actionable
   findings and 2 notes, all fixed in 7a2bf4c2. Its probe of OpenCode's write boundary ran 6,000 random
   link layouts: no write to a guarded file or outside the two checkouts was allowed.
+- Validation: pass 3 at 7a2bf4c2, over the whole branch, reported 3 actionable findings and 3 notes. The
+  findings and 2 notes were fixed in 3c3f57fe. The third note is about order: merge pull request 220 before
+  running the first post-merge check, because that check also expects no `gh` call.
 - Stopping `opencode run` at a time limit also ends the session's work: a real session told to
   `touch started.txt; sleep 40; touch finished.txt` was stopped after 25 s, and 45 s later
   `finished.txt` did not exist.
