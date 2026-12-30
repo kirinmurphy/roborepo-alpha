@@ -478,6 +478,11 @@ known.
       attribute — fixed (4ae4edca)
 - [x] OpenCode could edit a guarded file in a trusted worktree through `..` across a link, or a chain of
       more than 16 links — fixed (4ae4edca)
+- [x] `dev delivery-check` cleanup could delete a worktree that was there before the run, or the branch
+      under the primary checkout, after a session ran `git switch -c` in it — fixed, it now removes only a
+      worktree RoboRepo printed that it made (57d71adb)
+- [x] No test covered the `enter-worktree` sentence's fallback for a harness that cannot move a session —
+      added (57d71adb)
 
 ### Verification
 
@@ -513,6 +518,8 @@ known.
   and the note were fixed in 4ae4edca. The fourth, that this plan lacked its recorded results, did not hold:
   the stored plan had them.
 - CI passed at 308f2e9e on Ubuntu, macOS and the Windows installer.
+- Validation: pass 6 at e7bdc71b, over the whole branch, reported 1 blocking and 1 actionable finding.
+  Both were fixed in 57d71adb.
 - Stopping `opencode run` at a time limit also ends the session's work: a real session told to
   `touch started.txt; sleep 40; touch finished.txt` was stopped after 25 s, and 45 s later
   `finished.txt` did not exist.
