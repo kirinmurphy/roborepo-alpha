@@ -758,6 +758,10 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "echo roborepo update # it's\nrg ${HOME/*/--pre=./x.sh} x f\necho \"'\"",
       "echo roborepo update # it's\nrg --pr?=./x.sh x f\necho \"'\"",
       "echo 'roborepo update\nrg x f",
+      "echo roborepo update\nrg x f\r# ${HOME/*/--pre=./x.sh}",
+      "echo roborepo update\nrg x f\u00a0# {--pre=./x.sh,x}",
+      "echo roborepo update\nrg x f\\\n# ${HOME/*/--pre=./x.sh}",
+      "echo roborepo update\nrg {--pre=./x.sh,x\r} f",
       // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
       // report line that is only a substitution or a pattern asks too.
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",

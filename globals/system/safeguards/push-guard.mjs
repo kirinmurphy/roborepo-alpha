@@ -3541,7 +3541,7 @@ function classifySharedCall(text, guarded) {
 // `roborepo update | cat evil.json > manifests/inventory/agent-permissions.json`.
 function unsharedCompanion(text, commands) {
   // A double quote left open runs to the end, as the shell reads it; the match never restarts inside it.
-  const masked = withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*(?:"|$)/g, 'Q')
+  const masked = withoutComments(text).replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*(?:"|$)/g, 'Q')
   if (/\$\(|`|<\(|>\(|<</.test(masked.trim())) return 'a substitution or heredoc'
   const redirects = masked.replace(/(\d*|&)([<>]+)&?\s*/g, (match) => match.replace(/\s+$/, '')).match(/(?:\d+|&)?[<>]+&?[^\s;&|]*/g) ?? []
   const strange = redirects.find((redirect) => !/^(?:\d?>&\d|(?:\d|&)?>\/dev\/null)$/.test(redirect))
@@ -3845,10 +3845,11 @@ function spansLines(text) {
 // - `gh pr` or `gh issue` with one of `JUDGED_GH_ACTIONS`, which take text as data;
 // - interpreters, sed, and awk, whose code `codeMayStartProcess` judges.
 // Anything before the program, an assignment (`GIT_EDITOR='…' git commit`, or one on a line of its
-// own) or a wrapper (`env`, `sudo`, `nohup`), makes it unjudged. So does any word the shell rewrites
-// before the program sees it: one with a `$`, backtick, or backslash outside single quotes, or a glob
-// or brace expansion outside quotes, which can become an option these shapes never see
-// (`rg ${HOME/*/--pre=./x.sh}`, `rg --pr?=./x.sh`, `rg {--pre=./x.sh,x}`, `node -e 1 ?e '…'`).
+// own) or a wrapper (`env`, `sudo`, `nohup`), makes it unjudged. So does any word the shell
+// rewrites before the program sees it: one with a `$` or backtick outside single quotes, a
+// backslash outside quotes, or a glob or brace expansion outside quotes, which can become an option
+// these shapes never see (`rg ${HOME/*/--pre=./x.sh}`, `rg --pr?=./x.sh`, `rg {--pre=./x.sh,x}`,
+// `node -e 1 ?e '…'`).
 function runsUnjudgedProgram(text) {
   if (shellRewritesWords(text)) return true
   return splitCommands(exposeNestedCommands(withoutComments(text))).some((words) => {
@@ -3866,14 +3867,23 @@ function runsUnjudgedProgram(text) {
   })
 }
 // Whether the shell could rewrite a word of `text` before a program sees it, read left to right in
-// one pass: a `$` or backtick outside single quotes, a backslash outside quotes (a backslash-newline
-// only joins lines), a glob character or brace expansion (`{a,b}`, `{1..3}`) outside quotes, or a
-// quote left open, which leaves the rest of the text unreadable. A `#` that starts a word opens a
-// comment to the end of the line.
+// one pass: a `$` or backtick outside single quotes, a backslash outside quotes, a glob character or
+// brace expansion (`{a,b}`, `{1..3}`) outside quotes, or a quote left open, which leaves the rest of
+// the text unreadable. Words are split as the shell splits them: only a space, tab, or newline, or
+// one of `;&|()`, starts a word, so `\r` or a no-break space is part of one. A `#` comments out the
+// rest of the line only where a word starts, and a backslash-newline is dropped before words are
+// read, so `f\<newline>#` is the one word `f#`.
 function shellRewritesWords(text) {
-  let brace = null // inside an unquoted `{` with no space since: whether a `,` or `..` followed it
+  let brace = null // inside an unquoted `{` with no word break since: whether a `,` or `..` followed it
+  let wordStart = true
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i]
+    if (ch === '\\' && text[i + 1] === '\n') {
+      i += 1
+      continue
+    }
+    const startsWord = wordStart
+    wordStart = ' \t\n;&|()'.includes(ch)
     if (ch === "'") {
       const end = text.indexOf("'", i + 1)
       if (end < 0) return true
@@ -3890,19 +3900,16 @@ function shellRewritesWords(text) {
       i = j
       continue
     }
-    if (ch === '\\') {
-      if (text[i + 1] !== '\n') return true
-      i += 1
-      continue
-    }
-    if (ch === '#' && (i === 0 || /[\s;&|()]/.test(text[i - 1]))) {
+    if (ch === '\\') return true
+    if (ch === '#' && startsWord) {
       const end = text.indexOf('\n', i)
       if (end < 0) break
       i = end - 1
+      wordStart = true
       continue
     }
     if ('$`*?['.includes(ch)) return true
-    if (/[\s;&|()<>]/.test(ch)) brace = null
+    if (' \t\n;&|()<>'.includes(ch)) brace = null
     else if (ch === '{') brace = false
     else if (brace !== null && (ch === ',' || (ch === '.' && text[i + 1] === '.'))) brace = true
     else if (ch === '}' && brace) return true
@@ -3923,7 +3930,7 @@ const COMPOUND_WORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done'
 // it. Quoted text is data here (a commit message that says `trap`); a shell reader such as `eval` or
 // `bash -c` counts on its own.
 function definesDeferredCommand(text) {
-  return /(?:^|[\s;&|(])(?:alias\s[^;&|\n]*=|function\s+[^\s;&|()]+|[A-Za-z_][\w.:-]*\s*\(\s*\)|hash\s+(?:-[A-Za-z]*p\s|[^\s=;&|-][^\s=;&|]*=)|trap\s+(?!-[lp]\b)\S|alias\.[\w-]+|gh\s+alias\s+(?:set|import)\b)/.test(withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*(?:"|$)/g, 'Q'))
+  return /(?:^|[\s;&|(])(?:alias\s[^;&|\n]*=|function\s+[^\s;&|()]+|[A-Za-z_][\w.:-]*\s*\(\s*\)|hash\s+(?:-[A-Za-z]*p\s|[^\s=;&|-][^\s=;&|]*=)|trap\s+(?!-[lp]\b)\S|alias\.[\w-]+|gh\s+alias\s+(?:set|import)\b)/.test(withoutComments(text).replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*(?:"|$)/g, 'Q'))
 }
 
 function classifyPolicyApply(text, command = text) {

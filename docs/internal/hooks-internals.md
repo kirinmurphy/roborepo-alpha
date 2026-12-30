@@ -160,11 +160,12 @@ program, such as `GIT_EDITOR='…' git commit` or `env`, makes it unjudged. So d
 rewrites first, which can become an option the shapes never see: `shellRewritesWords` reads the call
 once, left to right, and counts a `$` or backtick outside single quotes, a backslash outside quotes,
 a glob or brace expansion outside quotes (`rg ${HOME/*/--pre=./x.sh}`, `rg {--pre=./x.sh,x}`), or a
-quote left open), two more rules apply: `unsharedCompanion` lets `update` and `web` share a call
-only with a `cd`, an output redirect, and a `head`, `tail`, `cat`, or `grep` reading the output,
-naming the companion it finds (a command on another line is named by its words), and a call whose
-words hold a `$`, backtick, backslash, or glob outside single quotes asks, since the hook cannot
-read the options they become.
+quote left open; it splits words only where the shell does, at a space, tab, newline, or `;&|()`, so
+a `#` after `\r` or a backslash-newline is part of a word, not a comment), two more rules apply:
+`unsharedCompanion` lets `update` and `web` share a call only with a `cd`, an output redirect, and a
+`head`, `tail`, `cat`, or `grep` reading the output, naming the companion it finds (a command on
+another line is named by its words), and a call whose words hold a `$`, backtick, backslash, or glob
+outside single quotes asks, since the hook cannot read the options they become.
 
 These rules read the call through `policyReading`, which places each heredoc body by its reader. A
 body fed to a shell or a runner such as `xargs`, a body piped onward, and a body written to a file
