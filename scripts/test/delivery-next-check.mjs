@@ -121,6 +121,16 @@ assert.doesNotMatch(said({ outgoing: ["x"] }).next, /--body-file/, "an open pull
 assert.match(said({ stage: "not-pushed", outgoing: ["x"] }).next, /If a listed commit is not this task's, create a new worktree/);
 assert.match(said({ stage: "not-pushed", ...dirty }).next, /If a listed path is not yours, this worktree holds other work/);
 assert.doesNotMatch(said(dirty).next, /not yours/, "only before the first commit");
+// An agent told to commit is told the command, before its first edit as well as after it.
+const COMMIT = "roborepo delivery commit --message-file <file> -- <paths>";
+for (const patch of [{ stage: "not-pushed" }, { stage: "not-pushed", ...dirty }, dirty]) assert.ok(said(patch).commands.includes(COMMIT), `${said(patch).action} names the commit command`);
+assert.match(said({ stage: "not-pushed" }).next, /Make the change here, commit it with `roborepo delivery commit --message-file <file> -- <paths>`, then run `roborepo delivery next` again\.$/);
+// A wait says to stay on this command, whatever it is for, except where the second answer ends it.
+for (const patch of [ci("pending"), { moves: 2 }, { restartUnconfirmed: true }]) assert.match(said(patch).next, /Keep waiting with this command however many times it answers this way: no other command takes over the wait\.$/);
+const unseen = said({ ...ci("conflicting"), mergeChangedNothing: true });
+assert.equal(unseen.action, "wait-again");
+assert.match(unseen.next, /If a second run says the same, report it and stop\. Run `roborepo delivery next` again, .*do not end the turn with CI unread\.$/);
+assert.doesNotMatch(unseen.next, /Keep waiting/, "a conflict that never shows here is reported, not waited on forever");
 // --remote and the other repeated options reach every printed command.
 const upstream = { remote: "upstream", remoteGiven: true, carry: " --remote upstream --timeout 600" };
 assert.equal(said({ stage: "not-pushed", outgoing: ["x"], branch: "feature/$TASK" }).commands[0], "git push -u origin 'feature/$TASK'", "a name a shell would change is quoted");
