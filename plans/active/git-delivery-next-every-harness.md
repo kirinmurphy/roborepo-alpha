@@ -472,6 +472,12 @@ known.
       checked session only listed that branch — fixed (308f2e9e)
 - [x] An `approvals_reviewer` line directly below RoboRepo's block in the Codex config, where it has no
       effect, stopped RoboRepo from writing its own — fixed (308f2e9e)
+- [x] `dev delivery-check` cleanup still trusted a create command that was skipped or failed unseen, so
+      another session's branch could be deleted — fixed, it now needs the printed success (4ae4edca)
+- [x] `dev delivery-check` did not name a leftover branch, or its open pull request, that it could not
+      attribute — fixed (4ae4edca)
+- [x] OpenCode could edit a guarded file in a trusted worktree through `..` across a link, or a chain of
+      more than 16 links — fixed (4ae4edca)
 
 ### Verification
 
@@ -503,6 +509,10 @@ known.
   running the first post-merge check, because that check also expects no `gh` call.
 - Validation: pass 4 at 3c3f57fe, over the whole branch, reported 2 actionable findings and 1 note, all
   fixed in 308f2e9e. The three baseline logs hold the "Created worktree" text the new ownership rule reads.
+- Validation: pass 5 at 308f2e9e, over the whole branch, reported 4 actionable findings and 1 note. Three
+  and the note were fixed in 4ae4edca. The fourth, that this plan lacked its recorded results, did not hold:
+  the stored plan had them.
+- CI passed at 308f2e9e on Ubuntu, macOS and the Windows installer.
 - Stopping `opencode run` at a time limit also ends the session's work: a real session told to
   `touch started.txt; sleep 40; touch finished.txt` was stopped after 25 s, and 45 s later
   `finished.txt` did not exist.
