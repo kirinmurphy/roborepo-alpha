@@ -141,6 +141,8 @@ export function createRoborepoPlugin(deps) {
     harnessHomes: [path.join(home, '.claude'), path.join(home, '.codex'), path.join(home, '.config', 'opencode')],
     temporaryLocationsFor: 'opencode',
     guardedProjectFiles: GUARDED_PROJECT_FILES,
+    // The session may stay in the folder it started in and work in a new worktree by path.
+    writesInWorktrees: true,
   }
   const identityComplete = identityVariablesComplete(shellEnv)
   const callTools = new BoundedMap(500)
@@ -451,13 +453,14 @@ export function createRoborepoPlugin(deps) {
       const answer = await decide({ kind, filePath: resource, cwd })
       // The core leaves a write to a file that decides what the agent may do to the harness's own
       // prompts, which OpenCode does not have, so the plugin refuses it. Inside the repo that is the
-      // only write the core leaves.
+      // only write the core leaves; in a worktree the core accepts, the file is known by its name, as
+      // written and where its links lead.
       const root = repositoryRoot(cwd)
       const inRepo = root && paths.some((file) => [root, realPath(root)].some((dir) => inLocation(dir, file)))
-      if (kind === 'file-write' && paths.some((file) => holdsRepository(file, root))) {
+      if (kind === 'file-write' && paths.some((file) => holdsRepository(file, root) || holdsRepository(file, repositoryRoot(file)))) {
         return deny(`roborepo: ${resource} is the repo's own folder or its Git data, which agents may not change this way. Do it yourself.`)
       }
-      if (!answer && kind === 'file-write' && (inRepo || guardedProjectFile(resource))) {
+      if (!answer && kind === 'file-write' && (inRepo || [resource, ...paths].some(guardedProjectFile))) {
         return deny(`roborepo: ${resource} is OpenCode or Git configuration that decides what agents may do, so agents may not write it. Edit it yourself.`)
       }
       if (answer?.decision === 'deny') return answer
@@ -490,7 +493,7 @@ export function createRoborepoPlugin(deps) {
       if (answer?.decision === 'allow') continue
       if (answer?.decision === 'deny') return answer
       if (!answer && boundary === 'allow') continue
-      return deny(`roborepo: ${dir} is outside the repo this session works in${kind === 'file-read' ? '' : ' (writes stay inside the current checkout)'}, and OpenCode cannot ask you to confirm it. Do it yourself, or change "repo-write-boundary" in RoboRepo's permissions.`)
+      return deny(`roborepo: ${dir} is outside the repo this session works in${kind === 'file-read' ? '' : ' (writes stay inside the current checkout and the worktrees in this repo\'s worktree folder)'}, and OpenCode cannot ask you to confirm it. Do it yourself, or change "repo-write-boundary" in RoboRepo's permissions.`)
     }
     return { decision: 'allow', reason: 'roborepo: inside the repo family or a temporary folder.' }
   }

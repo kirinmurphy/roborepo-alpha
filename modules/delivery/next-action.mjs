@@ -66,7 +66,7 @@ const SENTENCES = {
     `Branch ${f.request?.name ?? f.branch} is already in use ${where}, so nothing was created. Run \`${newWorktree(f)}\` with another name.`,
     newWorktree(f)),
   "enter-worktree": (f) => told(
-    `Move this session into ${f.request.path} before the first edit, then run \`${again(f)}\` there. Where the harness cannot move a session, tell the user to open that folder as a new session.`,
+    `Move this session into ${f.request.path} before the first edit, then run \`${again(f)}\` there. Where the harness cannot move a session, work in that folder by its path if writes there are allowed; if not, tell the user the folder to open and end the turn. Edit nothing in this checkout.`,
     again(f)),
   "edit-here": (f) => told(
     `This worktree holds no other work: ${f.branch} has no commit ahead of ${f.remote}/${f.base} and no edits. Make the change here, commit it, then run \`${again(f)}\` again.`,
