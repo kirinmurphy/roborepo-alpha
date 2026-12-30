@@ -237,7 +237,7 @@ function failedAction(facts) {
 export async function deliveryNext(cwd, options = {}) {
   const {
     stateRoot, providers, reviewers = PROVIDERS, clock = systemClock, fetch = fetchTrackingRefs, defaultBranch = remoteDefaultBranch,
-    timeoutMs = DEFAULT_TIMEOUT_MS, waits = {},
+    timeoutMs = DEFAULT_TIMEOUT_MS, waits = {}, logsUnread = null,
   } = options;
   const remoteOption = options.remote ?? "origin";
   const configured = (await gitLines(cwd, ["remote"]));
@@ -252,7 +252,7 @@ export async function deliveryNext(cwd, options = {}) {
     restartUnconfirmed: false, hostRefusal: null, retryRun: options.retryRun ?? null, resetFixes: Boolean(options.resetFixes),
     baseResults: options.baseResults ?? [], baseCommit: null, fetched: false, request: null,
   };
-  const context = { cwd, options, stateRoot, providers, reviewers, clock, fetch, defaultBranch, waits, deadline, checkout, run };
+  const context = { cwd, options, stateRoot, providers, reviewers, clock, fetch, defaultBranch, waits, logsUnread, deadline, checkout, run };
 
   if (options.branch) run.request = await readWorktreeRequest(context, options.branch);
   if (options.resolved && !checkout.merging) throw new Error("No merge is in progress here, so there is nothing for --resolved to conclude");
@@ -423,13 +423,13 @@ const STEPS = {
 // Waits for CI within what is left of the run's time, and of the 3 hours one commit gets, then keeps
 // the report with the facts only the record and the base hold.
 async function waitForCi(context, { all = false, pr = null, target = null } = {}) {
-  const { cwd, stateRoot, providers, reviewers, clock, deadline, run } = context;
+  const { cwd, stateRoot, providers, reviewers, clock, logsUnread, deadline, run } = context;
   target ??= await localDeliveryTarget(cwd, { providers });
   const number = pr?.number ?? run.pullRequest?.number;
   const before = number ? readCiRecord(stateRoot, target.repo, number) : null;
   const startedAt = before?.head === target.head && before.state === "pending" && before.waitStartedAt ? Date.parse(before.waitStartedAt) : clock.now();
   const left = Math.min(deadline, startedAt + THREE_HOURS_MS) - clock.now();
-  const report = await ciReport(cwd, { wait: true, all, timeoutMs: Math.max(context.waits.shortestWaitMs ?? SHORTEST_WAIT_MS, left), stateRoot, providers, reviewers, clock });
+  const report = await ciReport(cwd, { wait: true, all, timeoutMs: Math.max(context.waits.shortestWaitMs ?? SHORTEST_WAIT_MS, left), stateRoot, providers, reviewers, clock, logsUnread });
   const record = readCiRecord(stateRoot, target.repo, report.pullRequest.number);
   if (!record && report.state === "pending") run.notes.push("The wait could not be recorded in RoboRepo's state folder, so the 3-hour limit at one commit is not counted across runs.");
   const base = await gitLine(cwd, ["merge-base", target.head, `refs/remotes/${target.remote}/${pr?.baseRefName ?? run.prBase}`]);
@@ -683,7 +683,8 @@ function result({ cwd, checkout, run }, facts, decision) {
     ok: true, stage: checkout.stage, ciState: baseJudged ? "base-failure" : report?.state ?? run.lastCiState, action: decision.action, cause: decision.cause,
     next: decision.next, commands: decision.commands, head: facts.head, pullRequest: report?.pullRequest ?? run.pullRequest ?? facts.pullRequest ?? null,
     reviewers: run.reviewers, worktree: run.worktree,
-    failing: (report?.failing ?? []).map(({ check, workflow, runId, attempt, failsOnBase, failedHeads }) => ({ check, workflow, runId, attempt, failsOnBase, failedHeads })),
+    // `logError` is why a check's log excerpt is missing, so a reader of --json knows the failure's output was not seen.
+    failing: (report?.failing ?? []).map(({ check, workflow, runId, attempt, failsOnBase, failedHeads, logError }) => ({ check, workflow, runId, attempt, failsOnBase, failedHeads, logError: logError ?? null })),
     // The summary line names the state the run judged, as `ciState` does.
     text: { report: report && baseJudged ? { ...report, state: "base-failure" } : report, notes: run.notes, lists },
   };

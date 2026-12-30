@@ -118,6 +118,10 @@ try {
   scene.logs = {};
   report = await run(scene, [{ checks: oneDown }]);
   assert.deepEqual([report.state, only(report).logExcerpt, only(report).logError], ["failed", null, "the log is gone"]);
+  // A caller whose sandbox would end the command for contacting the log's server asks for no log.
+  scene.logs = { 701: "Error: never read" };
+  report = await run(scene, [{ checks: oneDown }], { logsUnread: "the sandbox forbids it" });
+  assert.deepEqual([report.state, only(report).logExcerpt, only(report).logError, scene.calls.includes("jobLog")], ["failed", null, "the sandbox forbids it", false]);
   console.log("✓ A failure returns at once with its log, and --all waits for every check.");
 
   // The base comparison.
