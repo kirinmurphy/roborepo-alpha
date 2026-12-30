@@ -90,8 +90,8 @@ function quoteToml(value) {
   return JSON.stringify(String(value));
 }
 
-// Native prompt rules require an approval-capable session policy. The reviewer remains a
-// user-owned setting; this renderer must not select human or automatic review.
+// Native prompt rules require an approval-capable session policy. Who answers is a separate setting,
+// REVIEWER_LINE below.
 // Claude-only behaviors render nothing for Codex, so their bucket must not change its policy.
 function codexApprovalPolicy(behaviors, arbitraryCommands) {
   return behaviors.some((b) => b.bucket === "ask" && !b.claudeOnly) || arbitraryCommands.some((c) => c.bucket === "ask")
@@ -153,9 +153,24 @@ function renderCodexProfile(behaviors, workspaceRoots = [], writablePaths = [], 
   return lines;
 }
 
-function renderCodexPermissionBlock(behaviors, arbitraryCommands, { workspaceRoots = [], writablePaths = [], agentIdentityProviders = [], platform = process.platform } = {}) {
+// Codex's own default can send approval requests to its automatic reviewer, so the block names the
+// person. A value the user set wins, and the block then carries none: TOML refuses a repeated key.
+const REVIEWER_LINE = `approvals_reviewer = "user"`;
+
+function setsReviewer(text) {
+  let depth = 0;
+  for (const line of text.split("\n")) {
+    if (depth <= 0 && /^\s*\[/.test(line)) return false; // the first table ends the top level
+    if (depth <= 0 && /^\s*(["']?)approvals_reviewer\1\s*=/.test(line)) return true;
+    depth += bracketDelta(line);
+  }
+  return false;
+}
+
+function renderCodexPermissionBlock(behaviors, arbitraryCommands, { statesReviewer, workspaceRoots = [], writablePaths = [], agentIdentityProviders = [], platform = process.platform } = {}) {
   const sandboxMode = codexSandboxMode(behaviors);
   const lines = [begin, "# Source: manifests/inventory/agent-permissions.json", `approval_policy = ${quoteToml(codexApprovalPolicy(behaviors, arbitraryCommands))}`];
+  if (statesReviewer) lines.push(REVIEWER_LINE);
 
   const credentials = codexCredentialPermissions(behaviors, { platform });
   lines.push(...credentials.notes.map((note) => `# roborepo credential: ${note}`));
@@ -191,6 +206,7 @@ function foreignBlockContent(oldBlock) {
       continue;
     }
     if (trimmed === begin || trimmed === end || trimmed.startsWith("# BEGIN GENERATED") || trimmed === "# Source: manifests/inventory/agent-permissions.json" || trimmed.startsWith("# roborepo credential: ")) continue;
+    if (!section && trimmed === REVIEWER_LINE) continue;
     const header = trimmed.match(/^\[\[?\s*([^\]]+?)\s*\]\]?$/);
     if (header) {
       const name = header[1].replace(/"/g, "");
@@ -233,7 +249,7 @@ function bracketDelta(line) {
 }
 
 export function renderCodexConfig(current, behaviors, arbitraryCommands, target, options = {}) {
-  const block = renderCodexPermissionBlock(behaviors, arbitraryCommands, options);
+  const blockBeside = (text) => renderCodexPermissionBlock(behaviors, arbitraryCommands, { ...options, statesReviewer: !setsReviewer(text) });
   const oldBegin = "# BEGIN GENERATED CODEX PERMISSIONS";
   const oldEnd = "# END GENERATED CODEX PERMISSIONS";
   const start = current.includes(begin) ? current.indexOf(begin) : current.indexOf(oldBegin);
@@ -249,7 +265,8 @@ export function renderCodexConfig(current, behaviors, arbitraryCommands, target,
     const foreign = foreignBlockContent(current.slice(start, finish));
     const above = foreign.root.length ? `${foreign.root.join("\n")}\n` : "";
     const below = foreign.tables.length ? `\n${foreign.tables.join("\n")}\n` : "";
-    return `${current.slice(0, start)}${above}${block}${below}${suffix}`;
+    const head = `${current.slice(0, start)}${above}`;
+    return `${head}${blockBeside(`${head}${below}${suffix}`)}${below}${suffix}`;
   }
 
   const stripped = current
@@ -257,6 +274,7 @@ export function renderCodexConfig(current, behaviors, arbitraryCommands, target,
     .replace(/^sandbox_mode\s*=.*\n/m, "")
     .replace(/\n?\[sandbox_workspace_write\]\nnetwork_access\s*=.*\n/m, "\n");
 
+  const block = blockBeside(stripped);
   const marker = /^model_reasoning_effort\s*=.*\n/m;
   const match = marker.exec(stripped);
   if (!match) {

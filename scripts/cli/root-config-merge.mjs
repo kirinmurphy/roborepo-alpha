@@ -209,7 +209,8 @@ function mergeTomlSection(repoSection, localSection) {
   const localExtras = [];
   for (const { key, lines } of tomlStatements(localSection.lines.slice(localSection.header ? 1 : 0))) {
     if (key) {
-      localByKey.set(key, { lines, comments: pending.slice() });
+      // A key the user added above the generated block repeats one inside it; theirs comes first.
+      if (!localByKey.has(key)) localByKey.set(key, { lines, comments: pending.slice() });
       pending.length = 0;
     } else {
       pending.push(...lines);

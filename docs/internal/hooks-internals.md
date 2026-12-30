@@ -544,7 +544,8 @@ prefix rules in `generated/codex/rules/roborepo.rules`, and Claude
 
 Command behaviors and arbitrary entries map to Codex `forbidden`, `allow`, and `prompt` rules,
 and Claude's `deny`, `allow`, and `ask` arrays. An ask entry also selects Codex's `on-request`
-approval policy. The renderer preserves the user-owned `approvals_reviewer` setting.
+approval policy. The block states `approvals_reviewer = "user"` unless the user's config sets a
+top-level value, which is kept above the block, once.
 The verified push exception uses the approval-event hook described above.
 
 RoboRepo's Codex rules install as `~/.codex/rules/roborepo.rules`, a `managed_copy` row with the

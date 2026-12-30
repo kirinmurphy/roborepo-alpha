@@ -3,6 +3,7 @@ model_reasoning_effort = "medium"
 # BEGIN GENERATED AGENT PERMISSIONS
 # Source: manifests/inventory/agent-permissions.json
 approval_policy = "on-request"
+approvals_reviewer = "user"
 # roborepo credential: Credential denies block reads and writes inside the selected native sandbox.
 # roborepo credential: Enforcement requires runtime verification; browser, MCP and escalated processes are unverified.
 # roborepo credential: Unbounded deny globs require platform support; Linux and Windows coverage is unverified.

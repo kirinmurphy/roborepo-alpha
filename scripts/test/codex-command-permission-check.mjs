@@ -65,8 +65,9 @@ assert.match(rules, /pattern=\["git", "push", "--force"\], decision="forbidden"/
 assert.match(rules, /pattern=\["git", "status"\], decision="allow"/);
 for (const reviewer of ["user", "auto_review"]) {
   const config = renderCodexConfig(`approvals_reviewer = "${reviewer}"\n`, manifest.behaviors, [], "fixture");
-  assert.match(config, new RegExp(`approvals_reviewer = "${reviewer}"`));
+  assert.deepEqual(config.match(/^approvals_reviewer.*$/gm), [`approvals_reviewer = "${reviewer}"`], "the user's reviewer is kept, once");
 }
+assert.deepEqual(renderCodexConfig('model = "x"\n', manifest.behaviors, [], "fixture").match(/^approvals_reviewer.*$/gm), ['approvals_reviewer = "user"'], "with none set, the person approves");
 // The hook applies agentIdentityBucket when the GitHub agent identity package's Git config file is
 // installed under the state root, and the default buckets without it.
 {

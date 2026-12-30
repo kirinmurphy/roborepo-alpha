@@ -103,6 +103,36 @@ for (let update = 2; update <= 3; update += 1) {
   assert.doesNotMatch(after(live), /\[permissions\./, `update ${update} leaves no block-owned table below the block`);
   assert.match(after(live), /\[tui\]\nstatus_line/, `update ${update} keeps the user's own table`);
 }
+// The block states `user` as the approvals reviewer unless the user's config sets one, wherever that line
+// is: above the block, or inside it, where Codex or the merge can put it. Codex refuses a repeated key.
+const reviewers = (text) => text.match(/^approvals_reviewer.*$/gm);
+const SET = { user: 'approvals_reviewer = "user"', auto: 'approvals_reviewer = "auto_review"' };
+const none = firstUpdate.replace(/^approvals_reviewer.*\n/m, "");
+const inBlock = (line) => none.replace(/^approval_policy.*\n/m, `$&${line}\n`);
+for (const [name, config, expected, where] of [
+  ["none set", none, SET.user, between],
+  ["RoboRepo's own line", firstUpdate, SET.user, between],
+  ["auto_review above the block", `${SET.auto}\n${none}`, SET.auto, before],
+  ["auto_review above RoboRepo's own line", `${SET.auto}\n${firstUpdate}`, SET.auto, before],
+  ["auto_review inside the block", inBlock(SET.auto), SET.auto, before],
+  ["auto_review with a comment, inside the block", inBlock(`${SET.auto} # mine`), `${SET.auto} # mine`, before],
+  ["the user's own user line above RoboRepo's", `${SET.user}\n${firstUpdate}`, SET.user, (text) => text],
+  ["the user's own user line, before RoboRepo stated one", `${SET.user}\n${none}`, SET.user, (text) => text],
+  ["auto_review with no block yet", `${SET.auto}\nmodel_reasoning_effort = "high"\n`, SET.auto, before],
+]) {
+  for (const [route, update] of [["render", render], ["merge then render", (text) => render(mergeCodexConfig(template, text))]]) {
+    let text = config;
+    for (let round = 1; round <= 2; round += 1) {
+      text = update(text);
+      assert.deepEqual(reviewers(text), [expected], `${name}: one reviewer line after ${route} ${round}`);
+      assert.deepEqual(reviewers(where(text)), [expected], `${name}: in its place after ${route} ${round}`);
+    }
+    assert.equal(update(text), text, `${name}: ${route} again changes nothing`);
+  }
+}
+const profile = render(`${none}\n[profiles.fast]\n${SET.auto}\n`);
+assert.deepEqual(reviewers(profile), [SET.user, SET.auto], "a profile's own reviewer does not stand in for the top-level one");
+
 // Earlier renders granted each managed repo's Git folders and marked protected branch refs read-only.
 // The profile no longer grants either, so an update drops those lines and keeps the user's own.
 const withGrants = `model = "x"
