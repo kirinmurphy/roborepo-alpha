@@ -1,6 +1,6 @@
 ---
 id: q3ie7412
-next_action: Review draft pull request 224 with /plan-review. After it and pull request 220 merge, run the two checks under Post-merge checks.
+next_action: Review draft pull request 224 with /plan-review. After it merges, run the two checks under Post-merge checks.
 blocked_by: []
 depends_on: []
 related: ["vttxofoy", "r7zlk6zh", "dpgx0454"]
@@ -531,6 +531,8 @@ known.
 - Validation: pass 8 at cbc8c9d6, over the whole branch, reported 1 actionable finding and 2 notes, none
   blocking. All three were fixed in ef080b90. The loop ended there, at its soft limit of 8 passes, so the
   fixes in ef080b90 were tested but not validated again.
+- Pull request 220, which edits the same `delivery next` sentences, merged and was merged in at 58a28043 without
+  conflicts. The delivery, worktree, hook snapshot and delivery-check checks passed there.
 - Stopping `opencode run` at a time limit also ends the session's work: a real session told to
   `touch started.txt; sleep 40; touch finished.txt` was stopped after 25 s, and 45 s later
   `finished.txt` did not exist.
