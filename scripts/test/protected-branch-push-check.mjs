@@ -724,6 +724,10 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
   decide(body("import ( #a\r".repeat(15000)));
   decide(body("import x\r".repeat(20000)));
   decide(body("from x import (" + "a#\n#".repeat(40000)));
+  decide(body("x = 1  # " + "exec_".repeat(51200) + "/\n"));
+  decide(body("x = 1  # " + "spawn_".repeat(42000) + "/\n"));
+  decide(body("x = __" + "a".repeat(250000) + "\n"));
+  decide(body("x = 1  # " + "_".repeat(250000) + "sy\n"));
   assert.ok(Date.now() - started < 5000, "long Python bodies took over 5 seconds");
 }
 // Codex runs a command whose hook result is "ask" without prompting, so its entry turns every ask

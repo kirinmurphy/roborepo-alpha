@@ -218,17 +218,17 @@ dunder name but `__name__`, `__main__`, and `__file__` (`__globals__`, `__loader
 `__wrapped__` reach modules no import names), a frame attribute (`f_globals`, `tb_frame`),
 `_frozen_importlib…`, `help` (which imports any module by name), `breakpoint` (which runs a
 `.pdbrc`), `addpackage`, or `sys`, `os`, or `posix` (which every listed module hands out, as
-`pathlib.os` or `re.enum.sys`) counts wherever it sits, after a leading `_` too (`os._execvpe`), and
-`exec` with a trailing `_…` (`loader.exec_module`), comments and strings included, so prose that
-names one asks too; a word with a `/` after it is a folder in a path (`globals/system/rules`), not a
-call. A `json.py`, `re.py`, `pathlib.py`, or `textwrap.py` in the working folder shadows the listed
-module, since `python3 -` puts that folder first on the path; that script relies on the file
-comparison and the sandbox. When the rules above find no other companion, the shared-call ask names
-that unread code. A call that only names the command, such as `grep -rn "roborepo update" docs`,
-`echo roborepo update`, `roborepo plans show x | grep update`, a `python3 -` edit script whose text
-names it, or a one-line `perl -pi -e 's/…/…/'`, gets the file comparison alone. A `python3 -` script
-fed on another descriptor (`3<<'EOF'`), or whose output is piped on (`| at now`), counts as code the
-hook cannot read.
+`pathlib.os` or `re.enum.sys`) counts wherever it sits, at a word's start after any leading `_`
+(`os._execvpe`, not `my_system`), and `exec` with a trailing `_…` (`loader.exec_module`), comments
+and strings included, so prose that names one asks too; a word with a `/` after it is a folder in a
+path (`globals/system/rules`), not a call. A `json.py`, `re.py`, `pathlib.py`, or `textwrap.py` in
+the working folder shadows the listed module, since `python3 -` puts that folder first on the path;
+that script relies on the file comparison and the sandbox. When the rules above find no other
+companion, the shared-call ask names that unread code. A call that only names the command, such as
+`grep -rn "roborepo update" docs`, `echo roborepo update`, `roborepo plans show x | grep update`, a
+`python3 -` edit script whose text names it, or a one-line `perl -pi -e 's/…/…/'`, gets the file
+comparison alone. A `python3 -` script fed on another descriptor (`3<<'EOF'`), or whose output is
+piped on (`| at now`), counts as code the hook cannot read.
 
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
 spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is
