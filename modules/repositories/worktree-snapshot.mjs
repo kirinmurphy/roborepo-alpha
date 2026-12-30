@@ -174,15 +174,23 @@ export async function writeTree(entries, git) {
     if (node.has(parts.at(-1))) throw new Error(`duplicate tree path: ${entry.path}`);
     node.set(parts.at(-1), entry);
   }
-  const build = async (node) => {
-    const records = [];
-    for (const [name, value] of node) {
-      const entry = value instanceof Map ? { mode: "040000", type: "tree", oid: await build(value) } : value;
-      records.push(`${entry.mode} ${entry.type || "blob"} ${entry.oid}\t${name}\0`);
-    }
-    return required(await git(["mktree", "-z"], { input: records.join("") })).trim();
-  };
-  return build(root);
+  // One process per depth, deepest first, because a folder's record needs its subfolders' ids. One
+  // process per folder takes long enough on a repo with hundreds of folders to use up a caller's
+  // time limit.
+  const levels = [[root]];
+  while (levels.at(-1).length) levels.push(levels.at(-1).flatMap((node) => [...node.values()].filter((value) => value instanceof Map)));
+  const oids = new Map();
+  for (const level of levels.slice(0, -1).reverse()) {
+    // An empty record ends each tree, so a tree with no entries is still written.
+    const input = level.map((node) => `${[...node].map(([name, value]) => {
+      const entry = value instanceof Map ? { mode: "040000", type: "tree", oid: oids.get(value) } : value;
+      return `${entry.mode} ${entry.type || "blob"} ${entry.oid}\t${name}\0`;
+    }).join("")}\0`).join("");
+    const written = required(await git(["mktree", "-z", "--batch"], { input, maxBuffer: GIT_MAX_BINARY_BUFFER })).trim().split("\n");
+    if (written.length !== level.length || written.some((oid) => !/^[a-f0-9]{40,64}$/.test(oid))) throw new Error("Git did not write every folder of the tree");
+    level.forEach((node, position) => oids.set(node, written[position]));
+  }
+  return oids.get(root);
 }
 
 export function required(result) {
