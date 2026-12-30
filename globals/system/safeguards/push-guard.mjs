@@ -3540,7 +3540,8 @@ function classifySharedCall(text, guarded) {
 // `head`, `tail`, `grep`, or `cat` that names no file. Anything else could write one:
 // `roborepo update | cat evil.json > manifests/inventory/agent-permissions.json`.
 function unsharedCompanion(text, commands) {
-  const masked = withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, 'Q')
+  // A double quote left open runs to the end, as the shell reads it; the match never restarts inside it.
+  const masked = withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*(?:"|$)/g, 'Q')
   if (/\$\(|`|<\(|>\(|<</.test(masked.trim())) return 'a substitution or heredoc'
   const redirects = masked.replace(/(\d*|&)([<>]+)&?\s*/g, (match) => match.replace(/\s+$/, '')).match(/(?:\d+|&)?[<>]+&?[^\s;&|]*/g) ?? []
   const strange = redirects.find((redirect) => !/^(?:\d?>&\d|(?:\d|&)?>\/dev\/null)$/.test(redirect))
@@ -3849,11 +3850,7 @@ function spansLines(text) {
 // or brace expansion outside quotes, which can become an option these shapes never see
 // (`rg ${HOME/*/--pre=./x.sh}`, `rg --pr?=./x.sh`, `rg {--pre=./x.sh,x}`, `node -e 1 ?e '…'`).
 function runsUnjudgedProgram(text) {
-  // Single-quoted text is plain; inside double quotes only `$`, a backtick, or a backslash expands.
-  const rewritten = withoutComments(text).replace(/'[^']*'|"((?:\\.|[^"\\])*)"/g, (_, inner) => (inner === undefined ? 'Q' : inner.replace(/[^$`\\]/g, 'Q')))
-  if (/[$`\\*?[]/.test(rewritten)) return true
-  // Matched whole, then searched, so a long word with no closing brace is read once.
-  if ((rewritten.match(/\{[^{}\s]*\}/g) ?? []).some((group) => /,|\.\./.test(group))) return true
+  if (shellRewritesWords(text)) return true
   return splitCommands(exposeNestedCommands(withoutComments(text))).some((words) => {
     if (words[0] === SCOPE_OPEN || words[0] === SCOPE_CLOSE) return false
     const parts = commandParts(words)
@@ -3868,6 +3865,51 @@ function runsUnjudgedProgram(text) {
     return !(readsInterpreterScript(program) || ['sed', 'awk'].includes(languageOf(program)))
   })
 }
+// Whether the shell could rewrite a word of `text` before a program sees it, read left to right in
+// one pass: a `$` or backtick outside single quotes, a backslash outside quotes (a backslash-newline
+// only joins lines), a glob character or brace expansion (`{a,b}`, `{1..3}`) outside quotes, or a
+// quote left open, which leaves the rest of the text unreadable. A `#` that starts a word opens a
+// comment to the end of the line.
+function shellRewritesWords(text) {
+  let brace = null // inside an unquoted `{` with no space since: whether a `,` or `..` followed it
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]
+    if (ch === "'") {
+      const end = text.indexOf("'", i + 1)
+      if (end < 0) return true
+      i = end
+      continue
+    }
+    if (ch === '"') {
+      let j = i + 1
+      for (; j < text.length && text[j] !== '"'; j += 1) {
+        if (text[j] === '$' || text[j] === '`') return true
+        if (text[j] === '\\') j += 1
+      }
+      if (j >= text.length) return true
+      i = j
+      continue
+    }
+    if (ch === '\\') {
+      if (text[i + 1] !== '\n') return true
+      i += 1
+      continue
+    }
+    if (ch === '#' && (i === 0 || /[\s;&|()]/.test(text[i - 1]))) {
+      const end = text.indexOf('\n', i)
+      if (end < 0) break
+      i = end - 1
+      continue
+    }
+    if ('$`*?['.includes(ch)) return true
+    if (/[\s;&|()<>]/.test(ch)) brace = null
+    else if (ch === '{') brace = false
+    else if (brace !== null && (ch === ',' || (ch === '.' && text[i + 1] === '.'))) brace = true
+    else if (ch === '}' && brace) return true
+  }
+  return false
+}
+
 // Programs that run nothing whatever their arguments.
 const QUIET_PROGRAMS = new Set(['cd', 'ls', 'pwd', 'mkdir', 'cp', 'mv', 'rm', 'chmod', 'echo', 'head', 'tail', 'wc', 'grep', 'egrep', 'fgrep', 'true', 'false', ':'])
 const JUDGED_GIT_SUBCOMMANDS = new Set(['add', 'commit', 'status', 'diff', 'log', 'show'])
@@ -3881,7 +3923,7 @@ const COMPOUND_WORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done'
 // it. Quoted text is data here (a commit message that says `trap`); a shell reader such as `eval` or
 // `bash -c` counts on its own.
 function definesDeferredCommand(text) {
-  return /(?:^|[\s;&|(])(?:alias\s[^;&|\n]*=|function\s+[^\s;&|()]+|[A-Za-z_][\w.:-]*\s*\(\s*\)|hash\s+(?:-[A-Za-z]*p\s|[^\s=;&|-][^\s=;&|]*=)|trap\s+(?!-[lp]\b)\S|alias\.[\w-]+|gh\s+alias\s+(?:set|import)\b)/.test(withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, 'Q'))
+  return /(?:^|[\s;&|(])(?:alias\s[^;&|\n]*=|function\s+[^\s;&|()]+|[A-Za-z_][\w.:-]*\s*\(\s*\)|hash\s+(?:-[A-Za-z]*p\s|[^\s=;&|-][^\s=;&|]*=)|trap\s+(?!-[lp]\b)\S|alias\.[\w-]+|gh\s+alias\s+(?:set|import)\b)/.test(withoutComments(text).replace(/'[^']*'|"(?:\\.|[^"\\])*(?:"|$)/g, 'Q'))
 }
 
 function classifyPolicyApply(text, command = text) {

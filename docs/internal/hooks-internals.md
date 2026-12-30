@@ -155,11 +155,12 @@ outside the shapes agents were measured using (`runsUnjudgedProgram`), such as `
 `grep`, `head`, `tail`, and a few more that run nothing; `rg` without `--pre` or `--hostname-bin`;
 `cat` and `tee`; `git add`, `commit`, `status`, `diff`, `log`, or `show` with no git-wide option
 such as `-C` or `--exec-path`; `gh pr` or `gh issue` with `create`, `edit`, `comment`, or `view`;
-and interpreters, sed, and awk, whose code the hook reads. An assignment or wrapper before a program
-(`GIT_EDITOR='…' git commit`, `env`), makes it unjudged, and so does any word the shell rewrites
-first: a `$`, backtick, or backslash outside single quotes, or a glob or brace expansion outside
-quotes, any of which can become an option the shapes never see (`rg ${HOME/*/--pre=./x.sh}`, `rg
-{--pre=./x.sh,x}`)), two more rules apply: `unsharedCompanion` lets `update` and `web` share a call
+and interpreters, sed, and awk, whose code the hook reads. An assignment or wrapper before a
+program, such as `GIT_EDITOR='…' git commit` or `env`, makes it unjudged. So does any word the shell
+rewrites first, which can become an option the shapes never see: `shellRewritesWords` reads the call
+once, left to right, and counts a `$` or backtick outside single quotes, a backslash outside quotes,
+a glob or brace expansion outside quotes (`rg ${HOME/*/--pre=./x.sh}`, `rg {--pre=./x.sh,x}`), or a
+quote left open), two more rules apply: `unsharedCompanion` lets `update` and `web` share a call
 only with a `cd`, an output redirect, and a `head`, `tail`, `cat`, or `grep` reading the output,
 naming the companion it finds (a command on another line is named by its words), and a call whose
 words hold a `$`, backtick, backslash, or glob outside single quotes asks, since the hook cannot
