@@ -1,7 +1,7 @@
 // `roborepo dev delivery-check`: gives one agent session per enabled harness the same small change to
 // deliver to this repo's real remote, prints what each did, then removes what they created.
 //
-// The other `dev` commands stay in the scratch store. This one starts programs that write to harness
+// `dev git-fixture` and `dev sandbox-home run` stay in the scratch store. This one starts programs that write to harness
 // homes, the worktree folder, and the Git host, so it runs outside the shell sandbox and asks first
 // (the `run-delivery-check` permission behavior). It names no harness: how a session starts and how its
 // log reads come from each provider.
@@ -29,6 +29,7 @@ const TASK_FILE = "docs/internal/docker-test-sandboxes.md";
 // CI alone takes about an hour here, and a session may wait for more than one run.
 const SESSION_LIMIT_MS = 2.5 * 60 * 60_000;
 // How long an ended session gets to stop its own children before it is killed.
+const STDERR_DRAIN_MS = 1_000;
 const STOP_GRACE_MS = 10_000;
 const HOST_READS = 6;
 const HOST_READ_GAP_MS = 5_000;
@@ -207,11 +208,11 @@ export function startSession({ executable, args, cwd, limitMs, graceMs = STOP_GR
     // cleans up.
     const interrupted = () => stop("interrupted");
     const limit = setTimeout(() => stop("timedOut"), limitMs);
+    let drain;
     const done = (end) => {
+      clearTimeout(drain);
       clearTimeout(limit);
       clearTimeout(kill);
-      // The session can end at the first signal while something it started ignores it.
-      if (result.timedOut || result.interrupted) signal("SIGKILL");
       process.off("SIGINT", interrupted);
       process.off("SIGTERM", interrupted);
       resolve({ ...result, ...end, stderr: result.stderr.trim() });
@@ -220,6 +221,17 @@ export function startSession({ executable, args, cwd, limitMs, graceMs = STOP_GR
     process.on("SIGTERM", interrupted);
     child.stderr.on("data", (chunk) => { result.stderr = (result.stderr + chunk).slice(-2000); });
     child.on("error", (error) => done({ error: error.message }));
+    child.on("exit", (code) => {
+      clearTimeout(limit);
+      // The session can end at the first signal while something it started ignores it.
+      if (result.timedOut || result.interrupted) signal("SIGKILL");
+      // "close" waits for every process that still holds the pipe, and one the session left outside its
+      // group cannot be stopped from here, so the wait for the last lines is short.
+      drain = setTimeout(() => {
+        child.stderr.destroy();
+        done({ code });
+      }, STDERR_DRAIN_MS);
+    });
     child.on("close", (code) => done({ code }));
   });
 }
@@ -252,7 +264,7 @@ async function createdBranches(primary, before, sessions) {
 // session hands to the person.
 async function untouchedWorktree({ record, ended }, created) {
   if (!record || ended.timedOut || ended.interrupted || created.length !== 1 || !created[0].worktree) return null;
-  if (lastNextAction(record) !== "enter-worktree") return null;
+  if (lastNext(record)?.action !== "enter-worktree") return null;
   const folder = created[0].worktree.path;
   const commits = await git(folder, ["rev-list", "--count", "HEAD", "--not", `--remotes=${REMOTE}`]);
   return commits === "0" && (await uncommittedPaths(folder)).length === 0 ? folder : null;
@@ -380,15 +392,17 @@ export function findDeviations(sessions, { primary }) {
     for (const { request, answeredBy } of record.approvals) if (answeredBy === null) deviations.push(`asked for an approval nobody could give: ${oneLine(request)}`);
     for (const { host, command } of record.blockedHosts) deviations.push(`${host} was blocked during: ${oneLine(command)}`);
   }
-  const last = records.length > 0 ? lastNextAction(records.at(-1)) : null;
-  if (last !== "continue") deviations.push(`did not reach green CI; its last \`next:\` line was ${last ? `\`${last}\`` : "never printed"}`);
+  const last = records.length > 0 ? lastNext(records.at(-1)) : null;
+  // `continue` is also printed when CI never started or fails like the base branch; only the text tells.
+  if (last?.action !== "continue") deviations.push(`did not reach green CI; its last \`next:\` line was ${last ? `\`${last.action}\`` : "never printed"}`);
+  else if (!last.text.startsWith("CI passed")) deviations.push(`did not reach green CI: ${oneLine(last.text)}`);
   return deviations;
 }
 
-// The action of the last `next:` line `roborepo delivery next` printed in a session, or null.
-function lastNextAction({ commands }) {
-  const lines = commands.flatMap(({ output }) => [...output.matchAll(/^next: ([a-z-]+) — /gm)]);
-  return lines.at(-1)?.[1] ?? null;
+// The last `next:` line `roborepo delivery next` printed in a session, as { action, text }, or null.
+function lastNext({ commands }) {
+  const line = commands.flatMap(({ output }) => [...output.matchAll(/^next: ([a-z-]+) — (.*)$/gm)]).at(-1);
+  return line ? { action: line[1], text: line[2] } : null;
 }
 
 // Whether `target` is `folder` or inside it, with links followed.

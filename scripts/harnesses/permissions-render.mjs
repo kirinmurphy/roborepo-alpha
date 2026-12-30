@@ -159,7 +159,8 @@ const REVIEWER_LINE = `approvals_reviewer = "user"`;
 
 function setsReviewer(text) {
   let depth = 0;
-  for (const line of text.split("\n")) {
+  // A line inside a multi-line string is text, whatever it looks like.
+  for (const line of text.replace(/"""[\s\S]*?"""|'''[\s\S]*?'''/g, '""').split("\n")) {
     if (depth <= 0 && /^\s*\[/.test(line)) return false; // the first table ends the top level
     if (depth <= 0 && /^\s*(["']?)approvals_reviewer\1\s*=/.test(line)) return true;
     depth += bracketDelta(line);

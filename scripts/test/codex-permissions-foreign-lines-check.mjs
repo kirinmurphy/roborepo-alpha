@@ -130,6 +130,10 @@ for (const [name, config, expected, where] of [
     assert.equal(update(text), text, `${name}: ${route} again changes nothing`);
   }
 }
+// Only the render: the merge splits a multi-line string at such a line.
+const quoted = `developer_instructions = """\n[Rules]\napprovals_reviewer = "x"\n"""\n`;
+assert.equal(render(`${quoted}${SET.auto}\n${none}`).split(SET.user).length, 1, "a line like a table inside a string does not hide the user's reviewer");
+assert.match(between(render(`${quoted}${none}`)), /^approvals_reviewer = "user"$/m, "a line inside a string is not a setting");
 const profile = render(`${none}\n[profiles.fast]\n${SET.auto}\n`);
 assert.deepEqual(reviewers(profile), [SET.user, SET.auto], "a profile's own reviewer does not stand in for the top-level one");
 

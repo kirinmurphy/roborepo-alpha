@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { findDeviations, runDeliveryCheck, startSession } from "../cli/dev-delivery-check.mjs";
+import { nextAction } from "../../modules/delivery/next-action.mjs";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-delivery-check-")));
@@ -257,6 +258,13 @@ try {
       "api.test was blocked during: npm x",
       "did not reach green CI; its last `next:` line was `fix`",
     ]);
+    // `delivery next` says `continue` in its own words for each of these, and only one of them is green.
+    for (const [state, green] of [["passed", true], ["no-checks", false], ["base-failure", false]]) {
+      const { next } = nextAction({ request: null, merge: null, edits: { changed: [], staged: [], tracked: false }, stage: "pushed", remoteAhead: 0, ci: { state } });
+      const said = findDeviations([{ ended: ENDED, record: recordOf({ commands: [command("roborepo delivery commit -- a", "", tree), command("roborepo delivery next", `next: continue — ${next}\n`, tree)] }) }], { primary });
+      assert.equal(said.length, green ? 0 : 1, `${state}: ${said}`);
+      if (!green) assert.match(said[0], /^did not reach green CI: Not green/);
+    }
     console.log("✓ Each step a clean delivery does not take is reported once, and a mention in quotes or help is not a step.");
   }
 
@@ -278,6 +286,12 @@ try {
       assert.equal(stopped.timedOut, true);
       assert.ok(await hasEnded(Number(fs.readFileSync(child, "utf8"))), `what a session that ${name} started ends with it`);
     }
+    // A process outside the session's group that holds its stderr cannot keep the check waiting.
+    const holds = `const left = require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 15000)"], { detached: true, stdio: ["ignore", "ignore", "inherit"] }); left.unref(); console.error("bye"); process.exit(0)`;
+    const began = Date.now();
+    const left = await startSession({ executable: process.execPath, args: ["-e", holds], cwd: root, limitMs: 12_000 });
+    assert.deepEqual([left.code, left.timedOut, left.stderr], [0, false, "bye"]);
+    assert.ok(Date.now() - began < 10_000, "the session's own end is enough");
     assert.match((await startSession({ executable: path.join(root, "absent"), args: [], cwd: root, limitMs: 1_000 })).error, /ENOENT/);
     console.log("✓ A session gets its prompt without a shell and is stopped at its limit with everything it started.");
   }

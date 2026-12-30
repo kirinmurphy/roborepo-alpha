@@ -10,7 +10,8 @@ import { linkedWorktrees } from "./worktree-inventory.mjs";
 // harness's permission setup all read the folder from here, so they cannot disagree about it.
 //
 // This module names no harness. The EnterWorktree trust hook, and the write-scope check of a harness
-// that cannot move a session, load it from the hook snapshot (`<stateRoot>/hook-snapshot`), so HOOK_SNAPSHOT_ENTRIES in scripts/cli/hook-snapshot.mjs must hold
+// whose session may work in a worktree by path, load it from the hook snapshot
+// (`<stateRoot>/hook-snapshot`), so HOOK_SNAPSHOT_ENTRIES in scripts/cli/hook-snapshot.mjs must hold
 // everything it imports; hook-policy-snapshot-check.mjs fails when an import reaches outside them.
 
 // Where the folder came from, in the order the sources are tried.

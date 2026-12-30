@@ -813,7 +813,7 @@ timeout that leaves that much room below the harness's command limit.
 | `continue` | CI passed at the pushed commit. Also printed, with exit 1, when the only failures are ones the base branch has too, or when no check started: neither is a pass | 0 or 1 |
 | `wait-again` | CI is still running, the branch moved twice in one run, a restarted run has not shown as started yet, or the host reports a conflict that merging the base here does not show: run the command again | 2 |
 | `start-worktree` | Run it again with `--branch <name>` to create a worktree | 1 |
-| `enter-worktree` | The worktree exists: move the session into the folder it prints. A harness that cannot move one works there by path where writes are allowed (OpenCode), or stops and names the folder for you to open (Codex). Nothing is edited in the primary checkout | 1 |
+| `enter-worktree` | The worktree exists: move the session into the folder it prints. OpenCode may also work there by path without moving. Codex can do neither, so it stops and names the folder for you to open. Nothing is edited in the primary checkout | 1 |
 | `edit-here` | This worktree is ready for the work | 1 |
 | `commit` | Uncommitted paths are listed: commit your own. On a pushed branch only edits to tracked files and staged paths hold the run here; untracked files are listed and left alone | 1 |
 | `push` | The target repo, base, and outgoing commits are listed: push with a plain `git push -u` | 1 |
