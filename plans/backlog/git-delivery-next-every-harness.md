@@ -4,7 +4,7 @@ next_action: Run /plan-promote on this plan to prepare it for development; every
 blocked_by: []
 depends_on: []
 related: ["vttxofoy", "r7zlk6zh"]
-reviewed_commit: 6ac7704a9f0ba37cda2854ac589f7ae69776a0c2
+reviewed_commit: 1a2275a74e993a57956faf945d2c06804b70086f
 worktree:
 ---
 
@@ -66,7 +66,8 @@ Terms used below:
 
 ## Goals
 
-- An OpenCode session finishes a delivery without editing in the primary checkout.
+- An OpenCode session finishes a delivery without editing in the primary checkout, except one that
+  must delete a file by shell command.
 - A Codex session stays on `roborepo delivery next` from first edit to green CI.
 - Codex sends approval requests to the person in every session, unless the user's own config says
   otherwise.
@@ -92,9 +93,9 @@ Confirmed. The refusal text comes from three files in sequence:
 
 ```mermaid
 flowchart LR
-  A["OpenCode asks: external_directory<br/>for the worktree folder"] --> B["evaluateOutside<br/>globals/harnesses/opencode/plugin/roborepo-plugin.mjs"]
-  B --> C["decideTarget<br/>globals/system/safeguards/write-scope.mjs<br/>write outside the checkout: bucket of repo-write-boundary = ask"]
-  C --> D["harnessAnswer<br/>globals/system/safeguards/answer.mjs<br/>ask becomes deny where the harness cannot ask"]
+  A["OpenCode asks: external_directory<br/>for a folder in the new worktree"] -->|sent to| B["evaluateOutside<br/>globals/harnesses/opencode/plugin/roborepo-plugin.mjs"]
+  B -->|asks for a write decision| C["decideTarget<br/>globals/system/safeguards/write-scope.mjs<br/>write outside the checkout: bucket of repo-write-boundary = ask"]
+  C -->|answers ask| D["harnessAnswer<br/>globals/system/safeguards/answer.mjs<br/>ask becomes deny where the harness cannot ask"]
 ```
 
 - `decideTarget` bounds writes to the session's own checkout (`[root]`); only reads span the
@@ -120,7 +121,7 @@ flowchart LR
 
 Codex ends a running command when its network proxy refuses a request the command makes. Pull
 request 218's description records the evidence: exit code -1, with the command's output replaced by
-the block message. Blocked hosts in the day's eleven session logs:
+the block message. Blocked hosts in the eleven session logs written by 20:20 that day:
 
 | Host | Block reason in the log | Caller | Status |
 | --- | --- | --- | --- |
@@ -130,8 +131,10 @@ the block message. Blocked hosts in the day's eleven session logs:
 | `api.github.com` | "local/private network addresses are blocked" | Not identified | Open. Two events in one session; the host is on the allowlist |
 | `127.0.0.1` | "local/private network addresses are blocked" | Not identified | Open. See D |
 
-The one Codex session that began after `5a998c7f` and `286e3235` merged recorded no blocked request.
-That is one session; Open question 4 asks whether the fixes were installed for it.
+Two later sessions recorded no blocked request: 20:20, after `5a998c7f` and `286e3235` merged, and
+22:57, after `config.toml` was rewritten at 22:30. Neither is shown to have run the commands that
+were blocked before. Open question 4 asks whether the fixes were
+installed for the first.
 
 ### C. The approvals reviewer
 
@@ -154,6 +157,7 @@ The session logs fit that, with one group explained by a flag:
 | 12-29 15:17 to 15:19, 3 sessions | `codex exec` | 0.180.0 | `auto_review` | Set by a flag: these runs are reported to have passed `--approvals-reviewer auto-review` |
 | 12-29 16:36 to 16:58, 5 sessions | `codex-tui`, source `vscode` or none | 0.180.0 | `auto_review` | Yes, if they came from the desktop app |
 | 12-29 20:20 | `codex-tui`, source `cli` | 0.180.0 | `user` | Yes |
+| 12-29 22:57 | `codex-tui`, source `vscode` | 0.180.0 | `auto_review` | Yes, if `vscode` marks the desktop app |
 
 The documentation does not date the desktop default, so when it began is not confirmed. Two facts
 bear on the fix:
@@ -204,9 +208,13 @@ Workstream E comes first: it is how A to D are shown to work.
 A development-checkout-only command (the `dev` namespace, gated by `requireDevelopmentCheckout()`)
 that, for each enabled harness whose provider declares `headlessPromptArgs`:
 
-1. creates a throwaway worktree with `roborepo delivery next --branch`;
-2. starts one headless session there with a fixed one-line task;
-3. finds that session's log with the provider's existing locator and prints, in one format: every
+1. starts one headless session in the primary checkout with a fixed one-line task, as the
+   2026-12-29 checks did, so the agent itself has to reach the worktree `roborepo delivery next`
+   creates;
+2. finds that session's log: the newest one the harness wrote for this folder since the start
+   (`listTranscriptsIn` for Claude and Codex files, a query for OpenCode's database), because a
+   headless start does not hand back a session id;
+3. reads the worktree and branch the agent used from that log, and prints, in one format: every
    shell command the agent ran with its working folder, every approval request with who answered
    it, every refusal with its reason, and every blocked network host;
 4. prints which expected commands were missing or replaced: a `git commit` in place of
@@ -216,6 +224,15 @@ that, for each enabled harness whose provider declares `headlessPromptArgs`:
 How each harness is started and where its log lives stay provider data, read through the registry;
 the command names no harness. OpenCode gains `headlessPromptArgs`. The log readers are pure
 functions over a log, so their check runs on recorded fixtures without starting a session.
+
+`headlessPromptArgs` also makes a provider eligible to write the summary in
+`roborepo telemetry report --deep` (`findDeepReadProvider` in `scripts/cli/telemetry.mjs`), so
+OpenCode becomes eligible there too. It is chosen only when no enabled harness before it qualifies.
+
+Nobody can answer an approval request in a headless session. With the reviewer set to `user`, a
+Codex request that RoboRepo's permission hook does not approve goes unanswered. The command reports
+each one as a deviation: a clean delivery needs only the verified pushes and RoboRepo commands that
+hook already approves.
 
 Starting sessions and delivering for real happens only behind an explicit flag; without it the
 command prints what it would do and exits. With it, each session delivers to this repo's real
@@ -229,25 +246,33 @@ An OpenCode session may write into any registered worktree of its own repo insid
 folder. The answer belongs in the shared write decision, so that `evaluateOutside` and
 `evaluateFile` both receive it:
 
-1. OpenCode's plugin passes a new option in the write-scope context. Claude and Codex do not pass
-   it, so their boundary stays the current checkout.
-2. With the option set, `decideTarget` finds the checkout that holds the target and asks
-   `worktreeEntryDecision` about that checkout's root, because that function trusts only roots.
-3. A trusted worktree joins the write zone. The guarded-file test still runs first, so files that
-   decide what an agent may do stay refused there, and the plan store's worktree stays untrusted.
+1. OpenCode's plugin passes a new option in the write-scope context, with RoboRepo's state root.
+   Claude and Codex do not pass the option, so their boundary stays the current checkout.
+2. `bridge-child.mjs`, the process that runs the shared decision for the plugin, loads
+   `worktree-folder.mjs` when the option is set and hands `worktreeEntryDecision` to
+   `decideFileRequest`. `write-scope.mjs` stays synchronous and imports nothing new. The module comes
+   from the hook snapshot (`~/.roborepo/hook-snapshot/`, the copy of the modules hooks import,
+   written by `roborepo update`), as in Claude's hook. When it cannot load, the write is refused as
+   today.
+3. `decideTarget` finds the checkout that holds the target, starting at the target itself so that a
+   request for the worktree's root folder also matches. It asks `worktreeEntryDecision` about that
+   checkout's root, because the function trusts only roots. The state root lets it honor a worktree
+   folder the user confirmed for cleanup.
+4. A trusted worktree joins the write zone. The plan store's worktree stays untrusted.
+5. `evaluateFile` refuses an edit to a file that decides what an agent may do, such as
+   `.opencode/plugins/`, in the trusted worktree too. Its test today covers the session's own
+   checkout and the path as written; it must also test where links in the path lead.
 
-`decideTarget` runs in the bridge's child process (`globals/system/safeguards/bridge.mjs`, the one
-function through which the plugin asks shared code for a decision). It loads `worktree-folder.mjs`
-from the hook snapshot (`~/.roborepo/hook-snapshot/`, the copy of the modules hooks import, written
-by `roborepo update`), as Claude's hook does. When the module cannot load, the write is refused as
-today.
+Step 5 covers file tools only. Once the folder is allowed, a shell command can write any file in
+that worktree, as it already can in the session's own checkout.
 
 This is wider than what Claude has. Claude's trust moves the session, after which writes are
 bounded to the one worktree it moved into. An OpenCode session stays rooted in the primary checkout
 and can write into every registered sibling worktree. The header of
 `globals/system/safeguards/write-scope.mjs` and the `repo-write-boundary` description change to say
-so. Shell deletes do not widen: `deletableFolders` in the plugin keeps them to the session's own
-checkout and temporary folders.
+so. Shell deletes do not widen: `deletableFolders` in the plugin keeps `rm` and `git rm` to the
+session's own checkout and temporary folders, so a delivery that must delete a file by shell command
+still needs the user.
 
 Alongside, the `enter-worktree` sentence says what to do in a harness that cannot move a session:
 work in the named folder by its path when writes there are allowed; otherwise tell the user the
@@ -269,7 +294,18 @@ when a command cannot do its job without it. None of the open hosts meets that t
 ### C. The installed Codex config states the reviewer
 
 `renderCodexConfig` writes `approvals_reviewer = "user"` inside the generated block when the user's
-own config has no such line, and still preserves a line the user wrote. Whether that line wins over
+own config has no such line, and still preserves a line the user wrote. Every
+`roborepo update` rewrites that block, and `foreignBlockContent` moves any line in it that RoboRepo
+does not own above the block, as another tool's. The new line therefore needs these rules:
+
+| Found on re-render | Result |
+| --- | --- |
+| The block holds `user`, no line outside it | The block holds one `user` line |
+| The block holds another value, written there by another tool or the user | That line moves above the block; RoboRepo writes none |
+| A line outside the block, any value | That line stays; RoboRepo writes none |
+
+The comment above `codexApprovalPolicy` says the renderer "must not select human or automatic
+review"; it changes with this. Whether that line wins over
 the desktop app's default and its per-chat value is checked first. If it does not, this workstream
 stops and the plan goes back to the user for a decision.
 
@@ -297,7 +333,9 @@ cause is unknown.
 - [ ] E: Run it once on `main` and keep the output as the baseline in this plan.
 - [ ] A: Check whether OpenCode can move a running session to another folder (Open question 1).
 - [ ] A: Add the write-scope option that lets `decideTarget` accept a worktree
-      `worktreeEntryDecision` trusts, and pass it from OpenCode's plugin only.
+      `worktreeEntryDecision` trusts, load that function in `bridge-child.mjs`, and pass the option
+      from OpenCode's plugin only.
+- [ ] A: Have `evaluateFile` refuse a guarded file in the trusted worktree, also through a link.
 - [ ] A: Update the `write-scope.mjs` header and the `repo-write-boundary` description to match.
 - [ ] A: Reword the `enter-worktree` fallback: work in the folder by path, or stop.
 - [ ] B: Compare the 20:20 session's `GH_TELEMETRY` with the installed config (Open question 4).
@@ -306,7 +344,8 @@ cause is unknown.
 - [ ] B: Reproduce the `api.github.com` block and record its cause.
 - [ ] C: Check that an `approvals_reviewer` line in `config.toml` decides the value in a session the
       desktop app starts; stop workstream C for a decision if it does not.
-- [ ] C: Render `approvals_reviewer = "user"` in the generated block when the user has none.
+- [ ] C: Render `approvals_reviewer = "user"` in the generated block when the user has none,
+      with the re-render rules in the design.
 - [ ] D: Identify the process that reaches `127.0.0.1` in Codex sessions.
 - [ ] D: Apply the change for the cause found.
 - [ ] Update the docs listed under Documentation impact.
@@ -317,11 +356,13 @@ cause is unknown.
 | --- | --- | --- |
 | E | New check over recorded log fixtures | Each reader lists the commands, approvals, refusals and blocked hosts in its fixture |
 | E | New check of the command with stubbed sessions and host | Without the flag it starts nothing; with it, cleanup removes only what the run created, also after a failed session |
-| A | `node scripts/test/opencode-plugin-check.mjs`, `node scripts/test/worktree-folder-check.mjs` | A folder request and a file edit in a registered worktree of the session's repo are allowed; both are denied for another repo's worktree, a folder outside the worktree folder, the plan store's worktree, and a guarded file |
+| A | `node scripts/test/opencode-plugin-check.mjs`, `node scripts/test/worktree-folder-check.mjs` | A folder request and a file edit in a registered worktree of the session's repo are allowed; both are denied for another repo's worktree, a folder outside the worktree folder, the plan store's worktree, and a guarded file, named directly or through a link |
 | A | `node scripts/test/repo-write-scope-check.mjs` | Without the option, a write into a sibling worktree still gets the `repo-write-boundary` answer |
+| A | `node scripts/test/hook-policy-snapshot-check.mjs` | The safeguards folder's import from the hook snapshot is declared, and the snapshot holds all it needs |
 | A | `node scripts/test/delivery-next-check.mjs` | The `enter-worktree` sentence names working by path, and the stop |
 | B | `node scripts/test/node-release-health-check.mjs` | With `CODEX_THREAD_ID` set, no request is made and the reason is printed |
 | C | `node scripts/test/codex-command-permission-check.mjs` | A config with no reviewer line renders `user`; a config with either value keeps it |
+| C | `node scripts/test/codex-permissions-foreign-lines-check.mjs` | Rendering twice changes nothing and leaves one reviewer line; another value inside the block survives |
 | D | The row of D's table for the cause found | As that row says |
 | All | `bash scripts/doctor.sh --quiet`, `npm run check:prose` | Pass; the change touches permission rules, harness config and rule text |
 
@@ -345,7 +386,8 @@ cause is unknown.
 | --- | --- |
 | `docs/user/reference/codex-hooks.md` | The reviewer is now stated by RoboRepo, not only preserved; the network list if a host is added |
 | `docs/internal/hooks-internals.md` | Same reviewer sentence; OpenCode's use of the worktree-folder test |
-| `docs/user/reference/roborepo-cli.md` | The `enter-worktree` row; `dev delivery-check` is development-only and gets no user reference entry |
+| `docs/user/reference/roborepo-cli.md` | The `enter-worktree` row; a `dev delivery-check` row under Development checkout helpers |
+| `docs/internal/harness-provider-interface.md`, `docs/internal/telemetry-internals.md` | `headlessPromptArgs` also serves `dev delivery-check`; OpenCode declares it |
 | `docs/internal/testing.md` | The new log-reader check and when to run `dev delivery-check` |
 | `local/skills/roborepo-development/SKILL.md` | Which local checks run in Codex's sandbox; the `dev delivery-check` command |
 | `manifests/inventory/agent-permissions.json` (`repo-write-boundary` description) | Name OpenCode among the harnesses that enter the worktree folder |
@@ -387,7 +429,7 @@ None needs the user before work starts. Each is an investigation, settled by the
    Codex's own tooling.
 3. **Why was `api.github.com` blocked as a local/private address?** Two events in one session. Not
    reproduced.
-4. **Were the two Codex fixes installed for the one clean session?** If `roborepo update` had not
+4. **Were the two Codex fixes installed for the clean 20:20 session?** If `roborepo update` had not
    run before the 20:20 session, its clean record says nothing about `5a998c7f`. The installed
    `config.toml` has the `GH_TELEMETRY` line now, but it was last written at 22:30, after that
    session, so it does not show what was installed at 20:20. The task in B settles it before any host
