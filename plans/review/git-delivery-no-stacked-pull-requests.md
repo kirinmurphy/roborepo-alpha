@@ -252,6 +252,7 @@ None block promotion.
 
 - [x] A host question that failed for one parent was not reported when another parent was found — fixed (a65ec24e9)
 - [x] The printed steps dead-ended when the parent was checked out in the primary checkout — fixed (a65ec24e9)
+- [ ] The printed steps for a parent whose local branch has no upstream led to a run that asked for another branch (`modules/delivery/next-action.mjs`)
 
 ### Verification
 
