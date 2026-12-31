@@ -179,7 +179,7 @@ never see. `shellRewritesWords` reads the call once, left to right, and counts:
 - whitespace outside quotes other than a space, tab, or newline, such as `\r`, which the program
   check would take for a blank (it splits words only where the shell does, at a space, tab,
   newline, or `;&|()`);
-- a `#` that does not follow a space, tab, or newline, or that comes while more unquoted `(` than
+- a `#` that is not at the start or right after a space, tab, or newline, or that comes while more unquoted `(` than
   `)` have been read, which zsh can read as part of a glob such as `<->#(N)` or `( #x|zz)` and both
   shells read as arithmetic in `(( #x ))`.
 
@@ -209,25 +209,28 @@ loaded from elsewhere such as `runpy`, `importlib`, `zipimport`, `addsitedir`, `
 `require_relative` and `load`. On a call that spans lines, any Perl, sed, or awk code counts,
 whatever it holds: every reading of a substitution or pattern as only data had another way to hide
 code in it (`$\[…]`, `y/[/…/`, `\%…%`, `-M'5;…'`, awk's `/[/]"/`). On one line, Perl and awk code is
-searched for process words and sed code for its `e` command or flag. A heredoc whose delimiter is
+searched for process words (Perl's and Ruby's include an `open` with a pipe after it in the same
+statement, `open(F, "ls |")`) and sed code for its `e` command or flag. A heredoc whose delimiter is
 unquoted fills in `$1`, `$@`, and the other parameters too. An interpreter running a file, a module,
-or a pipe (a Node `-r`/`--require` or `--import` preload, or any Ruby `-r`, alone or in a flag group
-such as `-wr./x` or `-T0r./x`, library names such as `-rtime` included, runs a file first), an `awk
--f` (gawk `-E`) or `sed -f` program file, interpreter, awk, or sed code, or a here-string the shell
-fills in (`python3 -c "$C"`), count as code that could start a process. Only code is searched: a
-code option's value, glued (`-e'…'`, `--eval=…`) or not, or sed's and awk's first operand, never a
-file operand (a file named `e` is not sed's `e` command) or another option's value such as `awk
--F'|'`, `gawk -i inplace`, or `perl -Mre`. Combined flags such as `node -pe` read the next word as
-the code. Python code is read three ways, after the NFKC normalization Python applies to identifiers
-(a full-width `ｓystem` is `system`). Code whose coding cookie names a codec other than UTF-8 (`#
-coding: utf-7`) counts as unread, since Python decodes it before reading any word. Every import
-statement, one that starts a line or follows `;` or `:` (`if 1: from os import system`), must be a
-plain `import m, …` or `from m import a, …` of `pathlib`, `re`, `json`, or `textwrap`
-(`QUIET_PYTHON_MODULES`); any other module, or a statement continued with `\` or `(`, counts, since
-the standard library reaches a process or loads code through more modules than a word list could
-name (`_osx_support`, `pickle`, `logging.config`, `cProfile`). And any `system`, `popen`, `exec`,
-`execv` and its kin, `execfile`, `spawn…`, `eval`, the builtin `compile` (not `re.compile`), any
-dunder name but `__name__`, `__main__`, and `__file__` (`__globals__`, `__loader__`, and
+or a pipe (a Node `-r`/`--require` or `--import` preload, a Node option that loads a loader, config,
+env, OpenSSL, or snapshot file (`--loader`, `--config-file`, `--env-file`, `--openssl-config`,
+`--snapshot-blob`, `--build-snapshot-config`) or runs a package script (`--run`), or any Ruby `-r`,
+alone or in a flag group such as `-wr./x` or `-T0r./x`, library names such as `-rtime` included,
+runs a file first), an `awk -f` (gawk `-E`) or `sed -f` program file, interpreter, awk, or sed code,
+or a here-string the shell fills in (`python3 -c "$C"`), count as code that could start a process.
+Only code is searched: a code option's value, glued (`-e'…'`, `--eval=…`) or not, or sed's and awk's
+first operand, never a file operand (a file named `e` is not sed's `e` command) or another option's
+value such as `awk -F'|'`, `gawk -i inplace`, or `perl -Mre`. Combined flags such as `node -pe` read
+the next word as the code. Python code is read three ways, after the NFKC normalization Python
+applies to identifiers (a full-width `ｓystem` is `system`). Code whose coding cookie names a codec
+other than UTF-8 (`# coding: utf-7`) counts as unread, since Python decodes it before reading any
+word. Every import statement, one that starts a line or follows `;` or `:` (`if 1: from os import
+system`), must be a plain `import m, …` or `from m import a, …` of `pathlib`, `re`, `json`, or
+`textwrap` (`QUIET_PYTHON_MODULES`); any other module, or a statement continued with `\` or `(`,
+counts, since the standard library reaches a process or loads code through more modules than a word
+list could name (`_osx_support`, `pickle`, `logging.config`, `cProfile`). And any `system`, `popen`,
+`exec`, `execv` and its kin, `execfile`, `spawn…`, `eval`, the builtin `compile` (not `re.compile`),
+any dunder name but `__name__`, `__main__`, and `__file__` (`__globals__`, `__loader__`, and
 `__wrapped__` reach modules no import names), a frame attribute (`f_globals`, `tb_frame`),
 `_frozen_importlib…`, `help` (which imports any module by name), `breakpoint` (which runs a
 `.pdbrc`), `addpackage`, or `sys`, `os`, or `posix` (which every listed module hands out, as

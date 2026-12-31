@@ -730,7 +730,8 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
   decide(body("x = 1  # " + "_".repeat(250000) + "sy\n"));
   assert.ok(Date.now() - started < 5000, "long Python bodies took over 5 seconds");
 }
-// sed, awk, Perl, and Ruby code beside the policy command is searched in time linear in its size.
+// sed, awk, Perl, and Ruby code, and `alias` words, beside the policy command are searched in time
+// linear in their size.
 {
   const started = Date.now();
   decide("echo roborepo update; sed -n '/" + "e".repeat(128000) + "x!' f; git push --force origin main");
@@ -738,7 +739,8 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
   decide("echo roborepo update; awk '{print}" + " ".repeat(128000) + "' f");
   decide("echo roborepo update; perl -ne '" + "open x ".repeat(36000) + "' f");
   decide("echo roborepo update; ruby -e '" + "open x ".repeat(36000) + "'");
-  assert.ok(Date.now() - started < 5000, "long sed, awk, Perl, or Ruby code took over 5 seconds");
+  decide("echo roborepo update; echo " + "alias ".repeat(42000) + "; git push --force origin main");
+  assert.ok(Date.now() - started < 5000, "long sed, awk, Perl, Ruby, or alias text took over 5 seconds");
 }
 // Codex runs a command whose hook result is "ask" without prompting, so its entry turns every ask
 // into a deny, in this repo and where it is installed beside its own core folder.

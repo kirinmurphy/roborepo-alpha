@@ -3744,8 +3744,9 @@ function inlineCode(parts) {
     const interpreter = !['sed', 'awk'].includes(language)
     // Node's `--import` and `--loader` load a URL, and a `data:` URL is code this hook does not read;
     // `--run` runs a package script through a shell; a config file can name modules to import, and an
-    // env file can set `NODE_OPTIONS`.
-    if (language === 'node' && /^--(?:run|import|(?:experimental-)?loader|(?:experimental-(?:default-)?)?config-file|env-file(?:-if-exists)?|openssl-config|snapshot-blob)(?:=|$)/.test(rest[i])) {
+    // env file can set `NODE_OPTIONS`; an OpenSSL config can load provider libraries; a snapshot blob
+    // runs its main function, and a snapshot or single-executable build config runs its builder.
+    if (language === 'node' && /^--(?:run|import|(?:experimental-)?loader|(?:experimental-(?:default-)?)?config-file|env-file(?:-if-exists)?|openssl-config|snapshot-blob|build-snapshot(?:-config)?|experimental-sea-config|build-sea)(?:=|$)/.test(rest[i])) {
       code.runsFile = true
       break
     }
@@ -4014,7 +4015,18 @@ const COMPOUND_WORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done'
 // it. Quoted text is data here (a commit message that says `trap`); a shell reader such as `eval` or
 // `bash -c` counts on its own.
 function definesDeferredCommand(text) {
-  return /(?:^|[\s;&|(])(?:alias\s[^;&|\n]*=|function\s+[^\s;&|()]+|[A-Za-z_][\w.:-]*\s*\(\s*\)|hash\s+(?:-[A-Za-z]*p\s|[^\s=;&|-][^\s=;&|]*=)|trap\s+(?!-[lp]\b)\S|alias\.[\w-]+|gh\s+alias\s+(?:set|import)\b)/.test(withoutComments(text).replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*(?:"|$)/g, 'Q'))
+  const unquoted = withoutComments(text).replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*(?:"|$)/g, 'Q')
+  return definesAlias(unquoted) || /(?:^|[\s;&|(])(?:function\s+[^\s;&|()]+|[A-Za-z_][\w.:-]*\s*\(\s*\)|hash\s+(?:-[A-Za-z]*p\s|[^\s=;&|-][^\s=;&|]*=)|trap\s+(?!-[lp]\b)\S|alias\.[\w-]+|gh\s+alias\s+(?:set|import)\b)/.test(unquoted)
+}
+
+// Whether a command sets an alias (`alias r=roborepo`): an `alias` word with a `=` after it before
+// the command ends. Each command is searched once from its first `alias`, which sees every later
+// one, so a long run of `alias` words takes linear time.
+function definesAlias(text) {
+  return text.split(/[;&|\n]/).some((command) => {
+    const at = command.search(/(?:^|[\s(])alias\s/)
+    return at >= 0 && command.includes('=', at)
+  })
 }
 
 function classifyPolicyApply(text, command = text) {
