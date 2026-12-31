@@ -218,6 +218,7 @@ A pushed branch gives the same answer as before, including the parent of an allo
 | The stop prints the folder that has the parent checked out | Say only "the checkout that has it" | `delivery move-edits` and the merge both need the folder, and the run already knows it |
 | `--stacked` skips the search for a parent | Search, then ignore the answer | The answer cannot change the result, and each match costs a host call |
 | A default branch that cannot be read, when `--base` is given, adds the same note as a silent host | Refuse the run | `--base` runs did not need that read before |
+| A parent checked out in the primary checkout is taken to the user | Print the merge steps there; tell the agent to switch that checkout | `delivery next` and `delivery move-edits` both refuse the primary checkout, and moving it is the user's call |
 
 ## Not tested
 
@@ -244,3 +245,14 @@ without listing its causes or options, so they stay as they are.
 ## Open questions
 
 None block promotion.
+
+## Review
+
+### Findings
+
+- [x] A host question that failed for one parent was not reported when another parent was found — fixed (a65ec24e9)
+- [x] The printed steps dead-ended when the parent was checked out in the primary checkout — fixed (a65ec24e9)
+
+### Verification
+
+- `delivery-follow-up-check.mjs` failed twice on its 400 ms wall-clock limit while the machine was heavily loaded, then passed unchanged on the branch at 67348745e; it also passed on a copy of `main`.
