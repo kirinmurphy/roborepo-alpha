@@ -126,7 +126,8 @@ const COMMIT = "roborepo delivery commit --message-file <file> -- <paths>";
 for (const patch of [{ stage: "not-pushed" }, { stage: "not-pushed", ...dirty }, dirty]) assert.ok(said(patch).commands.includes(COMMIT), `${said(patch).action} names the commit command`);
 assert.match(said({ stage: "not-pushed" }).next, /Make the change here, commit it with `roborepo delivery commit --message-file <file> -- <paths>`, then run `roborepo delivery next` again\.$/);
 // A wait says to stay on this command, whatever it is for, except where the second answer ends it.
-for (const patch of [ci("pending"), { moves: 2 }, { restartUnconfirmed: true }]) assert.match(said(patch).next, /Keep waiting with this command however many times it answers this way: no other command takes over the wait\.$/);
+for (const patch of [ci("pending"), { moves: 2 }, { restartUnconfirmed: true }]) assert.match(said(patch).next, /Keep waiting with this command however many times it answers this way: no other command takes over the wait\. Do not check CI with `gh` or `roborepo delivery ci` meanwhile\.$/);
+assert.match(said(ci("passed")).next, /^CI passed at the pushed commit\. .*do not look it up with `gh`/);
 const unseen = said({ ...ci("conflicting"), mergeChangedNothing: true });
 assert.equal(unseen.action, "wait-again");
 assert.match(unseen.next, /If a second run says the same, report it and stop\. Run `roborepo delivery next` again, .*do not end the turn with CI unread\.$/);
@@ -210,7 +211,10 @@ const merging = (scene) => spawnSync("git", ["rev-parse", "--verify", "--quiet",
 try {
   // ---- passed, and a second run at the same state
   let scene = newScene();
-  let outcome = await next(scene, [{ checks: ALL_GREEN }]);
+  const waits = [];
+  let outcome = await next(scene, [{ checks: ALL_GREEN }], { onWait: (line) => waits.push(line) });
+  assert.equal(waits.length, 1, "the start of a wait is announced once");
+  assert.match(waits[0], /^Waiting for CI on https:\/\/forge\.example\.test\/example\/project\/pull\/160 at [0-9a-f]{12}\. .*keep reading this command's output until its `next:` line\.$/);
   assert.deepEqual(shape(outcome), ["pushed", "passed", "continue", null, 0]);
   assert.deepEqual([outcome.head, outcome.pullRequest], [scene.head, { number: 160, url: `https://${REPO}/pull/160` }]);
   assert.match(outcome.text, /^passed: CI passed \(https:\/\/forge\.example\.test\/example\/project\/pull\/160 at [0-9a-f]{40}\)\n/, "the report is the one delivery ci prints");

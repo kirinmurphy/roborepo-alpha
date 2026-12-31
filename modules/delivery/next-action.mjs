@@ -91,7 +91,7 @@ const SENTENCES = {
     `${{ moved: "The branch moved again during this run.", restart: "The restarted run has not shown as started yet.", pending: "CI has no result yet.", unseen: `The host reports a conflict, but merging ${f.remote}/${f.base} here changed nothing, so its answer may be behind. If a second run says the same, report it and stop.` }[why]} `
     + `Run \`${again(f, f.retryRun ? ` --retry-run ${f.retryRun}` : "")}\` again, in the background where the harness wakes the session; do not end the turn with CI unread.`
     // A conflict no merge here can show is reported on its second run, so that wait has an end.
-    + `${why === "unseen" ? "" : " Keep waiting with this command however many times it answers this way: no other command takes over the wait."}`,
+    + `${why === "unseen" ? "" : " Keep waiting with this command however many times it answers this way: no other command takes over the wait. Do not check CI with `gh` or `roborepo delivery ci` meanwhile."}`,
     again(f, f.retryRun ? ` --retry-run ${f.retryRun}` : "")),
   fix: (f, { checks }) => {
     // A run this run already tried to restart is not offered again: the host has answered for it.
@@ -120,7 +120,7 @@ const SENTENCES = {
     `The local and remote branches have diverged: ${count(f.outgoing.length, "local commit")} the remote lacks, and ${count(f.remoteAhead, "remote commit")} the local branch lacks. `
     + `Merge ${f.remote}/${f.branch} in, or ask the user, so they match; never rebase a pushed branch. Then run \`${again(f)}\` again.`,
     again(f)),
-  continue: () => told("CI passed at the pushed commit. Finish what the task has left."),
+  continue: () => told("CI passed at the pushed commit. The report above has the pull request's link and commit, so do not look it up with `gh`. Finish what the task has left."),
   "continue/base-failure": () => told("Not green: CI fails only where the base branch fails too. Report that, then finish what the task has left."),
   "continue/no-checks": () => told("Not green: no CI check reported, so CI did not start. Report that, then finish what the task has left."),
   "stop/closed": () => told("Stop: the pull request is merged or closed. Report how it ended."),
@@ -230,6 +230,12 @@ function failedAction(facts) {
   return unknown.length > 0 ? act(facts, "check-on-base", null, { checks: unknown }) : act(facts, "fix", null, { checks: open });
 }
 
+// Printed when a wait begins, because the wait is then silent for up to 90 minutes: an agent that sees
+// no output looks at CI another way, or ends its turn believing something will wake it.
+const waitNotice = (url, head) => `Waiting for CI on ${url} at ${head.slice(0, 12)}. Nothing more is printed until CI has a result, which can take over an hour. `
+  + "Do not look at the pull request or CI another way meanwhile. Unless this harness wakes the session when a background command ends, "
+  + "stay in the turn and keep reading this command's output until its `next:` line.";
+
 // ---- the run ----
 
 // Runs until the work needs the agent, and returns the result `formatDeliveryNext` and
@@ -237,11 +243,12 @@ function failedAction(facts) {
 // option, or an error from the commands it is built from. Options are the command's own (`remote`,
 // `base`, `branch`, `title`, `body`, `timeoutMs`, `retryRun`, `baseResults`, `resetFixes`, `resolved`),
 // `stateRoot`, `sweep` for a new worktree, and `carry`, the options every printed command repeats.
+// `onWait` is given one line of text when the run first waits for CI at a commit.
 // Tests pass `providers`, `reviewers`, `clock`, `fetch`, `defaultBranch`, and short `waits`.
 export async function deliveryNext(cwd, options = {}) {
   const {
     stateRoot, providers, reviewers = PROVIDERS, clock = systemClock, fetch = fetchTrackingRefs, defaultBranch = remoteDefaultBranch,
-    timeoutMs = DEFAULT_TIMEOUT_MS, waits = {}, logsUnread = null,
+    timeoutMs = DEFAULT_TIMEOUT_MS, waits = {}, logsUnread = null, onWait = () => {},
   } = options;
   const remoteOption = options.remote ?? "origin";
   const configured = (await gitLines(cwd, ["remote"]));
@@ -254,9 +261,9 @@ export async function deliveryNext(cwd, options = {}) {
   const run = {
     notes: [], reviewers: [], report: null, lastCiState: null, pullRequest: null, worktree: null, fastForwards: 0, moves: 0, restarted: [],
     restartUnconfirmed: false, hostRefusal: null, retryRun: options.retryRun ?? null, resetFixes: Boolean(options.resetFixes),
-    baseResults: options.baseResults ?? [], baseCommit: null, fetched: false, request: null,
+    baseResults: options.baseResults ?? [], baseCommit: null, fetched: false, request: null, announcedHead: null,
   };
-  const context = { cwd, options, stateRoot, providers, reviewers, clock, fetch, defaultBranch, waits, logsUnread, deadline, checkout, run };
+  const context = { cwd, options, stateRoot, providers, reviewers, clock, fetch, defaultBranch, waits, logsUnread, onWait, deadline, checkout, run };
 
   if (options.branch) run.request = await readWorktreeRequest(context, options.branch);
   if (options.resolved && !checkout.merging) throw new Error("No merge is in progress here, so there is nothing for --resolved to conclude");
@@ -427,9 +434,13 @@ const STEPS = {
 // Waits for CI within what is left of the run's time, and of the 3 hours one commit gets, then keeps
 // the report with the facts only the record and the base hold.
 async function waitForCi(context, { all = false, pr = null, target = null } = {}) {
-  const { cwd, stateRoot, providers, reviewers, clock, logsUnread, deadline, run } = context;
+  const { cwd, stateRoot, providers, reviewers, clock, logsUnread, onWait, deadline, run } = context;
   target ??= await localDeliveryTarget(cwd, { providers });
   const number = pr?.number ?? run.pullRequest?.number;
+  if (run.announcedHead !== target.head) {
+    run.announcedHead = target.head;
+    onWait(waitNotice(pr?.url ?? run.pullRequest?.url, target.head));
+  }
   const before = number ? readCiRecord(stateRoot, target.repo, number) : null;
   const startedAt = before?.head === target.head && before.state === "pending" && before.waitStartedAt ? Date.parse(before.waitStartedAt) : clock.now();
   const left = Math.min(deadline, startedAt + THREE_HOURS_MS) - clock.now();

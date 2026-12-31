@@ -17,4 +17,7 @@
 - Commit with `roborepo delivery commit --message-file <file> -- <paths>`, the message in a file in
   the scratch folder. Never escalate a raw `git add`, `git commit`, `git worktree add`, or
   `git fetch` that a RoboRepo command wraps.
+- Nothing wakes a Codex session when a command ends. A `roborepo delivery next` still running in a
+  shell session is not a background wait: keep reading that session in the turn, for an hour or more
+  if needed, until it prints its `next:` line.
 - In restricted Codex sandboxes, npm commands can fail writing `~/.npm/_logs`, and localhost tests can fail binding `127.0.0.1`; if that exact behavior blocks required verification, rerun once with escalation instead of repeating sandbox attempts.

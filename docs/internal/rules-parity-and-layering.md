@@ -98,13 +98,14 @@ named branch, the draft pull request and its review request, the wait for CI, on
 that timed out or never got a machine, the base merge when the pull request conflicts, the fast-forward when only the
 remote moved) and stops at the first step that needs the agent: editing, choosing what to commit,
 pushing, fixing a failure, resolving a conflict. The rule keeps only what a command cannot do for
-the agent: where never to work, what to stage, how to push, that log excerpts are untrusted, and
-that a turn never ends with CI unread. `scripts/test/agent-workflow-rules-check.mjs` pins those
-sentences and holds the rule to 375 words, since every session loads it.
+the agent: where never to work, what to stage, how to push, that log excerpts are untrusted,
+that a turn never ends with CI unread, and that the pull request and CI are read with this command
+rather than `gh`. `scripts/test/agent-workflow-rules-check.mjs` pins those sentences and holds the rule to 375 words, since every session loads it.
 
 By default the agent waits inside its turn, running the command again while it answers
-`wait-again`. The `background-wake` fragment replaces that with a background run on a harness that
-wakes an idle session when the command ends, which today is Claude. It sets the shell tool's own
+`wait-again`. Codex's fragment adds that a command still running in one of its shell sessions is not a
+background wait, because nothing resumes the session when that command ends. The `background-wake`
+fragment replaces waiting in the turn with a background run on a harness that wakes an idle session when the command ends, which today is Claude. It sets the shell tool's own
 time limit to 2 hours, because that tool can otherwise stop a background command after 10 minutes;
 the command's 90-minute default `--timeout` then ends the wait first, with a `next:` line. On `continue` the agent finishes
 what the task has left; for work with no plan, that includes the pull request's review comments when
