@@ -1,6 +1,6 @@
 ---
 id: oprgovrx
-next_action: Run /plan-execute on this plan to build the guard refusals, the plan export command, and the cleanup of closed pull requests.
+next_action: Finish the Validation Loop on the open draft pull request, then hand off the branch and submit this plan for review.
 blocked_by: []
 depends_on: []
 related: [ai09i38b, w4n8tq2d, vttxofoy, q3ie7412, h7c3pz5k, p1o5lnxt, i7utahxg]
@@ -301,6 +301,18 @@ no known base, stops with an error, as it does today.
 | Keep `post-merge` on merged pull requests only | It runs the repo's own commands, so a weaker proof there would widen what an agent can trigger |
 | `--closed` is a flag, never inferred | A pull request closed by mistake keeps its worktree until someone says to remove it |
 
+## Decision Log
+
+| Decision | Alternatives | Why |
+| --- | --- | --- |
+| The wrong-shape refusal is applied after the guard's other refusals | Apply it first | A push or merge refusal in the same call keeps its own, more specific reason |
+| A folder that holds a nested checkout, and any `.git` path, still ask in a bypassed `rm` | Refuse them like other targets in the checkout | They reach another checkout's work or Git's own data, which is not the session's to lose |
+| When one delete names both a target in the checkout and one outside it, the ask wins | The refusal wins | Rerun inside the sandbox it would only fail, so the user decides |
+| The `--closed` cases live in `scripts/test/delivery-wrap-up-closed-check.mjs` | Add them to `delivery-wrap-up-check.mjs`, as Validation says | The two files run in parallel, and each stays about one kind of proof |
+| A session lookup that failed counts as "sessions cannot be looked up" and refuses `--closed` | Treat it as no session found | A failed lookup proves nothing, and this removal has no merge behind it |
+| `discard-preview` suggests nothing with `--keep-branch` or `--plan` | Suggest it always | `--closed` removes the branch the first keeps, and does not accept the second |
+| `delivery-check` without `--deliver` exits 1 and names the preview | Print the preview | An allowed and an asking command would otherwise do the same thing |
+
 ## Relationship to other plans
 
 | Plan | Relationship |
@@ -315,24 +327,24 @@ no known base, stops with an error, as it does today.
 
 Ship as one pull request.
 
-- [ ] Guard: return a refusal for the shared-call and unread-word cases, with the new reason, and remove
+- [x] Guard: return a refusal for the shared-call and unread-word cases, with the new reason, and remove
       the ask-only wording (`refusal`) those two no longer use
-- [ ] Guard: refuse a bypassed `rm`, `rmdir`, or `unlink` in the session's own checkout, naming the
+- [x] Guard: refuse a bypassed `rm`, `rmdir`, or `unlink` in the session's own checkout, naming the
       sandboxed form
-- [ ] `plans show --out <folder>`, its path checks, and the skill text that uses it
-- [ ] Forge provider: one method that reads a closed pull request's lasting head reference, also added to
+- [x] `plans show --out <folder>`, its path checks, and the skill text that uses it
+- [x] Forge provider: one method that reads a closed pull request's lasting head reference, also added to
       the test stand-ins that build a provider, such as `scripts/test/lib/delivery-scene.mjs`, which fail to
       load without it
-- [ ] `wrap-up` for work already in the base with no merged pull request, leaving `post-merge` unchanged
-- [ ] `wrap-up --closed`, in the order shown, with `--dry-run`
-- [ ] Refusals in `wrap-up` and `discard-preview` that print the `--closed` form
-- [ ] `dev delivery-check-preview`, with its permission entries re-rendered for every harness
-- [ ] `delivery next` records a missing default branch before it prints a push
-- [ ] Rule text, printed next commands, and the `plans report` line from section 7
-- [ ] Update these descriptions in `manifests/inventory/agent-permissions.json`: `guarded-delivery`,
+- [x] `wrap-up` for work already in the base with no merged pull request, leaving `post-merge` unchanged
+- [x] `wrap-up --closed`, in the order shown, with `--dry-run`
+- [x] Refusals in `wrap-up` and `discard-preview` that print the `--closed` form
+- [x] `dev delivery-check-preview`, with its permission entries re-rendered for every harness
+- [x] `delivery next` records a missing default branch before it prints a push
+- [x] Rule text, printed next commands, and the `plans report` line from section 7
+- [x] Update these descriptions in `manifests/inventory/agent-permissions.json`: `guarded-delivery`,
       `run-delivery-check`, `dev-helpers`, `delete-files`, `apply-roborepo-update`,
       `run-post-merge-commands`. Then re-render the generated harness files
-- [ ] Update the docs under Documentation impact
+- [x] Update the docs under Documentation impact
 
 ## Validation
 
@@ -360,6 +372,22 @@ Replay the 21 logged worktree deletes too; only the three `git restore` calls ma
 Many of those worktrees are gone, and the answer depends on what is on disk, so rewrite their paths to a
 fixture worktree first. The logged text stays
 out of the repo.
+
+### Replay of logged prompts
+
+Run 2026-12-31 against the guard at `e5732bbc4` (old) and `845f59c40` (new), with each logged worktree
+path rewritten to a fixture worktree.
+
+| Logged prompts | Old guard | New guard |
+| --- | --- | --- |
+| 117 shared-call or unread-word calls | 116 ask, 1 runs | 116 refused, 1 runs, none ask |
+| 30 bypassed deletes from a session in a worktree | 30 ask | 24 refused, 6 ask |
+
+- The replay ran later than the count above, so it holds more calls than that count's 21 deletes.
+- The 6 that still ask are 2 `git restore` calls and 4 `rm` calls whose target is outside the worktree
+  (two in a synced folder, one in the home folder, one in a harness's settings folder).
+- The third logged `git restore` shares its call with an `rm` in the worktree. The `rm` refuses the whole
+  call, so nothing runs, and the `git restore` asks when it is run again by itself.
 
 ## Post-merge checks
 
