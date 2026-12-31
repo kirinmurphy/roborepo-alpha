@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { readCiRecord, writeCiRecord } from "../../modules/delivery/ci-record.mjs";
-import { ACTIONS, CAUSES, STAGES, deliveryNext, deliveryNextExitCode, deliveryNextJson, formatDeliveryNext, nextAction } from "../../modules/delivery/next-action.mjs";
+import { ACTIONS, CAUSES, STAGES, deliveryNext, deliveryNextExitCode, deliveryNextJson, formatDeliveryNext, nextAction, shellWord } from "../../modules/delivery/next-action.mjs";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { check, git, makeScene, running } from "./lib/delivery-scene.mjs";
 import { createPlanFixture } from "./lib/plan-git-fixture.mjs";
@@ -726,6 +726,13 @@ try {
     return scene;
   };
   const asks = (scene) => scene.calls.filter((name) => name === "findPullRequests").length;
+  // Printed steps are followed as an agent would, through a shell, so a quoted path stays one word.
+  const follow = (scene, commands) => {
+    for (const command of commands) {
+      const ran = spawnSync("sh", ["-c", command], { cwd: scene.checkout, encoding: "utf8" });
+      assert.equal(ran.status, 0, `${command}: ${ran.stderr}`);
+    }
+  };
   const refsOf = (scene) => git(scene.checkout, "for-each-ref", "refs/remotes", "refs/heads");
   const stopped = ["not-pushed", null, "stop", "stacked", 1];
   const pushes = ["not-pushed", null, "push", null, 1];
@@ -750,21 +757,26 @@ try {
   assert.ok(outcome.next.includes(`in ${fs.realpathSync(parentCheckout)}, the checkout that has \`feature/parent\``), outcome.next);
   git(parentCheckout, "commit", "-q", "--allow-empty", "-m", "Not pushed from the parent");
   assert.equal((await next(scene, [])).commands[0], "git merge feature/ci", "the parent's local branch has a commit this one lacks");
+  const goneCheckout = fs.realpathSync(parentCheckout);
   fs.rmSync(parentCheckout, { recursive: true });
   outcome = await next(scene, []);
-  assert.match(outcome.commands[0], /^git worktree remove .*parent-checkout$/);
-  assert.equal(outcome.commands[1], "git switch feature/parent");
-  // The printed steps are ones Git accepts.
-  for (const command of outcome.commands.slice(0, 2)) git(scene.checkout, ...command.split(" ").slice(1));
+  assert.deepEqual(outcome.commands.slice(0, 2), [`git worktree remove ${shellWord(goneCheckout)}`, "git switch feature/parent"]);
+  follow(scene, outcome.commands.slice(0, 2));
   assert.equal(git(scene.checkout, "branch", "--show-current"), "feature/parent");
 
-  // A parent whose local branch has no upstream: following the steps delivers from it.
-  scene = stackScene();
-  git(scene.checkout, "branch", "--no-track", "feature/parent", scene.tips[0]);
-  outcome = await next(scene, []);
-  assert.deepEqual(outcome.commands.slice(0, 3), ["git switch feature/parent", "git merge --ff-only feature/ci", "git branch --set-upstream-to=origin/feature/parent feature/parent"]);
-  for (const command of outcome.commands.slice(0, 3)) git(scene.checkout, ...command.split(" ").slice(1));
-  assert.deepEqual(shape(await next(scene, [])), ["pushed", null, "push", null, 1], "the work is ready to push to the parent's pull request");
+  // A parent whose local branch does not track the pull request's branch: following the steps delivers from it.
+  for (const upstream of [null, "fork"]) {
+    scene = stackScene();
+    git(scene.checkout, "branch", "--no-track", "feature/parent", scene.tips[0]);
+    if (upstream) {
+      git(scene.checkout, "config", "branch.feature/parent.remote", upstream);
+      git(scene.checkout, "config", "branch.feature/parent.merge", "refs/heads/feature/parent");
+    }
+    outcome = await next(scene, []);
+    assert.deepEqual(outcome.commands.slice(0, 3), ["git switch feature/parent", "git merge --ff-only feature/ci", "git branch --set-upstream-to=origin/feature/parent feature/parent"], `upstream: ${upstream}`);
+    follow(scene, outcome.commands.slice(0, 3));
+    assert.deepEqual(shape(await next(scene, [])), ["pushed", null, "push", null, 1], "the work is ready to push to the parent's pull request");
+  }
 
   // Edits to a file the two branches hold differently would stop the switch, so they are committed first.
   scene = stackScene();
