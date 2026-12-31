@@ -1,9 +1,9 @@
 ---
 id: ai09i38b
-next_action: Ask the owner to approve the reviewed commit on PR 199 once CI and the Validator pass after the second 2026-12-29 decision are clean.
+next_action: Paused by the owner on 2026-12-31 in favor of plan oprgovrx, which refuses these calls instead of asking; do not merge pull request 199, and run /plan-archive on this plan once that one is installed.
 blocked_by: []
 depends_on: []
-related: [w4n8tq2d, vttxofoy]
+related: [w4n8tq2d, vttxofoy, oprgovrx]
 reviewed_commit: f5e914e6bd1b5680256cc19a1cbd45520f7d9a59
 worktree: policy-guard-reads-what-runs
 case_study: skip
