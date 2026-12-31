@@ -1,6 +1,6 @@
 ---
 id: i7utahxg
-next_action: Run /plan-execute on this plan to build the stop for stacked branches and the one-pull-request default in the plan skills.
+next_action: Finish the validation loop on the built stop for stacked branches, then hand the branch off as a pull request.
 blocked_by: []
 depends_on: []
 related: [vttxofoy, q3ie7412, h7c3pz5k, r7zlk6zh, oprgovrx]
@@ -161,18 +161,18 @@ another, as today.
 
 Ship as one pull request.
 
-- [ ] Make `findPullRequests` in `scripts/test/lib/delivery-scene.mjs` answer by branch when a test
+- [x] Make `findPullRequests` in `scripts/test/lib/delivery-scene.mjs` answer by branch when a test
       gives it pull requests per branch, and keep today's answer otherwise
-- [ ] Find the parent in `readFacts` for an unpushed branch with commits, and pass it to `nextAction`
+- [x] Find the parent in `readFacts` for an unpushed branch with commits, and pass it to `nextAction`
       as a fact, so the decision stays free of I/O
-- [ ] Add the `stacked` cause to `CAUSES`, `nextAction`, and `SENTENCES`, with the sentence's variants
-- [ ] Add `--stacked` to `nextCommand`, both usage strings in `scripts/cli/delivery.mjs`,
+- [x] Add the `stacked` cause to `CAUSES`, `nextAction`, and `SENTENCES`, with the sentence's variants
+- [x] Add `--stacked` to `nextCommand`, both usage strings in `scripts/cli/delivery.mjs`,
       `manifests/platform/cli/command-definitions/delivery/next.command.json`, and the carried options
-- [ ] Add the cases under Validation, including `stacked` in the pinned `CAUSES` list and `--stacked`
+- [x] Add the cases under Validation, including `stacked` in the pinned `CAUSES` list and `--stacked`
       in the Codex approval check's list of plain forms
-- [ ] Update the plan-suite skills listed above, and pin the new sentences in
+- [x] Update the plan-suite skills listed above, and pin the new sentences in
       `scripts/test/plan-suite-skills-check.mjs`
-- [ ] Update the docs under Documentation impact
+- [x] Update the docs under Documentation impact
 
 ## Validation
 
@@ -210,6 +210,18 @@ A pushed branch gives the same answer as before, including the parent of an allo
 - [ ] `roborepo dev delivery-check --deliver` completes in each enabled harness, as
       `docs/internal/testing.md` asks after a change to `delivery next`. Needs the merge: each session
       runs the installed version. The command asks the user first.
+
+## Decision Log
+
+| Decision | Alternatives | Why |
+| --- | --- | --- |
+| The stop prints the folder that has the parent checked out | Say only "the checkout that has it" | `delivery move-edits` and the merge both need the folder, and the run already knows it |
+| `--stacked` skips the search for a parent | Search, then ignore the answer | The answer cannot change the result, and each match costs a host call |
+| A default branch that cannot be read, when `--base` is given, adds the same note as a silent host | Refuse the run | `--base` runs did not need that read before |
+
+## Not tested
+
+None known.
 
 ## Risks
 
