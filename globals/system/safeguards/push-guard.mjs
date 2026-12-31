@@ -3878,8 +3878,12 @@ function opensPipe(code, { separator, open, pipe }) {
 // names a codec other than UTF-8, which Python applies to the text before reading it.
 function decodesSource(code) {
   // `[^\n]` rather than `.`, which stops at U+2028 where Python's tokenizer does not.
-  const cookie = /^[ \t\f]*#[^\n]*?coding[:=][ \t]*([-\w.]+)/m.exec(code.split(/\r\n?|\n/, 2).join('\n'))
-  return Boolean(cookie) && !/^utf[-_]?8(?:[-_]sig)?$/i.test(cookie[1])
+  // Each of the first two lines is searched from its start only: `^` with the `m` flag would also
+  // start at every U+2028, rescanning the line from each.
+  return code.split(/\r\n?|\n/, 2).some((line) => {
+    const cookie = /^[ \t\f]*#[^\n]*?coding[:=][ \t]*([-\w.]+)/.exec(line)
+    return Boolean(cookie) && !/^utf[-_]?8(?:[-_]sig)?$/i.test(cookie[1])
+  })
 }
 
 // awk code with each string emptied to `""` and each `/…/` pattern to `//`, so a pattern's `|` (an
@@ -4029,6 +4033,21 @@ function definesAlias(text) {
   })
 }
 
+// Whether `text` holds a command's words in order, each a whole word and the last not followed by
+// `-` (`update-main` is another command). Each word is taken at its first place after the one
+// before, which leaves the most room for the rest, so one pass over the text decides it.
+function holdsInOrder(text, command) {
+  let from = 0
+  for (const [i, word] of command.entries()) {
+    const pattern = new RegExp(`\\b${word}\\b${i === command.length - 1 ? '(?!-)' : ''}`, 'g')
+    pattern.lastIndex = from
+    const match = pattern.exec(text)
+    if (!match) return false
+    from = match.index + word.length
+  }
+  return true
+}
+
 // The longest call, in characters, whose text the policy readings search. Their cost grows with
 // it, and the edit scripts agents were measured writing are a few thousand.
 const POLICY_READ_MAX_CHARS = 32 * 1024
@@ -4045,8 +4064,7 @@ function classifyPolicyApply(text, command = text) {
   // options, and never `roborepo web stop`, which applies nothing. Dropping it before the pick keeps
   // a mention of `web` from hiding an `update` or `post-merge` in the same call.
   const launchesPortal = () => launchedCommands(text).some((command) => runsWords(command, ['roborepo', 'web']) && !runsWords(command, ['roborepo', 'web', 'stop'], { literal: true }))
-  const guarded = POLICY_GUARDED_COMMANDS.filter((command) =>
-    new RegExp(`${command.map((word) => `\\b${word}\\b`).join('[\\s\\S]*')}(?!-)`).test(words))
+  const guarded = POLICY_GUARDED_COMMANDS.filter((command) => holdsInOrder(words, command))
     .filter((command) => command.join(' ') !== 'roborepo web' || launchesPortal()).at(-1)?.join(' ')
   if (!guarded) return null
   // The shared-call and unread-word asks are for a call that may run the guarded command, read with

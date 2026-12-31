@@ -742,24 +742,54 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
   decide("echo roborepo update; echo " + "alias ".repeat(84000) + "; git push --force origin main");
   decide("echo roborepo update; perl -e 'do" + " ".repeat(128000) + "x'");
   decide("echo roborepo update; ruby -e 'IO.a" + " ".repeat(128000) + "x'");
-  assert.ok(Date.now() - started < 5000, "long sed, awk, Perl, Ruby, or alias text took over 5 seconds");
+  decide("echo " + "roborepo delivery ".repeat(7300) + "; git push --force origin main");
+  decide("echo " + "roborepo ".repeat(14600));
+  assert.ok(Date.now() - started < 5000, "long sed, awk, Perl, Ruby, alias, or roborepo text took over 5 seconds");
 }
-// Under the size cap, the same readings stay linear: four times the text takes about four times as
-// long, where a quadratic one takes sixteen. The fastest of three runs keeps load out of the ratio.
-for (const make of [
-  (n) => "echo roborepo update; perl -e 'do" + " ".repeat(n) + "x'",
-  (n) => "echo roborepo update; ruby -e 'IO.a" + " ".repeat(n) + "x'",
-  (n) => "echo roborepo update; echo " + "alias ".repeat(n / 6),
-  (n) => "echo roborepo update; sed -n '/" + "e".repeat(n) + "x!' f",
-]) {
-  const fastest = (n) => Math.min(...[0, 1, 2].map(() => {
-    const started = process.hrtime.bigint();
-    decide(make(n));
-    return Number(process.hrtime.bigint() - started) / 1e6;
-  }));
-  const small = fastest(7750);
-  const large = fastest(31000);
-  assert.ok(large < 8 * small + 20, `${make(8).slice(0, 40)}… took ${large.toFixed(0)} ms at 31K against ${small.toFixed(0)} ms at 7.75K`);
+// A call over the size cap that holds a guarded command asks, a deny beside it stays a deny, and one
+// that holds no guarded command is not asked about.
+{
+  const long = "'" + "x".repeat(33000) + "'";
+  assert.equal(decide(`echo roborepo update; echo ${long}`), "ask", "a long call with roborepo update asks");
+  assert.equal(decide(`echo ${long}; git push --force origin main; roborepo update`), "deny", "a force push beside it is still denied");
+  assert.equal(decide(`echo ${long}; ls`), "defer", "a long call without a guarded command needs no prompt");
+}
+// Under the size cap, each reading stays linear: four times the text takes about four times as long
+// past a short call's fixed cost, where a quadratic one takes sixteen. The fastest of three runs
+// keeps load out of the ratio.
+{
+  const body = (text) => `python3 - <<'EOF'\n${text}print('roborepo update')\nEOF`;
+  for (const make of [
+    (n) => body("import (\n".repeat(n / 9)),
+    (n) => body("import ( #a\r".repeat(n / 12)),
+    (n) => body("import x\r".repeat(n / 9)),
+    (n) => body("from x import (" + "a#\n#".repeat(n / 4)),
+    (n) => body("x = 1  # " + "exec_".repeat(n / 5) + "/\n"),
+    (n) => body("x = 1  # " + "spawn_".repeat(n / 6) + "/\n"),
+    (n) => body("x = __" + "a".repeat(n) + "\n"),
+    (n) => body("x = 1  # " + "_".repeat(n) + "sy\n"),
+    (n) => body("x = 1" + "\u2028#".repeat(n / 2) + "\n"),
+    (n) => "echo roborepo update; sed -n '/" + "e".repeat(n) + "x!' f",
+    (n) => "sed -i 's/roborepo update/" + "e".repeat(n) + "x/' README.md",
+    (n) => "echo roborepo update; awk '{print}" + " ".repeat(n) + "' f",
+    (n) => "echo roborepo update; perl -ne '" + "open x ".repeat(n / 7) + "' f",
+    (n) => "echo roborepo update; ruby -e '" + "open x ".repeat(n / 7) + "'",
+    (n) => "echo roborepo update; perl -e 'do" + " ".repeat(n) + "x'",
+    (n) => "echo roborepo update; ruby -e 'IO.a" + " ".repeat(n) + "x'",
+    (n) => "echo roborepo update; echo " + "alias ".repeat(n / 6),
+    (n) => "echo " + "roborepo delivery ".repeat(n / 18),
+    (n) => "echo " + "roborepo ".repeat(n / 9),
+  ]) {
+    const fastest = (n) => Math.min(...[0, 1, 2].map(() => {
+      const started = process.hrtime.bigint();
+      decide(make(n));
+      return Number(process.hrtime.bigint() - started) / 1e6;
+    }));
+    const base = fastest(256);
+    const small = fastest(7750) - base;
+    const large = fastest(31000) - base;
+    assert.ok(large < 8 * small + 25, `${make(64).slice(0, 48)}… took ${large.toFixed(0)} ms past its fixed cost at 31K against ${small.toFixed(0)} ms at 7.75K`);
+  }
 }
 // Codex runs a command whose hook result is "ask" without prompting, so its entry turns every ask
 // into a deny, in this repo and where it is installed beside its own core folder.
