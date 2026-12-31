@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { createPlanFixture } from "../lib/plan-git-fixture.mjs";
-import { addRepositorySource, enablePlanBoard, pickFolder, portalToken, removeFixtureContents, removeRepositorySources } from "./helpers.mjs";
+import { addRepositorySource, enablePlanBoard, pickFolder, portalToken, removeFixtureContents, removeRepositorySources, retryingReset } from "./helpers.mjs";
 
 let fx;
 let names;
@@ -33,7 +33,7 @@ test.beforeEach(async ({ page }) => {
 // source keeps the repositories it found, so the test's folders go too, which drops them from the list.
 test.afterEach(async ({ page }) => {
   const token = await portalToken(page);
-  const { repositories } = await (await page.request.get("/api/repositories/sources")).json();
+  const { repositories } = await (await retryingReset(() => page.request.get("/api/repositories/sources"))).json();
   for (const repository of repositories.filter((candidate) => candidate.visibility === "hidden")) {
     await page.request.post("/api/developer-runtime/repository-visibility", {
       headers: { "X-Cli-Portal-Token": token },
