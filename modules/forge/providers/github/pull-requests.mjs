@@ -4,7 +4,7 @@
 // field names, which the contract (modules/forge/contract.mjs) documents as the shared shape.
 import { normalizeGitRemote } from "../../../repositories/identity.mjs";
 import { githubCommitChecks, githubJobLog, githubPullRequestChecks, githubRunJobs, githubStoppedJobs } from "./checks.mjs";
-import { describeGhFailure, githubClient, readJson, runGh } from "./client.mjs";
+import { describeGhFailure, githubClient, readJson, restJson, runGh } from "./client.mjs";
 import { githubDefaultBranchFiles } from "./default-branch-files.mjs";
 import { githubReplyToThread, githubResolveThread, githubReviewThread, githubReviewThreads } from "./review-threads.mjs";
 
@@ -173,6 +173,17 @@ export const githubPullRequests = {
       });
     }
     return statuses;
+  },
+  async headReference(cwd, repo, number, options = {}) {
+    const [host, owner, name] = repo.split("/");
+    const reference = `refs/pull/${number}/head`;
+    try {
+      const commit = (await restJson(cwd, host, `repos/${owner}/${name}/git/ref/pull/${number}/head`, options))?.object?.sha;
+      return commit ? { reference, commit } : null;
+    } catch (error) {
+      if (error.kind === "http" && error.status === 404) return null;
+      throw error;
+    }
   },
   pullRequestChecks: githubPullRequestChecks,
   commitChecks: githubCommitChecks,

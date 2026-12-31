@@ -36,8 +36,9 @@ export function createMergedScenes(fixture) {
 
   // One merged pull request for the scene's branch, check runs as given, and branch deletion in the
   // bare origin. `onRuns` is called when CI is read, which is right after landing was proven. `jobs` are
-  // the jobs of any run, and `headChecks` the checks on the pull request's head.
-  const hostFor = (scene, { runs = [{ id: 1, name: "check", status: "completed", conclusion: "success", url: "https://example.test/runs/1" }], onRuns = () => {}, jobs = [], headChecks = [], jobsError = null, onDelete = () => {}, deleteError = null, findError = null, runsError = null, prHead = null } = {}) => ({
+  // the jobs of any run, and `headChecks` the checks on the pull request's head. `status` is what the host says
+  // of the branch's latest pull request, merged or not.
+  const hostFor = (scene, { runs = [{ id: 1, name: "check", status: "completed", conclusion: "success", url: "https://example.test/runs/1" }], onRuns = () => {}, jobs = [], headChecks = [], status = null, jobsError = null, onDelete = () => {}, deleteError = null, findError = null, runsError = null, prHead = null } = {}) => ({
     repo: "example.test/example/project",
     pullRequests: {
       findMergedPullRequests: async (_cwd, _repo, branch) => {
@@ -56,6 +57,7 @@ export function createMergedScenes(fixture) {
         if (jobsError) throw jobsError;
         return jobs;
       },
+      branchStatuses: async (_cwd, _repo, branches) => new Map(status && branches.includes(scene.branch) ? [[scene.branch, status]] : []),
       commitChecks: async (_cwd, _repo, sha) => (sha === scene.head ? headChecks : []),
       deleteBranch: async (_cwd, _repo, branch, { expectedOid = null } = {}) => {
         if (deleteError) throw deleteError;

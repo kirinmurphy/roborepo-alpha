@@ -1,5 +1,6 @@
 // `roborepo delivery wrap-up`: cleans up after a merged pull request, for quick changes (branch mode)
-// and closed plans (plan mode), in one place. It orders steps other modules own:
+// and closed plans (plan mode), in one place. Branch mode also takes a branch whose work is already in
+// the base with no merged pull request of its own. It orders steps other modules own:
 //
 //   target -> update main -> merge evidence -> landing -> CI
 //          -> stop servers -> remote branch -> guarded cleanup (moving untracked leftovers once)
@@ -15,6 +16,11 @@
 // and local branch (the remote branch is gone by then, which is safe because landing is proven).
 // Work already done reports `skipped`, so a rerun is safe.
 //
+// `--closed` cleans up a branch whose pull request was closed without merging. Its proof and removal are
+// closed-change.mjs's, landing and CI are skipped because nothing merged, and the remote branch goes
+// last: until the worktree is removed, a file nobody has seen can still stop the run, and then both
+// branches stay.
+//
 // The sweep runs only after cleanup removed the target or found it gone: it would otherwise judge a
 // worktree this run just decided to keep. Its row never fails the run or its safe-to-archive answer.
 import fs from "node:fs";
@@ -25,10 +31,11 @@ import { pendingBranchRetirements, removeLandedBranch } from "../repositories/wo
 import { stopPlanServers } from "../plan-suite/stop-servers.mjs";
 import { describeSessions, freeSessions } from "../developer-runtime/agent-sessions.mjs";
 import { stopCheckoutServers } from "../developer-runtime/stop.mjs";
-import { scratchRoot } from "../retention/registry.mjs";
 import { cleanupWorktrees } from "../../scripts/cli/worktree-cleanup.mjs";
-import { openScratchFolder } from "../../scripts/cli/scratch.mjs";
 import { STATE_ROOT } from "../../scripts/cli/paths.mjs";
+import { shellQuote } from "../../scripts/harnesses/shell-quote.mjs";
+import { proveClosed, removeClosed } from "./closed-change.mjs";
+import { leftoverScratchName, moveLeftovers, openLeftoverFolder } from "./leftovers.mjs";
 import { defaultForge, git, proveLanding, proveMerge, Report, reportLines, resolveTarget, revParse, short, worktreeFor } from "./merged-change.mjs";
 import { fetchTrackingRefs } from "./operations.mjs";
 import { sweepOtherWorktrees } from "./other-worktrees.mjs";
@@ -49,11 +56,12 @@ const DEFAULTS = Object.freeze({
   stateRoot: STATE_ROOT,
 });
 
-// Options: `branch` or `plan` (neither: the current worktree's branch), `remote`, `base` (default: the
-// remote's default branch), `dryRun`, and
+// Options: `branch` or `plan` (neither: the current worktree's branch), `closed` (the branch's pull
+// request was closed without merging), `remote`, `base` (default: the remote's default branch), `dryRun`, and
 // `deps` to replace the forge, server, and state hooks in tests.
-export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, remote = "origin", base: requestedBase = null, dryRun = false, deps = {} } = {}) {
+export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, remote = "origin", base: requestedBase = null, closed = false, dryRun = false, deps = {} } = {}) {
   if (branch && plan) throw new Error("Pass --branch or --plan, not both");
+  if (closed && !branch) throw new Error("--closed needs --branch <name>");
   const d = { ...DEFAULTS, ...deps };
   const report = new Report({ stepNames: WRAP_UP_STEPS, mode: plan ? "plan" : "branch", dryRun });
   const primary = await primaryCheckout(cwd);
@@ -90,7 +98,9 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
   }
   const tip = target.branch ? await revParse(primary, `refs/heads/${target.branch}`) : null;
 
-  const { proven, mergedPullRequest, landing } = await proveMerge({ report, primary, forge, target, base, baseRef, tip });
+  if (closed) return wrapUpClosed({ d, report, primary, cwd, forge, remote, target, base, baseRef, defaultBranch, protectedBranches, tip, dryRun });
+
+  const { proven, mergedPullRequest, landing } = await proveMerge({ report, primary, forge, target, base, baseRef, tip, remote });
   if (!proven) return report.finish();
 
   // Dev servers running from the worktree. One that keeps running keeps everything after it, and so
@@ -116,14 +126,45 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
   const pending = Math.max(0, ...(cleaned.evidence.rows || []).map((row) => row?.legacyRecoveryPending || 0));
   if (pending) cleaned.summary += `; ${pending} legacy recovery cop${pending === 1 ? "y is" : "ies are"} pending review: roborepo git worktrees legacy-recovery`;
   report.add("cleanup", cleaned.status, cleaned.summary, { ...cleaned.evidence, legacyRecoveryPending: pending });
-  if (["ok", "skipped"].includes(cleaned.status)) {
-    const others = await d.sweep({
-      cwd: primary, currentPath: cwd, stateRoot: d.stateRoot, apply: !dryRun, exclude: target.worktree?.path ?? null,
-      baseRef: `refs/remotes/${remote}/${defaultBranch}`, ...serverDeps(d),
-    });
-    report.add("other-worktrees", others.status, others.summary, { rows: others.rows });
-  }
+  if (["ok", "skipped"].includes(cleaned.status)) await sweepOthers({ d, report, primary, cwd, target, remote, defaultBranch, dryRun });
   return report.finish();
+}
+
+async function sweepOthers({ d, report, primary, cwd, target, remote, defaultBranch, dryRun }) {
+  const others = await d.sweep({
+    cwd: primary, currentPath: cwd, stateRoot: d.stateRoot, apply: !dryRun, exclude: target.worktree?.path ?? null,
+    baseRef: `refs/remotes/${remote}/${defaultBranch}`, ...serverDeps(d),
+  });
+  report.add("other-worktrees", others.status, others.summary, { rows: others.rows });
+}
+
+async function wrapUpClosed({ d, report, primary, cwd, forge, remote, target, base, baseRef, defaultBranch, protectedBranches, tip, dryRun }) {
+  const { status, summary, evidence, proof } = await proveClosed({ primary, forge, remote, target, cwd, tip });
+  report.add("merge-evidence", status, summary, evidence);
+  if (status !== "ok") return report.finish();
+  report.add("landing", "skipped", "nothing merged");
+  report.add("ci", "skipped", "nothing merged");
+
+  const servers = await stopServers({ d, target, plan: null, primary, dryRun });
+  // Elsewhere an unsupported lookup is reported and the run goes on, because the work landed.
+  if (servers.unsupported) {
+    report.add("servers", "refused", `kept worktree ${target.worktree.path}: whether an agent session is working there cannot be looked up on this system`, servers.evidence);
+    return report.finish();
+  }
+  report.add("servers", servers.status, servers.summary, servers.evidence);
+  if (servers.status === "refused") return report.finish();
+
+  const cleaned = await removeClosed({ primary, cwd, target, baseRef, tip, stateRoot: d.stateRoot, stop: d.stop, dryRun });
+  report.add("cleanup", cleaned.status, cleaned.summary, cleaned.evidence);
+  if (cleaned.status === "refused") return report.finish();
+
+  const deleted = await deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, protectedBranches, tip, provenCommit: proof.head, dryRun });
+  report.add("remote-branch", deleted.status, deleted.summary, deleted.evidence);
+  await sweepOthers({ d, report, primary, cwd, target, remote, defaultBranch, dryRun });
+  return {
+    ...report.finish(),
+    restoreCommand: dryRun ? null : `git fetch ${shellQuote(remote)} ${shellQuote(`${proof.reference}:refs/heads/${target.branch}`)}`,
+  };
 }
 
 function serverResults(result) {
@@ -145,13 +186,14 @@ async function stopServers({ d, target, plan, primary, dryRun }) {
     const left = servers.filter((server) => ["still-running", "failed"].includes(server.result));
     return { status: "refused", summary: `${left.length === 1 ? "a server" : `${left.length} servers`} did not stop (pid ${left.map((server) => `${server.pid}${server.error ? `: ${server.error}` : ""}`).join(", ")}); stop ${left.length === 1 ? "it" : "them"}, then rerun`, evidence: { servers } };
   }
-  if (result.supported === false) return { status: "skipped", summary: `server discovery is not supported here: ${(result.warnings || []).join("; ")}`, evidence: { servers } };
+  if (result.supported === false || result.unread) return { status: "skipped", unsupported: true, summary: `dev servers could not be looked up here: ${(result.warnings || []).join("; ")}`, evidence: { servers } };
   if (!servers.length) return { status: "skipped", summary: "no dev servers were running from the worktree", evidence: { servers } };
   const verb = dryRun ? "would stop" : "stopped";
   return { status: "ok", summary: `${verb} ${servers.map((server) => `pid ${server.pid}${server.ports?.length ? ` (port ${server.ports.join(", ")})` : ""}`).join(", ")}`, evidence: { servers } };
 }
 
-async function deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, protectedBranches, tip, mergedHead, mergeCommit, dryRun }) {
+// `provenCommit` is a commit the caller proved recoverable whatever the base holds: anything in it may go.
+async function deleteRemoteBranch({ forge, primary, remote, target, base, baseRef, protectedBranches, tip, mergedHead = null, mergeCommit = null, provenCommit = null, dryRun }) {
   if (!target.branch) {
     // A plan whose worktree is gone no longer names its branch. Its worktree name usually is the
     // branch name, so a remote branch by that name means the deletion cannot be confirmed.
@@ -179,7 +221,7 @@ async function deleteRemoteBranch({ forge, primary, remote, target, base, baseRe
     // The merged pull request's head counts as landed only while its merge is still in the base:
     // landing was proven for the local tip, and the base may have been reset since the merge.
     const mergeInBase = Boolean(mergeCommit) && (await git(primary, ["merge-base", "--is-ancestor", mergeCommit, baseRef])).code === 0;
-    if (!await covered(tip) && !(mergeInBase && await covered(mergedHead)) && !await covered(baseRef)) {
+    if (!await covered(tip) && !await covered(provenCommit) && !(mergeInBase && await covered(mergedHead)) && !await covered(baseRef)) {
       return { status: "refused", summary: `${remote}/${target.branch} is at ${short(remoteTip)}, which is not in ${base}; it was kept`, evidence: { remoteTip } };
     }
   }
@@ -322,15 +364,10 @@ async function cleanUp({ d, primary, cwd, target, base, baseRef, plan, tip, land
   if (tracked.paths.length) {
     return { status: "refused", summary: `kept worktree ${worktree.path}: tracked changes never reached ${base}: ${tracked.paths.join(", ")}`, evidence: { ...evidence, trackedPaths: tracked.paths } };
   }
-  const name = `wrapup-${worktree.name}`.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 100);
   if (dryRun) {
-    return { status: "ok", summary: `would move ${row.remainingPaths.length} untracked leftover${row.remainingPaths.length === 1 ? "" : "s"} to a new subfolder of scratch folder ${name}, then remove worktree ${row.path}`, evidence: { ...evidence, leftovers: row.remainingPaths } };
+    return { status: "ok", summary: `would move ${row.remainingPaths.length} untracked leftover${row.remainingPaths.length === 1 ? "" : "s"} to a new subfolder of scratch folder ${leftoverScratchName(worktree)}, then remove worktree ${row.path}`, evidence: { ...evidence, leftovers: row.remainingPaths } };
   }
-  // Each run gets its own subfolder, named for the repo and the time, so two worktrees with one name
-  // (in two repos, or across runs) never overwrite each other's leftovers.
-  const run = `${path.basename(primary)}-${new Date().toISOString().replace(/[:.]/g, "-")}`.replace(/[^A-Za-z0-9._-]/g, "-");
-  const folder = path.join(openScratchFolder(scratchRoot(d.stateRoot), name), run);
-  fs.mkdirSync(folder);
+  const folder = openLeftoverFolder({ primary, worktree, stateRoot: d.stateRoot });
   const moved = moveLeftovers(worktree.path, row.remainingPaths, folder);
   evidence.leftovers = { folder, moved };
   [row] = await cleanupWorktrees(options);
@@ -352,32 +389,16 @@ async function trackedPaths(worktree, paths) {
   return { paths: [...found].sort() };
 }
 
-// Moves each path, keeping its path relative to the worktree. A symlink moves as itself.
-function moveLeftovers(worktree, paths, folder) {
-  const moved = [];
-  for (const relative of paths) {
-    const parts = relative.split("/");
-    if (path.isAbsolute(relative) || parts.includes("..") || parts.includes("")) throw new Error(`refusing to move a leftover outside the worktree: ${relative}`);
-    const source = path.join(worktree, ...parts);
-    const destination = path.join(folder, ...parts);
-    try { fs.lstatSync(source); } catch { continue; }
-    fs.mkdirSync(path.dirname(destination), { recursive: true });
-    try {
-      fs.renameSync(source, destination);
-    } catch (error) {
-      if (error.code !== "EXDEV") throw error;
-      fs.cpSync(source, destination, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
-      fs.rmSync(source, { recursive: true, force: true });
-    }
-    moved.push(relative);
-  }
-  return moved;
-}
-
 export function formatWrapUp(report) {
   const lines = reportLines(report);
+  if (report.restoreCommand) lines.push(`To bring the branch back: ${report.restoreCommand}`);
   if (report.dryRun) lines.push("Dry run: nothing was changed.");
   else if (report.safeToArchive) lines.push("→ Cleanup is done. Safe to archive this session if its post-merge commands and checks are done too");
-  else lines.push("→ Not safe to archive yet: settle the ✗ lines above, then rerun");
+  else {
+    const closedCommand = report.steps.find((row) => row.evidence?.closedCommand)?.evidence.closedCommand;
+    lines.push(closedCommand
+      ? `→ Not safe to archive yet. Next, if this work is abandoned, alone in its shell call: ${closedCommand}`
+      : "→ Not safe to archive yet: settle the ✗ lines above, then rerun this command alone in its shell call");
+  }
   return lines.join("\n");
 }

@@ -9,10 +9,12 @@ import { fileURLToPath } from "node:url";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { inventoryDiscard, previewWorktreeDiscard, applyWorktreeDiscard } from "../../modules/repositories/worktree-discard.mjs";
 import { deleteTransaction, readTransaction, saveTransaction } from "../../modules/repositories/worktree-transactions.mjs";
-import { discardCommandFor } from "../cli/worktree-cleanup.mjs";
+import { closedCommandFor, discardCommandFor } from "../cli/worktree-cleanup.mjs";
 import { linkedWorktrees } from "../../modules/repositories/worktree-inventory.mjs";
 import { cleanupWorktrees } from "../cli/worktree-cleanup.mjs";
 import { appendRemoval, removalLogPath, retryBranchRetirement } from "../../modules/repositories/worktree-removal.mjs";
+import { fakeManifest, makeFakeProvider } from "./fixtures/forge-fake-provider/index.mjs";
+import { githubPullRequests } from "../../modules/forge/providers/github/pull-requests.mjs";
 import { addPlansStore } from "./lib/plan-store-fixture.mjs";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "worktree-discard-check-"));
@@ -257,6 +259,24 @@ try {
   assert.equal(deleted.action, "removed", deleted.reason);
   assert.equal(git(deleting.mainPath, "branch", "--list", "feature"), "", "without the flag the branch is deleted");
   console.log("worktree discard: --keep-branch removes only the checkout");
+  // A preview of a branch whose pull request was closed names the cleanup that needs no approval.
+  const closedRepo = fixture();
+  git(closedRepo.mainPath, "remote", "add", "origin", "https://forge.example.test/example/project.git");
+  const hostSaying = (branchStatuses) => {
+    const unexpected = () => { throw new Error("unexpected call"); };
+    return [makeFakeProvider({
+      manifest: { ...fakeManifest, capabilities: [...fakeManifest.capabilities, "pull-requests"] },
+      adapters: { pullRequests: { ...Object.fromEntries(Object.keys(githubPullRequests).map((name) => [name, unexpected])), branchStatuses } },
+    })];
+  };
+  const suggestion = (branchStatuses) => closedCommandFor(closedRepo.mainPath, "feature", { stateRoot: closedRepo.stateRoot, providers: hostSaying(branchStatuses) });
+  assert.equal(await suggestion(async () => new Map([["feature", { number: 4, state: "closed" }]])), "roborepo delivery wrap-up --branch feature --closed");
+  assert.equal(await suggestion(async () => new Map([["feature", { number: 4, state: "open" }]])), null);
+  assert.equal(await suggestion(async () => { throw new Error("offline"); }), null, "a host that cannot answer adds nothing");
+  const plainPreview = cliIn(fixture(), "discard-preview", "feature", "--scope", "all", "--json");
+  assert.equal(plainPreview.status, 0, plainPreview.stderr);
+  assert.equal(JSON.parse(plainPreview.stdout).closedCommand, undefined, "a repo with no host previews as before");
+  console.log("worktree discard: a closed pull request's preview names the wrap-up, and an unreachable host changes nothing");
   const planFixture = fixture();
   const planName = planFixture.worktree.name;
   const planStore = addPlansStore(planFixture.mainPath);

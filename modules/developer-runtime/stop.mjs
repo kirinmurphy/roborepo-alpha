@@ -49,7 +49,8 @@ export async function findCheckoutServers(checkoutPath, {
     return { checkout, supported: false, warnings: [capabilities.message], servers: [], sessions: [] };
   }
 
-  const { warnings, records } = await discoverListenerRecords({ platform, runCommand });
+  // `unread` says the lookup itself failed, so an empty list proves nothing.
+  const { warnings, records, unread = false } = await discoverListenerRecords({ platform, runCommand });
   const callers = new Set(callerPids ?? await callerProcessIds());
   const topLevelByCwd = new Map();
   const byPid = new Map();
@@ -71,7 +72,7 @@ export async function findCheckoutServers(checkoutPath, {
     if (agent) sessions.push({ ...item, agent });
     else servers.push(agents.has(item.pid) ? item : { ...item, unidentified: true });
   }
-  return { checkout, supported: true, warnings, servers, sessions };
+  return { checkout, supported: true, ...(unread ? { unread } : {}), warnings, servers, sessions };
 }
 
 // Result per server:

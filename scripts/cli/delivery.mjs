@@ -80,14 +80,14 @@ async function updateMainCommand(args) {
   }
 }
 
-const WRAP_UP_USAGE = "Usage: roborepo delivery wrap-up [--branch <name> | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]";
+const WRAP_UP_USAGE = "Usage: roborepo delivery wrap-up [--branch <name> [--closed] | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]";
 
 // Prints one report. Exits 1 when any step refused or failed.
 async function wrapUpCommand(args) {
   const json = args.includes("--json");
   try {
-    const { options, positional } = parseOptions(args, { values: ["branch", "plan", "remote", "base"], flags: ["json", "dry-run"] }, WRAP_UP_USAGE);
-    if (positional.length > 0 || (options.branch && options.plan)) throw new Error(WRAP_UP_USAGE);
+    const { options, positional } = parseOptions(args, { values: ["branch", "plan", "remote", "base"], flags: ["json", "dry-run", "closed"] }, WRAP_UP_USAGE);
+    if (positional.length > 0 || (options.branch && options.plan) || (options.closed && !options.branch)) throw new Error(WRAP_UP_USAGE);
     if (!options["dry-run"] && stoppedBySandbox("wrap-up", args, { remote: options.remote ?? "origin", git: { worktrees: true, common: true }, folder: true })) return;
     const report = await wrapUp({
       cwd: process.cwd(),
@@ -95,6 +95,7 @@ async function wrapUpCommand(args) {
       plan: options.plan ?? null,
       remote: options.remote ?? "origin",
       base: options.base ?? null,
+      closed: Boolean(options.closed),
       dryRun: Boolean(options["dry-run"]),
     });
     console.log(json ? JSON.stringify(report, null, 2) : formatWrapUp(report));
@@ -409,7 +410,7 @@ export async function deliveryCommand(argv) {
       || (operation === "retry-ci" && /^[1-9][0-9]*$/.test(value || "") && Number.isSafeInteger(Number(value)))
       || (operation === "request-review" && value === undefined)
     );
-    if (!valid) throw new Error("Usage: roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json] | commit --message-file <file> [--json] -- <path>... | fetch <remote> | post-merge (--plan <id> | --branch <name>) [--remote <name>] [--base <branch>] [--json] | move-edits --to <worktree> [--json] -- <path>… | next [--remote <name>] [--base <branch>] [--branch <name>] [--title <title>] [--body-file <file>] [--timeout <seconds>] [--retry-run <run-id>] [--base-result <check>=<fails|passes>]... [--reset-fixes] [--resolved] [--json] | pr-body <body-file> | pr-open [--title <title>] [--body-file <file>] [--base <branch>] [--json] | pr-ready | retry-ci <run-id> | request-review | review-threads (list [--json] | reply <thread-id> --body-file <file> | resolve <thread-id>) | update-main [<remote>] [--base <branch>] [--json] | worktree <branch> [<remote>] [--json] | wrap-up [--branch <name> | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]");
+    if (!valid) throw new Error("Usage: roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json] | commit --message-file <file> [--json] -- <path>... | fetch <remote> | post-merge (--plan <id> | --branch <name>) [--remote <name>] [--base <branch>] [--json] | move-edits --to <worktree> [--json] -- <path>… | next [--remote <name>] [--base <branch>] [--branch <name>] [--title <title>] [--body-file <file>] [--timeout <seconds>] [--retry-run <run-id>] [--base-result <check>=<fails|passes>]... [--reset-fixes] [--resolved] [--json] | pr-body <body-file> | pr-open [--title <title>] [--body-file <file>] [--base <branch>] [--json] | pr-ready | retry-ci <run-id> | request-review | review-threads (list [--json] | reply <thread-id> --body-file <file> | resolve <thread-id>) | update-main [<remote>] [--base <branch>] [--json] | worktree <branch> [<remote>] [--json] | wrap-up [--branch <name> [--closed] | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]");
     if (operation === "request-review") {
       // Every outcome, a rate limit or refusal included, exits 0: a review that could not start
       // does not make delivery fail.

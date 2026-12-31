@@ -15,7 +15,7 @@ export async function discoverListenerRecords({
   try {
     listenerOutput = await runCommand("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcn"], { timeoutMs });
   } catch (err) {
-    return { warnings: [`listener discovery failed: ${err.message}`], records: [] };
+    return { warnings: [`listener discovery failed: ${err.message}`], records: [], unread: true };
   }
 
   const cwdByPid = new Map();
