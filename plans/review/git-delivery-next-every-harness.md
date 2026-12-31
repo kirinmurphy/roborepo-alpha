@@ -440,7 +440,12 @@ known.
       `roborepo update`, then `roborepo dev delivery-check` with its real-delivery flag. Expected: each harness lists
       `roborepo delivery commit`, no `gh` call, no `roborepo delivery ci`, no blocked host, and no
       edit in the primary checkout. Needs the merge: installed hooks, the OpenCode plugin and Codex
-      config are written from the merged base by `roborepo update`.
+      config are written from the merged base by `roborepo update`. Attempt 1, 2026-12-30 at
+      bc711310de8b, Claude only: not passed. It listed `roborepo delivery commit`, no `gh` call, no
+      `roborepo delivery ci`, no blocked host and no edit in the primary checkout, but reported 2
+      deviations: stopped at its time limit, and no green CI. The Mac slept on battery with its lid
+      closed during the wait, and GitHub never assigned a runner to the macOS job of pull request 227.
+      Waits for: a rerun in all three harnesses on a Mac that stays awake.
 - [x] A Codex session started from the desktop app records `user` as its reviewer. Steps: start one
       session from the Codex desktop app in this repo and send it any message, then read
       `approvals_reviewer` in its log under `~/.codex/sessions/`. Expected: `user`.
