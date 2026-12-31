@@ -37,7 +37,7 @@ const facts = (patch = {}) => ({
 const ci = (state, patch = {}) => ({ ci: { state, failing: [], running: [], pendingMs: 0, ...patch } });
 const dirty = { edits: { changed: ["a.txt"], staged: [], tracked: true } };
 const HOUR = 60 * 60_000;
-const parentOf = (patch = {}) => ({ branch: "parent", url: "https://forge.example.test/acme/app/pull/40", checkout: "/w/parent", primary: false, hasOwnCommits: true, localAhead: false, ...patch });
+const parentOf = (patch = {}) => ({ branch: "parent", url: "https://forge.example.test/acme/app/pull/40", checkout: "/w/parent", primary: false, missing: null, local: true, hasOwnCommits: true, localAhead: false, ...patch });
 
 // [label, facts, action or step, cause]
 const rows = [
@@ -151,7 +151,11 @@ assert.equal(stackedOn().next, "This branch is built on open pull request `https
 assert.deepEqual(stackedOn({ localAhead: true }).commands, ["git merge feat", "roborepo delivery next", "roborepo delivery next --stacked"], "a parent with unpushed commits cannot be fast-forwarded");
 const unheld = stackedOn({ checkout: null });
 assert.deepEqual(unheld.commands, ["git switch parent", "git merge --ff-only feat", "roborepo delivery next", "roborepo delivery next --stacked"]);
-assert.doesNotMatch(unheld.next, /move-edits/, "a switch in this checkout keeps its edits");
+assert.doesNotMatch(unheld.next, /move-edits/, "the work stays in this checkout");
+assert.equal(stackedOn({ checkout: null, local: false }).commands[0], "git switch -c parent --track origin/parent", "a new local branch names its remote");
+const gone = stackedOn({ checkout: null, missing: "/w/gone" });
+assert.deepEqual(gone.commands.slice(0, 2), ["git worktree remove /w/gone", "git switch parent"], "a branch held by a worktree whose folder is gone is freed first");
+assert.match(gone.next, /is gone from \/w\/gone, but Git still lists it/);
 const nothingOwn = stackedOn({ hasOwnCommits: false });
 assert.match(nothingOwn.next, /This branch has no commit of its own, so work on `parent` instead/);
 assert.deepEqual(nothingOwn.commands, ["roborepo delivery next", "roborepo delivery next --stacked"], "nothing to merge");
@@ -730,7 +734,7 @@ try {
   outcome = await next(scene, []);
   assert.deepEqual([shape(outcome), outcome.pullRequest, refsOf(scene)], [stopped, null, before], "stopped, with nothing pushed; `pullRequest` stays the branch's own");
   assert.match(outcome.next, new RegExp(`^This branch is built on open pull request \`https://${REPO}/pull/200\` \\(\`feature/parent\`\\)`));
-  assert.deepEqual(outcome.commands, ["git switch feature/parent", "git merge --ff-only feature/ci", "roborepo delivery next", "roborepo delivery next --stacked"], "no checkout has the parent");
+  assert.deepEqual(outcome.commands, ["git switch -c feature/parent --track origin/feature/parent", "git merge --ff-only feature/ci", "roborepo delivery next", "roborepo delivery next --stacked"], "no checkout has the parent");
   assert.deepEqual(writes(scene), NO_WRITES);
 
   outcome = await next(scene, [], { stacked: true, carry: " --stacked" });
@@ -745,6 +749,20 @@ try {
   assert.ok(outcome.next.includes(`in ${fs.realpathSync(parentCheckout)}, the checkout that has \`feature/parent\``), outcome.next);
   git(parentCheckout, "commit", "-q", "--allow-empty", "-m", "Not pushed from the parent");
   assert.equal((await next(scene, [])).commands[0], "git merge feature/ci", "the parent's local branch has a commit this one lacks");
+  fs.rmSync(parentCheckout, { recursive: true });
+  outcome = await next(scene, []);
+  assert.match(outcome.commands[0], /^git worktree remove .*parent-checkout$/);
+  assert.equal(outcome.commands[1], "git switch feature/parent");
+  // The printed steps are ones Git accepts.
+  for (const command of outcome.commands.slice(0, 2)) git(scene.checkout, ...command.split(" ").slice(1));
+  assert.equal(git(scene.checkout, "branch", "--show-current"), "feature/parent");
+
+  // Edits to a file the two branches hold differently would stop the switch, so they are committed first.
+  scene = stackScene();
+  commitFiles(scene, { "a.txt": "child\n" }, { pushed: false });
+  fs.writeFileSync(path.join(scene.checkout, "a.txt"), "edited\n");
+  outcome = await next(scene, []);
+  assert.deepEqual([shape(outcome), outcome.commands], [stopped, [COMMIT, "roborepo delivery next", "roborepo delivery next --stacked"]]);
 
   scene = stackScene();
   commitOnBase(scene, { "b.txt": "base\n" });

@@ -234,7 +234,7 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "start the next after the previous one merges",
   ]);
   includesAll("plan-execute checks for a stack before the first push", handoffReference.slice(0, handoffReference.indexOf("## Hand off")), [
-    "**Before the first push**, run `roborepo delivery next` from the worktree, with `--base <base>`",
+    "**Before the first push**, run `roborepo delivery next --remote <remote>` from the worktree, with `--base <base>`",
     "with `--stacked` only when the plan's Decision Log records that the user chose a stack",
     "Follow a `stop`",
     "continue with the steps here, not the ones its `next:` line prints",

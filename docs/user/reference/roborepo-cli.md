@@ -850,7 +850,8 @@ checkout, or there are several such pull requests, the agent asks you. Pass `--s
 or when the other branch is a long-lived one that work starts from. It does not change the pull
 request's base, which is the default branch unless `--base` names another, and it has no effect once
 the branch is pushed. A branch in `ROBOREPO_PROTECTED_BRANCHES` never counts as the other pull
-request. When the host cannot answer, the run says so and goes on to `push`. A stack is missed when
+request. When the host does not answer for a branch, the run says so and that branch does not hold up the push; another
+open pull request it did find still does. A stack is missed when
 the other branch gained commits after this one left it.
 
 `--json` prints one object in place of the text. Programs may rely on these names and values:

@@ -141,14 +141,20 @@ const SENTENCES = {
     if (parents.length > 1) return told(`${start}Ask the user which of those pull requests the work belongs in.${end}`, stacked);
     const [parent] = parents;
     if (parent.primary) return told(`${start}\`${parent.branch}\` is checked out in the primary checkout, ${parent.checkout}, where no work is delivered, so ask the user how to add the work to that pull request.${end}`, stacked);
+    // Git refuses a switch over edits to a file the two branches hold differently. The next run then
+    // counts the new commit, so its steps include the merge.
+    if (!parent.checkout && f.edits.tracked) return told(`${start}To add the work to that pull request instead, first commit your own paths here with \`${COMMIT}\`, then run \`${again(f)}\` again for the next steps.${end}`, COMMIT, again(f), stacked);
     // The parent's pull request has its own base, never itself.
     const inParent = f.base === parent.branch ? again({ ...f, carry: f.carry.replace(` --base ${shellWord(f.base)}`, "") }) : again(f);
     const steps = [];
-    if (!parent.checkout) steps.push(`git switch ${shellWord(parent.branch)}`);
+    // Git still counts a branch as checked out in a worktree whose folder is gone.
+    if (parent.missing) steps.push(`git worktree remove ${shellWord(parent.missing)}`);
+    // Without a local branch the remote is named, because another remote can have the same branch.
+    if (!parent.checkout) steps.push(parent.local ? `git switch ${shellWord(parent.branch)}` : `git switch -c ${shellWord(parent.branch)} --track ${shellWord(`${f.remote}/${parent.branch}`)}`);
     // `--ff-only` refuses when the parent's local branch has commits this one lacks.
     if (parent.hasOwnCommits) steps.push(`git merge ${parent.localAhead ? "" : "--ff-only "}${shellWord(f.branch)}`);
     const run = [...steps, inParent].map((command) => `\`${command}\``).join(", then ");
-    const where = parent.checkout ? `in ${parent.checkout}, the checkout that has \`${parent.branch}\`` : "here";
+    const where = parent.checkout ? `in ${parent.checkout}, the checkout that has \`${parent.branch}\`` : parent.missing ? `here (the worktree that had \`${parent.branch}\` is gone from ${parent.missing}, but Git still lists it)` : "here";
     const how = parent.hasOwnCommits
       ? `Add the work to that pull request instead: ${where}, run ${run}.`
       : `This branch has no commit of its own, so work on \`${parent.branch}\` instead: ${where}, run ${run}.`;
@@ -172,7 +178,8 @@ const step = (name, detail = {}) => ({ run: name, ...detail });
 //   merge                    a merge in progress: { unmerged: [paths], resolved (the flag) }
 //   nameClash                not pushed, and the remote has a branch of this name
 //   parents                  not pushed, and built on these open pull requests: { branch, url, checkout (the folder that has the
-//                            branch, or null), primary (that folder is the primary checkout), hasOwnCommits (this branch has commits beyond it), localAhead (its local branch
+//                            branch, or null), primary (that folder is the primary checkout), missing (the folder of a worktree Git
+//                            still lists for the branch, now gone, or null), local (it has a local branch), hasOwnCommits (this branch has commits beyond it), localAhead (its local branch
 //                            has commits this one lacks) }. Empty with `--stacked`
 //   outgoing                 the commits the remote lacks, one line each; `remoteAhead` counts the reverse
 //   edits                    { changed, staged, tracked }: paths with unstaged edits, staged paths, and whether a tracked file is edited
@@ -643,7 +650,7 @@ async function readFacts(context) {
     if (!(await gitLine(cwd, ["rev-parse", "--verify", "--quiet", `${baseRef}^{commit}`]))) throw new Error(`${remote} has no base branch ${facts.base}`);
     facts.nameClash = stage === "not-pushed" && Boolean(remoteHead);
     facts.outgoing = await commitLines(cwd, `${baseRef}..HEAD`);
-    if (stage === "not-pushed" && !facts.nameClash && !options.stacked && hosted) facts.parents = await readParents(context, hosted);
+    if (stage === "not-pushed" && !facts.nameClash && !options.stacked && hosted) facts.parents = await readParents(context, hosted, options.base ? null : facts.base);
     return facts;
   }
   facts.outgoing = await commitLines(cwd, `${remoteBranch}..HEAD`);
@@ -664,12 +671,12 @@ async function readFacts(context) {
 // because agents never commit there. The tracking refs are those the run just fetched, and the host
 // says which still have an open pull request: a branch merged by squash keeps its ref. A question
 // nothing answers adds a note and holds nothing up, since a stack costs inconvenience, not work.
-async function readParents({ cwd, providers, defaultBranch, checkout, run }, hosted) {
+// `main` is the default branch when the caller has already read it.
+async function readParents({ cwd, providers, defaultBranch, checkout, run }, hosted, main) {
   const { remote } = checkout;
   const prefix = `refs/remotes/${remote}/`;
   const unread = (what, error) => run.notes.push(`Not checked: whether ${what}. The answer, as data: ${cleanLine(error.message)}`);
-  let main;
-  try { main = await defaultBranch(cwd, remote); } catch (error) { unread("this branch is built on another open pull request", error); return []; }
+  try { main ??= await defaultBranch(cwd, remote); } catch (error) { unread("this branch is built on another open pull request", error); return []; }
   const contained = [];
   for (const line of await gitLines(cwd, ["for-each-ref", "--merged=HEAD", `--no-merged=${prefix}${main}`, "--format=%(objectname) %(refname)", `refs/remotes/${remote}`])) {
     const [tip, ref] = line.split(" ");
@@ -699,6 +706,8 @@ async function readParents({ cwd, providers, defaultBranch, checkout, run }, hos
       branch, url, checkout: folder && fs.existsSync(folder) ? folder : null,
       // Git lists the primary checkout first.
       primary: Boolean(holder) && holder === worktrees[0],
+      missing: folder && !fs.existsSync(folder) ? folder : null,
+      local: Boolean(await gitLine(cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])),
       hasOwnCommits: Number(await gitLine(cwd, ["rev-list", "--count", `${tip}..HEAD`])) > 0,
       localAhead: Number(await gitLine(cwd, ["rev-list", "--count", `HEAD..refs/heads/${branch}`])) > 0,
     });
