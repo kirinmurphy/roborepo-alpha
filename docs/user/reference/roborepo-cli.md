@@ -796,6 +796,9 @@ edit, after each commit, and after each push. Each run reads where the branch st
 that need no judgment, and ends on one line that says what to do next. A second run at the same
 state changes nothing.
 
+When the run starts to wait for CI it says so in one line on stderr, then prints nothing until CI has
+a result.
+
 | Where the branch stands | What the run does itself |
 | --- | --- |
 | Primary checkout, protected branch, or detached HEAD | Nothing, unless `--branch <name>` is given: then it creates that branch in a new worktree, as `delivery worktree` does |

@@ -188,6 +188,8 @@ async function nextCommand(args) {
       ...(options.timeout === undefined ? {} : { timeoutMs: Number(options.timeout) * 1000 }),
       retryRun: options["retry-run"] ?? null, baseResults, resetFixes: Boolean(options["reset-fixes"]), resolved: Boolean(options.resolved), carry: carried,
       sweep: ({ baseRef }) => sweepOtherWorktrees({ cwd: process.cwd(), stateRoot: STATE_ROOT, baseRef, budgetMs: NEW_WORKTREE_SWEEP_MS }),
+      // Stderr, so stdout holds only the result.
+      onWait: (line) => console.error(line),
     });
     console.log(json ? JSON.stringify(deliveryNextJson(outcome), null, 2) : formatDeliveryNext(outcome));
     process.exitCode = deliveryNextExitCode(outcome);
