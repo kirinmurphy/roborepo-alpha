@@ -491,6 +491,7 @@ None.
 - [x] The word-start lookbehind let `exec_exec_…/` rescan from each `exec` (12 s at 256K); the separate `__import__` alternative was redundant — fixed in review (997bfd75)
 - [x] No test timed the `exec_…/`, `spawn_…/`, dunder, or `_` runs whose backtracks were fixed — fixed in review (26be36c9)
 - [x] The sed `e` pattern, Perl and Ruby `open … |`, and awk literal stripping were quadratic; Node `--config-file`, `--experimental-default-config-file`, and `--env-file` load code and lost main's ask; the docs hid the ask conditions in one long parenthetical — fixed in review (ca2741be)
+- [x] Node `--build-snapshot-config` (and the SEA build options) run a builder before `-e`; the `alias` check scanned each word to the line end (11 s at 256K); the docs left out the Node file options and the piped `open` — fixed in review (af89ef71)
 
 ### Verification
 
