@@ -739,8 +739,27 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
   decide("echo roborepo update; awk '{print}" + " ".repeat(128000) + "' f");
   decide("echo roborepo update; perl -ne '" + "open x ".repeat(36000) + "' f");
   decide("echo roborepo update; ruby -e '" + "open x ".repeat(36000) + "'");
-  decide("echo roborepo update; echo " + "alias ".repeat(42000) + "; git push --force origin main");
+  decide("echo roborepo update; echo " + "alias ".repeat(84000) + "; git push --force origin main");
+  decide("echo roborepo update; perl -e 'do" + " ".repeat(128000) + "x'");
+  decide("echo roborepo update; ruby -e 'IO.a" + " ".repeat(128000) + "x'");
   assert.ok(Date.now() - started < 5000, "long sed, awk, Perl, Ruby, or alias text took over 5 seconds");
+}
+// Under the size cap, the same readings stay linear: four times the text takes about four times as
+// long, where a quadratic one takes sixteen. The fastest of three runs keeps load out of the ratio.
+for (const make of [
+  (n) => "echo roborepo update; perl -e 'do" + " ".repeat(n) + "x'",
+  (n) => "echo roborepo update; ruby -e 'IO.a" + " ".repeat(n) + "x'",
+  (n) => "echo roborepo update; echo " + "alias ".repeat(n / 6),
+  (n) => "echo roborepo update; sed -n '/" + "e".repeat(n) + "x!' f",
+]) {
+  const fastest = (n) => Math.min(...[0, 1, 2].map(() => {
+    const started = process.hrtime.bigint();
+    decide(make(n));
+    return Number(process.hrtime.bigint() - started) / 1e6;
+  }));
+  const small = fastest(7750);
+  const large = fastest(31000);
+  assert.ok(large < 8 * small + 20, `${make(8).slice(0, 40)}… took ${large.toFixed(0)} ms at 31K against ${small.toFixed(0)} ms at 7.75K`);
 }
 // Codex runs a command whose hook result is "ask" without prompting, so its entry turns every ask
 // into a deny, in this repo and where it is installed beside its own core folder.

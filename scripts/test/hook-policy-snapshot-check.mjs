@@ -816,7 +816,8 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "echo roborepo update\nnode --experimental-default-config-file -e 'console.log(1)'",
       "echo roborepo update\nnode --env-file=e.env -e 'console.log(1)'",
       "echo roborepo update\nnode --build-snapshot-config=snap.json -e 'console.log(1)'",
-      "echo roborepo update\nnode --experimental-sea-config sea.json -e 'console.log(1)'",
+      "echo roborepo update\nnode --experimental-sea-config=sea.json -e 'console.log(1)'",
+      "echo roborepo update\nnode --build-sea=sea.json -e 'console.log(1)'",
       // Perl, sed, and awk code on a call that spans lines counts, whatever it holds: an edit or
       // report line that is only a substitution or a pattern asks too.
       "awk -F'|' '/roborepo update/ {print $2}' docs/x.md\nwc -l docs/x.md",

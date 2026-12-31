@@ -3818,8 +3818,8 @@ const STREAM_EDITORS = new Set(['sed', 'gsed', 'mawk', 'nawk'])
 const PROCESS_CALLS = {
   python: /subprocess|(?<![A-Za-z0-9_])_*(?:system|popen|exec(?:[lv]p?e?|file|_\w+)?|spawn\w*|posix_spawn\w*|eval|sys|os|posix|breakpoint|addpackage)\b(?!\/)|(?<!\.\s*)\bcompile\b|\bhelp\b|\b__(?!(?:name|main|file)__\b)\w+__\b|\b(?:f_globals|f_back|tb_frame|gi_frame|cr_frame|ag_frame)\b|\b_frozen_importlib|\b(?:runpy|importlib|zipimport|addsitedir|multiprocessing|ProcessPoolExecutor|_base_executable|_?ctypes|_imp|_winapi|pipepager|startfile)\b/,
   node: /child_process|\bexec(?:File)?Sync\b|\bexecFile\b|\bspawn(?:Sync)?\s*\(|\.\s*spawn|\b(?:require|import)\s*\(\s*['"`]\.{0,2}\/|\bfrom\s+['"]\.{0,2}\/|\beval\s*\(|\bnew\s+Function\b|\bvm\s*\.|\bprocess\s*\.\s*(?:binding|_linkedBinding|dlopen|execve)\b/,
-  perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*\(?\s*['"]|\beval\b/,
-  ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*\(?\s*['"]|\bload\s*\(?\s*['"]|\b(?:instance_|class_|module_)?eval\b|\bIO\.\w+\s*\(?\s*['"]\|/,
+  perl: /\bsystem\b|\bexec\b|`|\bqx\b|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\breadpipe\b|\bIPC::|\b(?:do|require)\s*(?:\(\s*)?['"]|\beval\b/,
+  ruby: /\bsystem\b|\bexec\b|`|%x|popen|\bspawn\b|\bOpen3\b|\bfork\b|\brequire(?:_relative)?\s*(?:\(\s*)?['"]|\bload\s*(?:\(\s*)?['"]|\b(?:instance_|class_|module_)?eval\b|\bIO\.\w+\s*(?:\(\s*)?['"]\|/,
   // The `e` command, or an `e` among a substitution's flags (`s/x/y/ge`). Read on one line only; on
   // a call that spans lines any sed code counts.
   sed: /(?:^|[^A-Za-z])e(?![A-Za-z])|[^\w\s\\](?=[A-Za-z0-9]*e)[A-Za-z0-9]*\s*(?:[;}]|$)/m,
@@ -4029,8 +4029,17 @@ function definesAlias(text) {
   })
 }
 
+// The longest call, in characters, whose text the policy readings search. Their cost grows with
+// it, and the edit scripts agents were measured writing are a few thousand.
+const POLICY_READ_MAX_CHARS = 32 * 1024
+
 function classifyPolicyApply(text, command = text) {
   const words = text.replace(/\\\n/g, '').replace(/['"\\{}]/g, '')
+  // A call this long is no edit an agent was measured making, and each reading below costs time in
+  // its size: one that holds a guarded command's words counts as unread, so no reading runs long.
+  const tooLong = command.length > POLICY_READ_MAX_CHARS || text.length > POLICY_READ_MAX_CHARS
+  const named = tooLong && POLICY_GUARDED_COMMANDS.find((guarded) => guarded.every((word) => words.includes(word)))
+  if (named) return askSeparateCall(named.join(' '), `more than ${POLICY_READ_MAX_CHARS / 1024}K characters of text this hook does not read`)
   // The last word ends there: `roborepo delivery update-main` is not `roborepo update`.
   // `web` is a common word, so it counts only when the call runs the portal: `roborepo web` with any
   // options, and never `roborepo web stop`, which applies nothing. Dropping it before the pick keeps

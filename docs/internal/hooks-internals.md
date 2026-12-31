@@ -144,6 +144,10 @@ either side, and `origin` still names the recorded repository. Anything else ask
 a different origin, a failed or truncated answer. An `--accept-repo` update always asks and names
 both repositories.
 
+A call longer than 32K characters (`POLICY_READ_MAX_CHARS`) that holds a guarded command's words
+asks before any of the readings below runs, since each costs time in the call's size and the edit
+scripts agents were measured writing are a few thousand characters.
+
 Two more rules apply when the call may run the guarded command: `unsharedCompanion` lets `update`
 and `web` share a call only with a `cd`, an output redirect, and a `head`, `tail`, `cat`, or `grep`
 reading the output, naming the companion it finds (a command on another line is named by its words),
@@ -179,9 +183,9 @@ never see. `shellRewritesWords` reads the call once, left to right, and counts:
 - whitespace outside quotes other than a space, tab, or newline, such as `\r`, which the program
   check would take for a blank (it splits words only where the shell does, at a space, tab,
   newline, or `;&|()`);
-- a `#` that is not at the start or right after a space, tab, or newline, or that comes while more unquoted `(` than
-  `)` have been read, which zsh can read as part of a glob such as `<->#(N)` or `( #x|zz)` and both
-  shells read as arithmetic in `(( #x ))`.
+- a `#` that is not at the start or right after a space, tab, or newline, or that comes while more
+  unquoted `(` than `)` have been read, which zsh can read as part of a glob such as `<->#(N)` or `(
+  #x|zz)` and both shells read as arithmetic in `(( #x ))`.
 
 These rules read the call through `policyReading`, which places each heredoc body by its reader. A
 body fed to a shell or a runner such as `xargs`, a body piped onward, and a body written to a file
@@ -213,38 +217,39 @@ searched for process words (Perl's and Ruby's include an `open` with a pipe afte
 statement, `open(F, "ls |")`) and sed code for its `e` command or flag. A heredoc whose delimiter is
 unquoted fills in `$1`, `$@`, and the other parameters too. An interpreter running a file, a module,
 or a pipe (a Node `-r`/`--require` or `--import` preload, a Node option that loads a loader, config,
-env, OpenSSL, or snapshot file (`--loader`, `--config-file`, `--env-file`, `--openssl-config`,
-`--snapshot-blob`, `--build-snapshot-config`) or runs a package script (`--run`), or any Ruby `-r`,
-alone or in a flag group such as `-wr./x` or `-T0r./x`, library names such as `-rtime` included,
-runs a file first), an `awk -f` (gawk `-E`) or `sed -f` program file, interpreter, awk, or sed code,
-or a here-string the shell fills in (`python3 -c "$C"`), count as code that could start a process.
-Only code is searched: a code option's value, glued (`-e'…'`, `--eval=…`) or not, or sed's and awk's
-first operand, never a file operand (a file named `e` is not sed's `e` command) or another option's
-value such as `awk -F'|'`, `gawk -i inplace`, or `perl -Mre`. Combined flags such as `node -pe` read
-the next word as the code. Python code is read three ways, after the NFKC normalization Python
-applies to identifiers (a full-width `ｓystem` is `system`). Code whose coding cookie names a codec
-other than UTF-8 (`# coding: utf-7`) counts as unread, since Python decodes it before reading any
-word. Every import statement, one that starts a line or follows `;` or `:` (`if 1: from os import
-system`), must be a plain `import m, …` or `from m import a, …` of `pathlib`, `re`, `json`, or
-`textwrap` (`QUIET_PYTHON_MODULES`); any other module, or a statement continued with `\` or `(`,
-counts, since the standard library reaches a process or loads code through more modules than a word
-list could name (`_osx_support`, `pickle`, `logging.config`, `cProfile`). And any `system`, `popen`,
-`exec`, `execv` and its kin, `execfile`, `spawn…`, `eval`, the builtin `compile` (not `re.compile`),
-any dunder name but `__name__`, `__main__`, and `__file__` (`__globals__`, `__loader__`, and
-`__wrapped__` reach modules no import names), a frame attribute (`f_globals`, `tb_frame`),
-`_frozen_importlib…`, `help` (which imports any module by name), `breakpoint` (which runs a
-`.pdbrc`), `addpackage`, or `sys`, `os`, or `posix` (which every listed module hands out, as
-`pathlib.os` or `re.enum.sys`) counts wherever it sits, at a word's start after any leading `_`
-(`os._execvpe`, not `my_system`), and `exec` with a trailing `_…` (`loader.exec_module`), comments
-and strings included, so prose that names one asks too; a word with a `/` after it is a folder in a
-path (`globals/system/rules`), not a call. A `json.py`, `re.py`, `pathlib.py`, or `textwrap.py` in
-the working folder shadows the listed module, since `python3 -` puts that folder first on the path;
-that script relies on the file comparison and the sandbox. When the rules above find no other
-companion, the shared-call ask names that unread code. A call that only names the command, such as
-`grep -rn "roborepo update" docs`, `echo roborepo update`, `roborepo plans show x | grep update`, a
-`python3 -` edit script whose text names it, or a one-line `perl -pi -e 's/…/…/'`, gets the file
-comparison alone. A `python3 -` script fed on another descriptor (`3<<'EOF'`), or whose output is
-piped on (`| at now`), counts as code the hook cannot read.
+env, OpenSSL, or snapshot file or a snapshot or single-executable build config (`--loader`,
+`--config-file`, `--env-file`, `--openssl-config`, `--snapshot-blob`, `--build-snapshot`,
+`--build-snapshot-config`, `--experimental-sea-config`, `--build-sea`) or runs a package script
+(`--run`), or any Ruby `-r`, alone or in a flag group such as `-wr./x` or `-T0r./x`, library names
+such as `-rtime` included, runs a file first), an `awk -f` (gawk `-E`) or `sed -f` program file,
+interpreter, awk, or sed code, or a here-string the shell fills in (`python3 -c "$C"`), count as
+code that could start a process. Only code is searched: a code option's value, glued (`-e'…'`,
+`--eval=…`) or not, or sed's and awk's first operand, never a file operand (a file named `e` is not
+sed's `e` command) or another option's value such as `awk -F'|'`, `gawk -i inplace`, or `perl -Mre`.
+Combined flags such as `node -pe` read the next word as the code. Python code is read three ways,
+after the NFKC normalization Python applies to identifiers (a full-width `ｓystem` is `system`). Code
+whose coding cookie names a codec other than UTF-8 (`# coding: utf-7`) counts as unread, since
+Python decodes it before reading any word. Every import statement, one that starts a line or follows
+`;` or `:` (`if 1: from os import system`), must be a plain `import m, …` or `from m import a, …` of
+`pathlib`, `re`, `json`, or `textwrap` (`QUIET_PYTHON_MODULES`); any other module, or a statement
+continued with `\` or `(`, counts, since the standard library reaches a process or loads code
+through more modules than a word list could name (`_osx_support`, `pickle`, `logging.config`,
+`cProfile`). And any `system`, `popen`, `exec`, `execv` and its kin, `execfile`, `spawn…`, `eval`,
+the builtin `compile` (not `re.compile`), any dunder name but `__name__`, `__main__`, and `__file__`
+(`__globals__`, `__loader__`, and `__wrapped__` reach modules no import names), a frame attribute
+(`f_globals`, `tb_frame`), `_frozen_importlib…`, `help` (which imports any module by name),
+`breakpoint` (which runs a `.pdbrc`), `addpackage`, or `sys`, `os`, or `posix` (which every listed
+module hands out, as `pathlib.os` or `re.enum.sys`) counts wherever it sits, at a word's start after
+any leading `_` (`os._execvpe`, not `my_system`), and `exec` with a trailing `_…`
+(`loader.exec_module`), comments and strings included, so prose that names one asks too; a word with
+a `/` after it is a folder in a path (`globals/system/rules`), not a call. A `json.py`, `re.py`,
+`pathlib.py`, or `textwrap.py` in the working folder shadows the listed module, since `python3 -`
+puts that folder first on the path; that script relies on the file comparison and the sandbox. When
+the rules above find no other companion, the shared-call ask names that unread code. A call that
+only names the command, such as `grep -rn "roborepo update" docs`, `echo roborepo update`, `roborepo
+plans show x | grep update`, a `python3 -` edit script whose text names it, or a one-line `perl -pi
+-e 's/…/…/'`, gets the file comparison alone. A `python3 -` script fed on another descriptor
+(`3<<'EOF'`), or whose output is piped on (`| at now`), counts as code the hook cannot read.
 
 **Only a plain push is allowed.** `classifyPush` reads a push the way the shell and Git will (option
 spellings, values, redirects, words the shell fills in) to find its denies and asks. That reading is
