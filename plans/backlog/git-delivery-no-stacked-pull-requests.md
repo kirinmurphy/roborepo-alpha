@@ -1,11 +1,12 @@
 ---
 id: i7utahxg
-next_action: Run /plan-promote on this plan to confirm its design against the current code and prepare it for development.
+next_action: Run /plan-execute on this plan to build the stop for stacked branches and the one-pull-request default in the plan skills.
 blocked_by: []
 depends_on: []
 related: [vttxofoy, q3ie7412, h7c3pz5k, r7zlk6zh, oprgovrx]
 reviewed_commit: e5732bbc48d9ed2292f250e627ffae4b3c636b01
 worktree:
+case_study: skip
 ---
 
 # No Stacked Pull Requests by Default
@@ -71,13 +72,13 @@ Verified at e5732bbc:
 | `/plan-write`, `references/writing-guidelines.md` | A plan ships as one pull request by default. Steps that depend on each other are commits in it. Split only when the user asks, or when each part can start from the default branch and merge in any order |
 | `/plan-promote`, `SKILL.md` | When a plan splits dependent steps across pull requests, combine them, or record the user's choice to split in the Decision Log |
 | `/plan-execute`, `SKILL.md` | Unless the plan's Decision Log records that the user chose a stack, never start a branch on top of an open pull request. When parts must merge in order, start the next after the previous one merges |
-| `/plan-execute`, `references/handoff.md` | Run `roborepo delivery next` before the first `git push -u`, and follow a stop. On an unpushed branch this only reads and prints, so the handoff's own steps stay as they are |
+| `/plan-execute`, `references/handoff.md` | Run `roborepo delivery next` before the first `git push -u`, with `--base <base>` when the plan's base is not the default branch, and with `--stacked` only when the Decision Log records that the user chose a stack. Follow a `stop`; after any other answer, continue with the handoff's own steps, not the ones the `next:` line prints. On an unpushed branch with no merge in progress, the command only fetches, reads, and prints |
 
 ### Stop it while delivering
 
 ```mermaid
 flowchart TD
-  A[delivery next on an unpushed branch] -->|has commits| B{Contains the tip of another remote branch that the default branch lacks?}
+  A[delivery next on an unpushed branch] -->|has commits| B{Contains the tip of another unprotected remote branch that the default branch lacks?}
   B -->|no| P[push]
   B -->|yes| C{Does the host list an open pull request for it?}
   C -->|no, or cannot answer| P
@@ -86,26 +87,36 @@ flowchart TD
   D -->|no| S["stop: name the parent and how to continue"]
 ```
 
-- **Containing the tip** is `git merge-base --is-ancestor <remote branch> HEAD`, read from the
-  tracking refs the run has just fetched. Two branches that only share older commits are not flagged,
+- **Containing the tip** is read from the tracking refs the run has just fetched, in one call:
+  `git for-each-ref --merged=HEAD --no-merged=refs/remotes/<remote>/<default> refs/remotes/<remote>`.
+  The remote's `HEAD` entry is left out. Two branches that only share older commits are not flagged,
   so siblings cut from the same work pass. The comparison ignores `--base`, so a pull request aimed
   at another feature branch is caught too.
+- **A protected branch is never a parent.** `isProtectedBranch` in
+  `modules/delivery/protected-branches.mjs` leaves out a branch such as `develop` when the user
+  protects it. Agents cannot commit there, so the stop's instructions could not be followed.
 - **The host confirms** each match with the provider's `findPullRequests`, leaving out pull requests
   from forks. This rules out branches already merged by squash whose tracking refs remain. The
-  provider and repo come from the remote's URL, as `defaultForge` in
-  `modules/delivery/merged-change.mjs` finds them; `openPullRequestOf` cannot be used, because it
-  needs an upstream the branch does not have yet.
+  provider and repo come from the remote's URL, by the lookup `remoteRepository` in
+  `modules/delivery/operations.mjs` already makes. It returns only the repo today, so it also has to
+  give the provider. It takes the `providers` option the tests pass in; `defaultForge` in
+  `modules/delivery/merged-change.mjs` does not. `openPullRequestOf` cannot be used, because it needs
+  an upstream the branch does not have yet.
 - **The nearest parent is named.** With A, then B on A, then this branch on B, all of A and B match.
-  The parent is the match that no other match with a different tip contains. When several qualify, as when this branch
+  Among the matches with an open pull request, the parent is the one that no other with a different
+  tip contains. When several qualify, as when this branch
   merged two unrelated open pull requests, the stop names each and asks the agent to take the choice
   to the user.
-- **An unanswered host question** adds a note and continues to `push`.
+- **An unanswered host question** adds a note and continues to `push`. A remote that no provider
+  serves has no pull requests to find, so it continues without a note.
+- **A name the remote already has** is reported first, as today (`name-in-use`).
 
 **Known gap:** when the parent gains commits after this branch leaves it and before this branch's
 first push, its new tip is no longer contained, and the stack is not caught. Catching it means
 comparing shared commits, which also flags siblings.
 
-The stop is `stop` with the cause `stacked`. Its sentence is:
+The stop is `stop` with the cause `stacked`. In `--json`, `pullRequest` stays the branch's own, so it
+is `null` here; the parent is named in `next`. The sentence is:
 
 > This branch is built on open pull request `<url>` (`<parent>`), so pushing it would start a stack.
 > Nothing was pushed. Add the work to that pull request instead: in the checkout that has `<parent>`,
@@ -124,6 +135,8 @@ Both `git switch` and `git merge` still need the user's approval.
 `--stacked` is a flag, so `scripts/cli/delivery.mjs` adds it to the carried options without a value;
 today it carries only options that have one. It is repeated in every `delivery next` command the run
 prints, except the one that creates a new worktree. It has no effect once the branch is pushed.
+It does not choose the pull request's base, which stays the default branch unless `--base` names
+another, as today.
 
 ## Decisions
 
@@ -132,27 +145,33 @@ prints, except the one that creates a new worktree. It has no effect once the br
 | Stop in `delivery next`, not in the push guard | The command already explains what to do next and can ask the host. The guard would need network access on every push |
 | Add nothing to the always-loaded delivery rule | The stop carries its own instructions, and the rule is at its 375-word limit (`scripts/test/agent-workflow-rules-check.mjs`) |
 | Print the merge steps, not a command that joins branches | With the planning change, stacks should be rare. Add a command only if the stop turns out to be common |
+| Leave protected branches out | A branch agents never commit to is a place to start from, not work to add to |
 | Continue when the host cannot answer | The stop prevents inconvenience, not lost work |
 
 ## Relationship to other plans
 
 | Plan | Relationship |
 | --- | --- |
-| Delivery Behaves the Same in Claude, Codex and OpenCode (`q3ie7412`, review) | Edits the same file; whichever lands second merges `main` in |
+| Delivery Behaves the Same in Claude, Codex and OpenCode (`q3ie7412`, review) | Its pull request has merged, and this plan is checked against the result. A follow-up it still owes may also edit `next-action.mjs`; whichever lands second merges `main` in |
 | Plan-Store Commands for Lighter Plan Skills (`h7c3pz5k`, backlog) | Later replaces the handoff steps after the first push with one command. It must keep the `delivery next` run before that push, which is where this stop happens |
 | Start a delivery worktree from a named base branch (`r7zlk6zh`, backlog) | Would let a worktree start from a feature branch. The check here still applies to it |
-| Routine Agent Work Stops Waiting for Approvals That Protect Nothing (`oprgovrx`, backlog) | Independent. It also edits `next-action.mjs` |
+| Routine Agent Work Stops Waiting for Approvals That Protect Nothing (`oprgovrx`, backlog) | Independent. It also edits `next-action.mjs`, `scripts/test/delivery-next-check.mjs`, and `docs/user/reference/roborepo-cli.md`; whichever lands second merges `main` in |
 
 ## Implementation plan
 
 Ship as one pull request.
 
-- [ ] Find the parent in `readFacts` for an unpushed branch with commits
-- [ ] Add the `stacked` cause to `CAUSES`, `nextAction`, and `SENTENCES`
-- [ ] Add `--stacked` to the command, its definition, and the carried options
-- [ ] Make `findPullRequests` in `scripts/test/lib/delivery-scene.mjs` answer by branch, so a test can
-      give each branch its own pull requests
-- [ ] Update the plan-suite skills listed above
+- [ ] Make `findPullRequests` in `scripts/test/lib/delivery-scene.mjs` answer by branch when a test
+      gives it pull requests per branch, and keep today's answer otherwise
+- [ ] Find the parent in `readFacts` for an unpushed branch with commits, and pass it to `nextAction`
+      as a fact, so the decision stays free of I/O
+- [ ] Add the `stacked` cause to `CAUSES`, `nextAction`, and `SENTENCES`, with the sentence's variants
+- [ ] Add `--stacked` to `nextCommand`, both usage strings in `scripts/cli/delivery.mjs`,
+      `manifests/platform/cli/command-definitions/delivery/next.command.json`, and the carried options
+- [ ] Add the cases under Validation, including `stacked` in the pinned `CAUSES` list and `--stacked`
+      in the Codex approval check's list of plain forms
+- [ ] Update the plan-suite skills listed above, and pin the new sentences in
+      `scripts/test/plan-suite-skills-check.mjs`
 - [ ] Update the docs under Documentation impact
 
 ## Validation
@@ -172,7 +191,9 @@ Ship as one pull request.
 | Shares commits with a sibling that has an open pull request | `push` |
 | Built on a branch whose pull request merged by squash | `push` |
 | Built on a branch whose name matches only a fork's pull request | `push` |
+| Built on a protected branch that has an open pull request | `push` |
 | The host cannot answer | `push`, with a note |
+| No provider serves the remote | `push`, with no note |
 | Started from the default branch | `push`, with no extra host call |
 
 A pushed branch gives the same answer as before, including the parent of an allowed stack.
@@ -196,14 +217,17 @@ A pushed branch gives the same answer as before, including the parent of an allo
 | --- | --- |
 | One pull request for dependent steps is larger to review | Steps stay separate commits, and the user can ask for a split |
 | Agents pass `--stacked` to get past the stop | The sentence limits it to two cases, and the option is visible in the session's command |
-| A repo with an integration branch that has its own open pull request is stopped once per branch | The sentence covers long-lived branches, so the agent continues without the user |
+| A repo with an unprotected integration branch that has its own open pull request is stopped once per branch | The sentence covers long-lived branches, so the agent continues without the user. Naming the branch in `ROBOREPO_PROTECTED_BRANCHES` removes the stop |
 
 ## Documentation impact
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/reference/roborepo-cli.md` | `--stacked`, and the `stacked` cause in the `--json` output of `delivery next` |
+| `docs/user/reference/roborepo-cli.md` | `--stacked` in the usage row and the list of carried options, the `stacked` cause, and the "Feature branch, not pushed" row, which says the run does nothing there |
 | `docs/user/guides/plan/lifecycle/plan-suite.md` | A plan ships as one pull request by default |
+
+`docs/internal/cli-internals.md` and `docs/internal/rules-parity-and-layering.md` describe the command
+without listing its causes or options, so they stay as they are.
 
 ## Open questions
 
