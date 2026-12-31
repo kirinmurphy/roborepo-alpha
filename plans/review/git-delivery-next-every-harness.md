@@ -1,6 +1,6 @@
 ---
 id: q3ie7412
-next_action: "Claude and OpenCode passed the real delivery check. Codex followed every step, but its sandbox blocked api.github.com during a wait. Decide whether to accept that or rerun Codex, then rerun /plan-close."
+next_action: "Claude and OpenCode passed the real delivery check. Codex followed every step, but its sandbox blocked api.github.com during a wait. A rerun was blocked again; this Mac's two VPNs make some name lookups slow. Decide whether to accept that or rerun Codex with one VPN off, then rerun /plan-close."
 blocked_by: []
 depends_on: []
 related: ["vttxofoy", "r7zlk6zh", "dpgx0454"]
@@ -461,8 +461,15 @@ known.
       `roborepo delivery next --timeout 300` waits. Each ended with exit code -1, and Codex ran the
       command again. The other waits reached the same host, which fits the failed or slow DNS lookup
       in Open question 2; no lookup failure was recorded at the time. An earlier Codex run that day
-      (pull request 232) was stopped by accident before it reported. Waits for: the user's decision to
-      accept the Codex block or rerun Codex.
+      (pull request 232) was stopped by accident before it reported. Attempt 4, 2026-12-31 at
+      e5732bbc48d9, Codex only (pull request 237): not passed. Codex again waited until CI passed, with
+      no `gh` call and no `roborepo delivery ci`, but 8 of its waits ended when `api.github.com` or
+      `github.com` was blocked with the same reason; it ran the command again each time. Measured on
+      this Mac just after, with NordVPN and Tailscale both connected: Tailscale's name server
+      (100.100.100.100) answered none of 12 direct lookups, NordVPN's (100.64.0.2) answered all 196,
+      and 1 of 73 uncached system lookups took 3.8 seconds, over Codex's two-second limit. That fits
+      Open question 2; no log ties a given block to a slow lookup. Waits for: the user's decision to
+      accept the Codex blocks or rerun Codex with one VPN off.
 - [x] A Codex session started from the desktop app records `user` as its reviewer. Steps: start one
       session from the Codex desktop app in this repo and send it any message, then read
       `approvals_reviewer` in its log under `~/.codex/sessions/`. Expected: `user`.
