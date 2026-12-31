@@ -1,6 +1,6 @@
 ---
 id: q3ie7412
-next_action: "Every check is settled: the user accepted the Codex result on 2026-12-31. Rerun /plan-close to finish closing the plan and remove its worktree."
+next_action:
 blocked_by: []
 depends_on: []
 related: ["vttxofoy", "r7zlk6zh", "dpgx0454"]
