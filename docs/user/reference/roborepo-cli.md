@@ -838,14 +838,15 @@ A check that fails on four commits in a row ends on `stop` with cause `fixes-spe
 survives sessions, and `--reset-fixes` clears it when the user says to try again. A wait that has
 lasted three hours at one commit, counted from the first wait after the last result CI gave there, ends on `stop` with cause `ci-timeout`. `--retry-run <run-id>`
 restarts a failed first attempt the agent judges to be a runner or network error. `--remote`,
-`--base`, `--timeout` and `--stacked` are carried into every `roborepo delivery next` command the run prints; the
+`--base`, `--timeout` and `--stacked` are carried into every `roborepo delivery next` command the run prints, except a `--base` that names the branch the command is for; the
 `--branch <name>` command carries `--remote` alone. `check-on-base` prints a check's bare name
 where that names one failing check and needs no quoting, and its `workflow / name` label, quoted,
 otherwise; a quoted command is one Codex asks the user to approve.
 
 A stacked branch is one built on another branch whose pull request is still open, so the two have to
 merge in order. Before the first push of one, the run ends on `stop` with cause `stacked`, names that
-pull request, and prints how to add the work to it instead. Pass `--stacked` when you want the stack,
+pull request, and prints how to add the work to it instead. When that branch is checked out in the primary
+checkout, or there are several such pull requests, the agent asks you. Pass `--stacked` when you want the stack,
 or when the other branch is a long-lived one that work starts from. It does not change the pull
 request's base, which is the default branch unless `--base` names another, and it has no effect once
 the branch is pushed. A branch in `ROBOREPO_PROTECTED_BRANCHES` never counts as the other pull

@@ -140,17 +140,20 @@ const SENTENCES = {
     const end = ` If the user asked for stacked pull requests, or ${parents.length === 1 ? `\`${parents[0].branch}\`` : "one of those branches"} is a long-lived branch that work is meant to start from, run \`${stacked}\`.`;
     if (parents.length > 1) return told(`${start}Ask the user which of those pull requests the work belongs in.${end}`, stacked);
     const [parent] = parents;
+    if (parent.primary) return told(`${start}\`${parent.branch}\` is checked out in the primary checkout, ${parent.checkout}, where no work is delivered, so ask the user how to add the work to that pull request.${end}`, stacked);
+    // The parent's pull request has its own base, never itself.
+    const inParent = f.base === parent.branch ? again({ ...f, carry: f.carry.replace(` --base ${shellWord(f.base)}`, "") }) : again(f);
     const steps = [];
     if (!parent.checkout) steps.push(`git switch ${shellWord(parent.branch)}`);
     // `--ff-only` refuses when the parent's local branch has commits this one lacks.
     if (parent.hasOwnCommits) steps.push(`git merge ${parent.localAhead ? "" : "--ff-only "}${shellWord(f.branch)}`);
-    const run = [...steps, again(f)].map((command) => `\`${command}\``).join(", then ");
+    const run = [...steps, inParent].map((command) => `\`${command}\``).join(", then ");
     const where = parent.checkout ? `in ${parent.checkout}, the checkout that has \`${parent.branch}\`` : "here";
     const how = parent.hasOwnCommits
       ? `Add the work to that pull request instead: ${where}, run ${run}.`
       : `This branch has no commit of its own, so work on \`${parent.branch}\` instead: ${where}, run ${run}.`;
     const edits = parent.checkout ? " Move uncommitted edits there with `roborepo delivery move-edits`." : "";
-    return told(`${start}${how}${edits}${end}`, ...steps, again(f), stacked);
+    return told(`${start}${how}${edits}${end}`, ...steps, inParent, stacked);
   },
 };
 
@@ -169,7 +172,7 @@ const step = (name, detail = {}) => ({ run: name, ...detail });
 //   merge                    a merge in progress: { unmerged: [paths], resolved (the flag) }
 //   nameClash                not pushed, and the remote has a branch of this name
 //   parents                  not pushed, and built on these open pull requests: { branch, url, checkout (the folder that has the
-//                            branch, or null), hasOwnCommits (this branch has commits beyond it), localAhead (its local branch
+//                            branch, or null), primary (that folder is the primary checkout), hasOwnCommits (this branch has commits beyond it), localAhead (its local branch
 //                            has commits this one lacks) }. Empty with `--stacked`
 //   outgoing                 the commits the remote lacks, one line each; `remoteAhead` counts the reverse
 //   edits                    { changed, staged, tracked }: paths with unstaged edits, staged paths, and whether a tracked file is edited
@@ -640,7 +643,7 @@ async function readFacts(context) {
     if (!(await gitLine(cwd, ["rev-parse", "--verify", "--quiet", `${baseRef}^{commit}`]))) throw new Error(`${remote} has no base branch ${facts.base}`);
     facts.nameClash = stage === "not-pushed" && Boolean(remoteHead);
     facts.outgoing = await commitLines(cwd, `${baseRef}..HEAD`);
-    if (stage === "not-pushed" && !facts.nameClash && !options.stacked && hosted && facts.outgoing.length > 0) facts.parents = await readParents(context, hosted);
+    if (stage === "not-pushed" && !facts.nameClash && !options.stacked && hosted) facts.parents = await readParents(context, hosted);
     return facts;
   }
   facts.outgoing = await commitLines(cwd, `${remoteBranch}..HEAD`);
@@ -664,9 +667,9 @@ async function readFacts(context) {
 async function readParents({ cwd, providers, defaultBranch, checkout, run }, hosted) {
   const { remote } = checkout;
   const prefix = `refs/remotes/${remote}/`;
-  const unread = (error) => run.notes.push(`Not checked: whether this branch is built on another open pull request. The answer, as data: ${cleanLine(error.message)}`);
+  const unread = (what, error) => run.notes.push(`Not checked: whether ${what}. The answer, as data: ${cleanLine(error.message)}`);
   let main;
-  try { main = await defaultBranch(cwd, remote); } catch (error) { unread(error); return []; }
+  try { main = await defaultBranch(cwd, remote); } catch (error) { unread("this branch is built on another open pull request", error); return []; }
   const contained = [];
   for (const line of await gitLines(cwd, ["for-each-ref", "--merged=HEAD", `--no-merged=${prefix}${main}`, "--format=%(objectname) %(refname)", `refs/remotes/${remote}`])) {
     const [tip, ref] = line.split(" ");
@@ -675,7 +678,6 @@ async function readParents({ cwd, providers, defaultBranch, checkout, run }, hos
   }
   const host = pullRequestsOf(hosted, { providers });
   const open = [];
-  let failure = null;
   for (const match of contained) {
     try {
       const listed = await host.findPullRequests(cwd, hosted.repo, match.branch);
@@ -683,20 +685,20 @@ async function readParents({ cwd, providers, defaultBranch, checkout, run }, hos
       const own = listed.find((pr) => pr.isCrossRepository === false);
       if (own) open.push({ ...match, url: own.url });
     } catch (error) {
-      failure ??= error;
+      unread(`${match.branch}, which this branch is built on, has an open pull request`, error);
     }
   }
-  if (open.length === 0) {
-    if (failure) unread(failure);
-    return [];
-  }
+  if (open.length === 0) return [];
   const nearest = await gitLines(cwd, ["merge-base", "--independent", ...open.map(({ tip }) => tip)]);
   const worktrees = (await gitLine(cwd, ["worktree", "list", "--porcelain"]) ?? "").split("\n\n").map((entry) => entry.split("\n"));
   const parents = [];
   for (const { branch, tip, url } of open.filter((match) => nearest.includes(match.tip))) {
-    const folder = worktrees.find((lines) => lines.includes(`branch refs/heads/${branch}`))?.[0].slice("worktree ".length);
+    const holder = worktrees.find((lines) => lines.includes(`branch refs/heads/${branch}`));
+    const folder = holder?.[0].slice("worktree ".length);
     parents.push({
       branch, url, checkout: folder && fs.existsSync(folder) ? folder : null,
+      // Git lists the primary checkout first.
+      primary: Boolean(holder) && holder === worktrees[0],
       hasOwnCommits: Number(await gitLine(cwd, ["rev-list", "--count", `${tip}..HEAD`])) > 0,
       localAhead: Number(await gitLine(cwd, ["rev-list", "--count", `HEAD..refs/heads/${branch}`])) > 0,
     });

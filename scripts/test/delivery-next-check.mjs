@@ -37,7 +37,7 @@ const facts = (patch = {}) => ({
 const ci = (state, patch = {}) => ({ ci: { state, failing: [], running: [], pendingMs: 0, ...patch } });
 const dirty = { edits: { changed: ["a.txt"], staged: [], tracked: true } };
 const HOUR = 60 * 60_000;
-const parentOf = (patch = {}) => ({ branch: "parent", url: "https://forge.example.test/acme/app/pull/40", checkout: "/w/parent", hasOwnCommits: true, localAhead: false, ...patch });
+const parentOf = (patch = {}) => ({ branch: "parent", url: "https://forge.example.test/acme/app/pull/40", checkout: "/w/parent", primary: false, hasOwnCommits: true, localAhead: false, ...patch });
 
 // [label, facts, action or step, cause]
 const rows = [
@@ -156,6 +156,10 @@ const nothingOwn = stackedOn({ hasOwnCommits: false });
 assert.match(nothingOwn.next, /This branch has no commit of its own, so work on `parent` instead/);
 assert.deepEqual(nothingOwn.commands, ["roborepo delivery next", "roborepo delivery next --stacked"], "nothing to merge");
 assert.deepEqual(stackedOn({ checkout: null, hasOwnCommits: false }).commands, ["git switch parent", "roborepo delivery next", "roborepo delivery next --stacked"]);
+const inPrimary = stackedOn({ primary: true });
+assert.match(inPrimary.next, /`parent` is checked out in the primary checkout, \/w\/parent, where no work is delivered, so ask the user/);
+assert.deepEqual(inPrimary.commands, ["roborepo delivery next --stacked"], "no step that the primary checkout would refuse");
+assert.deepEqual(stackedOn({}, { base: "parent", carry: " --base parent --timeout 600" }).commands.slice(1), ["roborepo delivery next --timeout 600", "roborepo delivery next --stacked --base parent --timeout 600"], "the parent is not its own base");
 assert.deepEqual(stackedOn({}, { carry: " --timeout 600" }).commands.slice(1), ["roborepo delivery next --timeout 600", "roborepo delivery next --stacked --timeout 600"]);
 console.log(`✓ ${rows.length} rows of facts each give their one action or step, and each sentence names its commands.`);
 
@@ -752,6 +756,15 @@ try {
   assert.deepEqual([shape(outcome), outcome.commands[1]], [stopped, "roborepo delivery next"]);
   assert.match(outcome.next, /This branch has no commit of its own, so work on `feature\/parent` instead/);
 
+  assert.deepEqual(shape(await next(scene, [], { base: "feature/parent" })), stopped, "nor does --base naming the parent hide it");
+
+  // The primary checkout delivers nothing, so a parent checked out there is the user's to sort out.
+  scene = stackScene();
+  git(scene.primary, "switch", "-q", "-c", "feature/parent", scene.tips[0]);
+  outcome = await next(scene, []);
+  assert.deepEqual([shape(outcome), outcome.commands], [stopped, ["roborepo delivery next --stacked"]]);
+  assert.match(outcome.next, /is checked out in the primary checkout/);
+
   scene = stackScene({ parents: ["feature/one", "feature/two"], apart: true });
   outcome = await next(scene, []);
   assert.deepEqual([shape(outcome), outcome.commands], [stopped, ["roborepo delivery next --stacked"]]);
@@ -761,6 +774,11 @@ try {
   outcome = await next(scene, []);
   assert.deepEqual(shape(outcome), stopped);
   assert.ok(outcome.next.includes("(`feature/two`)") && !outcome.next.includes("feature/one"), "the nearest of a chain");
+  scene.failBranch = "feature/two";
+  outcome = await next(scene, []);
+  assert.deepEqual(shape(outcome), stopped);
+  assert.match(outcome.text, /Not checked: whether feature\/two, which this branch is built on, has an open pull request\. The answer, as data: no answer for this branch/, "a nearer parent the host did not answer for is named");
+  scene.failBranch = null;
   scene.pullRequestsByBranch["feature/two"] = [];
   assert.match((await next(scene, [])).next, /\(`feature\/one`\)/, "a nearer branch with no open pull request does not hide the one below it");
 
@@ -791,8 +809,11 @@ try {
   scene.hostError = "host unreachable";
   outcome = await next(scene, []);
   assert.deepEqual(shape(outcome), pushes);
-  assert.match(outcome.text, /Not checked: whether this branch is built on another open pull request\. The answer, as data: host unreachable/);
+  assert.match(outcome.text, /Not checked: whether feature\/parent, which this branch is built on, has an open pull request\. The answer, as data: host unreachable/);
   assert.doesNotMatch(outcome.next, /host unreachable/, "the host's words stay out of the instruction");
+  outcome = await next(scene, [], { base: "main", defaultBranch: async () => { throw new Error("remote unreachable"); } });
+  assert.deepEqual(shape(outcome), pushes);
+  assert.match(outcome.text, /Not checked: whether this branch is built on another open pull request\. The answer, as data: remote unreachable/);
 
   scene = stackScene();
   git(scene.checkout, "remote", "set-url", "origin", "https://unserved.example.test/example/project.git");
