@@ -3463,7 +3463,8 @@ function quotesClose(text) {
 // alone needs no prompt; one that changes it, or an agent's own edit, does.
 //
 // It matches the command loosely (the words in order, anywhere in the command), so a wrapper or a
-// chain cannot hide it; over-matching only asks while the policy differs. A sandboxed wrapper
+// chain cannot hide it. Over-matching asks only while the policy differs, or refuses a call whose shape
+// leaves it unclear whether the command runs. A sandboxed wrapper
 // cannot reach the state root anyway. The check and the update's own copy are two steps, so a
 // background process that swaps the files between them goes unseen; the snapshot then records the
 // swapped digests, and the next update asks.

@@ -15,7 +15,7 @@ thin composition root; commands are declared as JSON under
 | `scripts/cli/skill-inventory.mjs` | read-only skill inventory used by `skill inspect` and `/agents` source popups |
 | `scripts/cli/run.mjs` | `run`, `agent-run` |
 | `scripts/cli/scratch.mjs` | `scratch <name>`: hands out a folder in the `scratch` retention store and prunes the store by its policy on every call |
-| `scripts/cli/guarded-file.mjs` | the guarded read behind `delivery pr-body` and `case-study save`, commands agents run unprompted outside the sandbox: accepted folders, the credential denylist, link and swap checks |
+| `scripts/cli/guarded-file.mjs` | the guarded read behind `delivery pr-body` and `case-study save`, and the guarded create behind `plans show --out`, commands agents run unprompted outside the sandbox: accepted folders, the credential denylist, link and swap checks |
 | `scripts/cli/package-setup.mjs` | setup a built-in package asks for when it turns on, as its manifest's `"setup"` describes it (kind, wording, `setting`): checking that field, the registry of settings a setup may write (today `case-study.destination`, from `modules/case-study/settings.mjs`), which setups are still to do after an enable, the terminal prompt, the line printed where nothing can ask, the value a row shows, and the save |
 | `scripts/cli/case-study.mjs` + `modules/case-study/` | `case-study config\|where\|save`. The CLI file owns arguments, the state-root check, reading the draft, and the printed report; the module owns `<stateRoot>/case-study/settings.json`, resolving a repo's folder, the filename, the save, and the `written.json` ledger |
 | `scripts/cli/browser.mjs` + `scripts/cli/browser/` | `browser probe\|run`: package gate, provider contract and validation, Playwright and stub providers, evidence store, local-service lifecycle |
@@ -223,11 +223,13 @@ list; adding a Git host gives it the two forge methods.
 request, its state, and its CI result (see Repository Overview Aggregation in
 `docs/internal/portal-architecture.md`).
 
-Four more `pull-requests` methods serve `roborepo delivery post-merge` and `wrap-up` after a merge:
+Five more `pull-requests` methods serve `roborepo delivery post-merge` and `wrap-up` after a merge:
 `findMergedPullRequests` (the merged pull requests whose head is a branch, with their merge
 commit), `commitCheckRuns` (the CI runs for one commit), `runJobs` (one run's jobs, and whether each
-ever got a machine), and `deleteBranch` (returns `deleted`, or
-`already-gone` when the host has no such branch). A close runs three commands, each in its own
+ever got a machine), `deleteBranch` (returns `deleted`, or
+`already-gone` when the host has no such branch), and `headReference` (the reference that keeps a pull
+request's head once its branch is deleted, with the commit the host serves there, or null when the host
+keeps none). A close runs three commands, each in its own
 module under `modules/delivery/`:
 
 | Command | Module | Runs |
@@ -240,11 +242,26 @@ module under `modules/delivery/`:
 `inspectBranchLanding` and `planLanding`, and CI) and the report. A failed run does not refuse when each
 of its failed jobs never started and passed on the pull request at a commit with the same Git tree: the
 host had no machine for it, so nothing ran, and a merge changes no result when it changes no file.
+Given a `remote`, which only `wrap-up` passes, the proof also accepts a branch with no merged pull
+request whose work `inspectBranchLanding` finds in the base. The local branch must exist, the remote tip
+must be its tip or an ancestor, and no pull request may be open.
+
+`wrap-up --closed` replaces the shared proof with `closed-change.mjs`, since nothing landed. `proveClosed`
+needs the pull request closed, its `headReference` fetched and equal to its head, both branch tips
+within that head, and no tracked edit; a null reference refuses. The order then keeps any file from
+being deleted unseen: stop servers, move untracked and ignored files to scratch (`leftovers.mjs`, shared
+with the landed cleanup), take the discard preview, refuse if it lists anything but build output, apply
+that receipt, delete the remote branch at the proven commit, and print the restore command. A session
+lookup that failed (`unread` from `modules/developer-runtime/stop.mjs`) counts as unsupported and refuses.
+`closedCommandFor` in `scripts/cli/worktree-cleanup.mjs` gives `discard-preview` its suggestion, and
+gives none when the host cannot answer.
+
 `post-merge` never moves the base:
 the push guard compares the permission files before the command starts, so a command that brought the
 merged files in itself would install them unchecked. For the same reason `wrap-up`, which does update
 the base, never runs the repo's commands. Their `deps` option replaces the forge, server, and state
-hooks in `scripts/test/delivery-post-merge-commands-check.mjs` and `delivery-wrap-up-check.mjs`. The `roborepo protect` command, doctor, and the portal's
+hooks in `scripts/test/delivery-post-merge-commands-check.mjs`, `delivery-wrap-up-check.mjs`, and
+`delivery-wrap-up-closed-check.mjs`. The `roborepo protect` command, doctor, and the portal's
 `/api/repositories/:id/protection` routes all call `readProtection` and `applyProtection` in
 `protection.mjs`, so the three report the same state. The shared commands
 `scripts/cli/forge-identity.mjs` (status, doctor) and `scripts/cli/forge-setup.mjs` (guided setup)

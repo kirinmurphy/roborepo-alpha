@@ -269,7 +269,8 @@ Creates a plan, or updates an existing one. The request decides which:
 
 `/plan-write` never moves a plan between lifecycle folders and never writes an approval. It
 validates every plan it writes with `roborepo plans validate`, and pairs with `technical-writing`
-for the prose.
+for the prose. To edit a saved plan, every plan command writes a copy into a temporary folder with
+`roborepo plans show <plan> --out <folder>`, changes it there, and saves it with `roborepo plans save`.
 
 ## `/plan-promote`
 

@@ -37,8 +37,8 @@ The skill that loaded this one supplies three things:
 ## Run the commands
 
 Run each command as its own shell call, never joined to another with `&&`, `;`, or a pipe. The push
-guard compares the agent permission files before a call starts, so it asks (in Codex, refuses) when
-`delivery post-merge` shares a call with anything else.
+guard compares the agent permission files before a call starts, so in every harness it refuses
+`delivery post-merge` in a call shared with anything else. Rerun it alone.
 
 ```sh
 roborepo delivery update-main <remote> --base <base> --json

@@ -130,12 +130,24 @@ count, a flat brace list is read as its alternatives, and a leading `^` matches 
 That keeps `awk '/^## Non-goals/'` and `grep -E '^[a-z]+:'` from being read as spelled pushes, while
 `[g][i][t] [p][u][s][h] | bash` and `{g,}i{t,} {p,}ush | bash` still read under the loose rule.
 
-Two refusals replace asks. A delete whose path starts with a variable the guard cannot read
+Four refusals replace asks. A delete whose path starts with a variable the guard cannot read
 (`classifyDelete`) is denied where it would ask, in a protected checkout or outside the sandbox, with
 `refuseVariableDelete`'s fix: write the path out, or use `roborepo scratch <name> --fresh`. A heredoc
 body that unbalances the quotes in a command that could push, delete, or merge is denied with
 `refuseHeredocBody`'s fix: write the file with the file tool. That refusal is applied last in `decide`,
 so a push refusal found in the same command keeps its own reason.
+
+The other two send the agent to a form that needs no approval, so an ask would only make the user wait:
+
+- **A guarded RoboRepo command in the wrong shape** (`refuseCallShape`, described under Merged permission
+  files). The guard cannot tell a call that runs the command from one that only mentions it, so the
+  reason covers both.
+- **A bypassed `rm`, `rmdir`, or `unlink` in the session's own checkout.** Inside the sandbox the same
+  delete needs no prompt. The target must belong to the checkout that holds `sessionCwd`, found as the
+  nearest checkout and not by path prefix, so a nested sibling worktree still asks. The checkout's root,
+  `.git`, a folder holding a nested checkout, a request with no session folder, and deletes whose targets
+  the guard cannot see (`find -delete`, `xargs rm`) ask as before. In a delete with mixed targets, the ask
+  wins. Nothing new is allowed, so a misread target costs a retry, not a file.
 
 **Merged permission files.** `classifyPolicyApply` guards `roborepo update`, `roborepo delivery
 post-merge`, and `roborepo web` (`POLICY_GUARDED_COMMANDS`; for `web` it reads `launchedCommands`, so
@@ -150,10 +162,11 @@ command (a command it launches runs `roborepo` and holds the verb after it, skip
 `runsWords` reads them; `roborepo` runs when it is the program, follows a launcher such as `find
 -exec`, `env`, or `npm exec`, or sits in a package runner's call; a verb word the shell fills in,
 such as `$(… echo update)` or `${X:-update}`, matches any verb; or it could run shell text per
-`mayRunShellText`; or it spans lines or defines an alias or function), two more rules apply:
+`mayRunShellText`; or it spans lines or defines an alias or function), two more rules apply, and a call
+that breaks one is refused in every harness, after the other refusals so that theirs keep their reasons:
 `unsharedCompanion` lets `update` and `web` share a call only with a `cd`, an output redirect, and a
 `head`, `tail`, `cat`, or `grep` reading the output, and a call whose words hold a `$`, backtick,
-backslash, or glob outside single quotes asks, since the hook cannot read the options they become. A
+backslash, or glob outside single quotes is refused too, since the hook cannot read the options they become. A
 call that only names the command, such as `grep -rn "roborepo update" docs`, `echo roborepo update`, or
 `roborepo plans show x | grep update`, gets the file comparison alone.
 
