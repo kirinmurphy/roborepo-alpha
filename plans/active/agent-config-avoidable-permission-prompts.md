@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: [ai09i38b, w4n8tq2d, vttxofoy, q3ie7412, h7c3pz5k, p1o5lnxt, i7utahxg]
 reviewed_commit: e5732bbc48d9ed2292f250e627ffae4b3c636b01
-worktree:
+worktree: agent-config-avoidable-permission-prompts
 case_study: write
 ---
 
