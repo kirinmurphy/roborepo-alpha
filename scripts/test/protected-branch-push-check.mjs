@@ -1303,16 +1303,76 @@ const reason = spawnSync(process.execPath, [hook], {
 assert.match(JSON.parse(reason).hookSpecificOutput.permissionDecisionReason, /protected branch "main"/, "the ask names the branch");
 
 // Outside Claude's sandbox nothing limits a delete to the checkout, so any delete outside the temp
-// folders asks; a temp delete still does not.
-const unsandboxedDecision = (command, cwd) => {
+// folders asks; a temp delete still does not. An rm in the session's own checkout is refused instead,
+// because the same call runs inside the sandbox without a prompt.
+const unsandboxedAnswer = (command, cwd, { bypass = true } = {}) => {
   const out = spawnSync(process.execPath, [hook], {
-    input: JSON.stringify({ cwd, tool_name: "Bash", tool_input: { command, dangerouslyDisableSandbox: true } }),
+    input: JSON.stringify({ cwd, tool_name: "Bash", tool_input: { command, ...(bypass ? { dangerouslyDisableSandbox: true } : {}) } }),
     encoding: "utf8", env: { ...gitEnv, ...temps },
   }).stdout;
-  return out ? JSON.parse(out).hookSpecificOutput.permissionDecision : "defer";
+  return out ? JSON.parse(out).hookSpecificOutput : { permissionDecision: "defer" };
 };
-assert.equal(unsandboxedDecision(`rm ${path.join(onFeature, "a.txt")}`, onFeature), "ask", "an unsandboxed delete asks");
-assert.equal(unsandboxedDecision(`rm ${path.join(scratch, "x")}`, onFeature), "defer", "an unsandboxed temp delete does not");
+const unsandboxedDecision = (command, cwd) => unsandboxedAnswer(command, cwd).permissionDecision;
+assert.equal(unsandboxedDecision(`rm ${path.join(scratch, "x")}`, onFeature), "defer", "an unsandboxed temp delete does not ask");
+{
+  // The session's checkout, with a sibling worktree nested in it and links that leave it.
+  const own = path.join(tmp, "own-checkout");
+  gitOk(tmp, "clone", "-q", onMain, own);
+  gitOk(own, "switch", "-q", "-c", "own-feature");
+  const nested = path.join(own, "nested", "sibling");
+  gitOk(own, "worktree", "add", "-q", "-b", "sibling-feature", nested);
+  fs.mkdirSync(path.join(own, "build", "deep"), { recursive: true });
+  fs.symlinkSync(onFeature, path.join(own, "out"));
+  for (const command of [
+    `rm ${path.join(own, "a.txt")}`,
+    "rm -rf build",
+    "rm -rf build/deep/*",
+    "rm -f not-there.txt build/x",
+    "rmdir build/deep",
+    "unlink a.txt",
+    "node test.mjs; rm -f a.txt",
+    "cd \"$SOMEWHERE\" && rm -f a.txt",
+    "rm out", // removes the link, not what it points to
+  ]) {
+    const answer = unsandboxedAnswer(command, own);
+    assert.equal(answer.permissionDecision, "deny", `a delete in the session's own checkout is refused: ${command}`);
+    assert.match(answer.permissionDecisionReason, /inside the sandbox, where it needs no approval/, `and names the sandboxed form: ${command}`);
+    assert.equal(unsandboxedAnswer(command, own, { bypass: false }).permissionDecision, "defer", `which runs: ${command}`);
+  }
+  for (const command of [
+    `rm -rf ${own}`,
+    "rm -rf .",
+    "rm -rf .git",
+    `rm ${path.join(nested, "a.txt")}`,
+    `rm -rf ${nested}`,
+    "rm -rf nested", // holds the sibling
+    `rm ${path.join(onFeature, "a.txt")}`,
+    `rm a.txt ${path.join(onFeature, "a.txt")}`,
+    `rm ${path.join(onMain, "a.txt")}`,
+    `rm -rf ${os.homedir()}`,
+    "rm out/a.txt",
+    "git restore a.txt",
+    "git reset --hard",
+    "git stash clear",
+    "find build -delete",
+    "find build -exec rm {} \\;",
+    "ls build | xargs rm",
+  ]) assert.equal(unsandboxedDecision(command, own), "ask", `still asks: ${command}`);
+  // A session elsewhere, or a harness that names no session folder, gets the ask.
+  assert.equal(unsandboxedDecision(`rm ${path.join(own, "a.txt")}`, onFeature), "ask", "another session's checkout asks");
+  const guardContext = { gitHooksDir: "", backstopWired: false, shellsActAsBot: () => false, harnessHomes: [] };
+  const saved = process.env.ROBOREPO_TEMP_ROOTS;
+  process.env.ROBOREPO_TEMP_ROOTS = temps.ROBOREPO_TEMP_ROOTS;
+  try {
+    const { decideShellRequest } = await import("../../globals/system/safeguards/push-guard.mjs");
+    const request = { kind: "shell", command: "rm a.txt", cwd: own, sandboxBypassRequested: true };
+    assert.equal(decideShellRequest(request, guardContext).decision, "ask", "no session folder asks");
+    assert.equal(decideShellRequest({ ...request, sessionCwd: own }, guardContext).decision, "deny");
+  } finally {
+    if (saved === undefined) delete process.env.ROBOREPO_TEMP_ROOTS;
+    else process.env.ROBOREPO_TEMP_ROOTS = saved;
+  }
+}
 
 // Without ROBOREPO_TEMP_ROOTS the temp folders are the manifest's temporaryLocations, so an
 // unsandboxed delete in any of them does not ask, and one beside them still does. The home is a
