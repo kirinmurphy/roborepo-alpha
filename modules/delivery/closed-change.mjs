@@ -6,8 +6,8 @@ import { runGitProcess } from "../repositories/git-exec.mjs";
 import { GIT_NETWORK_TIMEOUT_MS } from "../repositories/git-remote-operations.mjs";
 import { applyWorktreeDiscard, inventoryDiscard, previewWorktreeDiscard } from "../repositories/worktree-discard.mjs";
 import { loadRegistry, repositoryRecordFor } from "../repositories/registry.mjs";
-import { isCurrentCheckout } from "../repositories/worktree-guards.mjs";
-import { removeLandedBranch } from "../repositories/worktree-removal.mjs";
+import { checkWorktreeRemoval, isCurrentCheckout } from "../repositories/worktree-guards.mjs";
+import { branchIsUnoccupied, removeLandedBranch } from "../repositories/worktree-removal.mjs";
 import { activeWorktreeNames, worktreeFolder } from "../../scripts/cli/worktree-policy.mjs";
 import { leftoverScratchName, moveLeftovers, openLeftoverFolder } from "./leftovers.mjs";
 import { git, revParse, short, worktreeFor } from "./merged-change.mjs";
@@ -60,6 +60,9 @@ export async function proveClosed({ primary, forge, remote, target, cwd, tip }) 
   }
 
   if (worktree) {
+    // The removal checks this again, but only after loose files have moved.
+    const guard = await checkWorktreeRemoval({ worktree, kind: "confirmed", consent: true, mainPath: primary, currentPath: cwd });
+    if (!guard.ok) return refused(`worktree ${worktree.path} cannot be removed: ${guard.reason}`, evidence);
     const inventory = await readInventory(worktree);
     if (inventory.error) return refused(`worktree ${worktree.path} could not be checked: ${inventory.error}`, evidence);
     if (inventory.tracked.length) return refused(`worktree ${worktree.path} has uncommitted changes to tracked files: ${listed(inventory.tracked)}`, { ...evidence, trackedPaths: inventory.tracked });
@@ -98,6 +101,7 @@ export async function removeClosed({ primary, cwd, target, baseRef, tip, stateRo
     const current = await revParse(primary, `refs/heads/${branch}`);
     if (!current) return { status: "skipped", summary: "the worktree and branch are already gone", evidence: {} };
     if (current !== tip) return refused(`kept local branch ${branch}: it moved while this command ran`);
+    if (!await branchIsUnoccupied(primary, branch)) return refused(`kept local branch ${branch}: a worktree still uses it, or Git could not say`);
     if (dryRun) return { status: "ok", summary: `would delete local branch ${branch}`, evidence: {} };
     const removed = await removeLandedBranch(primary, branch, { stateRoot, tip });
     return removed.ok ? { status: "ok", summary: `deleted local branch ${branch}`, evidence: {} } : refused(`kept local branch ${branch}: ${removed.reason}`);
@@ -143,6 +147,9 @@ export async function removeClosed({ primary, cwd, target, baseRef, tip, stateRo
     // A lookup that failed proves no session is absent, so it stops the removal too.
     return stopped.supported === false || stopped.unread ? { ...stopped, ok: false } : stopped;
   } });
+  if (result.outcomes?.some(({ step, ok }) => step === "checkout-removed" && ok) && result.action !== "removed") {
+    return refused(`removed worktree ${worktree.path}, but did not finish: ${result.reason}; run this command again${moved ? `; ${moved}` : ""}`, evidence);
+  }
   if (result.action !== "removed") return keptAfterMove(result.reason);
   const behind = result.leftoverPaths.length ? `; still in its folder: ${result.leftoverPaths.join(", ")}` : "";
   return { status: "ok", summary: `${moved ? `${moved}, then ` : ""}removed worktree ${worktree.path} and branch ${branch}${behind}`, evidence };

@@ -57,6 +57,8 @@ try {
     ["remote-extra", { before: remoteExtra }, /origin\/feature\/remote-extra has commits that are not in pull request #7: .*Pushed after closing/],
     ["tracked", { before: (s) => fs.appendFileSync(path.join(s.worktree.path, "feature.txt"), "uncommitted\n") }, /uncommitted changes to tracked files: feature\.txt/],
     ["inside", { cwd: (s) => s.worktree.path }, /runs inside worktree/],
+    ["locked", { before: lockWithLooseFile }, /cannot be removed: worktree locked/],
+    ["locked-dry", { before: lockWithLooseFile, dryRun: true }, /cannot be removed: worktree locked/],
   ];
   for (const [name, { before: prepare, ...options }, reason] of refusals) {
     scene = closedScene(name);
@@ -65,6 +67,7 @@ try {
     assertSteps(report, { "merge-evidence": "refused", cleanup: "not-run", "remote-branch": "not-run" });
     assert.match(step(report, "merge-evidence").summary, reason);
     assertKept(scene);
+    if (prepare === lockWithLooseFile) assert.equal(fs.existsSync(path.join(scene.worktree.path, "keep.md")), true, "a refusal known up front moves nothing");
   }
   console.log(`✓ Each of ${refusals.length} failed proofs keeps the worktree and both branches, and names what failed.`);
 
@@ -75,7 +78,7 @@ try {
   for (const answer of [{ supported: false, warnings: ["not on this system"] }, { supported: true, unread: true, warnings: ["listener discovery failed: lsof"] }]) {
     report = await run(scene, { stop: async () => ({ ok: true, servers: [], sessions: [], ...answer }) });
     assertSteps(report, { servers: "refused", cleanup: "not-run" });
-    assert.match(step(report, "servers").summary, /cannot be looked up on this system/);
+    assert.match(step(report, "servers").summary, /could not be looked up: (not on this system|listener discovery failed: lsof)/);
     assertKept(scene);
   }
   scene = closedScene("owned", { store: true });
@@ -108,6 +111,30 @@ try {
   report = await run(scene);
   assertSteps(report, { cleanup: "skipped", "remote-branch": "skipped" });
   assert.equal(report.ok, true);
+
+  // A rebase detaches the worktree but still uses the branch.
+  scene = closedScene("rebasing");
+  tryGit(scene.worktree.path, "rebase", "--force-rebase", "--exec", "false", "HEAD~1");
+  for (const dryRun of [true, false]) {
+    report = await run(scene, { dryRun });
+    assertSteps(report, { cleanup: "refused", "remote-branch": "not-run" });
+    assert.match(step(report, "cleanup").summary, /kept local branch feature\/rebasing: a worktree still uses it/);
+    assertKept(scene);
+  }
+
+  // The worktree goes, but Git cannot delete its branch.
+  scene = closedScene("stuck");
+  const refLock = path.join(scene.root, ".git/refs/heads/feature/stuck.lock");
+  fs.writeFileSync(refLock, "");
+  report = await run(scene);
+  assertSteps(report, { cleanup: "refused", "remote-branch": "not-run" });
+  assert.match(step(report, "cleanup").summary, /^removed worktree .*, but did not finish: .*branch deletion failed; run this command again/);
+  assert.deepEqual([fs.existsSync(scene.worktree.path), localHas(scene), remoteHas(scene)], [false, true, true]);
+  fs.rmSync(refLock);
+  report = await run(scene);
+  assertSteps(report, { cleanup: "ok", "remote-branch": "ok" });
+  assertGone(scene);
+  console.log("✓ A branch being rebased is kept, dry run included; a branch Git could not delete is reported as such, and a rerun finishes.");
 
   // The host's branch is ahead of the local one, and the local repo never had the newer commit.
   scene = closedScene("behind", { beforeClose: (s) => { s.head = pushFromElsewhere(s, "Applied suggestion"); } });
@@ -190,6 +217,11 @@ function pushFromElsewhere(scene, message) {
   const commit = fixture.commit(other, message, { "elsewhere.txt": "yes\n" });
   git(other, "push", "--quiet", "origin", `HEAD:${scene.branch}`);
   return commit;
+}
+
+function lockWithLooseFile(scene) {
+  write(path.join(scene.worktree.path, "keep.md"), "keep\n");
+  git(scene.root, "worktree", "lock", scene.worktree.path);
 }
 
 function remoteExtra(scene) {

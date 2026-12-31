@@ -148,7 +148,7 @@ async function wrapUpClosed({ d, report, primary, cwd, forge, remote, target, ba
   const servers = await stopServers({ d, target, plan: null, primary, dryRun });
   // Elsewhere an unsupported lookup is reported and the run goes on, because the work landed.
   if (servers.unsupported) {
-    report.add("servers", "refused", `kept worktree ${target.worktree.path}: whether an agent session is working there cannot be looked up on this system`, servers.evidence);
+    report.add("servers", "refused", `kept worktree ${target.worktree.path}: whether an agent session is working there could not be looked up: ${servers.reason}`, servers.evidence);
     return report.finish();
   }
   report.add("servers", servers.status, servers.summary, servers.evidence);
@@ -186,10 +186,12 @@ async function stopServers({ d, target, plan, primary, dryRun }) {
     const left = servers.filter((server) => ["still-running", "failed"].includes(server.result));
     return { status: "refused", summary: `${left.length === 1 ? "a server" : `${left.length} servers`} did not stop (pid ${left.map((server) => `${server.pid}${server.error ? `: ${server.error}` : ""}`).join(", ")}); stop ${left.length === 1 ? "it" : "them"}, then rerun`, evidence: { servers } };
   }
-  if (result.supported === false || result.unread) return { status: "skipped", unsupported: true, summary: `dev servers could not be looked up here: ${(result.warnings || []).join("; ")}`, evidence: { servers } };
+  const reason = (result.warnings || []).join("; ");
+  const unknown = result.supported === false || result.unread ? { unsupported: true, reason } : {};
+  if (unknown.unsupported && !servers.length) return { status: "skipped", ...unknown, summary: `dev servers could not be looked up here: ${reason}`, evidence: { servers } };
   if (!servers.length) return { status: "skipped", summary: "no dev servers were running from the worktree", evidence: { servers } };
   const verb = dryRun ? "would stop" : "stopped";
-  return { status: "ok", summary: `${verb} ${servers.map((server) => `pid ${server.pid}${server.ports?.length ? ` (port ${server.ports.join(", ")})` : ""}`).join(", ")}`, evidence: { servers } };
+  return { status: "ok", summary: `${verb} ${servers.map((server) => `pid ${server.pid}${server.ports?.length ? ` (port ${server.ports.join(", ")})` : ""}`).join(", ")}${unknown.unsupported ? `; others could not be looked up: ${reason}` : ""}`, ...unknown, evidence: { servers } };
 }
 
 // `provenCommit` is a commit the caller proved recoverable whatever the base holds: anything in it may go.

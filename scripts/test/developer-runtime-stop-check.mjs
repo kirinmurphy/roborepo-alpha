@@ -101,6 +101,18 @@ const base = { platform: "darwin", resolveTopLevel, callerPids: [SELF, AGENT], s
     "a worktree nested inside the primary checkout is not the primary's");
 }
 
+// ── A listener whose folder could not be read ───────────────────────────────────────────────────
+{
+  const { runCommand } = fakeLsof();
+  const running = await findCheckoutServers(worktree, { ...base, runCommand, signal: fakeSignals({ alive: new Set([203]) }).signal });
+  assert.equal(running.unread, true, "a running listener with an unknown folder may be a session in this checkout");
+  assert.deepEqual(running.servers.map((server) => server.pid), [101, 102], "the others are still found");
+  const exited = await findCheckoutServers(worktree, { ...base, runCommand, signal: fakeSignals({ alive: new Set() }).signal });
+  assert.equal(exited.unread, undefined, "one that exited meanwhile holds nothing");
+  const stopped = await stopCheckoutServers(worktree, { ...base, runCommand, dryRun: true, signal: fakeSignals({ alive: new Set([203]) }).signal });
+  assert.equal(stopped.unread, true, "stopping reports it too");
+}
+
 // ── Callers: this process and its ancestors, read from `ps` ─────────────────────────────────────
 {
   const parents = { 999: 998, 998: 500, 500: 1 };

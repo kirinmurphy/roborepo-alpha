@@ -41,6 +41,7 @@ export async function findCheckoutServers(checkoutPath, {
   runCommand = defaultRunCommand,
   resolveTopLevel = gitTopLevel,
   callerPids = null,
+  signal = defaultSignal,
 } = {}) {
   // `native` spells the path as the disk does, as a server's folder is reported.
   const checkout = fs.realpathSync.native(checkoutPath);
@@ -49,13 +50,18 @@ export async function findCheckoutServers(checkoutPath, {
     return { checkout, supported: false, warnings: [capabilities.message], servers: [], sessions: [] };
   }
 
-  // `unread` says the lookup itself failed, so an empty list proves nothing.
-  const { warnings, records, unread = false } = await discoverListenerRecords({ platform, runCommand });
+  // `unread` says a lookup failed, for all listeners or for one that still runs, so the lists below
+  // do not prove that no session works here.
+  let { warnings, records, unread = false } = await discoverListenerRecords({ platform, runCommand });
   const callers = new Set(callerPids ?? await callerProcessIds());
   const topLevelByCwd = new Map();
   const byPid = new Map();
   for (const { listener, cwd } of records) {
-    if (!cwd || callers.has(listener.pid)) continue;
+    if (callers.has(listener.pid)) continue;
+    if (!cwd) {
+      unread ||= isAlive(listener.pid, signal);
+      continue;
+    }
     if (!topLevelByCwd.has(cwd)) topLevelByCwd.set(cwd, resolveTopLevel(cwd));
     if (topLevelByCwd.get(cwd) !== checkout) continue;
     const server = byPid.get(listener.pid) ?? { pid: listener.pid, command: listener.command, cwd, ports: [] };
@@ -93,7 +99,7 @@ export async function stopCheckoutServers(checkoutPath, {
   waitMs = STOP_WAIT_MS,
   ...findOptions
 } = {}) {
-  const found = await findCheckoutServers(checkoutPath, { ...findOptions, runCommand });
+  const found = await findCheckoutServers(checkoutPath, { ...findOptions, runCommand, signal });
   const warnings = [...found.warnings];
   if (forRemoval && found.sessions.length) {
     return { ...found, warnings, dryRun, ok: false, servers: found.servers.map(({ unidentified, ...server }) => ({ ...server, result: "kept" })) };

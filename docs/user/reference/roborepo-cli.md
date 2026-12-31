@@ -768,8 +768,10 @@ refuses, keeping everything, unless all of these hold:
   `refs/pull/<number>/head`), and that reference can be fetched;
 - the local and remote branches hold no commit beyond that head;
 - the worktree has no uncommitted change to a tracked file;
-- no active or in-review plan names the worktree, and no other agent session runs in it. Where sessions
-  cannot be looked up, it refuses;
+- no active or in-review plan names the worktree, and no other agent session is listening on a local
+  port from it. A session with no open port is not seen. When the lookup fails, or this system has none,
+  it refuses;
+- the worktree is not locked and has no submodules;
 - the command runs from outside the worktree.
 
 It then stops the worktree's dev servers, moves untracked and ignored files to the scratch folder that
