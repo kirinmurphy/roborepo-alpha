@@ -154,13 +154,11 @@ way, the run then proceeds without questions.
 2. Identify the plan's in-scope objectives, acceptance criteria, dependencies, and blockers. On a
    resumed run, start from the first unchecked task and the plan's `next_action`.
 3. Build a working task sequence from the existing plan.
-4. Implement one coherent slice at a time, as commits on the plan's branch. Unless the plan's
-   Decision Log records that the user chose a stack, never start a branch on top of an open pull
-   request. When parts must merge in order, start the next after the previous one merges.
-   Update each doc of record listed under `## Documentation impact` with the behavior it describes.
-   Check the repository's doc-of-record map, when one exists, for docs newly affected by the
-   implementation and update those too. For an older plan without that section, derive the affected
-   docs from the implementation scope. Include these doc changes in the implementation commit.
+4. Implement one coherent slice at a time. Unless the plan's Decision Log records that the user chose
+   a stack, never start a branch on top of an open pull request. When parts must merge in order,
+   start the next after the previous one merges. Update each doc of record listed under `## Documentation impact` with the behavior it describes,
+   and any other the repository's doc-of-record map shows the implementation affects. For an older plan without that
+   section, derive the docs from the implementation scope. Include these doc changes in the implementation commit.
 5. Run the smallest useful verification after each slice.
 6. Continue until every in-scope, unblocked objective has been addressed, without pausing between
    phases or milestones.
