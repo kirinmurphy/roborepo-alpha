@@ -1,6 +1,6 @@
 ---
 id: q3ie7412
-next_action: "Merged and installed. The real delivery check failed: Codex stopped before CI finished and called gh. Fix that and Claude's blocked GitHub lookup in a new pull request, then rerun /plan-close."
+next_action: "Claude and OpenCode passed the real delivery check. Codex followed every step, but its sandbox blocked api.github.com during a wait. Decide whether to accept that or rerun Codex, then rerun /plan-close."
 blocked_by: []
 depends_on: []
 related: ["vttxofoy", "r7zlk6zh", "dpgx0454"]
@@ -452,8 +452,17 @@ known.
       `ROBOREPO_SKIP_PROTECTION_CHECK=1` that check passes and nothing is blocked. Codex had 7: five
       commands that called `gh`, one `roborepo delivery ci`, and no green CI, because it ended its turn
       about four minutes after CI started, reporting "a background wait active". The run closed pull
-      requests 228, 229 and 230 and removed their branches and worktrees. Waits for: a fix in a new
-      pull request, then a rerun.
+      requests 228, 229 and 230 and removed their branches and worktrees. Pull request 231
+      (e5732bbc48d9) fixed these. Attempt 3, 2026-12-31 at e5732bbc48d9, after `roborepo update`, one
+      harness at a time: not passed. Claude (pull request 235) and OpenCode (pull request 236) were
+      clean (exit 0). Codex (pull request 233) waited in its turn until CI passed, with no `gh` call,
+      no `roborepo delivery ci` and no edit in the primary checkout, but had 1 deviation:
+      `api.github.com` was blocked as a "local/private" address during three of its
+      `roborepo delivery next --timeout 300` waits. Each ended with exit code -1, and Codex ran the
+      command again. The other waits reached the same host, which fits the failed or slow DNS lookup
+      in Open question 2; no lookup failure was recorded at the time. An earlier Codex run that day
+      (pull request 232) was stopped by accident before it reported. Waits for: the user's decision to
+      accept the Codex block or rerun Codex.
 - [x] A Codex session started from the desktop app records `user` as its reviewer. Steps: start one
       session from the Codex desktop app in this repo and send it any message, then read
       `approvals_reviewer` in its log under `~/.codex/sessions/`. Expected: `user`.
