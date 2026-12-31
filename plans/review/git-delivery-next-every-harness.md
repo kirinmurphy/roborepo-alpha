@@ -1,6 +1,6 @@
 ---
 id: q3ie7412
-next_action: "Merged and installed. One post-merge check remains, a real delivery in each harness; run /plan-close to finish it."
+next_action: "Merged and installed. The real delivery check failed: Codex stopped before CI finished and called gh. Fix that and Claude's blocked GitHub lookup in a new pull request, then rerun /plan-close."
 blocked_by: []
 depends_on: []
 related: ["vttxofoy", "r7zlk6zh", "dpgx0454"]
@@ -445,7 +445,15 @@ known.
       `roborepo delivery ci`, no blocked host and no edit in the primary checkout, but reported 2
       deviations: stopped at its time limit, and no green CI. The Mac slept on battery with its lid
       closed during the wait, and GitHub never assigned a runner to the macOS job of pull request 227.
-      Waits for: a rerun in all three harnesses on a Mac that stays awake.
+      Attempt 2, 2026-12-30 at bc711310de8b, one harness at a time with `--harness`: not passed. OpenCode
+      was clean (exit 0). Claude reached green CI with 2 deviations: one `gh pr view` after CI passed,
+      and `api.github.com` blocked during `npm run check:prose`, by the branch protection lookup of
+      `doctor.sh --installed` in `skill-link-integrity-check.mjs`; with
+      `ROBOREPO_SKIP_PROTECTION_CHECK=1` that check passes and nothing is blocked. Codex had 7: five
+      commands that called `gh`, one `roborepo delivery ci`, and no green CI, because it ended its turn
+      about four minutes after CI started, reporting "a background wait active". The run closed pull
+      requests 228, 229 and 230 and removed their branches and worktrees. Waits for: a fix in a new
+      pull request, then a rerun.
 - [x] A Codex session started from the desktop app records `user` as its reviewer. Steps: start one
       session from the Codex desktop app in this repo and send it any message, then read
       `approvals_reviewer` in its log under `~/.codex/sessions/`. Expected: `user`.
