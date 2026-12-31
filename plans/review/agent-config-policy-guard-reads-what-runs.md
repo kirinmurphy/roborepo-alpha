@@ -500,6 +500,7 @@ None.
 - [x] The sed `e` pattern, Perl and Ruby `open … |`, and awk literal stripping were quadratic; Node `--config-file`, `--experimental-default-config-file`, and `--env-file` load code and lost main's ask; the docs hid the ask conditions in one long parenthetical — fixed in review (ca2741be)
 - [x] Node `--build-snapshot-config` (and the SEA build options) run a builder before `-e`; the `alias` check scanned each word to the line end (11 s at 256K); the docs left out the Node file options and the piped `open` — fixed in review (af89ef71)
 - [x] Perl `do`/`require` and Ruby `require`/`load`/`IO.x` followed by a long blank run are quadratic — (held after three blocking passes) settled by the eleventh decision: fixed, and calls over 32K ask (c208b5a5)
+- [x] The guarded-command pick backtracked over every pair of repeated words (14.5 s at 32K) and the cap never reached it; the long-text rows tested only the cap, and nothing asserted its decision; the ratio check barely caught the old patterns — fixed in review (502b9878)
 - [x] The `--experimental-sea-config sea.json` snapshot row passes on the old code; the docs leave out the SEA build options and `--build-snapshot` — fixed in review (c208b5a5)
 
 ### Verification
