@@ -220,8 +220,10 @@ just created. Three more limits apply to work already in the base:
 - the local and remote branch tips, where each branch still exists, are that commit or its ancestors. The
   proof first fetches the commit from the lasting reference, creating no branch, since it may not be local;
 - the worktree has no uncommitted change to a tracked file;
-- no plan in `active` or `review` names the worktree, and no other agent session runs in it. Where
-  sessions cannot be looked up on this system, it refuses;
+- no plan in `active` or `review` names the worktree, and no other agent session is listening on a local
+  port from it; a session with no open port is not seen. Where sessions cannot be looked up, or a lookup
+  fails, it refuses;
+- the worktree is not locked and has no submodules;
 - the command runs from outside the worktree, because the existing discard refuses the current checkout.
 
 The provider's existing `branchStatuses`, which ignores pull requests from forks, and
@@ -423,6 +425,21 @@ path rewritten to a fixture worktree.
 | `docs/user/reference/repositories.md` | Cleaning up a closed pull request, and what `wrap-up` accepts |
 | `docs/internal/testing.md`, `local/skills/roborepo-development/SKILL.md` | `delivery-check-preview` |
 | `docs/user/guides/plan/lifecycle/plan-suite.md` | Editing a plan through `plans show --out` |
+
+## Review
+
+### Findings
+
+- [x] `wrap-up --closed` removed a worktree when the folder of a listening agent session could not be read — fixed (9fd94f093)
+- [x] A locked worktree was refused only after its loose files had moved, and a dry run reported success — fixed (9fd94f093)
+- [x] The report said "kept worktree" when the worktree was removed but its branch could not be deleted — fixed (9fd94f093)
+- [x] The CLI reference promised that any agent session in the worktree is seen; only listening ones are — fixed (9fd94f093)
+
+### Verification
+
+- Validation pass 1 at 02c4d61e0 (fresh-context subagent): 1 blocking, 3 actionable, 2 notes. Both notes
+  were fixed too: a branch in use by a rebase is refused in a dry run, and the docs name the root glob that
+  still asks.
 
 ## Open questions
 
