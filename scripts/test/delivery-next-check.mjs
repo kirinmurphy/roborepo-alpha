@@ -37,7 +37,7 @@ const facts = (patch = {}) => ({
 const ci = (state, patch = {}) => ({ ci: { state, failing: [], running: [], pendingMs: 0, ...patch } });
 const dirty = { edits: { changed: ["a.txt"], staged: [], tracked: true } };
 const HOUR = 60 * 60_000;
-const parentOf = (patch = {}) => ({ branch: "parent", url: "https://forge.example.test/acme/app/pull/40", checkout: "/w/parent", primary: false, missing: null, local: true, hasOwnCommits: true, localAhead: false, ...patch });
+const parentOf = (patch = {}) => ({ branch: "parent", url: "https://forge.example.test/acme/app/pull/40", checkout: "/w/parent", primary: false, missing: null, local: true, tracked: true, hasOwnCommits: true, localAhead: false, ...patch });
 
 // [label, facts, action or step, cause]
 const rows = [
@@ -153,6 +153,7 @@ const unheld = stackedOn({ checkout: null });
 assert.deepEqual(unheld.commands, ["git switch parent", "git merge --ff-only feat", "roborepo delivery next", "roborepo delivery next --stacked"]);
 assert.doesNotMatch(unheld.next, /move-edits/, "the work stays in this checkout");
 assert.equal(stackedOn({ checkout: null, local: false }).commands[0], "git switch -c parent --track origin/parent", "a new local branch names its remote");
+assert.deepEqual(stackedOn({ tracked: false }).commands.slice(0, 3), ["git merge --ff-only feat", "git branch --set-upstream-to=origin/parent parent", "roborepo delivery next"], "a parent with no upstream is given one");
 const gone = stackedOn({ checkout: null, missing: "/w/gone" });
 assert.deepEqual(gone.commands.slice(0, 2), ["git worktree remove /w/gone", "git switch parent"], "a branch held by a worktree whose folder is gone is freed first");
 assert.match(gone.next, /is gone from \/w\/gone, but Git still lists it/);
@@ -756,6 +757,14 @@ try {
   // The printed steps are ones Git accepts.
   for (const command of outcome.commands.slice(0, 2)) git(scene.checkout, ...command.split(" ").slice(1));
   assert.equal(git(scene.checkout, "branch", "--show-current"), "feature/parent");
+
+  // A parent whose local branch has no upstream: following the steps delivers from it.
+  scene = stackScene();
+  git(scene.checkout, "branch", "--no-track", "feature/parent", scene.tips[0]);
+  outcome = await next(scene, []);
+  assert.deepEqual(outcome.commands.slice(0, 3), ["git switch feature/parent", "git merge --ff-only feature/ci", "git branch --set-upstream-to=origin/feature/parent feature/parent"]);
+  for (const command of outcome.commands.slice(0, 3)) git(scene.checkout, ...command.split(" ").slice(1));
+  assert.deepEqual(shape(await next(scene, [])), ["pushed", null, "push", null, 1], "the work is ready to push to the parent's pull request");
 
   // Edits to a file the two branches hold differently would stop the switch, so they are committed first.
   scene = stackScene();

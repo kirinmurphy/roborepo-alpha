@@ -153,6 +153,8 @@ const SENTENCES = {
     if (!parent.checkout) steps.push(parent.local ? `git switch ${shellWord(parent.branch)}` : `git switch -c ${shellWord(parent.branch)} --track ${shellWord(`${f.remote}/${parent.branch}`)}`);
     // `--ff-only` refuses when the parent's local branch has commits this one lacks.
     if (parent.hasOwnCommits) steps.push(`git merge ${parent.localAhead ? "" : "--ff-only "}${shellWord(f.branch)}`);
+    // Without its upstream the parent counts as not pushed, and the next run would ask for another branch.
+    if (parent.local && !parent.tracked) steps.push(`git branch ${shellWord(`--set-upstream-to=${f.remote}/${parent.branch}`)} ${shellWord(parent.branch)}`);
     const run = [...steps, inParent].map((command) => `\`${command}\``).join(", then ");
     const where = parent.checkout ? `in ${parent.checkout}, the checkout that has \`${parent.branch}\`` : parent.missing ? `here (the worktree that had \`${parent.branch}\` is gone from ${parent.missing}, but Git still lists it)` : "here";
     const how = parent.hasOwnCommits
@@ -179,8 +181,9 @@ const step = (name, detail = {}) => ({ run: name, ...detail });
 //   nameClash                not pushed, and the remote has a branch of this name
 //   parents                  not pushed, and built on these open pull requests: { branch, url, checkout (the folder that has the
 //                            branch, or null), primary (that folder is the primary checkout), missing (the folder of a worktree Git
-//                            still lists for the branch, now gone, or null), local (it has a local branch), hasOwnCommits (this branch has commits beyond it), localAhead (its local branch
-//                            has commits this one lacks) }. Empty with `--stacked`
+//                            still lists for the branch, now gone, or null), local (it has a local branch), tracked (that branch's
+//                            upstream is this one on the remote), hasOwnCommits (this branch has commits beyond it), localAhead (its
+//                            local branch has commits this one lacks) }. Empty with `--stacked`
 //   outgoing                 the commits the remote lacks, one line each; `remoteAhead` counts the reverse
 //   edits                    { changed, staged, tracked }: paths with unstaged edits, staged paths, and whether a tracked file is edited
 //   otherWait                another run's wait is live at the remote branch's head: the CI record names that commit and was
@@ -574,16 +577,21 @@ async function readCheckout(cwd, remoteOption) {
   // Git prints one of these resolved and the other as given, so a checkout under a symlinked folder
   // is compared by where each really is.
   const primary = fs.realpathSync(path.resolve(cwd, commonDir)) === fs.realpathSync(gitDir);
-  const upstreamRemotes = branch ? await gitLines(cwd, ["config", "--get-all", `branch.${branch}.remote`]) : [];
-  const upstreamMerges = branch ? await gitLines(cwd, ["config", "--get-all", `branch.${branch}.merge`]) : [];
-  // Pushed means `git push -u` has set the upstream to the branch's own name on one remote.
-  const pushed = upstreamRemotes.length === 1 && upstreamMerges.join("\n") === `refs/heads/${branch}`;
-  const remote = pushed ? upstreamRemotes[0] : remoteOption;
+  const pushedTo = branch ? await pushedRemote(cwd, branch) : null;
+  const remote = pushedTo ?? remoteOption;
   const reason = !branch ? "detached" : await isProtectedBranch(cwd, branch, remote) ? "protected" : null;
   return {
     top: fs.realpathSync(top), gitDir, branch, remote, merging: await isMerging(cwd),
-    stage: primary || reason ? "primary" : pushed ? "pushed" : "not-pushed", stageReason: reason,
+    stage: primary || reason ? "primary" : pushedTo ? "pushed" : "not-pushed", stageReason: reason,
   };
+}
+
+// The remote a branch was pushed to, or null. Pushed means `git push -u` has set the upstream to the
+// branch's own name on one remote.
+async function pushedRemote(cwd, branch) {
+  const remotes = await gitLines(cwd, ["config", "--get-all", `branch.${branch}.remote`]);
+  const merges = await gitLines(cwd, ["config", "--get-all", `branch.${branch}.merge`]);
+  return remotes.length === 1 && merges.join("\n") === `refs/heads/${branch}` ? remotes[0] : null;
 }
 
 // `--branch`: where the name stands. A second run with the same name finds the worktree the first
@@ -708,6 +716,7 @@ async function readParents({ cwd, providers, defaultBranch, checkout, run }, hos
       primary: Boolean(holder) && holder === worktrees[0],
       missing: folder && !fs.existsSync(folder) ? folder : null,
       local: Boolean(await gitLine(cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])),
+      tracked: (await pushedRemote(cwd, branch)) === remote,
       hasOwnCommits: Number(await gitLine(cwd, ["rev-list", "--count", `${tip}..HEAD`])) > 0,
       localAhead: Number(await gitLine(cwd, ["rev-list", "--count", `HEAD..refs/heads/${branch}`])) > 0,
     });
