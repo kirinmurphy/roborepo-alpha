@@ -1,11 +1,12 @@
 ---
 id: oprgovrx
-next_action: Run /plan-promote on this plan to confirm its design against the current code and prepare it for development.
+next_action: Run /plan-execute on this plan to build the guard refusals, the plan export command, and the cleanup of closed pull requests.
 blocked_by: []
 depends_on: []
 related: [ai09i38b, w4n8tq2d, vttxofoy, q3ie7412, h7c3pz5k, p1o5lnxt, i7utahxg]
 reviewed_commit: e5732bbc48d9ed2292f250e627ffae4b3c636b01
 worktree:
+case_study: write
 ---
 
 # Routine Agent Work Stops Waiting for Approvals That Protect Nothing
@@ -32,12 +33,19 @@ sandbox already confines to the agent's own worktree.
 | Unread-word ask | The guard's ask when a `$`, backtick, backslash, or glob could hide an option (`askPolicy` with "options this hook cannot read") |
 | Bypassed call | A Claude shell call that asks to run outside the sandbox (`dangerouslyDisableSandbox`) |
 | Scratch folder | A temporary folder under `~/.roborepo/scratch`, or the session's own temporary folder |
+| Base | The branch work merges into, usually `main` |
+| Landing check | `inspectBranchLanding`, which decides from Git alone whether the base already holds a branch's work |
+| Receipt | The one-use id a discard preview issues. A discard removes only what that preview listed |
+| Behavior | One entry in `manifests/inventory/agent-permissions.json`: a set of commands and whether agents may run them |
 
 ## Context
 
 Guarded Delivery and Dev Commands (`w4n8tq2d`) was the last plan to reduce prompts; it merged on
 2026-12-23. Prompts did not stay down: the week 2026-12-20 to 2026-12-26 had 83, and 2026-12-28 and
 2026-12-29 had 72 each. The counts are not adjusted for how busy each day was.
+
+The count was taken during 2026-12-31. Repeated later that day it was 241, with 106 in the first row
+below instead of 102; the breakdown keeps the first count.
 
 The 226 prompts, counted with `scripts/dev/count-permission-prompts.mjs` and grouped by reading each
 logged call:
@@ -87,9 +95,13 @@ Verified at e5732bbc.
 - `classifyDelete` asks for any delete outside temporary folders in a bypassed call, even in the
   session's own worktree, where a sandboxed call may delete freely.
 - `roborepo plans show` prints to standard output only, so every plan edit starts with a redirect.
+- The guard's request carries `sessionCwd`, the session's current folder, but `classifyDelete` does not
+  read it. Worktrees can sit inside the primary checkout, under `.claude/worktrees/`.
 - `roborepo delivery wrap-up` proves a merge, deletes the remote branch only while it is at the
   checked commit, moves untracked and ignored leftovers to scratch, and removes the worktree. It
-  refuses a branch with no merged pull request.
+  refuses a branch with no merged pull request. That proof, `proveMerge` in
+  `modules/delivery/merged-change.mjs`, is shared with `roborepo delivery post-merge`, which runs a
+  repo's own commands once it passes.
 - `roborepo git worktrees discard` needs a one-use receipt from `discard-preview` and always asks.
 - `roborepo dev delivery-check` without `--deliver` only prints what would run, but shares its prefix
   with the form that opens real pull requests, so it asks.
@@ -119,11 +131,11 @@ Verified at e5732bbc.
 
 ```mermaid
 flowchart TD
-  A[Agent writes a shell call] --> B{Guarded command words in it?}
+  A[Agent writes a shell call] -->|guard reads it| B{Guarded command words in it?}
   B -->|no| C[Other guard checks]
   B -->|yes| D{Shares the call, or holds an unread word?}
   D -->|yes| E[Refuse: name the form to use]
-  E --> A
+  E -->|agent restates the call| A
   D -->|no| F{Permission files differ from merged ones?}
   F -->|yes| G[Ask the user]
   F -->|no| H[Run]
@@ -142,18 +154,23 @@ them apart. It names the command that matched, here `roborepo update`:
 > it only mentions the command, create the file with your file-writing tool and run it by its path.
 > For help, run `roborepo help update`.
 
-`roborepo help <command>` already passes the guard, so `--help` needs no exception.
+`roborepo help <command>` already passes the shape checks, so `--help` needs no exception. It can still
+ask while permission files differ from the merged ones, as any mention of the command does.
 
 ### 2. Send worktree deletes back to the sandbox
 
 Agents bypass the sandbox for one command, such as a browser test, and put a cleanup delete in the
 same call. A sandboxed delete in the agent's own worktree needs no prompt, because the sandbox limits
 what it can reach. So for a bypassed `rm`, `rmdir`, or `unlink`, `classifyDelete` returns `deny`
-instead of `ask` when the resolved target is inside the checkout that holds the session's current
-folder (`sessionCwd`):
+instead of `ask` when the resolved target belongs to the same checkout as the session's current folder
+(`sessionCwd`):
 
 > Run this delete as its own shell call, inside the sandbox, where it needs no approval. If the
 > sandbox blocks it, tell the user the command to run.
+
+"Belongs to" means the nearest checkout that holds the target, not a path prefix: a sibling worktree
+nested under the session's checkout is a different checkout, and still asks. So does a request with no
+`sessionCwd`, and so do `find -delete`, `find -exec rm`, and `xargs rm`, whose targets the guard cannot see.
 
 Nothing new is allowed, so a target the guard misreads costs a retry, not a lost file. The checkout's
 root and every path outside the checkout still ask, and the protected-branch check still comes first.
@@ -170,9 +187,13 @@ still asked.
 `roborepo plans show <plan> --out <folder>` writes the plan there under its own filename, then prints
 the path and `roborepo plans save <path>`. Because the command runs outside the sandbox, it checks
 the folder itself: its real path must be inside a scratch or temporary location and outside any Git
-checkout, and an existing file is refused, never overwritten.
+checkout, and an existing file is refused, never overwritten. `bodyRoots` and `isBodyLocation` in
+`scripts/cli/guarded-file.mjs` already hold those locations. The folder must already exist: `isBodyLocation` does
+not resolve a missing path, so a missing folder below a symbolic link could otherwise pass and lead into
+a checkout. The file is created exclusively, without following a link.
 
-The plan-suite skills name this form wherever they tell an agent to edit a plan.
+The plan-suite skills name this form wherever they tell an agent to edit a plan. Today that is the
+"Plan store" steps in `/plan-write`'s `references/plan-schema.md`, which the other skills point to.
 
 ### 4. Clean up what is provably recoverable
 
@@ -181,23 +202,37 @@ The plan-suite skills name this form wherever they tell an agent to edit a plan.
 | Work | Proof | Form |
 | --- | --- | --- |
 | Pull request closed without merging | The list below | `wrap-up --branch <name> --closed` |
-| Work already in the base, with no merged pull request of its own | The existing landing check (`inspectBranchLanding`) finds the branch's work in the base, and the remote tip is the local tip or its ancestor | `wrap-up --branch <name>` |
+| Work already in the base, with no merged pull request of its own | The existing landing check (`inspectBranchLanding`) finds the branch's work in the base, the remote tip is the local tip or its ancestor, and no pull request for the branch is open | `wrap-up --branch <name>` |
 
 A branch the landing check calls "no own work" is still refused, because it may be one an agent has
-just created.
+just created. Three more limits apply to work already in the base:
+
+- The local branch must exist. Without it `proveLanding` answers `skipped`, which proves nothing here.
+- A merged pull request that fails its own checks, such as one merged into another base, still refuses.
+  This proof is only for a branch with no merged pull request.
+- Only `wrap-up` accepts it. `post-merge` keeps requiring a merged pull request, because it runs commands.
 
 `--closed` requires all of these, and refuses naming the first that fails:
 
 - the branch's latest pull request on the host is closed and unmerged, and none is open;
 - the host still serves that pull request's head commit from a reference that outlives the branch, on
   GitHub `refs/pull/<number>/head`;
-- the local and remote branch tips are that commit or its ancestors;
+- the local and remote branch tips, where each branch still exists, are that commit or its ancestors. The
+  proof first fetches the commit from the lasting reference, creating no branch, since it may not be local;
 - the worktree has no uncommitted change to a tracked file;
-- no plan in `active` or `review` names the worktree, and no other agent session runs in it.
+- no plan in `active` or `review` names the worktree, and no other agent session runs in it. Where
+  sessions cannot be looked up on this system, it refuses;
+- the command runs from outside the worktree, because the existing discard refuses the current checkout.
 
-The provider's existing `branchStatuses` and `pullRequestChecks` give the pull request's state and
-head. The lasting reference needs one new provider method; a provider without it makes `--closed`
-refuse.
+The provider's existing `branchStatuses`, which ignores pull requests from forks, and
+`pullRequestChecks` give the pull request's state and head. The lasting reference needs one new method
+in the `pull-requests` group of `modules/forge/contract.mjs`. It returns the reference's name and the
+commit the host serves there, or null when the host keeps none, and null makes `--closed` refuse. The
+contract requires every provider to define each method, so null is how a provider says it cannot.
+
+`--closed` works with `--branch` only, not `--plan`. Its landing and CI rows report `skipped`, since
+nothing merged. With `--dry-run` it runs the proof, lists what it would move and remove, and changes
+nothing, so it creates no discard receipt.
 
 After the proof, the order keeps any file from being deleted unseen:
 
@@ -206,26 +241,35 @@ flowchart TD
   A[Proof passes] -->|then| B[Stop dev servers]
   B -->|then| C[Move untracked and ignored files to scratch]
   C -->|then| D[Preview the discard]
-  D -->|tracked, untracked, or ignored files remain| E[Refuse and keep the worktree and branches]
+  D -->|any tracked change, or an untracked or ignored file, remains| E[Refuse and keep the worktree and branches]
   D -->|only proven commits and build output remain| F[Apply that preview's receipt]
   F -->|then| G[Delete the remote branch at the checked commit]
   G -->|then| H[Print the restore command]
 ```
 
-- Moving leftovers reuses `moveLeftovers`; today `cleanUp` reaches it only for landed work.
+- Moving leftovers reuses `moveLeftovers`; today `cleanUp` reaches it only for landed work. The paths
+  come from `inventoryDiscard`, which the preview also uses.
+- Moving files leaves their folders empty, and the inventory lists an empty folder as an entry. Empty
+  folders are nothing to lose, so they do not stop the removal.
+- When the preview refuses after the move, the report names the scratch folder that holds the files.
 - The preview and receipt are the existing ones in `modules/repositories/worktree-discard.mjs`. Build
   output is its `disposable` group, such as `node_modules`, and is removed with the worktree.
 - With the worktree already gone, the preview steps are skipped and the local branch is deleted at the
   proven commit.
-- The restore command on GitHub is `git fetch <remote> pull/<number>/head:<branch>`.
+- `deleteRemoteBranch` accepts a pull request's head only once its merge is in the base. `--closed` passes
+  its own proven commit instead, so a remote branch ahead of the local one is still deleted.
+- The restore command is `git fetch <remote> <reference>:refs/heads/<branch>`, with the reference the
+  provider returned.
 
 When `wrap-up` or `discard-preview` finds a closed pull request without the flag, it prints the
-`--closed` form.
+`--closed` form. For `discard-preview` this is a new host lookup: when the host cannot answer, the
+preview prints as it does today, without the suggestion.
 
 ### 5. Split off the read-only delivery check
 
-`roborepo dev delivery-check-preview` prints what the check would run, and joins an allow behavior.
-`roborepo dev delivery-check` keeps only its `--deliver` form and its ask. This follows
+`roborepo dev delivery-check-preview [--harness <id>]` prints what the check would run, and joins the
+allowed `dev-helpers` behavior. `roborepo dev delivery-check` keeps only its `--deliver` form and its
+ask; without `--deliver` it refuses and names the preview. This follows
 `discard-preview` and `discard`.
 
 ### 6. Record the default branch before a push
@@ -234,7 +278,10 @@ Before `roborepo delivery next` prints any `push` line, it checks whether
 `refs/remotes/<remote>/HEAD` is recorded. When it is missing, the command asks the remote with
 `remoteDefaultBranch` and records the answer. This includes a push for a branch with an open pull
 request or a `--base` option, where the command does not ask the remote today. A recorded value is
-left alone.
+left alone. When the remote does not name one and the base is already known from `--base` or the pull
+request, the command still prints the push, with a note that the guard may ask. A pushed branch
+with no known pull request also still gets its push line, as today. Only a branch not yet pushed, with
+no known base, stops with an error, as it does today.
 
 ### 7. Show the right form first
 
@@ -251,6 +298,7 @@ left alone.
 | Refuse rather than loosen the guard | It is stricter than today, needs no reading of what each program does with its text, and matches Codex |
 | Pause pull request 199 (`ai09i38b`) | Refusing removes the waiting it was built to remove, with far less code. A post-merge check below settles it |
 | Extend `wrap-up` instead of adding a cleanup command | The proof, server, leftover, and removal steps exist there, and its allow rule already covers a new flag |
+| Keep `post-merge` on merged pull requests only | It runs the repo's own commands, so a weaker proof there would widen what an agent can trigger |
 | `--closed` is a flag, never inferred | A pull request closed by mistake keeps its worktree until someone says to remove it |
 
 ## Relationship to other plans
@@ -258,27 +306,32 @@ left alone.
 | Plan | Relationship |
 | --- | --- |
 | Policy Guard Asks Only When a Call Runs `roborepo update` (`ai09i38b`, review) | Replaced by section 1 |
-| Delivery Behaves the Same in Claude, Codex and OpenCode (`q3ie7412`, review) | Its first pull request has merged; a follow-up may also edit `next-action.mjs` and `delivery-check`. Whichever lands second merges `main` in |
+| Delivery Behaves the Same in Claude, Codex and OpenCode (`q3ie7412`, review) | Landed: its follow-up, pull request 231, is the commit this plan was checked against. Its plan is not closed yet, and its next step still describes that follow-up as unwritten. A rerun of its delivery check may lead to more edits in `next-action.mjs`; whichever lands second merges `main` in |
 | Plan-Store Commands for Lighter Plan Skills (`h7c3pz5k`, backlog) | Left `plans show --out` for later work; this plan takes it |
 | Measure Whether the Delivery Command Cut Push Prompts and Retries (`p1o5lnxt`, backlog) | Counts 2026-12-29 to 2027-01-04. If this plan is installed during that week, its count records the date, because section 1 moves prompts to refusals |
-| No Stacked Pull Requests by Default (`i7utahxg`, backlog) | Independent. It also edits `next-action.mjs` |
+| No Stacked Pull Requests by Default (`i7utahxg`, active) | Independent, and being built now. It also edits `readFacts` and the sentences in `next-action.mjs`, and `docs/user/reference/roborepo-cli.md`; whichever lands second merges `main` in |
 
 ## Implementation plan
 
 Ship as one pull request.
 
-- [ ] Guard: return a refusal for the shared-call and unread-word cases, with the new reason
-- [ ] Guard: refuse a bypassed `rm`, `rmdir`, or `unlink` inside the session's own checkout, naming the sandboxed form
+- [ ] Guard: return a refusal for the shared-call and unread-word cases, with the new reason, and remove
+      the ask-only wording (`refusal`) those two no longer use
+- [ ] Guard: refuse a bypassed `rm`, `rmdir`, or `unlink` in the session's own checkout, naming the
+      sandboxed form
 - [ ] `plans show --out <folder>`, its path checks, and the skill text that uses it
-- [ ] Forge provider: one method that reads a closed pull request's lasting head reference
-- [ ] `wrap-up --closed`, in the order shown, and `wrap-up` for work already in the base with no
-      merged pull request
+- [ ] Forge provider: one method that reads a closed pull request's lasting head reference, also added to
+      the test stand-ins that build a provider, such as `scripts/test/lib/delivery-scene.mjs`, which fail to
+      load without it
+- [ ] `wrap-up` for work already in the base with no merged pull request, leaving `post-merge` unchanged
+- [ ] `wrap-up --closed`, in the order shown, with `--dry-run`
 - [ ] Refusals in `wrap-up` and `discard-preview` that print the `--closed` form
 - [ ] `dev delivery-check-preview`, with its permission entries re-rendered for every harness
 - [ ] `delivery next` records a missing default branch before it prints a push
 - [ ] Rule text, printed next commands, and the `plans report` line from section 7
 - [ ] Update these descriptions in `manifests/inventory/agent-permissions.json`: `guarded-delivery`,
-      `run-delivery-check`, `apply-roborepo-update`, `run-post-merge-commands`
+      `run-delivery-check`, `dev-helpers`, `delete-files`, `apply-roborepo-update`,
+      `run-post-merge-commands`. Then re-render the generated harness files
 - [ ] Update the docs under Documentation impact
 
 ## Validation
@@ -286,24 +339,27 @@ Ship as one pull request.
 | Proves | Check |
 | --- | --- |
 | Wrong shapes are refused; `update` alone runs; `--accept-repo` and changed permission files ask | `scripts/test/hook-policy-snapshot-check.mjs`, with its shared-call cases changed from ask to refusal |
-| A bypassed `rm` in the session's own worktree is refused, and the same `rm` sandboxed runs. The worktree root, a sibling worktree, the primary checkout, the home folder, a path that goes through a symbolic link out of the worktree, `git restore`, and `git stash clear` still ask | `scripts/test/protected-branch-push-check.mjs` |
-| `--out` refuses a folder in a checkout, one reached through a symbolic link, and an existing file | `scripts/test/plan-suite-commands-check.mjs` |
-| `--closed` removes a fully recoverable branch, and keeps everything for each failed proof: open or merged pull request, missing host reference, extra local commit, extra remote commit, tracked edit, live session, open plan | `scripts/test/delivery-wrap-up-check.mjs` |
-| `--closed` moves untracked and ignored files to scratch, refuses when a file appears after the move, removes a worktree that holds `node_modules`, and works when the worktree is already gone | `scripts/test/delivery-wrap-up-check.mjs` |
-| Work in the base with no pull request is cleaned up; a branch with no work of its own is kept | `scripts/test/delivery-wrap-up-check.mjs` |
-| `discard-preview` prints the `--closed` form | `scripts/test/worktree-discard-check.mjs` |
-| Every provider answers the new method or declares it cannot | `scripts/test/forge-provider-contract-check.mjs`, `scripts/test/forge-provider-parity-check.mjs`, `scripts/test/delivery-synthetic-provider-check.mjs` |
-| The preview form is allowed and `delivery-check` still asks | `scripts/test/agent-permission-defaults-check.mjs`, `scripts/test/codex-command-permission-check.mjs`, `scripts/test/dev-delivery-check-check.mjs` |
+| A bypassed `rm` in the session's own worktree is refused, and the same `rm` sandboxed runs. The worktree root, a sibling worktree (also one nested under the session's checkout), a request with no session folder, the primary checkout, the home folder, a path that goes through a symbolic link out of the worktree, `git restore`, `git stash clear`, `find -delete`, `find -exec rm`, and `xargs rm` still ask | `scripts/test/protected-branch-push-check.mjs`, `scripts/test/safeguard-characterization-check.mjs`, `scripts/test/safeguard-bridge-check.mjs` |
+| `--out` refuses a folder in a checkout, one reached through a symbolic link, a missing folder (also below a symbolic link), and an existing file | `scripts/test/plan-suite-commands-check.mjs` |
+| `--closed` removes a fully recoverable branch, and keeps everything for each failed proof: open or merged pull request, missing host reference, extra local commit, extra remote commit, tracked edit, live session, open plan, sessions that cannot be looked up, run from inside the worktree | `scripts/test/delivery-wrap-up-check.mjs` |
+| `--closed` moves untracked and ignored files to scratch, including the only file in a folder; refuses when a file appears after the move; removes a worktree that holds `node_modules`; works when the worktree is already gone, and when the local branch is behind the remote one; and changes nothing with `--dry-run` | `scripts/test/delivery-wrap-up-check.mjs` |
+| Work in the base with no pull request is cleaned up. A branch with no work of its own, one with an open pull request, and one whose local branch is gone are kept. `post-merge` still refuses all of them | `scripts/test/delivery-wrap-up-check.mjs` |
+| `discard-preview` prints the `--closed` form, and still previews when the host cannot answer | `scripts/test/worktree-discard-check.mjs` |
+| Every provider defines the new method, and a null answer makes `--closed` refuse | `scripts/test/forge-provider-contract-check.mjs`, `scripts/test/forge-provider-parity-check.mjs`, `scripts/test/delivery-synthetic-provider-check.mjs` |
+| The preview form is allowed, and `delivery-check` still asks and refuses without `--deliver` | `scripts/test/agent-permission-defaults-check.mjs`, `scripts/test/codex-command-permission-check.mjs`, `scripts/test/dev-delivery-check-check.mjs` |
 | Printed next commands and the `plans report` line | `scripts/test/plan-suite-report-check.mjs`, `scripts/test/delivery-update-main-check.mjs` |
 | New and changed commands are defined | `scripts/test/cli-command-catalog-check.mjs` |
-| A clone with no recorded default branch gets one before the push line, also with `--base` and with an open pull request | `scripts/test/delivery-next-check.mjs` |
+| A clone with no recorded default branch gets one before the push line, also with `--base` and with an open pull request; with `--base`, a remote that names no default branch still gets the push line, with the note, and so does a pushed branch with no known pull request | `scripts/test/delivery-next-check.mjs` |
 | Rule and skill text | `npm run check:prose` |
 | Repo health, then the full gate | `bash scripts/doctor.sh --quiet`, then CI on the pull request |
 
-Before the pull request is ready, replay the 102 logged shared-call and unread-word prompts through
+Before the pull request is ready, collect the logged calls from the Claude transcripts of 2026-12-24 to
+2026-12-31, which `scripts/dev/count-permission-prompts.mjs` reads. Replay every logged shared-call and unread-word prompt through
 the old and new guard, and record both sets of answers here. None of them may ask in the new guard.
-Replay the 21 logged worktree deletes too; only the three `git restore` calls may ask. The logged text stays out
-of the repo.
+Replay the 21 logged worktree deletes too; only the three `git restore` calls may ask.
+Many of those worktrees are gone, and the answer depends on what is on disk, so rewrite their paths to a
+fixture worktree first. The logged text stays
+out of the repo.
 
 ## Post-merge checks
 
@@ -329,8 +385,11 @@ of the repo.
 
 | Doc | Update |
 | --- | --- |
-| `docs/user/reference/roborepo-cli.md` | `plans show --out`, `wrap-up --closed`, `dev delivery-check-preview` |
+| `docs/user/reference/roborepo-cli.md` | `wrap-up --closed` and work already in the base, `dev delivery-check-preview`, and the default branch `delivery next` records |
+| `docs/user/reference/plans-portal.md` | `plans show --out`, in its command table |
 | `docs/user/reference/claude-hooks.md` | The guard refuses a shared or unreadable guarded call; a bypassed `rm` in the session's own worktree is refused |
+| `docs/internal/cli-internals.md` | The new provider method, the order of `--closed`, and the proof for work already in the base |
+| `globals/packages/merged-pr-wrapup/skills/merged-pr-wrapup/SKILL.md` | The guard refuses a shared `delivery post-merge` call in every harness, where it now says it asks |
 | `docs/internal/hooks-internals.md` | The same two answers, with the reason for each |
 | `docs/user/reference/config-control-panel.md`, `docs/internal/config-panel-internals.md` | A shared call is refused, not asked about; the delivery check rows |
 | `docs/user/reference/repositories.md` | Cleaning up a closed pull request, and what `wrap-up` accepts |
@@ -339,4 +398,4 @@ of the repo.
 
 ## Open questions
 
-None block promotion.
+None.
