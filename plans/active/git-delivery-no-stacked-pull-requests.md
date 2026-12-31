@@ -257,3 +257,5 @@ None block promotion.
 
 - `delivery-follow-up-check.mjs` failed twice on its 400 ms wall-clock limit while the machine was heavily loaded, then passed unchanged on the branch at 67348745e; it also passed on a copy of `main`.
 - Validation: clean on pass 2 at a65ec24e9 (fresh-context subagent)
+- Changed after the clean pass, not revalidated: the printed steps for an edited checkout, a parent with no local branch, and a parent held by a deleted worktree, plus wording (9435562a2); a retry in the cleanup of `repository-list-change.spec.mjs`, which failed macOS CI on a connection reset (a08c7715c)
+- CI passed on Linux, macOS, and Windows at a08c7715c
