@@ -124,6 +124,7 @@ try {
   assertSteps(report, { "merge-evidence": "refused" });
   assert.match(step(report, "merge-evidence").summary, /pull request #7 was closed without merging/);
   assert.match(formatWrapUp(report), /alone in its shell call: roborepo delivery wrap-up --branch feature\/unflagged --closed$/);
+  assert.match(formatWrapUp({ ...report, dryRun: true }), /Dry run: nothing was changed\. Next, if this work is abandoned, alone in its shell call: roborepo delivery wrap-up --branch feature\/unflagged --closed$/, "a refused dry run names it too");
   assertKept(scene);
   console.log("✓ Without --closed, a closed pull request is refused with the exact command to run.");
 

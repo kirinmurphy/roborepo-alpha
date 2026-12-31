@@ -393,12 +393,13 @@ async function trackedPaths(worktree, paths) {
 export function formatWrapUp(report, { command = "roborepo delivery wrap-up" } = {}) {
   const lines = reportLines(report);
   if (report.restoreCommand) lines.push(`To bring the branch back: ${report.restoreCommand}`);
-  if (report.dryRun) lines.push(`Dry run: nothing was changed.${report.ok ? ` Next, alone in its shell call: ${command}` : ""}`);
+  const closedCommand = report.steps.find((row) => row.evidence?.closedCommand)?.evidence.closedCommand;
+  const next = closedCommand ? ` Next, if this work is abandoned, alone in its shell call: ${closedCommand}` : "";
+  if (report.dryRun) lines.push(`Dry run: nothing was changed.${report.ok ? ` Next, alone in its shell call: ${command}` : next}`);
   else if (report.safeToArchive) lines.push("→ Cleanup is done. Safe to archive this session if its post-merge commands and checks are done too");
   else {
-    const closedCommand = report.steps.find((row) => row.evidence?.closedCommand)?.evidence.closedCommand;
-    lines.push(closedCommand
-      ? `→ Not safe to archive yet. Next, if this work is abandoned, alone in its shell call: ${closedCommand}`
+    lines.push(next
+      ? `→ Not safe to archive yet.${next}`
       : `→ Not safe to archive yet: settle the ✗ lines above. Then, alone in its shell call: ${command}`);
   }
   return lines.join("\n");
