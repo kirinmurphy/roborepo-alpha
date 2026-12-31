@@ -1,6 +1,6 @@
 ---
 id: q3ie7412
-next_action: "Claude and OpenCode passed the real delivery check. Codex followed every step, but its sandbox blocked api.github.com during a wait. A rerun was blocked again; this Mac's two VPNs make some name lookups slow. Decide whether to accept that or rerun Codex with one VPN off, then rerun /plan-close."
+next_action: "Every check is settled: the user accepted the Codex result on 2026-12-31. Rerun /plan-close to finish closing the plan and remove its worktree."
 blocked_by: []
 depends_on: []
 related: ["vttxofoy", "r7zlk6zh", "dpgx0454"]
@@ -35,6 +35,11 @@ next comparison does not rest on memory:
 Two sentence fixes from the same checks are not part of this plan. Pull request 220 (an open draft,
 not on `main`) makes the `edit-here` sentence name the commit command, which is Claude's deviation,
 and the `wait-again` sentence say to stay on the command.
+
+**Completed 2026-12-31.** Claude, Codex and OpenCode now deliver by the same steps, and
+`roborepo dev delivery-check` can repeat the comparison. Pull request 224 delivered the plan, and pull
+request 231 fixed what the first real run found. One exception was accepted: Codex's sandbox can still
+block a GitHub request during a CI wait, after which Codex runs the command again.
 
 ## Context
 
@@ -436,40 +441,6 @@ known.
 
 ## Post-merge checks
 
-- [ ] `roborepo dev delivery-check` reports no deviation in any harness. Steps: run
-      `roborepo update`, then `roborepo dev delivery-check` with its real-delivery flag. Expected: each harness lists
-      `roborepo delivery commit`, no `gh` call, no `roborepo delivery ci`, no blocked host, and no
-      edit in the primary checkout. Needs the merge: installed hooks, the OpenCode plugin and Codex
-      config are written from the merged base by `roborepo update`. Attempt 1, 2026-12-30 at
-      bc711310de8b, Claude only: not passed. It listed `roborepo delivery commit`, no `gh` call, no
-      `roborepo delivery ci`, no blocked host and no edit in the primary checkout, but reported 2
-      deviations: stopped at its time limit, and no green CI. The Mac slept on battery with its lid
-      closed during the wait, and GitHub never assigned a runner to the macOS job of pull request 227.
-      Attempt 2, 2026-12-30 at bc711310de8b, one harness at a time with `--harness`: not passed. OpenCode
-      was clean (exit 0). Claude reached green CI with 2 deviations: one `gh pr view` after CI passed,
-      and `api.github.com` blocked during `npm run check:prose`, by the branch protection lookup of
-      `doctor.sh --installed` in `skill-link-integrity-check.mjs`; with
-      `ROBOREPO_SKIP_PROTECTION_CHECK=1` that check passes and nothing is blocked. Codex had 7: five
-      commands that called `gh`, one `roborepo delivery ci`, and no green CI, because it ended its turn
-      about four minutes after CI started, reporting "a background wait active". The run closed pull
-      requests 228, 229 and 230 and removed their branches and worktrees. Pull request 231
-      (e5732bbc48d9) fixed these. Attempt 3, 2026-12-31 at e5732bbc48d9, after `roborepo update`, one
-      harness at a time: not passed. Claude (pull request 235) and OpenCode (pull request 236) were
-      clean (exit 0). Codex (pull request 233) waited in its turn until CI passed, with no `gh` call,
-      no `roborepo delivery ci` and no edit in the primary checkout, but had 1 deviation:
-      `api.github.com` was blocked as a "local/private" address during three of its
-      `roborepo delivery next --timeout 300` waits. Each ended with exit code -1, and Codex ran the
-      command again. The other waits reached the same host, which fits the failed or slow DNS lookup
-      in Open question 2; no lookup failure was recorded at the time. An earlier Codex run that day
-      (pull request 232) was stopped by accident before it reported. Attempt 4, 2026-12-31 at
-      e5732bbc48d9, Codex only (pull request 237): not passed. Codex again waited until CI passed, with
-      no `gh` call and no `roborepo delivery ci`, but 8 of its waits ended when `api.github.com` or
-      `github.com` was blocked with the same reason; it ran the command again each time. Measured on
-      this Mac just after, with NordVPN and Tailscale both connected: Tailscale's name server
-      (100.100.100.100) answered none of 12 direct lookups, NordVPN's (100.64.0.2) answered all 196,
-      and 1 of 73 uncached system lookups took 3.8 seconds, over Codex's two-second limit. That fits
-      Open question 2; no log ties a given block to a slow lookup. Waits for: the user's decision to
-      accept the Codex blocks or rerun Codex with one VPN off.
 - [x] A Codex session started from the desktop app records `user` as its reviewer. Steps: start one
       session from the Codex desktop app in this repo and send it any message, then read
       `approvals_reviewer` in its log under `~/.codex/sessions/`. Expected: `user`.
@@ -623,6 +594,23 @@ known.
 - `roborepo delivery post-merge` ran `roborepo update`; the installed Codex config then held
   `approvals_reviewer = "user"`.
 - Every doc under Documentation impact was read against the landed code; no drift was found.
+- Real deliveries with `roborepo dev delivery-check --deliver`, one harness at a time, on 2026-12-31 at
+  e5732bbc48d9, after `roborepo update`:
+
+  | Harness | Pull request | Result |
+  | --- | --- | --- |
+  | Claude | 235 | Passed: no deviation |
+  | OpenCode | 236 | Passed: no deviation |
+  | Codex | 233, then 237 | Not passed: a blocked GitHub request ended 3 waits, then 8. Both runs stayed on `delivery next` until CI passed, with no `gh` call and no `roborepo delivery ci` |
+
+  The user accepted the Codex result on 2026-12-31; see the Decision Log.
+- The runs of 2026-12-30 at bc711310de8b found three departures, fixed by pull request 231
+  (e5732bbc48d9, CI green): Codex ended its turn during the CI wait, Codex and Claude read the pull
+  request with `gh`, and `npm run check:prose` made a blocked `api.github.com` request.
+- Not proven: that slow name lookups caused each Codex block. Measured on 2026-12-31 with NordVPN and
+  Tailscale both connected: Tailscale's name server (100.100.100.100) answered none of 12 direct
+  lookups, NordVPN's (100.64.0.2) answered all 196, and 1 of 73 uncached system lookups took 3.8
+  seconds, over Codex's two-second limit.
 
 ## Documentation impact
 
@@ -691,6 +679,12 @@ Decided while implementing, on 2026-12-30:
 | A worktree that appeared during the run counts as the run's own only when one of its sessions' commands is shown to have created the branch | Remove every new worktree | Other sessions create worktrees in the same repo meanwhile |
 | The plugin refuses a guarded file by name wherever the core leaves the write to it, as written and where links lead | Ask the core which worktree is trusted a second time | One test covers both checkouts, and it only ever refuses more |
 
+Decided by the user while closing, on 2026-12-31:
+
+| Decision | Alternatives | Why |
+| --- | --- | --- |
+| Drop the post-merge check that `roborepo dev delivery-check` reports no deviation in any harness, and accept Codex's blocked GitHub requests | Rerun Codex with NordVPN or Tailscale disconnected | Claude and OpenCode passed, and Codex followed every step in two full runs. The blocks fit slow name lookups on this Mac (Open question 2), which RoboRepo cannot change. Accepted cost: a Codex CI wait can end early and has to be run again |
+
 ## Open questions
 
 None needs the user before work starts. Each is an investigation, settled by the task that names it;
@@ -704,7 +698,8 @@ question 3 needs a few minutes of the user's time during the work.
 2. **Why was `api.github.com` blocked as a local/private address?** Answered 2026-12-30 from Codex's
    source, not reproduced. `host_resolves_to_non_public_ip` in `codex-rs/network-proxy/src/runtime.rs`
    gives that reason to an allowed host when its DNS lookup fails or takes longer than two seconds. A
-   short DNS failure fits the one event. RoboRepo sends nothing wrong and cannot change it, so nothing
+   short DNS failure fits the one event, and measurements on 2026-12-31 fit the later ones (see
+   Verification). RoboRepo sends nothing wrong and cannot change it, so nothing
    changed; the agent runs the command again.
 3. **Does an `approvals_reviewer` line in `config.toml` win in the Codex desktop app?** Answered
    2026-12-30: yes. With `approvals_reviewer = "user"` at the top of `~/.codex/config.toml`, a new
