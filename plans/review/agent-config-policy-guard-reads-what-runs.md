@@ -386,6 +386,13 @@ None.
   modules and the builtins reach found nothing that starts a process. Alternatives: add only
   `__globals__`, leaving `__closure__` and `__wrapped__` open; or count all Python on such a call
   as unread, which makes the measured `python3 -` edit shape ask.
+- 2026-12-30 (plan-review, eleventh): A call longer than 32K characters that holds a guarded
+  command's words asks before any reading runs (`POLICY_READ_MAX_CHARS`), and each quadratic
+  reading found is fixed as well. Owner's decision, after passes 3, 4, and 5 under the tenth decision
+  each found one more reading this branch added that went quadratic on a long run (sed's `e`,
+  `alias`, Perl and Ruby before blanks). The cap bounds them all, main's redirect patterns on a
+  digit run included; agents' measured edit scripts are a few thousand characters. Alternatives:
+  fix each pattern only, or rely on the cap alone.
 
 ## Review
 
@@ -492,6 +499,8 @@ None.
 - [x] No test timed the `exec_…/`, `spawn_…/`, dunder, or `_` runs whose backtracks were fixed — fixed in review (26be36c9)
 - [x] The sed `e` pattern, Perl and Ruby `open … |`, and awk literal stripping were quadratic; Node `--config-file`, `--experimental-default-config-file`, and `--env-file` load code and lost main's ask; the docs hid the ask conditions in one long parenthetical — fixed in review (ca2741be)
 - [x] Node `--build-snapshot-config` (and the SEA build options) run a builder before `-e`; the `alias` check scanned each word to the line end (11 s at 256K); the docs left out the Node file options and the piped `open` — fixed in review (af89ef71)
+- [x] Perl `do`/`require` and Ruby `require`/`load`/`IO.x` followed by a long blank run are quadratic — (held after three blocking passes) settled by the eleventh decision: fixed, and calls over 32K ask (c208b5a5)
+- [x] The `--experimental-sea-config sea.json` snapshot row passes on the old code; the docs leave out the SEA build options and `--build-snapshot` — fixed in review (c208b5a5)
 
 ### Verification
 
