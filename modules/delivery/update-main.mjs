@@ -138,14 +138,16 @@ async function worktreeHolding(checkout, branch) {
   return null;
 }
 
+const AFTER_MERGE = "\nNext, if a pull request just merged, alone in its shell call: roborepo delivery post-merge --branch <name> (--plan <id> when a plan owns it)";
+
 export function formatUpdateMain(report) {
   const where = `${report.branch} in ${report.updatedIn ?? report.checkout}`;
   if (report.status === "updated") {
-    return `Fast-forwarded ${where} from ${report.before ? shortSha(report.before) : "(none)"} to ${shortSha(report.after)} (${report.upstream})`;
+    return `Fast-forwarded ${where} from ${report.before ? shortSha(report.before) : "(none)"} to ${shortSha(report.after)} (${report.upstream})${AFTER_MERGE}`;
   }
   if (report.status === "up-to-date") {
     const ahead = report.ahead > 0 ? `; it is ${report.ahead} commit${report.ahead === 1 ? "" : "s"} ahead of ${report.upstream}` : "";
-    return `${where} is already up to date at ${shortSha(report.before)}${ahead}`;
+    return `${where} is already up to date at ${shortSha(report.before)}${ahead}${AFTER_MERGE}`;
   }
   return `Refused: ${report.reason}. Nothing changed.\nRun yourself: ${report.command}`;
 }

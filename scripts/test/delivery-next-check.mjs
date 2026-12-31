@@ -776,6 +776,41 @@ try {
   assert.equal(fixture.git(path.join(folder, "feat-next"), "rev-parse", "HEAD"), fixture.git(repo, "rev-parse", "origin/main"), "the new branch starts from the remote default branch, not from the pushed one");
   assert.deepEqual([fixture.git(worktree, "branch", "--show-current"), fixture.git(worktree, "rev-parse", "HEAD")], ["feat-a", pushedHead]);
 
+  // The push guard asks before a push while the remote's default branch is not recorded, so a run
+  // that prints one records it first.
+  const originHead = (cwd) => fixture.tryGit(cwd, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD").stdout.trim();
+  const forget = () => fixture.tryGit(repo, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD");
+  const unrecorded = "The default branch of origin is not recorded here and could not be read, so the push may wait for the user's approval.";
+  fixture.commit(worktree, "Another change", { "more.txt": "more\n" });
+  assert.equal(run(repo, ["--branch", "feat-head"]).action, "enter-worktree");
+  const fresh = path.join(folder, "feat-head");
+  fixture.commit(fresh, "First change", { "first.txt": "first\n" });
+  const printed = (cwd, args = []) => fixture.roborepo(["delivery", "next", ...args], { cwd }).stdout;
+  for (const [label, cwd, args] of [["not pushed", fresh, []], ["not pushed, with --base", fresh, ["--base", "main"]], ["pushed, no known pull request", worktree, []]]) {
+    forget();
+    assert.equal(originHead(cwd), "", label);
+    const text = printed(cwd, args);
+    assert.match(text, /^next: push — /m, label);
+    assert.ok(!text.includes(unrecorded), label);
+    assert.equal(originHead(cwd), "refs/remotes/origin/main", `${label}: recorded before the push is printed`);
+  }
+  // A recorded value is left alone, even one the remote no longer names.
+  fixture.git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/taken-remote");
+  printed(fresh);
+  assert.equal(originHead(fresh), "refs/remotes/origin/taken-remote");
+  // A remote that names no default branch: the push is still printed where the base is known or not needed.
+  forget();
+  const bare = fixture.git(repo, "remote", "get-url", "origin");
+  fixture.git(bare, "symbolic-ref", "HEAD", "refs/heads/nowhere");
+  for (const [label, cwd, args] of [["--base", fresh, ["--base", "main"]], ["pushed, no known pull request", worktree, []]]) {
+    const text = printed(cwd, args);
+    assert.match(text, /^next: push — /m, label);
+    assert.ok(text.includes(unrecorded), label);
+  }
+  assert.match(run(fresh).reason, /Could not determine the default branch of remote origin/, "with no known base there is nothing to compare with");
+  fixture.git(bare, "symbolic-ref", "HEAD", "refs/heads/main");
+  console.log("✓ A missing default branch is recorded before a push is printed; when the remote names none, the push says it may ask.");
+
   const noRemote = path.join(fixture.tmp, "no-remote");
   fixture.git(fixture.tmp, "init", "--quiet", "--initial-branch=main", noRemote);
   answer = run(noRemote);

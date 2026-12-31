@@ -547,7 +547,7 @@ exit $code
   assert.deepEqual(deletes, []);
   assert.ok(fs.existsSync(path.join(scene.worktree.path, "leftover.txt")));
   assertKept(scene);
-  assert.match(formatWrapUp(report), /Dry run: nothing was changed\.$/);
+  assert.match(formatWrapUp(report), /Dry run: nothing was changed\. Next, alone in its shell call: roborepo delivery wrap-up$/);
   console.log("✓ --dry-run reports every mutating step and changes nothing.");
 
   // Plan mode on a closed plan: the recorded absorbing commit is reused, and a rerun skips the mutating

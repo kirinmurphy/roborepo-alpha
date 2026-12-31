@@ -8,7 +8,7 @@ import { placePlan } from "../../modules/plan-suite/backlog-registry.mjs";
 import { approvePlan, savePlan, setConfigNamespaces } from "../../modules/plan-suite/plan-writes.mjs";
 import { initStore, locateStore, refreshStore, requireStore } from "../../modules/plan-suite/plan-store.mjs";
 import { LIFECYCLE_MODEL } from "../../modules/plan-suite/lifecycle-manifest.mjs";
-import { primaryCheckout } from "../../modules/plan-suite/plan-git.mjs";
+import { linkedWorktreeNamed, primaryCheckout } from "../../modules/plan-suite/plan-git.mjs";
 import { approvalFreshness, completionPreflight, mergeReadiness } from "../../modules/plan-suite/review-gates.mjs";
 import { planLanding } from "../../modules/plan-suite/landing-gate.mjs";
 import { REPORT_COMMANDS, REPORT_NEXT, REPORT_OUTCOMES, reportLines } from "../../modules/plan-suite/report-lines.mjs";
@@ -21,12 +21,15 @@ import { plansSkillGateCommand } from "./plans-skill-gate.mjs";
 import { identifyRepositoryRoot } from "./repository-source-refresh.mjs";
 import { getHarnessProvider, hasHarnessProvider } from "../harnesses/registry.mjs";
 import { formatSandboxBlock, sandboxBlockJson, sandboxHarnessRunning, sandboxPreflight } from "./sandbox-preflight.mjs";
+import { createGuardedFile } from "./guarded-file.mjs";
+import { shellQuote } from "../harnesses/shell-quote.mjs";
+import { isCurrentCheckout } from "../../modules/repositories/worktree-guards.mjs";
 import { approvedWorktreeFolder } from "../../modules/repositories/command-approval.mjs";
 import { STATE_ROOT } from "./roots.mjs";
 
 const PLANS_USAGE = [
   "usage: roborepo plans init [--worktree-root <path>] [--repo-name <name>] [--json]",
-  "       roborepo plans show <plan> [--local] [--json]",
+  "       roborepo plans show <plan> [--out <folder>] [--local] [--json]",
   "       roborepo plans save <file.md> [--json]",
   "       roborepo plans approve <plan> --commit <sha> --confirmed-by <who> [--json]",
   "       roborepo plans config namespaces <file.json> [--json]",
@@ -278,6 +281,11 @@ function plansApprovalCommand(args) {
   if (result.state !== "fresh") process.exit(1);
 }
 
+function runsInPlanWorktree(primary, record) {
+  const worktree = record.plan.worktree ? linkedWorktreeNamed(primary, record.plan.worktree) : null;
+  return Boolean(worktree) && isCurrentCheckout(worktree.path, process.cwd());
+}
+
 // Exit status: 0 whenever the plan resolves, because the status line is information rather than a
 // gate; 1 with only the reason when it does not; 2 on a usage error. Read-only.
 async function plansReportCommand(args) {
@@ -309,7 +317,8 @@ async function plansReportCommand(args) {
     selector = record.plan.id || selector;
     // The Plans page names a repo by its registry display name, so the report's prompts do too.
     const repositoryName = identifyRepositoryRoot(primary)?.displayName || snapshot.repository.name;
-    return await reportLines({ primary, snapshot, record, repositoryName, command: flags.command, outcome, next, base: flags.base || "main", session });
+    const lines = await reportLines({ primary, snapshot, record, repositoryName, command: flags.command, outcome, next, base: flags.base || "main", session });
+    return { ...lines, leaveWorktreeFor: flags.command === "plan-review" && runsInPlanWorktree(primary, record) ? primary : null };
   };
   let result;
   // Another session can move a plan while it is read: between the snapshot and a later read of its
@@ -328,6 +337,9 @@ async function plansReportCommand(args) {
   console.log(result.statusLine);
   for (const step of result.nextSteps) console.log(`\nNext step${step.label ? `, ${step.label}` : ""}:\n\n${step.prompt}`);
   if (result.record.length) console.log(`\n${result.record.join("\n")}`);
+  if (result.leaveWorktreeFor) {
+    console.log(`\nFor this session, not the report: make ${result.leaveWorktreeFor} the working directory again. \`roborepo delivery wrap-up\` keeps a worktree while an agent session works in it.`);
+  }
   // The title decision is the last line whenever a harness is named: earlier lines carry plan paths
   // and prompts, which a repo controls and could shape like this line, so the agent acts on the
   // last line only. Its label differs from the `Session title:` line inside a next-step prompt,
@@ -435,8 +447,8 @@ async function plansInitCommand(args) {
 }
 
 async function plansShowCommand(args) {
-  const { flags, positional } = parseArgs(args);
-  if (!positional[0]) {
+  const { flags, positional } = parseArgs(args, ["out"]);
+  if (!positional[0] || ("out" in flags && (!flags.out || flags.out.startsWith("--")))) {
     console.error(PLANS_USAGE);
     process.exit(2);
   }
@@ -450,14 +462,25 @@ async function plansShowCommand(args) {
       });
     const record = selectRepositoryPlan(buildRepositoryPlanSnapshot({ cwd: store.root }), positional[0], { cwd: process.cwd() });
     const markdown = fs.readFileSync(record.absolutePath, "utf8");
+    const copy = flags.out ? exportPlan(flags.out, path.basename(record.absolutePath), markdown) : null;
     if (flags.json) {
-      console.log(JSON.stringify({ ok: true, id: record.plan.id, path: record.plan.relativePath, lifecycle: record.plan.lifecycle, synchronized: sync.synchronized, reason: sync.reason, markdown }, null, 2));
+      console.log(JSON.stringify({ ok: true, id: record.plan.id, path: record.plan.relativePath, lifecycle: record.plan.lifecycle, synchronized: sync.synchronized, reason: sync.reason, ...(copy ?? { markdown }) }, null, 2));
       return;
     }
     if (!flags.local && !sync.synchronized) console.error(`not synchronized: ${sync.reason}`);
-    process.stdout.write(markdown);
+    if (copy) console.log(`Wrote ${copy.file}\nNext, once it is edited, alone in its shell call: ${copy.saveCommand}`);
+    else process.stdout.write(markdown);
   } catch (err) {
     return failDomain(err, flags.json);
+  }
+}
+
+function exportPlan(folder, name, markdown) {
+  try {
+    const file = createGuardedFile(folder, name, markdown);
+    return { file, saveCommand: `roborepo plans save ${shellQuote(file)}` };
+  } catch (err) {
+    throw domainError("INVALID_CHANGE", err.message);
   }
 }
 

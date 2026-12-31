@@ -405,5 +405,55 @@ id: fence001
   assert.match(roborepo(["package", "status", "plan-suite"]).stdout, /^plan-suite: partial$/m, "text output is one line");
 }
 
+
+  // `plans show --out` writes one new file, only into a temporary or scratch folder outside any checkout.
+  {
+    const root = fx.repository("export", { "plans/backlog/test-export.md": planDoc({ id: "expt0001", title: "Export" }) });
+    const show = (...args) => roborepo(["plans", "show", "expt0001", "--local", ...args], { cwd: root });
+    const markdown = show().stdout;
+    const out = path.join(tmp, "export-out");
+    fs.mkdirSync(out);
+    const wrote = show("--out", out);
+    assert.equal(wrote.status, 0, wrote.stderr);
+    const file = path.join(fs.realpathSync(out), "test-export.md");
+    assert.equal(wrote.stdout, `Wrote ${file}\nNext, once it is edited, alone in its shell call: roborepo plans save ${file}\n`);
+    assert.equal(fs.readFileSync(file, "utf8"), markdown);
+
+    fs.writeFileSync(file, "my edit\n");
+    const again = show("--out", out);
+    assert.equal(again.status, 1);
+    assert.match(again.stderr, /already exists and was not changed/);
+    assert.equal(fs.readFileSync(file, "utf8"), "my edit\n", "an existing file is never replaced");
+
+    const linked = path.join(tmp, "links-to-checkout");
+    fs.symlinkSync(root, linked);
+    const dangling = path.join(tmp, "dangling");
+    fs.mkdirSync(dangling);
+    fs.symlinkSync(path.join(root, "test-export.md"), path.join(dangling, "test-export.md"));
+    for (const [folder, reason] of [
+      [root, /inside the Git checkout/],
+      [linked, /inside the Git checkout/],
+      [path.join(tmp, "missing"), /not an existing folder/],
+      [path.join(linked, "missing"), /not an existing folder/],
+      [file, /not an existing folder/],
+      [repoRoot, /must be inside a system temp directory or the scratch folder|inside the Git checkout/],
+      [dangling, /already exists/],
+    ]) {
+      const refused = show("--out", folder);
+      assert.equal(refused.status, 1, folder);
+      assert.match(refused.stderr, reason);
+    }
+    assert.equal(fs.existsSync(path.join(root, "test-export.md")), false, "nothing was written into the checkout");
+    assert.equal(show("--out").status, 2, "--out needs a folder");
+
+    if (process.platform !== "win32") {
+      const system = fs.mkdtempSync("/tmp/roborepo-plan-export-");
+      try {
+        const answer = json(show("--out", system, "--json"), "show --out --json");
+        assert.deepEqual([answer.file, answer.saveCommand, "markdown" in answer], [path.join(fs.realpathSync(system), "test-export.md"), `roborepo plans save ${answer.file}`, false]);
+      } finally { fs.rmSync(system, { recursive: true, force: true }); }
+    }
+    console.log("✓ plans show --out writes one new file into a temporary folder and prints the save command; a checkout, a link into one, a missing folder, and an existing file are refused.");
+  }
 fx.cleanup();
 console.log("plan-suite commands: ok");

@@ -1,5 +1,5 @@
-// Guarded reads of files that agents pass to commands running outside the shell sandbox, and the
-// folders those reads accept.
+// Guarded reads of files that agents pass to commands running outside the shell sandbox, the folders
+// those reads accept, and guarded writes of a new file into one of them.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -144,6 +144,38 @@ export function readGuardedFile(file, { roots, label, location, extension = null
     throw new Error(`${label} could not be read (${error.code}; path not printed)`);
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+// Creates `name` holding `text` in a folder an agent names to a command that runs outside its sandbox,
+// and returns the file's path. The folder must exist: a missing path cannot be resolved, so one below a
+// link would pass by its name and could lead anywhere. A folder in a Git checkout is refused even when
+// it is under a temporary folder, and an existing file is never replaced or followed as a link.
+export function createGuardedFile(folder, name, text, { roots = bodyRoots() } = {}) {
+  let resolved = null;
+  try {
+    resolved = fs.realpathSync(folder);
+    if (!fs.statSync(resolved).isDirectory()) resolved = null;
+  } catch {
+    resolved = null;
+  }
+  if (!resolved) throw new Error(`${folder} is not an existing folder; create it first, or use the one \`roborepo scratch <name>\` prints`);
+  if (!isBodyLocation(resolved, roots)) throw new Error(`${folder} must be inside a system temp directory or the scratch folder (${roots.join(" or ") || "none available"})`);
+  const checkout = checkoutAbove(resolved);
+  if (checkout) throw new Error(`${folder} is inside the Git checkout ${checkout}; use a folder outside any checkout`);
+  const file = path.join(resolved, name);
+  try {
+    fs.writeFileSync(file, text, { flag: "wx" });
+  } catch (error) {
+    throw new Error(error.code === "EEXIST" ? `${file} already exists and was not changed; use another folder, such as a new one from \`roborepo scratch <name> --fresh\`` : `${file} could not be created (${error.code})`);
+  }
+  return file;
+}
+
+function checkoutAbove(folder) {
+  for (let current = folder; ; current = path.dirname(current)) {
+    if (fs.existsSync(path.join(current, ".git"))) return current;
+    if (path.dirname(current) === current) return null;
   }
 }
 

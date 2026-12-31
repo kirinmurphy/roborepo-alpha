@@ -119,7 +119,7 @@ assert.ok(codex.includes('pattern=["roborepo", "delivery", "post-merge"], decisi
 const askPrefixes = claude.ask.map((rule) => /^Bash\((.*):\*\)$/.exec(rule)?.[1]).filter(Boolean);
 for (const command of ["roborepo skill audit --check", "roborepo skill triggers --check", "roborepo config status",
   "roborepo config rules --check", "roborepo workspace status", "roborepo package dev validate", "roborepo dev status",
-  "roborepo dev fixture status", "roborepo git worktrees discard-preview"]) {
+  "roborepo dev fixture status", "roborepo git worktrees discard-preview", "roborepo dev delivery-check-preview"]) {
   assert.ok(claude.allow.includes(`Bash(${command}:*)`), `Claude allows ${command}`);
   const covering = askPrefixes.filter((prefix) => command === prefix || command.startsWith(`${prefix} `));
   assert.deepEqual(covering, [], `no ask rule covers ${command}`);
@@ -133,6 +133,7 @@ for (const command of ["roborepo config apply", "roborepo skill sync-global", "r
 assert.ok(codex.includes('prefix_rule(pattern=["roborepo", "dev", "delivery-check"], decision="prompt")'), "Codex asks for the delivery check");
 assert.equal(opencodeShellRules("roborepo dev delivery-check --deliver").at(-1)?.effect, "ask", "OpenCode, where the last matching rule decides, asks for the delivery check");
 assert.ok(!ROBOREPO_UNSANDBOXED_SUBCOMMANDS.some((prefix) => "dev delivery-check".startsWith(prefix)), "the delivery check leaves Claude's sandbox only when approved");
+assert.deepEqual(opencodeShellRules("roborepo dev delivery-check-preview --harness claude").map((rule) => rule.effect).filter((effect) => effect !== "allow"), [], "OpenCode allows the preview");
 // The discard preview deletes nothing, so no harness's ask on `discard` may reach it. Each harness
 // matches whole words: Claude's `Bash(x:*)`, Codex's token patterns, and OpenCode's `x *` globs.
 {

@@ -5,8 +5,8 @@
 //
 // It never pushes: the push guard reads pushes only as plain shell commands, so the push stays the
 // agent's. Its Git writes are a new worktree, a merge of the base into the feature branch, a
-// fast-forward to the remote branch, and, with `--resolved`, staging the unmerged paths and the merge
-// commit. It never resolves a conflict and never aborts a merge.
+// fast-forward to the remote branch, the record of the remote's default branch when a push needs it,
+// and, with `--resolved`, staging the unmerged paths and the merge commit. It never resolves a conflict and never aborts a merge.
 import fs from "node:fs";
 import path from "node:path";
 import { ForgeError } from "../forge/index.mjs";
@@ -18,7 +18,7 @@ import { DEFAULT_TIMEOUT_MS, ciReport, failureLabel, formatCiLogs, formatCiSumma
 import { GIVE_UP_HEADS, isWaitLive } from "./follow-up.mjs";
 import {
   createDeliveryWorktree, currentPullRequest, fetchTrackingRefs, formatOtherWorktrees, formatWorktreeCreated, localDeliveryTarget,
-  pullRequestsOf, remoteDefaultBranch, remoteRepository, updatePullRequest,
+  pullRequestsOf, recordDefaultBranch, remoteDefaultBranch, remoteRepository, updatePullRequest,
 } from "./operations.mjs";
 import { openPullRequest } from "./pr-open.mjs";
 import { isProtectedBranch } from "./protected-branches.mjs";
@@ -271,6 +271,9 @@ export async function deliveryNext(cwd, options = {}) {
   while (true) {
     const facts = await readFacts(context);
     const decision = nextAction(facts);
+    if (decision.action === "push" && !(await recordDefaultBranch(cwd, facts.remote, defaultBranch))) {
+      run.notes.push(`The default branch of ${facts.remote} is not recorded here and could not be read, so the push may wait for the user's approval.`);
+    }
     if (!decision.run) return result(context, { ...facts, head: await gitLine(cwd, ["rev-parse", "--verify", "--quiet", "HEAD"]) }, decision);
     await STEPS[decision.run](context, facts, decision);
   }

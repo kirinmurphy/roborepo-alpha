@@ -2,8 +2,8 @@
   "path": ["plans", "show"],
   "kind": "internal",
   "title": "Show a plan",
-  "description": "Print a plan from the plans worktree, refreshing from the remote unless --local is set",
-  "usage": "roborepo plans show <plan> [--local] [--json]",
+  "description": "Print a plan from the plans worktree, or write a copy to edit into a temporary folder with --out, refreshing from the remote unless --local is set",
+  "usage": "roborepo plans show <plan> [--out <folder>] [--local] [--json]",
   "execution": {
     "adapter": "module",
     "module": "scripts/cli/plans-command.mjs",

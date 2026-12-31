@@ -19,6 +19,7 @@ import { formatPostMerge, postMerge } from "../../modules/delivery/post-merge-co
 import { formatWrapUp, wrapUp } from "../../modules/delivery/wrap-up.mjs";
 import { commitPaths, formatCommit } from "../../modules/delivery/commit.mjs";
 import { resolveWorktreeFolder } from "../../modules/repositories/worktree-folder.mjs";
+import { shellQuote } from "../harnesses/shell-quote.mjs";
 import { formatSandboxBlock, sandboxBlockJson, sandboxHarnessRunning, sandboxPreflight } from "./sandbox-preflight.mjs";
 
 // GitHub keeps job logs on storage servers outside its own hosts. Codex's network rules open only the
@@ -98,7 +99,7 @@ async function wrapUpCommand(args) {
       closed: Boolean(options.closed),
       dryRun: Boolean(options["dry-run"]),
     });
-    console.log(json ? JSON.stringify(report, null, 2) : formatWrapUp(report));
+    console.log(json ? JSON.stringify(report, null, 2) : formatWrapUp(report, { command: ["roborepo", "delivery", "wrap-up", ...args.filter((arg) => arg !== "--dry-run")].map(shellQuote).join(" ") }));
     if (!report.ok) process.exitCode = 1;
   } catch (error) {
     if (json) console.log(JSON.stringify({ ok: false, status: "error", reason: error.message }, null, 2));
