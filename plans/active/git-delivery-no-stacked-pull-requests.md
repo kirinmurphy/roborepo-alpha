@@ -1,6 +1,6 @@
 ---
 id: i7utahxg
-next_action: Finish the validation loop on the built stop for stacked branches, then hand the branch off as a pull request.
+next_action: The stop for stacked branches is built and validated; review it with /plan-review on this plan.
 blocked_by: []
 depends_on: []
 related: [vttxofoy, q3ie7412, h7c3pz5k, r7zlk6zh, oprgovrx]
@@ -256,3 +256,4 @@ None block promotion.
 ### Verification
 
 - `delivery-follow-up-check.mjs` failed twice on its 400 ms wall-clock limit while the machine was heavily loaded, then passed unchanged on the branch at 67348745e; it also passed on a copy of `main`.
+- Validation: clean on pass 2 at a65ec24e9 (fresh-context subagent)
