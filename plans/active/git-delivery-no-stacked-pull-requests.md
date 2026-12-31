@@ -5,7 +5,7 @@ blocked_by: []
 depends_on: []
 related: [vttxofoy, q3ie7412, h7c3pz5k, r7zlk6zh, oprgovrx]
 reviewed_commit: e5732bbc48d9ed2292f250e627ffae4b3c636b01
-worktree:
+worktree: git-delivery-no-stacked-pull-requests
 case_study: skip
 ---
 
