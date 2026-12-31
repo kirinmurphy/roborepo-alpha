@@ -55,7 +55,8 @@ export function makeScene(root, { branch = "feature/ci", linked = false } = {}) 
     // What the host answers: the newest entry whose `at` (seconds since the run began) has passed.
     // `account` is the agent's own account on the host; null means agents act as the user.
     account: { login: "agent-bot", user: "project-owner" },
-    timeline: [], baseChecks: [], pullRequests: null, attempts: {}, stopped: { timedOut: [], noMachine: [] }, logs: {}, threads: null,
+    // `pullRequestsByBranch`, once set, answers for each branch by name, and with none for any other.
+    timeline: [], baseChecks: [], pullRequests: null, pullRequestsByBranch: null, attempts: {}, stopped: { timedOut: [], noMachine: [] }, logs: {}, threads: null,
     // Review threads the host knows by id ({ number, repo, resolved }), the writes made to them, and
     // the pull requests opened.
     hostThreads: {}, threadWrites: [], opened: [],
@@ -78,7 +79,7 @@ export function makeScene(root, { branch = "feature/ci", linked = false } = {}) 
     pullRequestUrl: (repo, number) => `https://${repo}/pull/${number}`,
     checkRunUrl: (repo, id) => `https://${repo}/runs/${id}`,
     repositoryInfo: async () => called("repositoryInfo", { url: "https://forge.example.test/example/project", fullName: "example/project", defaultBranch: "main" }),
-    async findPullRequests(_cwd, _repo, _branch, options = {}) {
+    async findPullRequests(_cwd, _repo, askedBranch, options = {}) {
       called("findPullRequests");
       // `failReadBack`: the host stops answering once a pull request was opened.
       if (scene.failReadBack && scene.opened.length > 0) throw new Error("host unreachable");
@@ -88,6 +89,7 @@ export function makeScene(root, { branch = "feature/ci", linked = false } = {}) 
       if (scene.hang) await new Promise((resolve) => { setTimeout(resolve, scene.hang); });
       if (scene.hostError) throw new ForgeError("unavailable", scene.hostError);
       // The body is the one the host holds now, whenever the pull request was listed first.
+      if (scene.pullRequestsByBranch) return scene.pullRequestsByBranch[askedBranch] ?? [];
       return (scene.pullRequests ?? [scene.pullRequest()]).map((pr) => ({ ...pr, body: scene.body }));
     },
     async pullRequestChecks() {

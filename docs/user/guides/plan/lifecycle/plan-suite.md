@@ -347,6 +347,13 @@ is still being checked. Only the feature branch is pushed, never the base branch
 is refused, the plan's lifecycle still stands and the report gives you the command to push it
 yourself.
 
+A plan ships as one pull request by default: steps that depend on each other are commits in it, so
+you never have to merge a chain of pull requests in order. A plan is split only when you ask, or when
+each part can start from the default branch and merge in any order. If a branch is built on another
+open pull request anyway, its first push is
+[stopped](../../../reference/roborepo-cli.md#the-next-delivery-step) until the work moves there or
+you ask for the stack.
+
 Before `/plan-execute` moves a finished plan to `review/`, and after it fixes findings a review sent
 back, it hands the branch off without asking: it merges the base branch, freshly fetched, into the
 feature branch with `roborepo plans sync-base`, resolves conflicts within the plan's scope and

@@ -227,6 +227,25 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "never the base branch or any other protected branch",
     "Never force-push",
   ]);
+  // Steps that depend on each other ship in one pull request, decided while planning, and the first
+  // push of a branch built on another open pull request is stopped (delivery-next-check.mjs).
+  includesAll("plan-execute starts no stack", skill, [
+    "Unless the plan's Decision Log records that the user chose a stack, never start a branch on top of an open pull request",
+    "start the next after the previous one merges",
+  ]);
+  includesAll("plan-execute checks for a stack before the first push", handoffReference.slice(0, handoffReference.indexOf("## Hand off")), [
+    "**Before the first push**, run `roborepo delivery next` from the worktree, with `--base <base>`",
+    "with `--stacked` only when the plan's Decision Log records that the user chose a stack",
+    "Follow a `stop`",
+    "continue with the steps here, not the ones its `next:` line prints",
+  ]);
+  includesAll("plan-write plans one pull request", normalize(readPackageFile("plan-suite/skills/plan-write/references/writing-guidelines.md")), [
+    "A plan ships as one pull request by default. Steps that depend on each other are commits in it.",
+    "Split only when the user asks, or when each part can start from the default branch and merge in any order",
+  ]);
+  includesAll("plan-promote combines dependent pull requests", readSkill("plan-promote"), [
+    "combine them into one, or record the user's choice to split in the Decision Log",
+  ]);
   // The handoff merges the base in without asking, so a pull request never arrives with conflicts,
   // and never merges the other way.
   const handoff = handoffReference.slice(handoffReference.indexOf("## Hand off"));

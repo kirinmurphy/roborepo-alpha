@@ -67,7 +67,7 @@ try {
   for (const command of [
     "roborepo delivery next", "roborepo delivery next --json", "roborepo delivery next --branch feat-b", "roborepo delivery next --resolved",
     "roborepo delivery next --retry-run 8812", "roborepo delivery next --reset-fixes", "roborepo delivery next --base-result linux=fails",
-    "roborepo delivery next --remote upstream --timeout 600",
+    "roborepo delivery next --remote upstream --timeout 600", "roborepo delivery next --stacked",
   ]) {
     approves(command, {}, `${command}, from the primary checkout`);
     approves(command, { cwd: linked }, `${command}, from a linked worktree`);
