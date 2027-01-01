@@ -441,6 +441,7 @@ path rewritten to a fixture worktree.
 - [x] No test covered recording the default branch before a push to an open pull request — fixed (f6a7f1e6d)
 - [x] `wrap-up --closed` refused when no process was listening, because it read `lsof`'s empty answer as a failed lookup — fixed (204e3928d)
 - [x] `wrap-up --closed` read a lookup blinded by a sandbox as proof that no agent session was in the worktree — fixed (bdef99462)
+- [x] `wrap-up --closed` stopped the worktree's dev servers before refusing on an incomplete session lookup — fixed (7d4a5b62e)
 
 ### Verification
 
@@ -457,6 +458,9 @@ path rewritten to a fixture worktree.
 - Validation pass 4 at 204e3928d (fresh-context subagent): 0 blocking, 1 actionable, 1 note. The note was
   fixed too: a worktree whose folder was deleted by hand is named with the command that clears it. Inside
   the sandbox the real lookup now reports itself as incomplete; outside it, it finds the running server.
+- Validation pass 5 at bdef99462 (fresh-context subagent): 0 blocking, 1 actionable, 2 notes. Both notes
+  were fixed too: the hook docs state the real order of refusals, and `plans show --out` rechecks its
+  folder before it writes the plan's text.
 
 ## Open questions
 
