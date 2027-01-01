@@ -434,12 +434,20 @@ path rewritten to a fixture worktree.
 - [x] A locked worktree was refused only after its loose files had moved, and a dry run reported success — fixed (9fd94f093)
 - [x] The report said "kept worktree" when the worktree was removed but its branch could not be deleted — fixed (9fd94f093)
 - [x] The CLI reference promised that any agent session in the worktree is seen; only listening ones are — fixed (9fd94f093)
+- [x] `wrap-up` could delete a protected branch such as `develop` or `master`, locally and on the remote, when its pull request closed or its work was in the base — fixed (f6a7f1e6d)
+- [x] The CLI reference's paragraph about recording the default branch split another sentence in two — fixed (f6a7f1e6d)
+- [x] The `merged-pr-wrapup` skill did not explain the new merge-evidence refusals or the `--closed` command — fixed (f6a7f1e6d)
+- [x] No test covered the command `update-main` prints after an update — fixed (f6a7f1e6d)
+- [x] No test covered recording the default branch before a push to an open pull request — fixed (f6a7f1e6d)
 
 ### Verification
 
 - Validation pass 1 at 02c4d61e0 (fresh-context subagent): 1 blocking, 3 actionable, 2 notes. Both notes
   were fixed too: a branch in use by a rebase is refused in a dry run, and the docs name the root glob that
   still asks.
+- Validation pass 2 at 9fd94f093 (fresh-context subagent): 1 blocking, 4 actionable, 1 note. The note was
+  fixed too: cleaning up landed work that had no merged pull request prints the command that restores the
+  branch. The new protected-branch test fails with the check removed and passes with it.
 
 ## Open questions
 
