@@ -33,7 +33,7 @@ export const ACTIONS = Object.freeze([
 ]);
 export const CAUSES = Object.freeze({
   continue: Object.freeze(["base-failure", "no-checks"]),
-  stop: Object.freeze(["closed", "cancelled", "fixes-spent", "retry-spent", "ci-timeout", "other-wait", "host-refused"]),
+  stop: Object.freeze(["closed", "cancelled", "fixes-spent", "retry-spent", "ci-timeout", "other-wait", "host-refused", "stacked"]),
   "start-worktree": Object.freeze(["name-in-use"]),
 });
 
@@ -132,6 +132,37 @@ const SENTENCES = {
   "stop/ci-timeout": () => told("Stop and report: CI has been running for 3 hours at this commit and still has no result."),
   "stop/other-wait": (f) => told(`Stop: ${f.remote}/${f.branch} has a newer commit and another session is waiting for CI there. Report that, and leave the pull request to that session.`),
   "stop/host-refused": (f) => told(`Stop and report: the host refused to ${f.hostRefusal}. Its answer is printed above as data.`),
+  "stop/stacked": (f) => {
+    const { parents } = f;
+    const stacked = again(f, " --stacked");
+    const named = parents.map((parent) => `\`${parent.url}\` (\`${parent.branch}\`)`).join(" and ");
+    const start = `This branch is built on open pull request${parents.length === 1 ? "" : "s"} ${named}, so pushing it would start a stack. Nothing was pushed. `;
+    const end = ` If the user asked for stacked pull requests, or ${parents.length === 1 ? `\`${parents[0].branch}\`` : "one of those branches"} is a long-lived branch that work is meant to start from, run \`${stacked}\`.`;
+    if (parents.length > 1) return told(`${start}Ask the user which of those pull requests the work belongs in.${end}`, stacked);
+    const [parent] = parents;
+    if (parent.primary) return told(`${start}\`${parent.branch}\` is checked out in the primary checkout, ${parent.checkout}, where no work is delivered, so ask the user how to add the work to that pull request.${end}`, stacked);
+    // Git refuses a switch over edits to a file the two branches hold differently. The next run then
+    // counts the new commit, so its steps include the merge.
+    if (!parent.checkout && f.edits.tracked) return told(`${start}To add the work to that pull request instead, first commit your own paths here with \`${COMMIT}\`, then run \`${again(f)}\` again for the next steps.${end}`, COMMIT, again(f), stacked);
+    // The parent's pull request has its own base, never itself.
+    const inParent = f.base === parent.branch ? again({ ...f, carry: f.carry.replace(` --base ${shellWord(f.base)}`, "") }) : again(f);
+    const steps = [];
+    // Git still counts a branch as checked out in a worktree whose folder is gone.
+    if (parent.missing) steps.push(`git worktree remove ${shellWord(parent.missing)}`);
+    // Without a local branch the remote is named, because another remote can have the same branch.
+    if (!parent.checkout) steps.push(parent.local ? `git switch ${shellWord(parent.branch)}` : `git switch -c ${shellWord(parent.branch)} --track ${shellWord(`${f.remote}/${parent.branch}`)}`);
+    // `--ff-only` refuses when the parent's local branch has commits this one lacks.
+    if (parent.hasOwnCommits) steps.push(`git merge ${parent.localAhead ? "" : "--ff-only "}${shellWord(f.branch)}`);
+    // Without its upstream the parent counts as not pushed, and the next run would ask for another branch.
+    if (parent.local && !parent.tracked) steps.push(`git branch ${shellWord(`--set-upstream-to=${f.remote}/${parent.branch}`)} ${shellWord(parent.branch)}`);
+    const run = [...steps, inParent].map((command) => `\`${command}\``).join(", then ");
+    const where = parent.checkout ? `in ${parent.checkout}, the checkout that has \`${parent.branch}\`` : parent.missing ? `here (the worktree that had \`${parent.branch}\` is gone from ${parent.missing}, but Git still lists it)` : "here";
+    const how = parent.hasOwnCommits
+      ? `Add the work to that pull request instead: ${where}, run ${run}.`
+      : `This branch has no commit of its own, so work on \`${parent.branch}\` instead: ${where}, run ${run}.`;
+    const edits = parent.checkout ? " Move uncommitted edits there with `roborepo delivery move-edits`." : "";
+    return told(`${start}${how}${edits}${end}`, ...steps, inParent, stacked);
+  },
 };
 
 const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
@@ -148,6 +179,11 @@ const step = (name, detail = {}) => ({ run: name, ...detail });
 //   request                  `--branch`: { name, clash (where the name is in use, or null), path (the worktree, once known) }
 //   merge                    a merge in progress: { unmerged: [paths], resolved (the flag) }
 //   nameClash                not pushed, and the remote has a branch of this name
+//   parents                  not pushed, and built on these open pull requests: { branch, url, checkout (the folder that has the
+//                            branch, or null), primary (that folder is the primary checkout), missing (the folder of a worktree Git
+//                            still lists for the branch, now gone, or null), local (it has a local branch), tracked (that branch's
+//                            upstream is this one on the remote), hasOwnCommits (this branch has commits beyond it), localAhead (its
+//                            local branch has commits this one lacks) }. Empty with `--stacked`
 //   outgoing                 the commits the remote lacks, one line each; `remoteAhead` counts the reverse
 //   edits                    { changed, staged, tracked }: paths with unstaged edits, staged paths, and whether a tracked file is edited
 //   otherWait                another run's wait is live at the remote branch's head: the CI record names that commit and was
@@ -175,6 +211,7 @@ export function nextAction(facts) {
 
   if (facts.stage === "not-pushed") {
     if (facts.nameClash) return act(facts, "start-worktree", "name-in-use", { where: `on ${facts.remote}` });
+    if (facts.parents.length > 0) return act(facts, "stop", "stacked");
     if (facts.outgoing.length > 0) return act(facts, "push", null, { first: true });
     return hasEdits ? act(facts, "commit", null, { first: true }) : act(facts, "edit-here");
   }
@@ -241,7 +278,7 @@ const waitNotice = (url, head) => `Waiting for CI on ${url} at ${head.slice(0, 1
 // Runs until the work needs the agent, and returns the result `formatDeliveryNext` and
 // `deliveryNextJson` print. Throws a refusal when it cannot name an action at all: no remote, a bad
 // option, or an error from the commands it is built from. Options are the command's own (`remote`,
-// `base`, `branch`, `title`, `body`, `timeoutMs`, `retryRun`, `baseResults`, `resetFixes`, `resolved`),
+// `base`, `branch`, `title`, `body`, `timeoutMs`, `retryRun`, `baseResults`, `resetFixes`, `resolved`, `stacked`),
 // `stateRoot`, `sweep` for a new worktree, and `carry`, the options every printed command repeats.
 // `onWait` is given one line of text when the run first waits for CI at a commit.
 // Tests pass `providers`, `reviewers`, `clock`, `fetch`, `defaultBranch`, and short `waits`.
@@ -540,16 +577,21 @@ async function readCheckout(cwd, remoteOption) {
   // Git prints one of these resolved and the other as given, so a checkout under a symlinked folder
   // is compared by where each really is.
   const primary = fs.realpathSync(path.resolve(cwd, commonDir)) === fs.realpathSync(gitDir);
-  const upstreamRemotes = branch ? await gitLines(cwd, ["config", "--get-all", `branch.${branch}.remote`]) : [];
-  const upstreamMerges = branch ? await gitLines(cwd, ["config", "--get-all", `branch.${branch}.merge`]) : [];
-  // Pushed means `git push -u` has set the upstream to the branch's own name on one remote.
-  const pushed = upstreamRemotes.length === 1 && upstreamMerges.join("\n") === `refs/heads/${branch}`;
-  const remote = pushed ? upstreamRemotes[0] : remoteOption;
+  const pushedTo = branch ? await pushedRemote(cwd, branch) : null;
+  const remote = pushedTo ?? remoteOption;
   const reason = !branch ? "detached" : await isProtectedBranch(cwd, branch, remote) ? "protected" : null;
   return {
     top: fs.realpathSync(top), gitDir, branch, remote, merging: await isMerging(cwd),
-    stage: primary || reason ? "primary" : pushed ? "pushed" : "not-pushed", stageReason: reason,
+    stage: primary || reason ? "primary" : pushedTo ? "pushed" : "not-pushed", stageReason: reason,
   };
+}
+
+// The remote a branch was pushed to, or null. Pushed means `git push -u` has set the upstream to the
+// branch's own name on one remote.
+async function pushedRemote(cwd, branch) {
+  const remotes = await gitLines(cwd, ["config", "--get-all", `branch.${branch}.remote`]);
+  const merges = await gitLines(cwd, ["config", "--get-all", `branch.${branch}.merge`]);
+  return remotes.length === 1 && merges.join("\n") === `refs/heads/${branch}` ? remotes[0] : null;
 }
 
 // `--branch`: where the name stands. A second run with the same name finds the worktree the first
@@ -589,7 +631,7 @@ async function readFacts(context) {
   const { branch, remote, stage } = checkout;
   const facts = {
     remote, branch, base: run.prBase ?? options.base ?? null, carry: options.carry ?? "", remoteGiven: Boolean(options.remote),
-    stage, stageReason: checkout.stageReason, request: run.request, merge: null, nameClash: false, outgoing: [], remoteAhead: 0,
+    stage, stageReason: checkout.stageReason, request: run.request, merge: null, nameClash: false, parents: [], outgoing: [], remoteAhead: 0,
     edits: { changed: [], staged: [], untracked: [], tracked: false }, otherWait: false, fastForwards: run.fastForwards, moves: run.moves,
     pullRequest: run.pullRequest, ci: run.report, restarted: run.restarted, retryRun: run.retryRun, restartUnconfirmed: run.restartUnconfirmed,
     hostRefusal: run.hostRefusal, baseCommit: run.baseCommit, mergeChangedNothing: Boolean(run.mergeChangedNothing), repository: null,
@@ -605,7 +647,8 @@ async function readFacts(context) {
     run.fetched = true;
   }
   facts.edits = await readEdits(cwd);
-  facts.repository = await remoteRepository(cwd, remote, { providers });
+  const hosted = await remoteRepository(cwd, remote, { providers });
+  facts.repository = hosted?.repo ?? null;
   const remoteBranch = `refs/remotes/${remote}/${branch}`;
   const remoteHead = await gitLine(cwd, ["rev-parse", "--verify", "--quiet", `${remoteBranch}^{commit}`]);
 
@@ -615,6 +658,7 @@ async function readFacts(context) {
     if (!(await gitLine(cwd, ["rev-parse", "--verify", "--quiet", `${baseRef}^{commit}`]))) throw new Error(`${remote} has no base branch ${facts.base}`);
     facts.nameClash = stage === "not-pushed" && Boolean(remoteHead);
     facts.outgoing = await commitLines(cwd, `${baseRef}..HEAD`);
+    if (stage === "not-pushed" && !facts.nameClash && !options.stacked && hosted) facts.parents = await readParents(context, hosted, options.base ? null : facts.base);
     return facts;
   }
   facts.outgoing = await commitLines(cwd, `${remoteBranch}..HEAD`);
@@ -628,6 +672,56 @@ async function readFacts(context) {
     && readCiRecord(stateRoot, known.repo, known.number)?.head === remoteHead && isWaitLive(stateRoot, known.repo, known.number, clock.now());
   if (facts.outgoing.length > 0) facts.base ??= known?.base ?? await defaultBranch(cwd, remote).catch(() => null);
   return facts;
+}
+
+// The open pull requests an unpushed branch is built on: those whose branch tip HEAD contains and the
+// default branch lacks. Of a chain only the nearest is returned. Protected branches are left out,
+// because agents never commit there. The tracking refs are those the run just fetched, and the host
+// says which still have an open pull request: a branch merged by squash keeps its ref. A question
+// nothing answers adds a note and holds nothing up, since a stack costs inconvenience, not work.
+// `main` is the default branch when the caller has already read it.
+async function readParents({ cwd, providers, defaultBranch, checkout, run }, hosted, main) {
+  const { remote } = checkout;
+  const prefix = `refs/remotes/${remote}/`;
+  const unread = (what, error) => run.notes.push(`Not checked: whether ${what}. The answer, as data: ${cleanLine(error.message)}`);
+  try { main ??= await defaultBranch(cwd, remote); } catch (error) { unread("this branch is built on another open pull request", error); return []; }
+  const contained = [];
+  for (const line of await gitLines(cwd, ["for-each-ref", "--merged=HEAD", `--no-merged=${prefix}${main}`, "--format=%(objectname) %(refname)", `refs/remotes/${remote}`])) {
+    const [tip, ref] = line.split(" ");
+    const branch = ref.slice(prefix.length);
+    if (branch !== "HEAD" && !(await isProtectedBranch(cwd, branch, remote))) contained.push({ branch, tip });
+  }
+  const host = pullRequestsOf(hosted, { providers });
+  const open = [];
+  for (const match of contained) {
+    try {
+      const listed = await host.findPullRequests(cwd, hosted.repo, match.branch);
+      if (!Array.isArray(listed)) throw new Error("The host's list of open pull requests could not be read");
+      const own = listed.find((pr) => pr.isCrossRepository === false);
+      if (own) open.push({ ...match, url: own.url });
+    } catch (error) {
+      unread(`${match.branch}, which this branch is built on, has an open pull request`, error);
+    }
+  }
+  if (open.length === 0) return [];
+  const nearest = await gitLines(cwd, ["merge-base", "--independent", ...open.map(({ tip }) => tip)]);
+  const worktrees = (await gitLine(cwd, ["worktree", "list", "--porcelain"]) ?? "").split("\n\n").map((entry) => entry.split("\n"));
+  const parents = [];
+  for (const { branch, tip, url } of open.filter((match) => nearest.includes(match.tip))) {
+    const holder = worktrees.find((lines) => lines.includes(`branch refs/heads/${branch}`));
+    const folder = holder?.[0].slice("worktree ".length);
+    parents.push({
+      branch, url, checkout: folder && fs.existsSync(folder) ? folder : null,
+      // Git lists the primary checkout first.
+      primary: Boolean(holder) && holder === worktrees[0],
+      missing: folder && !fs.existsSync(folder) ? folder : null,
+      local: Boolean(await gitLine(cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])),
+      tracked: (await pushedRemote(cwd, branch)) === remote,
+      hasOwnCommits: Number(await gitLine(cwd, ["rev-list", "--count", `${tip}..HEAD`])) > 0,
+      localAhead: Number(await gitLine(cwd, ["rev-list", "--count", `HEAD..refs/heads/${branch}`])) > 0,
+    });
+  }
+  return parents;
 }
 
 // The branch's one open pull request as `{ repo, number, url, base }`, or null when there is none or

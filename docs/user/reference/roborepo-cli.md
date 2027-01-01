@@ -611,7 +611,7 @@ main after it merges.
 
 | Command | Operation |
 | --- | --- |
-| `roborepo delivery next [--remote <name>] [--base <branch>] [--branch <name>] [--title <title>] [--body-file <file>] [--timeout <seconds>] [--retry-run <run-id>] [--base-result <check>=<fails\|passes>]... [--reset-fixes] [--resolved] [--json]` | Do every delivery step that needs no judgment, then print the one next action as the last line, `next:`. See [The next delivery step](#the-next-delivery-step) |
+| `roborepo delivery next [--remote <name>] [--base <branch>] [--branch <name>] [--title <title>] [--body-file <file>] [--timeout <seconds>] [--retry-run <run-id>] [--base-result <check>=<fails\|passes>]... [--reset-fixes] [--resolved] [--stacked] [--json]` | Do every delivery step that needs no judgment, then print the one next action as the last line, `next:`. See [The next delivery step](#the-next-delivery-step) |
 | `roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json]` | Report what CI says about the current branch's open PR at the local commit, or with `--wait` wait until it has a result |
 | `roborepo delivery commit --message-file <file> [--json] -- <path>...` | Commit exactly the named paths on the current feature branch (a named folder commits every non-ignored file under it, new files included, each checked like a named file), with the message read from a file in a temp directory or the scratch folder. Other staged changes stay staged and out of the commit. Refuses a protected branch (`main`, `master`, the remote's default branch, `ROBOREPO_PROTECTED_BRANCHES`, the plans branch), a detached HEAD, a merge or rebase in progress, a path outside the checkout or in `.git`, a credential file, and a file with a Git filter set in the repo's own config, which RoboRepo turns off. The repo's commit hooks do not run; the report lists each one with the `git hook run` command to run it |
 | `roborepo delivery fetch <remote>` | Refresh heads under `refs/remotes/<remote>/` using a configured remote name |
@@ -802,7 +802,7 @@ a result.
 | Where the branch stands | What the run does itself |
 | --- | --- |
 | Primary checkout, protected branch, or detached HEAD | Nothing, unless `--branch <name>` is given: then it creates that branch in a new worktree, as `delivery worktree` does |
-| Feature branch, not pushed | Nothing: it lists the uncommitted paths, or the target repo, base, and outgoing commits |
+| Feature branch, not pushed | Changes nothing. It lists the uncommitted paths, or the target repo, base, and outgoing commits. For a branch with commits it also asks the host whether the branch is built on another open pull request, and if so ends on `stop` with cause `stacked` |
 | Pushed, no pull request | Opens the draft pull request (`--title`, `--body-file`, `--base`) and asks its automated reviewers for a review |
 | Pushed, pull request open | Updates the body when `--body-file` differs, then waits for CI, up to 90 minutes or `--timeout` seconds |
 | CI failed because a first attempt ran out of time, or the host had no machine for it | Waits for every check, restarts that run once, and waits again. When someone also cancelled the whole run, nothing is restarted and it ends on `stop` with cause `retry-spent` |
@@ -828,7 +828,7 @@ timeout that leaves that much room below the harness's command limit.
 | `check-on-base` | The host cannot say whether a failed check fails on the base branch too: run it there and answer with `--base-result <check>=<fails\|passes>` | 1 |
 | `resolve-conflict` | The base merge stopped on the listed paths: resolve them, then run with `--resolved`, which stages those paths and concludes the merge | 1 |
 | `sync-head` | The local and remote branches each have commits the other lacks | 1 |
-| `stop` | Report and end. Its cause is one of `closed`, `cancelled`, `retry-spent`, `fixes-spent`, `ci-timeout`, `other-wait`, `host-refused` | 1 |
+| `stop` | Report and end. Its cause is one of `closed`, `cancelled`, `retry-spent`, `fixes-spent`, `ci-timeout`, `other-wait`, `host-refused`, `stacked` | 1 |
 
 A refusal (no remote, an unknown remote, a host that does not answer) also exits 1, with
 `Refused: <reason>` and no `next:` line. With `--json` a refusal prints
@@ -838,10 +838,21 @@ A check that fails on four commits in a row ends on `stop` with cause `fixes-spe
 survives sessions, and `--reset-fixes` clears it when the user says to try again. A wait that has
 lasted three hours at one commit, counted from the first wait after the last result CI gave there, ends on `stop` with cause `ci-timeout`. `--retry-run <run-id>`
 restarts a failed first attempt the agent judges to be a runner or network error. `--remote`,
-`--base` and `--timeout` are carried into every `roborepo delivery next` command the run prints; the
+`--base`, `--timeout` and `--stacked` are carried into every `roborepo delivery next` command the run prints, except a `--base` that names the branch the command is for; the
 `--branch <name>` command carries `--remote` alone. `check-on-base` prints a check's bare name
 where that names one failing check and needs no quoting, and its `workflow / name` label, quoted,
 otherwise; a quoted command is one Codex asks the user to approve.
+
+A stacked branch is one built on another branch whose pull request is still open, so the two have to
+merge in order. Before the first push of one, the run ends on `stop` with cause `stacked`, names that
+pull request, and prints how to add the work to it instead. When that branch is checked out in the primary
+checkout, or there are several such pull requests, the agent asks you. Pass `--stacked` when you want the stack,
+or when the other branch is a long-lived one that work starts from. It does not change the pull
+request's base, which is the default branch unless `--base` names another, and it has no effect once
+the branch is pushed. A branch in `ROBOREPO_PROTECTED_BRANCHES` never counts as the other pull
+request. When the host does not answer for a branch, the run says so and that branch does not hold up the push; another
+open pull request it did find still does. A stack is missed when
+the other branch gained commits after this one left it.
 
 `--json` prints one object in place of the text. Programs may rely on these names and values:
 

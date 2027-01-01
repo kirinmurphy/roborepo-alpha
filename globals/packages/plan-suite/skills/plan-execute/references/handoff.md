@@ -18,8 +18,14 @@ feature-branch commit and whose branch already matches its remote has nothing to
 
 1. Re-read the worktree's branch and Git status. Push only the plan's feature branch, never the base
    branch or any other protected branch. Lifecycle commits are already on the plans branch.
-2. From the worktree, run `git push -u <remote> <branch>`, where `<remote>` is the branch's upstream
-   remote, or the repository's only remote when none is set. Never force-push.
+2. **Before the first push**, run `roborepo delivery next --remote <remote>` from the worktree, with
+   `--base <base>` when the plan's base is not the default branch, and with `--stacked` only when the
+   plan's Decision Log records that the user chose a stack. Follow a `stop`: it can mean that the branch is built on
+   another open pull request. After any other answer, continue with the steps here, not the ones its
+   `next:` line prints. On an unpushed branch with no merge in progress, it only fetches, reads, and
+   prints. Then, and for every later push, run `git push -u <remote> <branch>` from the worktree,
+   where `<remote>` is the branch's upstream remote, or the repository's only remote when none is
+   set. Never force-push.
 3. **Open the draft after the first successful push.** Read the branch's open pull request with
    `gh pr view <branch> --json number,url,isDraft,baseRefName`. When none exists, open one as a
    draft: `gh pr create --draft --base <base> --head <branch> --title "<plan title>" --body-file <file>`,

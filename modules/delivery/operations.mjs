@@ -195,12 +195,12 @@ export async function localDeliveryTarget(cwd, options) {
   return { branch, head, remote, upstream, fetchUrls, pushUrls, repo, providerId: fetched.provider.id };
 }
 
-// The `<host>/<owner>/<name>` a remote's fetch URL names, or null when no forge provider with pull
-// requests parses it. For reports only: nothing is checked against the push URL here.
+// What a remote's fetch URL names, as `{ repo: "<host>/<owner>/<name>", providerId }`, or null when no
+// forge provider with pull requests parses it. For reads only: nothing is checked against the push URL here.
 export async function remoteRepository(cwd, remote, options) {
   const urls = await runGitProcess(cwd, ["remote", "get-url", "--all", remote], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
   const found = urls.ok ? pullRequestProvider(urls.stdout.trim(), options) : null;
-  return found ? `${found.host}/${found.repo}` : null;
+  return found ? { repo: `${found.host}/${found.repo}`, providerId: found.provider.id } : null;
 }
 
 export const pullRequestsOf = (target, options) => forgeProviderById(target.providerId, options).adapters.pullRequests;

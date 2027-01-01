@@ -7,6 +7,9 @@
 - Use repository-relative paths.
 - Verify claims against source code, tests, configuration, and runtime evidence.
 - Keep TODO-style plans focused on unresolved work.
+- A plan ships as one pull request by default. Steps that depend on each other are commits in it.
+  Split only when the user asks, or when each part can start from the default branch and merge in
+  any order.
 - For a new or materially revised plan, add `## Documentation impact`. List each reader-facing
   doc of record the change affects and the expected update. Consult the repository's doc-of-record
   map when one exists. If no reader-facing doc is affected, state why. Existing plans without this
