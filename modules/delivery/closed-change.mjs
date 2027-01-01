@@ -149,8 +149,10 @@ export async function removeClosed({ primary, cwd, target, baseRef, tip, stateRo
   if (preview.warnings.length) return keptAfterMove(preview.warnings.join("; "));
   const result = await applyWorktreeDiscard({ ...context, receipt: preview.receipt, stop: async (...args) => {
     const stopped = await stop(...args);
-    // A lookup that failed proves no session is absent, so it stops the removal too.
-    return stopped.supported === false || stopped.unread ? { ...stopped, ok: false } : stopped;
+    // A lookup that failed proves no session is absent, so it stops the removal too. The discard
+    // reports a thrown reason as its own.
+    if (stopped.supported === false || stopped.unread) throw new Error(`whether an agent session is working there could not be looked up: ${stopped.warnings.join("; ")}`);
+    return stopped;
   } });
   if (result.outcomes?.some(({ step, ok }) => step === "checkout-removed" && ok) && result.action !== "removed") {
     return refused(`removed worktree ${worktree.path}, but did not finish: ${result.reason}; run this command again${moved ? `; ${moved}` : ""}`, evidence);

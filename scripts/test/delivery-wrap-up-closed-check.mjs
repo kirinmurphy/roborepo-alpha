@@ -96,6 +96,7 @@ try {
     } });
     assert.deepEqual(asked, incompleteFrom === 1 ? ["look"] : ["look", "stop", "look"], "an incomplete look is never followed by a stop");
     assertSteps(report, incompleteFrom === 1 ? { servers: "refused", cleanup: "not-run" } : { servers: "ok", cleanup: "refused" });
+    if (incompleteFrom === 2) assert.match(step(report, "cleanup").summary, /whether an agent session is working there could not be looked up: the folder of pid 42 could not be read/);
     if (incompleteFrom === 1) assert.match(step(report, "servers").summary, /the folder of pid 42 could not be read; dev servers there were left running \(pid 41\)$/);
     assertKept(scene);
   }

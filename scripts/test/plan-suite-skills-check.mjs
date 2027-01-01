@@ -438,6 +438,8 @@ for (const [id, { boundaryPhrases, worktreeRootPhrases = [] }] of Object.entries
     "Ask for an explicit yes now, even when the plan or pull request describes it",
     "only when `safeToArchive` is true in both reports and no post-merge check is open",
     "Only on a yes, run the command in its evidence's `closedCommand` alone in its shell call",
+    "| `merge-evidence`, any reason, in a `--closed` run |",
+    "| `servers` says an agent session \"could not be looked up\" |",
   ]);
   const wrapOrder = ["`roborepo delivery update-main`", "`roborepo delivery post-merge`", "Settle the post-merge checks", "`roborepo plans close`", "`roborepo delivery wrap-up`"]
     .map((text) => readSkill("merged-pr-wrapup").split("# Merged PR Wrap-up")[1].indexOf(text));
