@@ -1,6 +1,6 @@
 ---
 id: oprgovrx
-next_action: Finish the Validation Loop on the open draft pull request, then hand off the branch and submit this plan for review.
+next_action: The work is finished and its pull request is ready with CI green; run /plan-review to check it, including the review-comment fixes made after the last validation pass, and decide on approval.
 blocked_by: []
 depends_on: []
 related: [ai09i38b, w4n8tq2d, vttxofoy, q3ie7412, h7c3pz5k, p1o5lnxt, i7utahxg]
