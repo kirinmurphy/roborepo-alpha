@@ -507,6 +507,7 @@ None.
 - [x] Perl `do`/`require` and Ruby `require`/`load`/`IO.x` followed by a long blank run are quadratic — (held after three blocking passes) settled by the eleventh decision: fixed, and calls over 32K ask (c208b5a5)
 - [x] The guarded-command pick backtracked over every pair of repeated words (14.5 s at 32K) and the cap never reached it; the long-text rows tested only the cap, and nothing asserted its decision; the ratio check barely caught the old patterns — fixed in review (502b9878)
 - [x] A long digit run (`simpleCommands`, `unsharedCompanion`) and repeated `<<E` lines (`withoutHeredocBodies`, `withoutComments`) were quadratic on the policy path (3 s and 19 s at 32K); the alias and cookie ratio rows passed on their old patterns; the ratio baseline could go negative under load — fixed in review (ac5e26fe)
+- [x] CI: the OpenCode reader-limit check relied on repeated `cat <<EOF` lines being slow to read — fixed in review (2117e307)
 - [x] The `--experimental-sea-config sea.json` snapshot row passes on the old code; the docs leave out the SEA build options and `--build-snapshot` — fixed in review (c208b5a5)
 
 ### Verification
