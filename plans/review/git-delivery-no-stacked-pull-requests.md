@@ -1,6 +1,6 @@
 ---
 id: i7utahxg
-next_action: The stop for stacked branches is built and validated; review it with /plan-review on this plan.
+next_action: The stop for stacked branches is approved; merge its pull request, then run /plan-close on this plan.
 blocked_by: []
 depends_on: []
 related: [vttxofoy, q3ie7412, h7c3pz5k, r7zlk6zh, oprgovrx]
@@ -263,6 +263,7 @@ None block promotion.
 - Review: Validator clean at 7d4d74772, which covers the changes listed above as not revalidated (fresh-context subagents)
 - CI passed on Linux, macOS, and Windows at 7d4d74772
 - `delivery-next-check.mjs`, `codex-guarded-approval-check.mjs`, and `scripts/doctor.sh --quiet` passed at 1f05fb272; `delivery-next-check.mjs` passed again at 7d4d74772, also with a space in the temp folder's path
+- Approval: asked to approve 7d4d74772, the user answered "Approve" (2026-12-31)
 
 ### Result
 
