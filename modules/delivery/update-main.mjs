@@ -66,7 +66,7 @@ export async function updateMain(cwd, remote = "origin", { base = null } = {}) {
   const tracking = await gitResult(checkout, ["rev-parse", "--verify", "--quiet", `refs/remotes/${upstream}^{commit}`]);
   if (!tracking.ok) throw new Error(`Remote ${remote} has no branch ${branch}`);
   const target = tracking.stdout.trim();
-  const report = { checkout, branch, remote, upstream, before: null, after: null };
+  const report = { checkout, branch, remote, upstream, baseGiven: base !== null, before: null, after: null };
   const sh = (...args) => ["git", "-C", checkout, ...args].map(shellQuote).join(" ");
   const refuse = (reason, command) => ({ ...report, ok: false, status: "refused", reason, command });
 
@@ -138,16 +138,20 @@ async function worktreeHolding(checkout, branch) {
   return null;
 }
 
-const AFTER_MERGE = "\nNext, if a pull request just merged, alone in its shell call: roborepo delivery post-merge --branch <name> (--plan <id> when a plan owns it)";
+// `post-merge` defaults to origin and its default branch, so any other choice is carried over.
+function afterMerge({ remote, branch, baseGiven }) {
+  const options = `${remote === "origin" ? "" : ` --remote ${shellQuote(remote)}`}${baseGiven ? ` --base ${shellQuote(branch)}` : ""}`;
+  return `\nNext, if a pull request just merged, alone in its shell call: roborepo delivery post-merge --branch <name>${options} (--plan <id> when a plan owns it)`;
+}
 
 export function formatUpdateMain(report) {
   const where = `${report.branch} in ${report.updatedIn ?? report.checkout}`;
   if (report.status === "updated") {
-    return `Fast-forwarded ${where} from ${report.before ? shortSha(report.before) : "(none)"} to ${shortSha(report.after)} (${report.upstream})${AFTER_MERGE}`;
+    return `Fast-forwarded ${where} from ${report.before ? shortSha(report.before) : "(none)"} to ${shortSha(report.after)} (${report.upstream})${afterMerge(report)}`;
   }
   if (report.status === "up-to-date") {
     const ahead = report.ahead > 0 ? `; it is ${report.ahead} commit${report.ahead === 1 ? "" : "s"} ahead of ${report.upstream}` : "";
-    return `${where} is already up to date at ${shortSha(report.before)}${ahead}${AFTER_MERGE}`;
+    return `${where} is already up to date at ${shortSha(report.before)}${ahead}${afterMerge(report)}`;
   }
   return `Refused: ${report.reason}. Nothing changed.\nRun yourself: ${report.command}`;
 }

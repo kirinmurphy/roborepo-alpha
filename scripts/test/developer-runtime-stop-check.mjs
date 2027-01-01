@@ -3,6 +3,7 @@
 // effect is injected — `lsof`, the Git top-level lookup, signals, and sleep — so the assertions
 // hold on Linux and macOS runners alike. plan-suite-commands-check.mjs covers real processes.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -145,6 +146,50 @@ const base = { platform: "darwin", resolveTopLevel, callerPids: [SELF, AGENT], s
   const partial = await stopCheckoutServers(worktree, { ...base, runCommand: fakeLsof({ hidden: true }).runCommand, signal: fakeSignals({ alive: new Set([101, 102]) }).signal, dryRun: true });
   assert.equal(partial.unread, true);
   assert.deepEqual(partial.servers.map((server) => server.pid), [101, 102], "what it can see is still listed");
+}
+
+// ── A caller that needs a complete look stops nothing without one ───────────────────────────────
+{
+  const options = { ...base, requireComplete: true, forRemoval: true };
+  const blinded = fakeSignals({ alive: new Set([101, 102, 203]) });
+  let result = await stopCheckoutServers(worktree, { ...options, runCommand: fakeLsof().runCommand, signal: blinded.signal });
+  assert.deepEqual([result.ok, result.unread, result.servers.map((server) => server.result)], [false, true, ["kept", "kept"]]);
+  const unnamed = fakeSignals({ alive: new Set([101, 102]) });
+  result = await stopCheckoutServers(worktree, { ...options, runCommand: fakeLsof({ psError: new Error("ps unavailable") }).runCommand, signal: unnamed.signal });
+  assert.deepEqual([result.ok, result.servers.map((server) => server.result)], [false, ["failed", "failed"]]);
+  assert.deepEqual([...blinded.sent, ...unnamed.sent], [], "neither an unseen session nor an unidentified one loses its servers");
+  const complete = fakeSignals({ alive: new Set([101, 102]) });
+  result = await stopCheckoutServers(worktree, { ...options, runCommand: fakeLsof().runCommand, signal: complete.signal });
+  assert.deepEqual([result.ok, result.servers.map((server) => server.result)], [true, ["stopped", "stopped"]]);
+}
+
+// ── A listener inside the checkout whose Git top level cannot be read ───────────────────────────
+{
+  const { signal } = fakeSignals({ alive: new Set([101, 102]) });
+  const failing = (cwd) => (cwd === sub ? null : resolveTopLevel(cwd));
+  const found = await findCheckoutServers(worktree, { ...base, resolveTopLevel: failing, runCommand: fakeLsof().runCommand, signal });
+  assert.equal(found.unread, true, "it may be a session in this checkout");
+  assert.ok(found.warnings.includes("the checkout of pid 102 could not be read"), "the reason names the process");
+  assert.deepEqual(found.servers.map((server) => server.pid), [101]);
+
+  // A folder outside the checkout cannot belong to it, whatever Git says there.
+  const outside = await findCheckoutServers(nested, { ...base, resolveTopLevel: (cwd) => (cwd === nested ? nested : null), runCommand: fakeLsof().runCommand, signal });
+  assert.deepEqual([outside.unread, outside.servers.map((server) => server.pid)], [undefined, [202]]);
+
+  // Real Git, with the caller's own repository settings pointing somewhere else.
+  const repo = path.join(tmp, "repo");
+  fs.mkdirSync(repo);
+  assert.equal(spawnSync("git", ["init", "-q", repo]).status, 0);
+  const saved = process.env.GIT_DIR;
+  process.env.GIT_DIR = path.join(tmp, "no-such-git-dir");
+  try {
+    const { resolveTopLevel: _fake, ...realGit } = base;
+    const real = await findCheckoutServers(repo, { ...realGit, runCommand: fakeLsof({ extra: [{ pid: 401, command: "node", ports: [7100], cwd: repo }] }).runCommand, signal });
+    assert.deepEqual([real.unread, real.servers.map((server) => server.pid)], [undefined, [401]]);
+  } finally {
+    if (saved === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = saved;
+  }
 }
 
 // ── Callers: this process and its ancestors, read from `ps` ─────────────────────────────────────

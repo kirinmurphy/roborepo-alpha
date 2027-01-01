@@ -16,11 +16,15 @@
 // A caller about to remove the checkout passes `forRemoval`: a session there then fails the run, and
 // the servers keep running too, because the checkout stays and the session may be using them.
 //
+// A caller that must not remove a checkout on an incomplete look passes `requireComplete`: when a
+// lookup was incomplete, or a process could not be identified, nothing is signalled.
+//
 // Only SIGTERM is sent. A server that survives it is reported, never killed: forcing it is the
 // user's call.
 
 import fs from "node:fs";
-import { spawnSync } from "node:child_process";
+import path from "node:path";
+import { defaultRunGit } from "../repositories/git-exec.mjs";
 import { capabilityForPlatform } from "./capabilities.mjs";
 import { identifyAgentSessions } from "./agent-sessions.mjs";
 import { defaultRunCommand } from "./command-exec.mjs";
@@ -50,8 +54,8 @@ export async function findCheckoutServers(checkoutPath, {
     return { checkout, supported: false, warnings: [capabilities.message], servers: [], sessions: [] };
   }
 
-  // `unread` says a lookup failed or was incomplete, or one running listener's folder is unknown, so
-  // the lists below do not prove that no session works here.
+  // `unread` says a lookup failed or was incomplete, or one running listener's folder or checkout is
+  // unknown, so the lists below do not prove that no session works here.
   let { warnings, records, unread = false } = await discoverListenerRecords({ platform, runCommand });
   const callers = new Set(callerPids ?? await callerProcessIds());
   const topLevelByCwd = new Map();
@@ -65,8 +69,15 @@ export async function findCheckoutServers(checkoutPath, {
       }
       continue;
     }
-    if (!topLevelByCwd.has(cwd)) topLevelByCwd.set(cwd, resolveTopLevel(cwd));
-    if (topLevelByCwd.get(cwd) !== checkout) continue;
+    if (cwd !== checkout && !cwd.startsWith(checkout + path.sep)) continue;
+    if (!topLevelByCwd.has(cwd)) topLevelByCwd.set(cwd, await resolveTopLevel(cwd));
+    const topLevel = topLevelByCwd.get(cwd);
+    if (!topLevel && isAlive(listener.pid, signal)) {
+      unread = true;
+      const warning = `the checkout of pid ${listener.pid} could not be read`;
+      if (!warnings.includes(warning)) warnings.push(warning);
+    }
+    if (topLevel !== checkout) continue;
     const server = byPid.get(listener.pid) ?? { pid: listener.pid, command: listener.command, cwd, ports: [] };
     if (!server.ports.includes(listener.port)) server.ports.push(listener.port);
     byPid.set(listener.pid, server);
@@ -92,10 +103,12 @@ export async function findCheckoutServers(checkoutPath, {
 //   changed        the PID now has a different working directory (reused); left alone
 //   failed         the signal itself was refused, e.g. EPERM for another user's process, or the
 //                  process could not be identified, so it may be an agent session
-//   kept           `forRemoval`, and an agent session holds the checkout; nothing was signalled
+//   kept           nothing was signalled: `forRemoval`, and an agent session holds the checkout, or
+//                  `requireComplete`, and the look was incomplete
 export async function stopCheckoutServers(checkoutPath, {
   dryRun = false,
   forRemoval = false,
+  requireComplete = false,
   runCommand = defaultRunCommand,
   signal = defaultSignal,
   sleep = defaultSleep,
@@ -106,6 +119,9 @@ export async function stopCheckoutServers(checkoutPath, {
   const warnings = [...found.warnings];
   if (forRemoval && found.sessions.length) {
     return { ...found, warnings, dryRun, ok: false, servers: found.servers.map(({ unidentified, ...server }) => ({ ...server, result: "kept" })) };
+  }
+  if (requireComplete && (found.unread || found.servers.some((server) => server.unidentified))) {
+    return { ...found, warnings, dryRun, ok: false, servers: found.servers.map(({ unidentified, ...server }) => ({ ...server, ...(unidentified ? UNIDENTIFIED : { result: "kept" }) })) };
   }
   if (dryRun) {
     return summarize({ ...found, warnings, dryRun, servers: found.servers.map(({ unidentified, ...server }) => ({ ...server, ...(unidentified ? UNIDENTIFIED : { result: "would-stop" }) })) });
@@ -186,9 +202,10 @@ function defaultSleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function gitTopLevel(cwd) {
-  const result = spawnSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8", timeout: GIT_TIMEOUT_MS });
-  if (result.status !== 0) return null;
+// Null when Git names none or fails. The caller's own GIT_DIR and the like are left out of the read.
+async function gitTopLevel(cwd) {
+  const result = await defaultRunGit(cwd, ["rev-parse", "--show-toplevel"], { timeoutMs: GIT_TIMEOUT_MS });
+  if (!result.ok) return null;
   try {
     return fs.realpathSync.native(result.stdout.trim());
   } catch {

@@ -881,8 +881,8 @@ otherwise; a quoted command is one Codex asks the user to approve.
 
 Before it prints a push, it records the remote's default branch in `refs/remotes/<remote>/HEAD` when
 that is missing, because the push hook asks about a push it cannot compare with the default branch. A
-recorded value is left alone. When the remote names none, the push is still printed, with a note that
-it may wait for your approval.
+recorded value is left alone. When the remote names none and the base is known, the push is still printed,
+with a note that it may wait for your approval. With no known base, the command refuses: pass `--base <branch>`.
 
 A stacked branch is one built on another branch whose pull request is still open, so the two have to
 merge in order. Before the first push of one, the run ends on `stop` with cause `stacked`, names that

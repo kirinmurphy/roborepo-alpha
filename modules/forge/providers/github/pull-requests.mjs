@@ -68,12 +68,14 @@ const PULL_REQUEST_STATUS_FIELDS = "number title url state isDraft isCrossReposi
 const STATUS_BRANCHES_PER_QUERY = 50;
 const CHECK_STATES = { SUCCESS: "success", FAILURE: "failure", ERROR: "failure", PENDING: "pending", EXPECTED: "pending" };
 
-// One query for many branches, each under its own alias. Branch names travel as variables, never
+// One query for many branches, each under its own aliases. Open pull requests are asked for on their
+// own, so one older than the ten newest is still found. Branch names travel as variables, never
 // inside the query text.
 function branchStatusQuery(count) {
   const indexes = Array.from({ length: count }, (_, index) => index);
   const variables = indexes.map((index) => `$b${index}: String!`).join(", ");
-  const fields = indexes.map((index) => `b${index}: pullRequests(headRefName: $b${index}, first: 10, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { ${PULL_REQUEST_STATUS_FIELDS} } }`).join(" ");
+  const newest = (alias, index, filter = "") => `${alias}${index}: pullRequests(headRefName: $b${index}, ${filter}first: 10, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { ${PULL_REQUEST_STATUS_FIELDS} } }`;
+  const fields = indexes.map((index) => `${newest("b", index)} ${newest("open", index, "states: OPEN, ")}`).join(" ");
   return `query($owner: String!, $name: String!, ${variables}) { repository(owner: $owner, name: $name) { ${fields} } }`;
 }
 
@@ -168,7 +170,7 @@ export const githubPullRequests = {
         ...batch.flatMap((branch, index) => ["-f", `b${index}=${branch}`])];
       const found = JSON.parse(await runGh(cwd, args, "", options)).data.repository;
       batch.forEach((branch, index) => {
-        const pullRequest = branchPullRequest(found[`b${index}`]?.nodes);
+        const pullRequest = branchPullRequest([...(found[`open${index}`]?.nodes ?? []), ...(found[`b${index}`]?.nodes ?? [])]);
         if (pullRequest) statuses.set(branch, pullRequest);
       });
     }

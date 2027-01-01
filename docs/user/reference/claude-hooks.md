@@ -318,8 +318,9 @@ call that does nothing else first.
 | Runs the command alone while permission files differ from the merged ones | Asks |
 | Runs the command alone otherwise | Runs, no prompt |
 
-`update` and `web` may still share a call with a `cd`, an output redirect, or a `head`, `tail`, `cat`, or
-`grep` that reads their output. For help, `roborepo help <command>` needs no exception.
+`update` and `web` may still share a call with a `cd`, a redirect to `/dev/null` or between file
+descriptors (`2>&1`), or a `head`, `tail`, `cat`, or `grep` that reads their output. A redirect to any other
+file is denied. For help, `roborepo help <command>` needs no exception.
 
 ## Opening Pull Requests With gh
 

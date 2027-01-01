@@ -81,20 +81,19 @@ try {
     assert.match(step(report, "servers").summary, /could not be looked up: (not on this system|listener discovery failed: lsof)/);
     assertKept(scene);
   }
-  // A server it can see is not stopped for a cleanup it then refuses, at either of the two looks.
+  // A look that is incomplete stops no server, whether it is the first or the removal's own.
   const server = { pid: 41, ports: [3000] };
-  const partial = { supported: true, unread: true, warnings: ["the folder of pid 42 could not be read"], sessions: [] };
+  const unseen = { ok: false, supported: true, unread: true, warnings: ["the folder of pid 42 could not be read"], sessions: [], servers: [{ ...server, result: "kept" }] };
   for (const incompleteFrom of [1, 2]) {
     scene = closedScene(`partial-${incompleteFrom}`);
     const asked = [];
-    report = await run(scene, { stop: async (_path, { dryRun = false }) => {
-      asked.push(dryRun ? "look" : "stop");
-      const result = { ...server, result: dryRun ? "would-stop" : "stopped" };
-      return asked.filter((kind) => kind === "look").length < incompleteFrom
-        ? { ok: true, supported: true, warnings: [], sessions: [], servers: [result] }
-        : { ok: true, ...partial, servers: [result] };
+    report = await run(scene, { stop: async (_path, { requireComplete = false }) => {
+      asked.push(requireComplete);
+      return asked.length < incompleteFrom
+        ? { ok: true, supported: true, warnings: [], sessions: [], servers: [{ ...server, result: "stopped" }] }
+        : unseen;
     } });
-    assert.deepEqual(asked, incompleteFrom === 1 ? ["look"] : ["look", "stop", "look"], "an incomplete look is never followed by a stop");
+    assert.deepEqual(asked, Array(incompleteFrom).fill(true), "every stop asks for a complete look first");
     assertSteps(report, incompleteFrom === 1 ? { servers: "refused", cleanup: "not-run" } : { servers: "ok", cleanup: "refused" });
     if (incompleteFrom === 2) assert.match(step(report, "cleanup").summary, /whether an agent session is working there could not be looked up: the folder of pid 42 could not be read/);
     if (incompleteFrom === 1) assert.match(step(report, "servers").summary, /the folder of pid 42 could not be read; dev servers there were left running \(pid 41\)$/);
@@ -111,8 +110,8 @@ try {
   scene = closedScene("appears");
   write(path.join(scene.worktree.path, "draft.md"), "draft\n");
   let calls = 0;
-  report = await run(scene, { stop: async (_path, { dryRun = false }) => {
-    if (!dryRun && ++calls === 2) write(path.join(scene.worktree.path, "new.md"), "new\n");
+  report = await run(scene, { stop: async () => {
+    if (++calls === 2) write(path.join(scene.worktree.path, "new.md"), "new\n");
     return { ok: true, supported: true, warnings: [], servers: [], sessions: [] };
   } });
   assert.equal(calls, 2);

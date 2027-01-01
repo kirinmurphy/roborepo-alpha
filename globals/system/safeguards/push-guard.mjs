@@ -1246,6 +1246,13 @@ const XARGS_VALUE_OPTIONS = new Set(['-n', '-I', '-i', '-P', '-L', '-l', '-s', '
 // How far below a deleted folder to look for a checkout on a protected branch.
 const CONTAINED_CHECKOUT_DEPTH = 2
 const checkoutCache = new Map()
+// The top folder of the checkout holding each folder, or ''. Like checkoutCache, it lasts one request.
+const topFolderCache = new Map()
+
+function topFolder(dir) {
+  if (!topFolderCache.has(dir)) topFolderCache.set(dir, git(dir, ['rev-parse', '--show-toplevel']))
+  return topFolderCache.get(dir)
+}
 
 // `dir` with symlinks resolved, or `dir` itself when it cannot be read.
 function realDirectory(dir) {
@@ -1581,10 +1588,10 @@ function classifyDelete(cwd, command, targets) {
 // count.
 function inSessionCheckout(target) {
   if (!sessionFolder || target.split(path.sep).includes('.git')) return false
-  const top = git(sessionFolder, ['rev-parse', '--show-toplevel'])
+  const top = topFolder(sessionFolder)
   if (!top || target === top) return false
   const folder = nearestFolder(target)
-  if (git(folder, ['rev-parse', '--show-toplevel']) !== top) return false
+  if (topFolder(folder) !== top) return false
   return folder !== target || !containedCheckout(folder, CONTAINED_CHECKOUT_DEPTH, () => true)
 }
 
@@ -3829,6 +3836,7 @@ function decide(request, requestContext) {
   sessionFolder = request.sessionCwd || null
   pushesRead = 0
   checkoutCache.clear()
+  topFolderCache.clear()
   branchChanges.clear()
   stalledGit = null
   FIXED_PROTECTED = fixedProtectedBranches()

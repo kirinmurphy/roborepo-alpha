@@ -133,7 +133,11 @@ for (const command of ["roborepo config apply", "roborepo skill sync-global", "r
 assert.ok(codex.includes('prefix_rule(pattern=["roborepo", "dev", "delivery-check"], decision="prompt")'), "Codex asks for the delivery check");
 assert.equal(opencodeShellRules("roborepo dev delivery-check --deliver").at(-1)?.effect, "ask", "OpenCode, where the last matching rule decides, asks for the delivery check");
 assert.ok(!ROBOREPO_UNSANDBOXED_SUBCOMMANDS.some((prefix) => "dev delivery-check".startsWith(prefix)), "the delivery check leaves Claude's sandbox only when approved");
-assert.deepEqual(opencodeShellRules("roborepo dev delivery-check-preview --harness claude").map((rule) => rule.effect).filter((effect) => effect !== "allow"), [], "OpenCode allows the preview");
+{
+  const covering = opencodeShellRules("roborepo dev delivery-check-preview --harness claude");
+  assert.ok(covering.length > 0, "OpenCode has a rule for the preview");
+  assert.deepEqual(covering.filter((rule) => rule.effect !== "allow").map((rule) => rule.resource), [], "OpenCode allows the preview");
+}
 // The discard preview deletes nothing, so no harness's ask on `discard` may reach it. Each harness
 // matches whole words: Claude's `Bash(x:*)`, Codex's token patterns, and OpenCode's `x *` globs.
 {

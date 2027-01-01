@@ -152,15 +152,9 @@ async function wrapUpClosed({ d, report, primary, cwd, forge, remote, target, ba
   report.add("landing", "skipped", "nothing merged");
   report.add("ci", "skipped", "nothing merged");
 
-  const stop = lookThenStop(d.stop);
-  const servers = await stopServers({ d: { ...d, stop }, target, plan: null, primary, dryRun });
-  // Elsewhere an unsupported lookup is reported and the run goes on, because the work landed.
-  if (servers.unsupported) {
-    const running = servers.evidence.servers.filter((server) => server.result === "would-stop").map((server) => server.pid);
-    const left = running.length ? `; dev servers there were left running (pid ${running.join(", ")})` : "";
-    report.add("servers", "refused", `kept worktree ${target.worktree.path}: whether an agent session is working there could not be looked up: ${servers.reason}${left}`, servers.evidence);
-    return report.finish();
-  }
+  // Nothing landed, so a session the look could not rule out keeps everything, its servers included.
+  const stop = (checkout, options) => d.stop(checkout, { ...options, requireComplete: true });
+  const servers = await stopServers({ d: { ...d, stop }, target, plan: null, primary, dryRun, requireComplete: true });
   report.add("servers", servers.status, servers.summary, servers.evidence);
   if (servers.status === "refused") return report.finish();
 
@@ -177,21 +171,12 @@ async function wrapUpClosed({ d, report, primary, cwd, forge, remote, target, ba
   };
 }
 
-// Stops nothing unless a look first shows that no agent session is there: a refused cleanup keeps the
-// checkout, and a session the look could not rule out may be using its servers.
-function lookThenStop(stop) {
-  return async (checkout, options) => {
-    const found = await stop(checkout, { ...options, dryRun: true });
-    const clear = found.ok && found.supported !== false && !found.unread && !found.sessions?.length;
-    return options.dryRun || !clear ? found : stop(checkout, options);
-  };
-}
-
 function serverResults(result) {
   return (result.servers || []).map(({ pid, ports, result: outcome, error }) => ({ pid, ports, result: outcome, ...(error ? { error } : {}) }));
 }
 
-async function stopServers({ d, target, plan, primary, dryRun }) {
+// An incomplete look is reported and the run goes on, because the work landed, unless `requireComplete`.
+async function stopServers({ d, target, plan, primary, dryRun, requireComplete = false }) {
   if (!target.worktree || !fs.existsSync(target.worktree.path)) return { status: "skipped", summary: "no worktree, so no servers to stop", evidence: {} };
   const result = plan
     ? await d.stopPlan({ cwd: primary, selector: target.record.plan.id, dryRun, forRemoval: true })
@@ -202,16 +187,20 @@ async function stopServers({ d, target, plan, primary, dryRun }) {
     const left = servers.length ? `; dev servers there were left running (pid ${servers.map((server) => server.pid).join(", ")})` : "";
     return { status: "refused", summary: `kept worktree ${target.worktree.path}: ${describeSessions(sessions)}; ${freeSessions(sessions)}, then rerun${left}`, evidence: { servers, sessions } };
   }
+  const reason = (result.warnings || []).join("; ");
+  const unsupported = result.supported === false || Boolean(result.unread);
+  if (requireComplete && unsupported) {
+    const left = servers.length ? `; dev servers there were left running (pid ${servers.map((server) => server.pid).join(", ")})` : "";
+    return { status: "refused", summary: `kept worktree ${target.worktree.path}: whether an agent session is working there could not be looked up: ${reason}${left}`, evidence: { servers } };
+  }
   if (!result.ok) {
     const left = servers.filter((server) => ["still-running", "failed"].includes(server.result));
     return { status: "refused", summary: `${left.length === 1 ? "a server" : `${left.length} servers`} did not stop (pid ${left.map((server) => `${server.pid}${server.error ? `: ${server.error}` : ""}`).join(", ")}); stop ${left.length === 1 ? "it" : "them"}, then rerun`, evidence: { servers } };
   }
-  const reason = (result.warnings || []).join("; ");
-  const unknown = result.supported === false || result.unread ? { unsupported: true, reason } : {};
-  if (unknown.unsupported && !servers.length) return { status: "skipped", ...unknown, summary: `dev servers could not be looked up here: ${reason}`, evidence: { servers } };
+  if (unsupported && !servers.length) return { status: "skipped", summary: `dev servers could not be looked up here: ${reason}`, evidence: { servers } };
   if (!servers.length) return { status: "skipped", summary: "no dev servers were running from the worktree", evidence: { servers } };
   const verb = dryRun ? "would stop" : "stopped";
-  return { status: "ok", summary: `${verb} ${servers.map((server) => `pid ${server.pid}${server.ports?.length ? ` (port ${server.ports.join(", ")})` : ""}`).join(", ")}${unknown.unsupported ? `; others could not be looked up: ${reason}` : ""}`, ...unknown, evidence: { servers } };
+  return { status: "ok", summary: `${verb} ${servers.map((server) => `pid ${server.pid}${server.ports?.length ? ` (port ${server.ports.join(", ")})` : ""}`).join(", ")}${unsupported ? `; others could not be looked up: ${reason}` : ""}`, evidence: { servers } };
 }
 
 // `provenCommit` is a commit the caller proved recoverable whatever the base holds: anything in it may go.

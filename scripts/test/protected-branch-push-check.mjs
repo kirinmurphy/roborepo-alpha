@@ -1368,6 +1368,25 @@ assert.equal(unsandboxedDecision(`rm ${path.join(scratch, "x")}`, onFeature), "d
     const request = { kind: "shell", command: "rm a.txt", cwd: own, sandboxBypassRequested: true };
     assert.equal(decideShellRequest(request, guardContext).decision, "ask", "no session folder asks");
     assert.equal(decideShellRequest({ ...request, sessionCwd: own }, guardContext).decision, "deny");
+
+    // Files in one folder share its lookup, so a long list costs no more Git calls than one file.
+    const savedPath = process.env.PATH;
+    const realGit = spawnSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    const counted = path.join(tmp, "counted-git");
+    const log = path.join(counted, "calls");
+    fs.mkdirSync(counted);
+    fs.writeFileSync(path.join(counted, "git"), `#!/bin/sh\necho x >> "${log}"\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+    const gitCalls = (command) => {
+      fs.writeFileSync(log, "");
+      assert.equal(decideShellRequest({ ...request, command, sessionCwd: own }, guardContext).decision, "deny", command);
+      return fs.readFileSync(log, "utf8").split("\n").length - 1;
+    };
+    try {
+      process.env.PATH = `${counted}${path.delimiter}${savedPath}`;
+      const one = gitCalls("rm a.txt");
+      assert.ok(one > 0, "the counter sees Git run");
+      assert.equal(gitCalls(`rm a.txt ${Array.from({ length: 30 }, (_, i) => `missing-${i}.txt`).join(" ")}`), one);
+    } finally { process.env.PATH = savedPath; }
   } finally {
     if (saved === undefined) delete process.env.ROBOREPO_TEMP_ROOTS;
     else process.env.ROBOREPO_TEMP_ROOTS = saved;
