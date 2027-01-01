@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { readCiRecord, writeCiRecord } from "../../modules/delivery/ci-record.mjs";
-import { ACTIONS, CAUSES, STAGES, deliveryNext, deliveryNextExitCode, deliveryNextJson, formatDeliveryNext, nextAction } from "../../modules/delivery/next-action.mjs";
+import { ACTIONS, CAUSES, STAGES, deliveryNext, deliveryNextExitCode, deliveryNextJson, formatDeliveryNext, nextAction, shellWord } from "../../modules/delivery/next-action.mjs";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { check, git, makeScene, running } from "./lib/delivery-scene.mjs";
 import { createPlanFixture } from "./lib/plan-git-fixture.mjs";
@@ -19,7 +19,7 @@ assert.deepEqual([...STAGES], ["primary", "not-pushed", "pushed"]);
 assert.deepEqual([...ACTIONS], ["start-worktree", "enter-worktree", "edit-here", "commit", "push", "wait-again", "fix", "check-on-base", "resolve-conflict", "sync-head", "continue", "stop"]);
 assert.deepEqual(JSON.parse(JSON.stringify(CAUSES)), {
   continue: ["base-failure", "no-checks"],
-  stop: ["closed", "cancelled", "fixes-spent", "retry-spent", "ci-timeout", "other-wait", "host-refused"],
+  stop: ["closed", "cancelled", "fixes-spent", "retry-spent", "ci-timeout", "other-wait", "host-refused", "stacked"],
   "start-worktree": ["name-in-use"],
 });
 const JSON_NAMES = ["ok", "stage", "ciState", "action", "cause", "next", "commands", "head", "pullRequest", "reviewers", "worktree", "failing"];
@@ -30,13 +30,14 @@ console.log("✓ The --json value lists are the ones programs were told to rely 
 const failure = (patch = {}) => ({ check: "unit", workflow: "test", conclusion: "failure", runId: "8812", attempt: 1, timedOut: false, failsOnBase: false, failedHeads: 1, ...patch });
 const facts = (patch = {}) => ({
   remote: "origin", branch: "feat", base: "main", carry: "", remoteGiven: false, stage: "pushed", stageReason: null, request: null, merge: null,
-  nameClash: false, outgoing: [], remoteAhead: 0, edits: { changed: [], staged: [], tracked: false }, otherWait: false, fastForwards: 0, moves: 0,
+  nameClash: false, parents: [], outgoing: [], remoteAhead: 0, edits: { changed: [], staged: [], tracked: false }, otherWait: false, fastForwards: 0, moves: 0,
   pullRequest: { number: 41, url: "https://forge.example.test/acme/app/pull/41" }, ci: null, restarted: [], retryRun: null, restartUnconfirmed: false,
   hostRefusal: null, baseCommit: "a".repeat(40), ...patch,
 });
 const ci = (state, patch = {}) => ({ ci: { state, failing: [], running: [], pendingMs: 0, ...patch } });
 const dirty = { edits: { changed: ["a.txt"], staged: [], tracked: true } };
 const HOUR = 60 * 60_000;
+const parentOf = (patch = {}) => ({ branch: "parent", url: "https://forge.example.test/acme/app/pull/40", checkout: "/w/parent", primary: false, missing: null, local: true, tracked: true, hasOwnCommits: true, localAhead: false, ...patch });
 
 // [label, facts, action or step, cause]
 const rows = [
@@ -87,6 +88,8 @@ const rows = [
   ["not pushed, no commits, no edits", { stage: "not-pushed" }, "edit-here", null],
   ["not pushed, edits", { stage: "not-pushed", ...dirty }, "commit", null],
   ["not pushed, commits ahead", { stage: "not-pushed", outgoing: ["4f1c2aa Change"], ...dirty }, "push", null],
+  ["not pushed, built on an open pull request", { stage: "not-pushed", outgoing: ["4f1c2aa Change"], parents: [parentOf()], ...dirty }, "stop", "stacked"],
+  ["not pushed, the remote has the name, built on an open pull request", { stage: "not-pushed", nameClash: true, outgoing: ["4f1c2aa Change"], parents: [parentOf()] }, "start-worktree", "name-in-use"],
   ["not pushed, the remote has the name", { stage: "not-pushed", nameClash: true }, "start-worktree", "name-in-use"],
   ["primary checkout", { stage: "primary" }, "start-worktree", null],
   ["primary checkout, with commits and edits", { stage: "primary", outgoing: ["4f1c2aa Change"], ...dirty }, "start-worktree", null],
@@ -140,6 +143,29 @@ assert.deepEqual(said({ ...upstream, stage: "primary" }).commands, ["roborepo de
 assert.deepEqual(said({ ...upstream, request: { name: "feat", clash: null, path: "/w/feat" } }).commands, ["roborepo delivery next --remote upstream --timeout 600"], "the run in the new worktree keeps the remote");
 assert.deepEqual(said({ ...upstream, ...ci("pending") }).commands, ["roborepo delivery next --remote upstream --timeout 600"]);
 assert.deepEqual(said({ ...ci("pending"), retryRun: "8812" }).commands, ["roborepo delivery next --retry-run 8812"], "a restart still asked for is asked for again");
+// A stacked branch: where the work goes instead depends on where the parent is checked out and what each branch holds.
+const stackedOn = (patch, extra = {}) => said({ stage: "not-pushed", outgoing: ["x"], pullRequest: null, parents: [parentOf(patch)], ...extra });
+assert.equal(stackedOn().next, "This branch is built on open pull request `https://forge.example.test/acme/app/pull/40` (`parent`), so pushing it would start a stack. Nothing was pushed. "
+  + "Add the work to that pull request instead: in /w/parent, the checkout that has `parent`, run `git merge --ff-only feat`, then `roborepo delivery next`. Move uncommitted edits there with `roborepo delivery move-edits`. "
+  + "If the user asked for stacked pull requests, or `parent` is a long-lived branch that work is meant to start from, run `roborepo delivery next --stacked`.");
+assert.deepEqual(stackedOn({ localAhead: true }).commands, ["git merge feat", "roborepo delivery next", "roborepo delivery next --stacked"], "a parent with unpushed commits cannot be fast-forwarded");
+const unheld = stackedOn({ checkout: null });
+assert.deepEqual(unheld.commands, ["git switch parent", "git merge --ff-only feat", "roborepo delivery next", "roborepo delivery next --stacked"]);
+assert.doesNotMatch(unheld.next, /move-edits/, "the work stays in this checkout");
+assert.equal(stackedOn({ checkout: null, local: false }).commands[0], "git switch -c parent --track origin/parent", "a new local branch names its remote");
+assert.deepEqual(stackedOn({ tracked: false }).commands.slice(0, 3), ["git merge --ff-only feat", "git branch --set-upstream-to=origin/parent parent", "roborepo delivery next"], "a parent with no upstream is given one");
+const gone = stackedOn({ checkout: null, missing: "/w/gone" });
+assert.deepEqual(gone.commands.slice(0, 2), ["git worktree remove /w/gone", "git switch parent"], "a branch held by a worktree whose folder is gone is freed first");
+assert.match(gone.next, /is gone from \/w\/gone, but Git still lists it/);
+const nothingOwn = stackedOn({ hasOwnCommits: false });
+assert.match(nothingOwn.next, /This branch has no commit of its own, so work on `parent` instead/);
+assert.deepEqual(nothingOwn.commands, ["roborepo delivery next", "roborepo delivery next --stacked"], "nothing to merge");
+assert.deepEqual(stackedOn({ checkout: null, hasOwnCommits: false }).commands, ["git switch parent", "roborepo delivery next", "roborepo delivery next --stacked"]);
+const inPrimary = stackedOn({ primary: true });
+assert.match(inPrimary.next, /`parent` is checked out in the primary checkout, \/w\/parent, where no work is delivered, so ask the user/);
+assert.deepEqual(inPrimary.commands, ["roborepo delivery next --stacked"], "no step that the primary checkout would refuse");
+assert.deepEqual(stackedOn({}, { base: "parent", carry: " --base parent --timeout 600" }).commands.slice(1), ["roborepo delivery next --timeout 600", "roborepo delivery next --stacked --base parent --timeout 600"], "the parent is not its own base");
+assert.deepEqual(stackedOn({}, { carry: " --timeout 600" }).commands.slice(1), ["roborepo delivery next --timeout 600", "roborepo delivery next --stacked --timeout 600"]);
 console.log(`✓ ${rows.length} rows of facts each give their one action or step, and each sentence names its commands.`);
 
 // ---------------------------------------------------------------- whole runs against a synthetic host
@@ -686,6 +712,174 @@ try {
   git(root, "init", "-q", "-b", "main", bare);
   await assert.rejects(deliveryNext(bare, { stateRoot: path.join(root, "state") }), /This repository has no remote, so there is no pull request to deliver through/);
   console.log("✓ A name the remote already has, a protected branch, a detached HEAD, and a repo with no remote each get their answer.");
+
+  // ---- a branch built on another open pull request stops before its first push
+  // `feature/ci` is not pushed and holds one commit of its own; `parents` are made first, each a
+  // branch with one commit, pushed, on the one before it or, with `apart`, on main.
+  const stackScene = ({ parents = ["feature/parent"], apart = false, own = true } = {}) => {
+    const scene = newScene();
+    const { checkout, branch } = scene;
+    git(checkout, "config", "--unset", `branch.${branch}.remote`);
+    git(checkout, "update-ref", "-d", `refs/remotes/origin/${branch}`);
+    git(checkout, "reset", "-q", "--hard", "origin/main");
+    scene.pullRequestsByBranch = {};
+    const tips = [];
+    for (const [index, parent] of parents.entries()) {
+      const tip = git(checkout, "commit-tree", "-p", apart ? "origin/main" : tips.at(-1) ?? "origin/main", "-m", `Work on ${parent}`, "HEAD^{tree}");
+      tips.push(tip);
+      git(checkout, "update-ref", `refs/remotes/origin/${parent}`, tip);
+      scene.pullRequestsByBranch[parent] = [scene.pullRequest({ number: 200 + index, headRefName: parent, headRefOid: tip, url: `https://${REPO}/pull/${200 + index}` })];
+      git(checkout, "merge", "-q", "--no-edit", tip);
+    }
+    if (own) git(checkout, "commit", "-q", "--allow-empty", "-m", "Own work");
+    scene.tips = tips;
+    return scene;
+  };
+  const asks = (scene) => scene.calls.filter((name) => name === "findPullRequests").length;
+  // Printed steps are followed as an agent would, through a shell, so a quoted path stays one word.
+  const follow = (scene, commands) => {
+    for (const command of commands) {
+      const ran = spawnSync("sh", ["-c", command], { cwd: scene.checkout, encoding: "utf8" });
+      assert.equal(ran.status, 0, `${command}: ${ran.stderr}`);
+    }
+  };
+  const refsOf = (scene) => git(scene.checkout, "for-each-ref", "refs/remotes", "refs/heads");
+  const stopped = ["not-pushed", null, "stop", "stacked", 1];
+  const pushes = ["not-pushed", null, "push", null, 1];
+
+  scene = stackScene();
+  before = refsOf(scene);
+  outcome = await next(scene, []);
+  assert.deepEqual([shape(outcome), outcome.pullRequest, refsOf(scene)], [stopped, null, before], "stopped, with nothing pushed; `pullRequest` stays the branch's own");
+  assert.match(outcome.next, new RegExp(`^This branch is built on open pull request \`https://${REPO}/pull/200\` \\(\`feature/parent\`\\)`));
+  assert.deepEqual(outcome.commands, ["git switch -c feature/parent --track origin/feature/parent", "git merge --ff-only feature/ci", "roborepo delivery next", "roborepo delivery next --stacked"], "no checkout has the parent");
+  assert.deepEqual(writes(scene), NO_WRITES);
+
+  outcome = await next(scene, [], { stacked: true, carry: " --stacked" });
+  assert.deepEqual([shape(outcome), outcome.commands], [pushes, ["git push -u origin feature/ci", "roborepo delivery next --body-file <file> --stacked"]], "--stacked is the user's stack, and is repeated");
+  outcome = await next(scene, [], { base: "feature/parent" });
+  assert.deepEqual(shape(outcome), stopped, "--base naming the parent does not hide it");
+
+  const parentCheckout = path.join(root, "parent-checkout");
+  git(scene.checkout, "worktree", "add", "-q", "-b", "feature/parent", parentCheckout, scene.tips[0]);
+  outcome = await next(scene, []);
+  assert.equal(outcome.commands[0], "git merge --ff-only feature/ci");
+  assert.ok(outcome.next.includes(`in ${fs.realpathSync(parentCheckout)}, the checkout that has \`feature/parent\``), outcome.next);
+  git(parentCheckout, "commit", "-q", "--allow-empty", "-m", "Not pushed from the parent");
+  assert.equal((await next(scene, [])).commands[0], "git merge feature/ci", "the parent's local branch has a commit this one lacks");
+  const goneCheckout = fs.realpathSync(parentCheckout);
+  fs.rmSync(parentCheckout, { recursive: true });
+  outcome = await next(scene, []);
+  assert.deepEqual(outcome.commands.slice(0, 2), [`git worktree remove ${shellWord(goneCheckout)}`, "git switch feature/parent"]);
+  follow(scene, outcome.commands.slice(0, 2));
+  assert.equal(git(scene.checkout, "branch", "--show-current"), "feature/parent");
+
+  // A parent whose local branch does not track the pull request's branch: following the steps delivers from it.
+  for (const upstream of [null, "fork"]) {
+    scene = stackScene();
+    git(scene.checkout, "branch", "--no-track", "feature/parent", scene.tips[0]);
+    if (upstream) {
+      git(scene.checkout, "config", "branch.feature/parent.remote", upstream);
+      git(scene.checkout, "config", "branch.feature/parent.merge", "refs/heads/feature/parent");
+    }
+    outcome = await next(scene, []);
+    assert.deepEqual(outcome.commands.slice(0, 3), ["git switch feature/parent", "git merge --ff-only feature/ci", "git branch --set-upstream-to=origin/feature/parent feature/parent"], `upstream: ${upstream}`);
+    follow(scene, outcome.commands.slice(0, 3));
+    assert.deepEqual(shape(await next(scene, [])), ["pushed", null, "push", null, 1], "the work is ready to push to the parent's pull request");
+  }
+
+  // Edits to a file the two branches hold differently would stop the switch, so they are committed first.
+  scene = stackScene();
+  commitFiles(scene, { "a.txt": "child\n" }, { pushed: false });
+  fs.writeFileSync(path.join(scene.checkout, "a.txt"), "edited\n");
+  outcome = await next(scene, []);
+  assert.deepEqual([shape(outcome), outcome.commands], [stopped, [COMMIT, "roborepo delivery next", "roborepo delivery next --stacked"]]);
+
+  scene = stackScene();
+  commitOnBase(scene, { "b.txt": "base\n" });
+  git(scene.checkout, "merge", "-q", "--no-edit", "origin/main");
+  assert.deepEqual(shape(await next(scene, [])), stopped, "the default branch merged into this branch only");
+
+  scene = stackScene({ own: false });
+  outcome = await next(scene, []);
+  assert.deepEqual([shape(outcome), outcome.commands[1]], [stopped, "roborepo delivery next"]);
+  assert.match(outcome.next, /This branch has no commit of its own, so work on `feature\/parent` instead/);
+
+  assert.deepEqual(shape(await next(scene, [], { base: "feature/parent" })), stopped, "nor does --base naming the parent hide it");
+
+  // The primary checkout delivers nothing, so a parent checked out there is the user's to sort out.
+  scene = stackScene();
+  git(scene.primary, "switch", "-q", "-c", "feature/parent", scene.tips[0]);
+  outcome = await next(scene, []);
+  assert.deepEqual([shape(outcome), outcome.commands], [stopped, ["roborepo delivery next --stacked"]]);
+  assert.match(outcome.next, /is checked out in the primary checkout/);
+
+  scene = stackScene({ parents: ["feature/one", "feature/two"], apart: true });
+  outcome = await next(scene, []);
+  assert.deepEqual([shape(outcome), outcome.commands], [stopped, ["roborepo delivery next --stacked"]]);
+  for (const name of ["pull/200` (`feature/one`)", "pull/201` (`feature/two`)", "Ask the user which"]) assert.ok(outcome.next.includes(name), name);
+
+  scene = stackScene({ parents: ["feature/one", "feature/two"] });
+  outcome = await next(scene, []);
+  assert.deepEqual(shape(outcome), stopped);
+  assert.ok(outcome.next.includes("(`feature/two`)") && !outcome.next.includes("feature/one"), "the nearest of a chain");
+  scene.failBranch = "feature/two";
+  outcome = await next(scene, []);
+  assert.deepEqual(shape(outcome), stopped);
+  assert.match(outcome.text, /Not checked: whether feature\/two, which this branch is built on, has an open pull request\. The answer, as data: no answer for this branch/, "a nearer parent the host did not answer for is named");
+  scene.failBranch = null;
+  scene.pullRequestsByBranch["feature/two"] = [];
+  assert.match((await next(scene, [])).next, /\(`feature\/one`\)/, "a nearer branch with no open pull request does not hide the one below it");
+
+  // What only looks like a stack is pushed as before.
+  scene = stackScene();
+  git(scene.checkout, "update-ref", "refs/remotes/origin/feature/parent", git(scene.checkout, "commit-tree", "-p", scene.tips[0], "-m", "Later work", "HEAD^{tree}"));
+  outcome = await next(scene, []);
+  assert.deepEqual([shape(outcome), asks(scene)], [pushes, 0], "shared commits alone are not a stack: a sibling, or a parent that moved on");
+
+  for (const [label, listed] of [
+    ["its pull request merged by squash", []],
+    ["only a fork has a pull request from a branch of that name", [scene.pullRequest({ headRefName: "feature/parent", isCrossRepository: true })]],
+  ]) {
+    scene = stackScene();
+    scene.pullRequestsByBranch["feature/parent"] = listed;
+    outcome = await next(scene, []);
+    assert.deepEqual([shape(outcome), asks(scene)], [pushes, 1], label);
+    assert.doesNotMatch(outcome.text, /Not checked/, label);
+  }
+
+  scene = stackScene({ parents: ["develop"] });
+  process.env.ROBOREPO_PROTECTED_BRANCHES = "develop";
+  outcome = await next(scene, []);
+  delete process.env.ROBOREPO_PROTECTED_BRANCHES;
+  assert.deepEqual([shape(outcome), asks(scene)], [pushes, 0], "a protected branch is a place to start from");
+
+  scene = stackScene();
+  scene.hostError = "host unreachable";
+  outcome = await next(scene, []);
+  assert.deepEqual(shape(outcome), pushes);
+  assert.match(outcome.text, /Not checked: whether feature\/parent, which this branch is built on, has an open pull request\. The answer, as data: host unreachable/);
+  assert.doesNotMatch(outcome.next, /host unreachable/, "the host's words stay out of the instruction");
+  outcome = await next(scene, [], { base: "main", defaultBranch: async () => { throw new Error("remote unreachable"); } });
+  assert.deepEqual(shape(outcome), pushes);
+  assert.match(outcome.text, /Not checked: whether this branch is built on another open pull request\. The answer, as data: remote unreachable/);
+
+  scene = stackScene();
+  git(scene.checkout, "remote", "set-url", "origin", "https://unserved.example.test/example/project.git");
+  outcome = await next(scene, []);
+  assert.deepEqual([shape(outcome), asks(scene), /Not checked/.test(outcome.text)], [pushes, 0, false], "a remote no provider serves has no pull requests to find");
+
+  scene = stackScene({ parents: [] });
+  outcome = await next(scene, []);
+  assert.deepEqual([shape(outcome), scene.calls], [pushes, []], "a branch from the default branch asks the host nothing");
+
+  // The parent of an allowed stack, and any other pushed branch, is answered as before.
+  scene = stackScene();
+  git(scene.checkout, "config", `branch.${scene.branch}.remote`, "origin");
+  git(scene.checkout, "update-ref", `refs/remotes/origin/${scene.branch}`, "HEAD");
+  git(scene.checkout, "commit", "-q", "--allow-empty", "-m", "More work");
+  assert.deepEqual(shape(await next(scene, [])), ["pushed", null, "push", null, 1], "a pushed branch is not checked");
+  console.log("✓ A branch built on another open pull request stops before its first push, and --stacked, siblings, merged, forked, and protected parents do not.");
 } finally {
   for (const [key, value] of Object.entries(savedAuthor)) {
     if (value === undefined) delete process.env[key];
@@ -760,6 +954,7 @@ try {
   answer = run(worktree, ["--remote", "origin"]);
   assert.deepEqual([answer.action, answer.exit, answer.commands], ["push", 1, ["git push -u origin feat-a", "roborepo delivery next --body-file <file> --remote origin"]]);
   assert.match(answer.next, /If a listed commit is not this task's, create a new worktree/);
+  assert.deepEqual(run(worktree, ["--stacked", "--timeout", "600"]).commands[1], "roborepo delivery next --body-file <file> --timeout 600 --stacked", "--stacked is carried without a value");
 
   // A name the remote takes after the worktree was made.
   assert.equal(run(repo, ["--branch", "feat-c"]).action, "enter-worktree");

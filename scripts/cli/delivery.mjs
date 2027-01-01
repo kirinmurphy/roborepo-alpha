@@ -156,7 +156,7 @@ async function ciCommand(args) {
   }
 }
 
-const NEXT_USAGE = "Usage: roborepo delivery next [--remote <name>] [--base <branch>] [--branch <name>] [--title <title>] [--body-file <file>] [--timeout <seconds>] [--retry-run <run-id>] [--base-result <check>=<fails|passes>]... [--reset-fixes] [--resolved] [--json]";
+const NEXT_USAGE = "Usage: roborepo delivery next [--remote <name>] [--base <branch>] [--branch <name>] [--title <title>] [--body-file <file>] [--timeout <seconds>] [--retry-run <run-id>] [--base-result <check>=<fails|passes>]... [--reset-fixes] [--resolved] [--stacked] [--json]";
 
 // Does every delivery step that needs no judgment, then prints one `next:` line, always last. Exits 0
 // once CI passed at the pushed commit, 2 when the command should be run again, and 1 for every other
@@ -174,7 +174,7 @@ async function nextCommand(args) {
       baseResults.push({ check: answer[1], fails: answer[2] === "fails" });
       index += 1;
     }
-    const { options, positional } = parseOptions(rest, { values: ["remote", "base", "branch", "title", "body-file", "timeout", "retry-run"], flags: ["reset-fixes", "resolved", "json"] }, NEXT_USAGE);
+    const { options, positional } = parseOptions(rest, { values: ["remote", "base", "branch", "title", "body-file", "timeout", "retry-run"], flags: ["reset-fixes", "resolved", "stacked", "json"] }, NEXT_USAGE);
     const badNumber = (options.timeout !== undefined && !/^[1-9][0-9]{0,5}$/.test(options.timeout))
       || (options["retry-run"] !== undefined && !(/^[1-9][0-9]*$/.test(options["retry-run"]) && Number.isSafeInteger(Number(options["retry-run"]))));
     if (positional.length > 0 || badNumber || options.title?.trim() === "" || options.branch?.trim() === "") throw new Error(NEXT_USAGE);
@@ -183,12 +183,12 @@ async function nextCommand(args) {
     // and shared Git folder a merge or fast-forward writes.
     const writes = options.branch ? { remote, git: { worktrees: true }, folder: true } : { remote, git: { common: true, index: true } };
     if (stoppedBySandbox("next", args, writes)) return;
-    const carried = ["remote", "base", "timeout"].filter((name) => options[name] !== undefined).map((name) => ` --${name} ${shellWord(options[name])}`).join("");
+    const carried = ["remote", "base", "timeout"].filter((name) => options[name] !== undefined).map((name) => ` --${name} ${shellWord(options[name])}`).join("") + (options.stacked ? " --stacked" : "");
     const outcome = await deliveryNext(process.cwd(), {
       stateRoot: STATE_ROOT, logsUnread: logsUnread(), remote: options.remote, base: options.base ?? null, branch: options.branch ?? null, title: options.title ?? null,
       body: options["body-file"] ? readBodyFile(options["body-file"]) : null,
       ...(options.timeout === undefined ? {} : { timeoutMs: Number(options.timeout) * 1000 }),
-      retryRun: options["retry-run"] ?? null, baseResults, resetFixes: Boolean(options["reset-fixes"]), resolved: Boolean(options.resolved), carry: carried,
+      retryRun: options["retry-run"] ?? null, baseResults, resetFixes: Boolean(options["reset-fixes"]), resolved: Boolean(options.resolved), stacked: Boolean(options.stacked), carry: carried,
       sweep: ({ baseRef }) => sweepOtherWorktrees({ cwd: process.cwd(), stateRoot: STATE_ROOT, baseRef, budgetMs: NEW_WORKTREE_SWEEP_MS }),
       // Stderr, so stdout holds only the result.
       onWait: (line) => console.error(line),
@@ -411,7 +411,7 @@ export async function deliveryCommand(argv) {
       || (operation === "retry-ci" && /^[1-9][0-9]*$/.test(value || "") && Number.isSafeInteger(Number(value)))
       || (operation === "request-review" && value === undefined)
     );
-    if (!valid) throw new Error("Usage: roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json] | commit --message-file <file> [--json] -- <path>... | fetch <remote> | post-merge (--plan <id> | --branch <name>) [--remote <name>] [--base <branch>] [--json] | move-edits --to <worktree> [--json] -- <path>… | next [--remote <name>] [--base <branch>] [--branch <name>] [--title <title>] [--body-file <file>] [--timeout <seconds>] [--retry-run <run-id>] [--base-result <check>=<fails|passes>]... [--reset-fixes] [--resolved] [--json] | pr-body <body-file> | pr-open [--title <title>] [--body-file <file>] [--base <branch>] [--json] | pr-ready | retry-ci <run-id> | request-review | review-threads (list [--json] | reply <thread-id> --body-file <file> | resolve <thread-id>) | update-main [<remote>] [--base <branch>] [--json] | worktree <branch> [<remote>] [--json] | wrap-up [--branch <name> [--closed] | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]");
+    if (!valid) throw new Error("Usage: roborepo delivery ci [--wait] [--all] [--timeout <seconds>] [--json] | commit --message-file <file> [--json] -- <path>... | fetch <remote> | post-merge (--plan <id> | --branch <name>) [--remote <name>] [--base <branch>] [--json] | move-edits --to <worktree> [--json] -- <path>… | next [--remote <name>] [--base <branch>] [--branch <name>] [--title <title>] [--body-file <file>] [--timeout <seconds>] [--retry-run <run-id>] [--base-result <check>=<fails|passes>]... [--reset-fixes] [--resolved] [--stacked] [--json] | pr-body <body-file> | pr-open [--title <title>] [--body-file <file>] [--base <branch>] [--json] | pr-ready | retry-ci <run-id> | request-review | review-threads (list [--json] | reply <thread-id> --body-file <file> | resolve <thread-id>) | update-main [<remote>] [--base <branch>] [--json] | worktree <branch> [<remote>] [--json] | wrap-up [--branch <name> [--closed] | --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]");
     if (operation === "request-review") {
       // Every outcome, a rate limit or refusal included, exits 0: a review that could not start
       // does not make delivery fail.

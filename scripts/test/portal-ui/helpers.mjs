@@ -86,7 +86,7 @@ export async function patchHomeOverview(page, mutate) {
 // A GET can land on a keep-alive socket the portal is closing as idle, which fails with ECONNRESET
 // (or "socket hang up") before the server reads the request, so one retry on a fresh connection is
 // safe.
-async function retryingReset(request) {
+export async function retryingReset(request) {
   try {
     return await request();
   } catch (error) {
