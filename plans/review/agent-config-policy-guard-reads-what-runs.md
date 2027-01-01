@@ -1,9 +1,9 @@
 ---
 id: ai09i38b
-next_action: Paused by the owner on 2026-12-31 in favor of plan oprgovrx, which refuses these calls instead of asking; do not merge pull request 199, and run /plan-archive on this plan once that one is installed.
+next_action: Ask the owner to approve the reviewed commit on PR 199 once CI and the Validator pass after the second 2026-12-29 decision are clean.
 blocked_by: []
 depends_on: []
-related: [w4n8tq2d, vttxofoy, oprgovrx]
+related: [w4n8tq2d, vttxofoy]
 reviewed_commit: f5e914e6bd1b5680256cc19a1cbd45520f7d9a59
 worktree: policy-guard-reads-what-runs
 case_study: skip
@@ -393,6 +393,11 @@ None.
   `alias`, Perl and Ruby before blanks). The cap bounds them all, main's redirect patterns on a
   digit run included; agents' measured edit scripts are a few thousand characters. Alternatives:
   fix each pattern only, or rely on the cap alone.
+- 2026-12-31 (plan-review, twelfth): The review keeps fixing every slow input shape a Validator pass
+  finds on the policy path, including shapes main is slow on too. Owner's decision, when asked after
+  pass 2 under the eleventh decision found two more (a digit run, repeated heredoc openers), both
+  slow on main as well. Alternatives: fix those two, then count only shapes this branch made slower
+  than main, with main's slowness as separate work; or stop and record the shapes as known limits.
 
 ## Review
 
@@ -501,6 +506,7 @@ None.
 - [x] Node `--build-snapshot-config` (and the SEA build options) run a builder before `-e`; the `alias` check scanned each word to the line end (11 s at 256K); the docs left out the Node file options and the piped `open` — fixed in review (af89ef71)
 - [x] Perl `do`/`require` and Ruby `require`/`load`/`IO.x` followed by a long blank run are quadratic — (held after three blocking passes) settled by the eleventh decision: fixed, and calls over 32K ask (c208b5a5)
 - [x] The guarded-command pick backtracked over every pair of repeated words (14.5 s at 32K) and the cap never reached it; the long-text rows tested only the cap, and nothing asserted its decision; the ratio check barely caught the old patterns — fixed in review (502b9878)
+- [x] A long digit run (`simpleCommands`, `unsharedCompanion`) and repeated `<<E` lines (`withoutHeredocBodies`, `withoutComments`) were quadratic on the policy path (3 s and 19 s at 32K); the alias and cookie ratio rows passed on their old patterns; the ratio baseline could go negative under load — fixed in review (ac5e26fe)
 - [x] The `--experimental-sea-config sea.json` snapshot row passes on the old code; the docs leave out the SEA build options and `--build-snapshot` — fixed in review (c208b5a5)
 
 ### Verification
