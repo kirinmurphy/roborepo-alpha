@@ -464,6 +464,8 @@ path rewritten to a fixture worktree.
   folder before it writes the plan's text.
 - Validation pass 6 at 7d4a5b62e (fresh-context subagent): 0 blocking, 1 actionable, 1 note. The note was
   fixed too: a session lookup that becomes incomplete during the removal gives its real reason.
+- Validation: clean on pass 7 at 2e67eb5e8 (fresh-context subagent), with 1 note left as it is: when a
+  branch name was reused, a merged older pull request hides the `--closed` command for the newer closed one.
 
 ## Open questions
 
