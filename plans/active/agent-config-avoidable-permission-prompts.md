@@ -442,6 +442,7 @@ path rewritten to a fixture worktree.
 - [x] `wrap-up --closed` refused when no process was listening, because it read `lsof`'s empty answer as a failed lookup — fixed (204e3928d)
 - [x] `wrap-up --closed` read a lookup blinded by a sandbox as proof that no agent session was in the worktree — fixed (bdef99462)
 - [x] `wrap-up --closed` stopped the worktree's dev servers before refusing on an incomplete session lookup — fixed (7d4a5b62e)
+- [x] The `merged-pr-wrapup` skill misread `--closed` refusals as a stuck dev server or as work missing from the base — fixed (2e67eb5e8)
 
 ### Verification
 
@@ -461,6 +462,8 @@ path rewritten to a fixture worktree.
 - Validation pass 5 at bdef99462 (fresh-context subagent): 0 blocking, 1 actionable, 2 notes. Both notes
   were fixed too: the hook docs state the real order of refusals, and `plans show --out` rechecks its
   folder before it writes the plan's text.
+- Validation pass 6 at 7d4a5b62e (fresh-context subagent): 0 blocking, 1 actionable, 1 note. The note was
+  fixed too: a session lookup that becomes incomplete during the removal gives its real reason.
 
 ## Open questions
 
