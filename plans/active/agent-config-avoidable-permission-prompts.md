@@ -439,6 +439,7 @@ path rewritten to a fixture worktree.
 - [x] The `merged-pr-wrapup` skill did not explain the new merge-evidence refusals or the `--closed` command — fixed (f6a7f1e6d)
 - [x] No test covered the command `update-main` prints after an update — fixed (f6a7f1e6d)
 - [x] No test covered recording the default branch before a push to an open pull request — fixed (f6a7f1e6d)
+- [x] `wrap-up --closed` refused when no process was listening, because it read `lsof`'s empty answer as a failed lookup — fixed (204e3928d)
 
 ### Verification
 
@@ -448,6 +449,10 @@ path rewritten to a fixture worktree.
 - Validation pass 2 at 9fd94f093 (fresh-context subagent): 1 blocking, 4 actionable, 1 note. The note was
   fixed too: cleaning up landed work that had no merged pull request prints the command that restores the
   branch. The new protected-branch test fails with the check removed and passes with it.
+- Validation pass 3 at f6a7f1e6d (fresh-context subagent): 0 blocking, 1 actionable, 1 note. The note was
+  fixed too: a refusal names the process whose folder could not be read.
+- Merged `main` (018c41039) in 4e29ddcdf. Two text conflicts, in the CLI reference and the delivery usage
+  line, kept both sides; the checks for both changes passed.
 
 ## Open questions
 
