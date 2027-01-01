@@ -2,12 +2,15 @@
 // without merging. Nothing landed, so the proof is that everything can be brought back: the host keeps
 // the pull request's head under a reference that outlives the branch, and neither branch tip nor the
 // worktree holds anything beyond that commit except files that are moved to scratch first.
+import path from "node:path";
 import { runGitProcess } from "../repositories/git-exec.mjs";
 import { GIT_NETWORK_TIMEOUT_MS } from "../repositories/git-remote-operations.mjs";
 import { applyWorktreeDiscard, inventoryDiscard, previewWorktreeDiscard } from "../repositories/worktree-discard.mjs";
 import { loadRegistry, repositoryRecordFor } from "../repositories/registry.mjs";
 import { checkWorktreeRemoval, isCurrentCheckout } from "../repositories/worktree-guards.mjs";
+import { linkedWorktrees } from "../repositories/worktree-inventory.mjs";
 import { branchIsUnoccupied, removeLandedBranch } from "../repositories/worktree-removal.mjs";
+import { shellQuote } from "../../scripts/harnesses/shell-quote.mjs";
 import { activeWorktreeNames, worktreeFolder } from "../../scripts/cli/worktree-policy.mjs";
 import { leftoverScratchName, moveLeftovers, openLeftoverFolder } from "./leftovers.mjs";
 import { git, revParse, short, worktreeFor } from "./merged-change.mjs";
@@ -101,6 +104,8 @@ export async function removeClosed({ primary, cwd, target, baseRef, tip, stateRo
     const current = await revParse(primary, `refs/heads/${branch}`);
     if (!current) return { status: "skipped", summary: "the worktree and branch are already gone", evidence: {} };
     if (current !== tip) return refused(`kept local branch ${branch}: it moved while this command ran`);
+    const missing = linkedWorktrees(path.join(primary, ".git")).find((item) => item.prunable && item.branch === branch);
+    if (missing) return refused(`kept local branch ${branch}: its worktree's folder ${missing.path} is missing, but Git still has it registered; if the folder was deleted, not moved, run git worktree remove ${shellQuote(missing.path)}, then this command again`);
     if (!await branchIsUnoccupied(primary, branch)) return refused(`kept local branch ${branch}: a worktree still uses it, or Git could not say`);
     if (dryRun) return { status: "ok", summary: `would delete local branch ${branch}`, evidence: {} };
     const removed = await removeLandedBranch(primary, branch, { stateRoot, tip });

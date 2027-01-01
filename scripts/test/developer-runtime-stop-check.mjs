@@ -40,13 +40,18 @@ const listeners = [
 
 // `cwdAtSignal` answers the re-read stop.mjs makes just before signalling; discovery always sees
 // the listener's original working directory.
+// `hidden` is a sandbox that hides every process outside it.
 // `stat` is the `ps` state per PID; "Z" marks an exited process its parent has not reaped.
-function fakeLsof({ cwdAtSignal = {}, stat = {}, extra = [], psError = null } = {}) {
+function fakeLsof({ cwdAtSignal = {}, stat = {}, extra = [], psError = null, hidden = false } = {}) {
   const all = [...listeners, ...extra];
   const calls = [];
   const lookups = new Map();
   const runCommand = async (command, args) => {
     calls.push([command, ...args].join(" "));
+    if (command === "ps" && args[1] === "pid=") {
+      if (hidden) throw new Error("ps: Operation not permitted");
+      return { stdout: "    1\n" };
+    }
     if (command === "ps" && args[1] === "stat=") return { stdout: `${stat[Number(args.at(-1))] || "S"}\n` };
     if (command === "ps") {
       if (psError) throw psError;
@@ -112,7 +117,7 @@ const base = { platform: "darwin", resolveTopLevel, callerPids: [SELF, AGENT], s
   const stopped = await stopCheckoutServers(worktree, { ...base, runCommand, dryRun: true, signal: fakeSignals({ alive: new Set([203]) }).signal });
   assert.equal(stopped.unread, true, "stopping reports it too");
   // `lsof` answers, but names no folder.
-  const silent = async (command, args) => (args.includes("-iTCP") ? runCommand(command, args) : { stdout: "" });
+  const silent = async (command, args) => (command === "ps" || args.includes("-iTCP") ? runCommand(command, args) : { stdout: "" });
   const unnamed = await findCheckoutServers(worktree, { ...base, runCommand: silent, signal: fakeSignals({ alive: new Set([203]) }).signal });
   assert.equal(unnamed.unread, true);
   assert.deepEqual(unnamed.warnings, ["the folder of pid 203 could not be read"], "the reason names the process");
@@ -120,7 +125,10 @@ const base = { platform: "darwin", resolveTopLevel, callerPids: [SELF, AGENT], s
 
 // ── Nothing is listening: `lsof` exits 1 and prints nothing ─────────────────────────────────────
 {
-  const failing = (error) => async () => { throw Object.assign(new Error("Command failed: lsof"), { stdout: "", stderr: "", ...error }); };
+  const failing = (error, { hidden = false } = {}) => async (command, args) => {
+    if (command === "ps") return fakeLsof({ hidden }).runCommand(command, args);
+    throw Object.assign(new Error("Command failed: lsof"), { stdout: "", stderr: "", ...error });
+  };
   const none = await findCheckoutServers(worktree, { ...base, runCommand: failing({ code: 1 }) });
   assert.deepEqual([none.unread, none.warnings, none.servers, none.sessions], [undefined, [], [], []], "an empty list is an answer");
   for (const error of [{ code: 1, stderr: "lsof: WARNING: can't stat()" }, { code: "ENOENT" }, { code: null, killed: true }]) {
@@ -128,6 +136,15 @@ const base = { platform: "darwin", resolveTopLevel, callerPids: [SELF, AGENT], s
     assert.equal(failed.unread, true, JSON.stringify(error));
     assert.match(failed.warnings[0], /^listener discovery failed: /);
   }
+
+  // A sandbox hides other programs and `lsof` says nothing about it, so its list proves nothing,
+  // whether it is empty or holds only what the sandbox itself started.
+  const blind = await findCheckoutServers(worktree, { ...base, runCommand: failing({ code: 1 }, { hidden: true }) });
+  assert.equal(blind.unread, true, "an empty list from inside a sandbox is not an answer");
+  assert.match(blind.warnings[0], /other programs are hidden/);
+  const partial = await stopCheckoutServers(worktree, { ...base, runCommand: fakeLsof({ hidden: true }).runCommand, signal: fakeSignals({ alive: new Set([101, 102]) }).signal, dryRun: true });
+  assert.equal(partial.unread, true);
+  assert.deepEqual(partial.servers.map((server) => server.pid), [101, 102], "what it can see is still listed");
 }
 
 // ── Callers: this process and its ancestors, read from `ps` ─────────────────────────────────────

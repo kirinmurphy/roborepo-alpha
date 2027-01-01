@@ -36,6 +36,7 @@ so the page can say discovery is unsupported instead of implying that no apps ar
 On macOS, RoboRepo:
 
 - collects TCP listeners with `lsof` field output
+- warns that the list is incomplete when a sandbox hides other programs from it
 - resolves each PID's working directory with `lsof -a -p <pid> -d cwd`
 - walks to the nearest Git boundary
 - normalizes SSH/HTTPS Git remotes into `git:<host>/<owner>/<repo>`

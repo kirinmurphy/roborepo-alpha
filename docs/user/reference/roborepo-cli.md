@@ -771,9 +771,11 @@ refuses, keeping everything, unless all of these hold:
 - the local and remote branches hold no commit beyond that head;
 - the worktree has no uncommitted change to a tracked file;
 - no active or in-review plan names the worktree, and no other agent session is listening on a local
-  port from it. A session with no open port is not seen. When the lookup fails, or this system has none,
-  it refuses;
+  port from it. A session with no open port is not seen. When the lookup fails, a sandbox hides other
+  programs from it, or this system has none, it refuses;
 - the worktree is not locked and has no submodules;
+- a worktree whose folder was deleted by hand is no longer registered with Git. The refusal prints the
+  command that clears it;
 - the command runs from outside the worktree.
 
 It then stops the worktree's dev servers, moves untracked and ignored files to the scratch folder that

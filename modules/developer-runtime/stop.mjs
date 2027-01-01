@@ -50,8 +50,8 @@ export async function findCheckoutServers(checkoutPath, {
     return { checkout, supported: false, warnings: [capabilities.message], servers: [], sessions: [] };
   }
 
-  // `unread` says a lookup failed, for all listeners or for one that still runs, so the lists below
-  // do not prove that no session works here.
+  // `unread` says a lookup failed or was incomplete, or one running listener's folder is unknown, so
+  // the lists below do not prove that no session works here.
   let { warnings, records, unread = false } = await discoverListenerRecords({ platform, runCommand });
   const callers = new Set(callerPids ?? await callerProcessIds());
   const topLevelByCwd = new Map();

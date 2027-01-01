@@ -294,6 +294,7 @@ try {
   // the real portal into its duplicate ports.
   const realStateRoot = "/Users/dev/.roborepo";
   const portalsListener = async (command, args) => {
+    if (command === "ps") return { stdout: "    1\n" };
     if (args.includes("-iTCP")) return { stdout: ["p101", "cnode", "n127.0.0.1:60254", "p202", "cnode", "n127.0.0.1:4318"].join("\n") };
     return { stdout: `n${appDir}\n` };
   };

@@ -112,6 +112,21 @@ try {
   assertSteps(report, { cleanup: "skipped", "remote-branch": "skipped" });
   assert.equal(report.ok, true);
 
+  // The worktree's folder was deleted by hand, so Git still has it registered on the branch.
+  scene = closedScene("deleted");
+  fs.rmSync(scene.worktree.path, { recursive: true });
+  for (const dryRun of [true, false]) {
+    report = await run(scene, { dryRun });
+    assertSteps(report, { cleanup: "refused", "remote-branch": "not-run" });
+    assert.match(step(report, "cleanup").summary, /its worktree's folder .* is missing, but Git still has it registered/);
+    assert.deepEqual([localHas(scene), remoteHas(scene)], [true, true]);
+  }
+  const clear = step(report, "cleanup").summary.match(/run git (worktree remove \S+), then/)[1];
+  git(scene.root, ...clear.split(" "));
+  report = await run(scene);
+  assertSteps(report, { cleanup: "ok", "remote-branch": "ok" });
+  assertGone(scene);
+
   // A rebase detaches the worktree but still uses the branch.
   scene = closedScene("rebasing");
   tryGit(scene.worktree.path, "rebase", "--force-rebase", "--exec", "false", "HEAD~1");

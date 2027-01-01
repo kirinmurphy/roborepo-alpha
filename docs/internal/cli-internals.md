@@ -254,8 +254,8 @@ within that head, and no tracked edit; a null reference refuses. The order then 
 being deleted unseen: stop servers, move untracked and ignored files to scratch (`leftovers.mjs`, shared
 with the landed cleanup), take the discard preview, refuse if it lists anything but build output, apply
 that receipt, delete the remote branch at the proven commit, and print the restore command. A session
-lookup that failed, also for one running listener (`unread` from `modules/developer-runtime/stop.mjs`),
-counts as unsupported and refuses.
+lookup that failed, for all listeners or for one that still runs, or that a sandbox kept from seeing
+other programs (`unread` from `modules/developer-runtime/stop.mjs`), counts as unsupported and refuses.
 `closedCommandFor` in `scripts/cli/worktree-cleanup.mjs` gives `discard-preview` its suggestion, and
 gives none when the host cannot answer.
 
