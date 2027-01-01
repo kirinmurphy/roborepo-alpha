@@ -1,6 +1,6 @@
 ---
 id: i7utahxg
-next_action: The stop for stacked branches is approved; merge its pull request, then run /plan-close on this plan.
+next_action: The pull request has merged; run the delivery check in each enabled harness (Post-merge checks), then run /plan-close on this plan.
 blocked_by: []
 depends_on: []
 related: [vttxofoy, q3ie7412, h7c3pz5k, r7zlk6zh, oprgovrx]
@@ -275,3 +275,11 @@ None block promotion.
 - Decision: approved
 - Reviewed implementation commit: 7d4d74772293838205a496d57a53983ca285f088
 - Confirmed by: human
+
+## Verification
+
+- Absorbing commit: 018c410394e82a06b7b8abbb6bcb74049a5a9db2
+- Approved commit: 7d4d74772293838205a496d57a53983ca285f088, still fresh at the close
+- CI passed on Linux, macOS, and Windows at the absorbing commit
+- Passed locally at the absorbing commit: `delivery-next-check.mjs`, `codex-guarded-approval-check.mjs`, `cli-command-catalog-check.mjs`, `plan-suite-skills-check.mjs`, `npm run check:prose`, `bash scripts/doctor.sh --quiet`
+- `docs/user/reference/roborepo-cli.md` and `docs/user/guides/plan/lifecycle/plan-suite.md` match the landed code
