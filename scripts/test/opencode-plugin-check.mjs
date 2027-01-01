@@ -244,7 +244,9 @@ try {
     {
       // Reading runs in the core's child process, under its time limit: a command that takes the reader
       // minutes is refused at the limit, and OpenCode's own process keeps running meanwhile.
-      const slow = "cat <<EOF\n".repeat(16384);
+      // Each `eval` has the reader read the rest again as a script, so the time multiplies with each
+      // one: twenty take seconds, thirty-two take far longer than the limit.
+      const slow = "eval ".repeat(32) + "gh api user";
       // Only the permission check is timed: the sidecar's minimizer, a separate process, reads it slowly too.
       const limited = plugin({ env: identity, timeLimitMs: 1500 });
       await limited["tool.execute.before"]({ tool: "shell", id: "slow", sessionID: "s1", input: { command: slow } });
