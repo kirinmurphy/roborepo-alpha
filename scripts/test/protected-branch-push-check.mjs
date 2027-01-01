@@ -734,17 +734,20 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
 // linear in their size.
 {
   const started = Date.now();
-  decide("echo roborepo update; sed -n '/" + "e".repeat(128000) + "x!' f; git push --force origin main");
-  decide("sed -i 's/roborepo update/" + "e".repeat(64000) + "x/' README.md");
-  decide("echo roborepo update; awk '{print}" + " ".repeat(128000) + "' f");
-  decide("echo roborepo update; perl -ne '" + "open x ".repeat(36000) + "' f");
-  decide("echo roborepo update; ruby -e '" + "open x ".repeat(36000) + "'");
-  decide("echo roborepo update; echo " + "alias ".repeat(84000) + "; git push --force origin main");
-  decide("echo roborepo update; perl -e 'do" + " ".repeat(128000) + "x'");
-  decide("echo roborepo update; ruby -e 'IO.a" + " ".repeat(128000) + "x'");
+  decide("echo roborepo update; sed -n '/" + "e".repeat(40000) + "x!' f; git push --force origin main");
+  decide("sed -i 's/roborepo update/" + "e".repeat(40000) + "x/' README.md");
+  decide("echo roborepo update; awk '{print}" + " ".repeat(40000) + "' f");
+  decide("echo roborepo update; perl -ne '" + "open x ".repeat(6000) + "' f");
+  decide("echo roborepo update; ruby -e '" + "open x ".repeat(6000) + "'");
+  decide("echo roborepo update; echo " + "alias ".repeat(7000) + "; git push --force origin main");
+  decide("echo roborepo update; perl -e 'do" + " ".repeat(40000) + "x'");
+  decide("echo roborepo update; ruby -e 'IO.a" + " ".repeat(40000) + "x'");
   decide("echo " + "roborepo delivery ".repeat(7300) + "; git push --force origin main");
   decide("echo " + "roborepo ".repeat(14600));
-  assert.ok(Date.now() - started < 5000, "long sed, awk, Perl, Ruby, alias, or roborepo text took over 5 seconds");
+  decide("echo roborepo update; " + "1".repeat(32000));
+  decide("python3 -c '" + "<<E\n".repeat(8000) + "' ; roborepo update");
+  decide("cat " + "<<E\n".repeat(8000) + " ; roborepo update #");
+  assert.ok(Date.now() - started < 5000, "long sed, awk, Perl, Ruby, alias, roborepo, digit, or heredoc text took over 5 seconds");
 }
 // A call over the size cap that holds a guarded command asks, a deny beside it stays a deny, and one
 // that holds no guarded command is not asked about.
@@ -756,7 +759,8 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
 }
 // Under the size cap, each reading stays linear: four times the text takes about four times as long
 // past a short call's fixed cost, where a quadratic one takes sixteen. The fastest of three runs
-// keeps load out of the ratio.
+// keeps load out of the ratio, and a shape that misses it is measured once more, since a loaded
+// machine can slow the short call more than the long ones.
 {
   const body = (text) => `python3 - <<'EOF'\n${text}print('roborepo update')\nEOF`;
   for (const make of [
@@ -779,16 +783,43 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
     (n) => "echo roborepo update; echo " + "alias ".repeat(n / 6),
     (n) => "echo " + "roborepo delivery ".repeat(n / 18),
     (n) => "echo " + "roborepo ".repeat(n / 9),
+    (n) => "echo roborepo update; " + "1".repeat(n),
+    (n) => "python3 -c '" + "<<E\n".repeat(n / 4) + "' ; roborepo update",
+    (n) => "cat " + "<<E\n".repeat(n / 4) + " ; roborepo update #",
   ]) {
     const fastest = (n) => Math.min(...[0, 1, 2].map(() => {
       const started = process.hrtime.bigint();
       decide(make(n));
       return Number(process.hrtime.bigint() - started) / 1e6;
     }));
-    const base = fastest(256);
-    const small = fastest(7750) - base;
-    const large = fastest(31000) - base;
+    const measure = () => {
+      const base = fastest(256);
+      return [Math.max(fastest(7750) - base, 0), fastest(31000) - base];
+    };
+    let [small, large] = measure();
+    if (!(large < 8 * small + 25)) [small, large] = measure();
     assert.ok(large < 8 * small + 25, `${make(64).slice(0, 48)}… took ${large.toFixed(0)} ms past its fixed cost at 31K against ${small.toFixed(0)} ms at 7.75K`);
+  }
+}
+// The alias and coding-cookie readings, timed alone on text past the cap, where a quadratic form
+// takes seconds: four times the text takes about four times as long.
+{
+  const { readingsForTiming } = await import(pathToFileURL(path.join(repoRoot, "globals/system/safeguards/push-guard.mjs")).href);
+  for (const [read, make] of [
+    [readingsForTiming.definesAlias, (n) => "echo " + "alias ".repeat(n / 6)],
+    [readingsForTiming.decodesSource, (n) => "x = 1" + "\u2028#".repeat(n / 2)],
+  ]) {
+    const fastest = (n) => {
+      const text = make(n);
+      return Math.min(...[0, 1, 2].map(() => {
+        const started = process.hrtime.bigint();
+        read(text);
+        return Number(process.hrtime.bigint() - started) / 1e6;
+      }));
+    };
+    const small = fastest(64000);
+    const large = fastest(256000);
+    assert.ok(large < 8 * small + 10, `${make(64).slice(0, 24)}… took ${large.toFixed(0)} ms at 256K against ${small.toFixed(0)} ms at 64K`);
   }
 }
 // Codex runs a command whose hook result is "ask" without prompting, so its entry turns every ask

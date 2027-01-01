@@ -354,6 +354,7 @@ function withoutComments(text) {
   let wordStart = true
   let inBrackets = false
   let heredocs = []
+  let lines = null
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i]
     const top = open.at(-1)
@@ -362,23 +363,14 @@ function withoutComments(text) {
       out += ch
       const bodiesStart = out.length
       let pos = i + 1
+      lines ??= linesByContent(text)
       for (const [index, { delimiter, stripTabs }] of heredocs.entries()) {
-        let found = false
-        while (pos <= text.length) {
-          const next = text.indexOf('\n', pos)
-          const lineEnd = next === -1 ? text.length : next
-          const line = text.slice(pos, lineEnd)
-          out += line
-          pos = lineEnd
-          if ((stripTabs ? line.replace(/^\t+/, '') : line) === delimiter) {
-            found = true
-            break
-          }
-          if (lineEnd === text.length) break
-          out += '\n'
-          pos += 1
+        const closing = closingLineEnd(lines, pos, delimiter, stripTabs)
+        if (closing !== -1) {
+          out += text.slice(pos, closing)
+          pos = closing
         }
-        if (!found) {
+        if (closing === -1) {
           // No closing line (a caller already took the body out): read on as ordinary text.
           out = out.slice(0, bodiesStart)
           pos = i + 1
@@ -2580,10 +2572,20 @@ function simpleCommands(text) {
         if (/^(\d*|\{\w+\})[<>]+&?$/.test(word)) i += 1
         continue
       }
-      words.push(words.length ? word : word.replace(/\d*[<>].*$/, ''))
+      words.push(words.length ? word : withoutRedirect(word))
     }
     return words
   })
+}
+
+// `word` cut at a redirect inside it (`x2>f` is `x`): before the first `<` or `>` and the digits
+// right before it. It finds the operator by index, so a long run of digits is read once.
+function withoutRedirect(word) {
+  const at = word.search(/[<>]/)
+  if (at === -1) return word
+  let start = at
+  while (start > 0 && word[start - 1] >= '0' && word[start - 1] <= '9') start -= 1
+  return word.slice(0, start)
 }
 
 // A command whose program the shell fills in from a substitution (`$(which sh) x`, quoted or not),
@@ -2623,6 +2625,38 @@ function readsHeredocAsData(words) {
   return ['commit', 'tag', 'notes'].includes(words[j])
 }
 
+// The lines of `text` by what they read, raw and with leading tabs taken off (for `<<-`), each as
+// a list of [start, end] in text order.
+function linesByContent(text) {
+  const raw = new Map()
+  const stripped = new Map()
+  const add = (map, key, span) => (map.get(key) ?? map.set(key, []).get(key)).push(span)
+  for (let start = 0; ;) {
+    const next = text.indexOf('\n', start)
+    const end = next === -1 ? text.length : next
+    const line = text.slice(start, end)
+    add(raw, line, [start, end])
+    add(stripped, line.replace(/^\t+/, ''), [start, end])
+    if (next === -1) return { raw, stripped }
+    start = end + 1
+  }
+}
+
+// Where the first line starting at or after `from` that reads `delimiter` ends, or -1. A heredoc
+// whose closing line never comes is looked up, not searched for, so many of them stay linear.
+function closingLineEnd(lines, from, delimiter, stripTabs) {
+  const spans = (stripTabs ? lines.stripped : lines.raw).get(delimiter)
+  if (!spans) return -1
+  let low = 0
+  let high = spans.length
+  while (low < high) {
+    const mid = (low + high) >> 1
+    if (spans[mid][0] < from) low = mid + 1
+    else high = mid
+  }
+  return low < spans.length ? spans[low][1] : -1
+}
+
 // Drops the body of a `<<` heredoc only when it is plainly data, so the prose of a commit message
 // or a written file is not taken for commands: the heredoc's own command reads it as data
 // (`readsHeredocAsData`), nothing pipes that command onward, no line of the whole command could run
@@ -2639,6 +2673,10 @@ function withoutHeredocBodies(text, skeleton = false, expanded = null, bodies = 
   const open = [] // quotes and substitutions still open: ' $' " $( ( `
   let pending = []
   let i = 0
+  // Where the line being read starts in `out`. A heredoc's own command is on it, so each opener reads
+  // only its own line, not everything before.
+  let lineStart = 0
+  let lines = null
   const runsScripts = !skeleton && mayRunScripts(withoutHeredocBodies(text, true))
   while (i < text.length) {
     const ch = text[i]
@@ -2717,7 +2755,7 @@ function withoutHeredocBodies(text, skeleton = false, expanded = null, bodies = 
         else delimiter += c
       }
       if (delimiter && !quote) {
-        const ownCommand = simpleCommands(out).at(-1)
+        const ownCommand = simpleCommands(out.slice(lineStart)).at(-1)
         const lineEnd = text.indexOf('\n', k)
         const pipedOn = text.slice(k, lineEnd === -1 ? text.length : lineEnd).includes('|')
         const program = ownCommand ? programName(ownCommand[programIndex(ownCommand)]) : ''
@@ -2728,19 +2766,11 @@ function withoutHeredocBodies(text, skeleton = false, expanded = null, bodies = 
       continue
     } else if (ch === '\n' && pending.length) {
       out += ch
+      lineStart = out.length
       i += 1
+      lines ??= linesByContent(text)
       for (const heredoc of pending) {
-        let closing = -1
-        for (let start = i; start <= text.length;) {
-          const end = text.indexOf('\n', start) === -1 ? text.length : text.indexOf('\n', start)
-          const line = text.slice(start, end)
-          if ((heredoc.stripTabs ? line.replace(/^\t+/, '') : line) === heredoc.delimiter) {
-            closing = end
-            break
-          }
-          if (end === text.length) break
-          start = end + 1
-        }
+        const closing = closingLineEnd(lines, i, heredoc.delimiter, heredoc.stripTabs)
         if (closing === -1) break // no closing line: keep the rest as it is
         const body = text.slice(i, closing)
         // The shell runs `$(…)` and backticks in a body whose delimiter is unquoted, and fills in its
@@ -2759,6 +2789,7 @@ function withoutHeredocBodies(text, skeleton = false, expanded = null, bodies = 
       continue
     }
     out += ch
+    if (ch === '\n') lineStart = out.length
     i += 1
   }
   return out
@@ -3540,10 +3571,11 @@ function classifySharedCall(text, guarded) {
 // `head`, `tail`, `grep`, or `cat` that names no file. Anything else could write one:
 // `roborepo update | cat evil.json > manifests/inventory/agent-permissions.json`.
 function unsharedCompanion(text, commands) {
+  // A redirect's digits start where no digit comes before, so a long run of digits is searched once.
   // A double quote left open runs to the end, as the shell reads it; the match never restarts inside it.
   const masked = withoutComments(text).replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*(?:"|$)/g, 'Q')
   if (/\$\(|`|<\(|>\(|<</.test(masked.trim())) return 'a substitution or heredoc'
-  const redirects = masked.replace(/(\d*|&)([<>]+)&?\s*/g, (match) => match.replace(/\s+$/, '')).match(/(?:\d+|&)?[<>]+&?[^\s;&|]*/g) ?? []
+  const redirects = masked.replace(/((?<!\d)\d*|&)([<>]+)&?\s*/g, (match) => match.replace(/\s+$/, '')).match(/(?:(?<!\d)\d+|&)?[<>]+&?[^\s;&|]*/g) ?? []
   const strange = redirects.find((redirect) => !/^(?:\d?>&\d|(?:\d|&)?>\/dev\/null)$/.test(redirect))
   if (strange) return `the redirect \`${strange}\``
   if (definesDeferredCommand(text)) return 'an alias, function, hashed name, or trap'
@@ -4023,6 +4055,10 @@ function definesDeferredCommand(text) {
   return definesAlias(unquoted) || /(?:^|[\s;&|(])(?:function\s+[^\s;&|()]+|[A-Za-z_][\w.:-]*\s*\(\s*\)|hash\s+(?:-[A-Za-z]*p\s|[^\s=;&|-][^\s=;&|]*=)|trap\s+(?!-[lp]\b)\S|alias\.[\w-]+|gh\s+alias\s+(?:set|import)\b)/.test(unquoted)
 }
 
+// Two readings whose slow forms cost little at the size cap, so a timing check through a whole
+// decision cannot tell them apart: protected-branch-push-check times them directly on longer text.
+export const readingsForTiming = { definesAlias: (text) => definesAlias(text), decodesSource: (code) => decodesSource(code) }
+
 // Whether a command sets an alias (`alias r=roborepo`): an `alias` word with a `=` after it before
 // the command ends. Each command is searched once from its first `alias`, which sees every later
 // one, so a long run of `alias` words takes linear time.
@@ -4055,7 +4091,7 @@ const POLICY_READ_MAX_CHARS = 32 * 1024
 function classifyPolicyApply(text, command = text) {
   const words = text.replace(/\\\n/g, '').replace(/['"\\{}]/g, '')
   // A call this long is no edit an agent was measured making, and each reading below costs time in
-  // its size: one that holds a guarded command's words counts as unread, so no reading runs long.
+  // its size: one that holds a guarded command's words counts as unread, so no policy reading runs long.
   const tooLong = command.length > POLICY_READ_MAX_CHARS || text.length > POLICY_READ_MAX_CHARS
   const named = tooLong && POLICY_GUARDED_COMMANDS.find((guarded) => guarded.every((word) => words.includes(word)))
   if (named) return askSeparateCall(named.join(' '), `more than ${POLICY_READ_MAX_CHARS / 1024}K characters of text this hook does not read`)
