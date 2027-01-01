@@ -252,7 +252,7 @@ None block promotion.
 
 - [x] A host question that failed for one parent was not reported when another parent was found — fixed (a65ec24e9)
 - [x] The printed steps dead-ended when the parent was checked out in the primary checkout — fixed (a65ec24e9)
-- [ ] The printed steps for a parent whose local branch has no upstream led to a run that asked for another branch (`modules/delivery/next-action.mjs`)
+- [x] The printed steps for a parent whose local branch has no upstream led to a run that asked for another branch (`modules/delivery/next-action.mjs`) — fixed in review (1f05fb272)
 
 ### Verification
 
@@ -260,3 +260,12 @@ None block promotion.
 - Validation: clean on pass 2 at a65ec24e9 (fresh-context subagent)
 - Changed after the clean pass, not revalidated: the printed steps for an edited checkout, a parent with no local branch, and a parent held by a deleted worktree, plus wording (9435562a2); a retry in the cleanup of `repository-list-change.spec.mjs`, which failed macOS CI on a connection reset (a08c7715c)
 - CI passed on Linux, macOS, and Windows at a08c7715c
+- Review: Validator clean at 7d4d74772, which covers the changes listed above as not revalidated (fresh-context subagents)
+- CI passed on Linux, macOS, and Windows at 7d4d74772
+- `delivery-next-check.mjs`, `codex-guarded-approval-check.mjs`, and `scripts/doctor.sh --quiet` passed at 1f05fb272; `delivery-next-check.mjs` passed again at 7d4d74772, also with a space in the temp folder's path
+
+### Result
+
+- Status: complete
+- Reviewed implementation commit: 7d4d74772293838205a496d57a53983ca285f088
+- Base commit: e5732bbc48d9ed2292f250e627ffae4b3c636b01
