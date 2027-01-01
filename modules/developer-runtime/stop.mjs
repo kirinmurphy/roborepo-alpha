@@ -59,7 +59,10 @@ export async function findCheckoutServers(checkoutPath, {
   for (const { listener, cwd } of records) {
     if (callers.has(listener.pid)) continue;
     if (!cwd) {
-      unread ||= isAlive(listener.pid, signal);
+      if (isAlive(listener.pid, signal)) {
+        unread = true;
+        if (!warnings.some((warning) => new RegExp(`pid ${listener.pid}\\b`).test(warning))) warnings.push(`the folder of pid ${listener.pid} could not be read`);
+      }
       continue;
     }
     if (!topLevelByCwd.has(cwd)) topLevelByCwd.set(cwd, resolveTopLevel(cwd));

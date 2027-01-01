@@ -15,6 +15,8 @@ export async function discoverListenerRecords({
   try {
     listenerOutput = await runCommand("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcn"], { timeoutMs });
   } catch (err) {
+    // `lsof` exits 1 and prints nothing when no process matches.
+    if (err.code === 1 && !err.stdout && !err.stderr) return { warnings, records: [] };
     return { warnings: [`listener discovery failed: ${err.message}`], records: [], unread: true };
   }
 

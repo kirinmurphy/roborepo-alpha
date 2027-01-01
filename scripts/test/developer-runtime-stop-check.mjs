@@ -111,6 +111,23 @@ const base = { platform: "darwin", resolveTopLevel, callerPids: [SELF, AGENT], s
   assert.equal(exited.unread, undefined, "one that exited meanwhile holds nothing");
   const stopped = await stopCheckoutServers(worktree, { ...base, runCommand, dryRun: true, signal: fakeSignals({ alive: new Set([203]) }).signal });
   assert.equal(stopped.unread, true, "stopping reports it too");
+  // `lsof` answers, but names no folder.
+  const silent = async (command, args) => (args.includes("-iTCP") ? runCommand(command, args) : { stdout: "" });
+  const unnamed = await findCheckoutServers(worktree, { ...base, runCommand: silent, signal: fakeSignals({ alive: new Set([203]) }).signal });
+  assert.equal(unnamed.unread, true);
+  assert.deepEqual(unnamed.warnings, ["the folder of pid 203 could not be read"], "the reason names the process");
+}
+
+// ── Nothing is listening: `lsof` exits 1 and prints nothing ─────────────────────────────────────
+{
+  const failing = (error) => async () => { throw Object.assign(new Error("Command failed: lsof"), { stdout: "", stderr: "", ...error }); };
+  const none = await findCheckoutServers(worktree, { ...base, runCommand: failing({ code: 1 }) });
+  assert.deepEqual([none.unread, none.warnings, none.servers, none.sessions], [undefined, [], [], []], "an empty list is an answer");
+  for (const error of [{ code: 1, stderr: "lsof: WARNING: can't stat()" }, { code: "ENOENT" }, { code: null, killed: true }]) {
+    const failed = await findCheckoutServers(worktree, { ...base, runCommand: failing(error) });
+    assert.equal(failed.unread, true, JSON.stringify(error));
+    assert.match(failed.warnings[0], /^listener discovery failed: /);
+  }
 }
 
 // ── Callers: this process and its ancestors, read from `ps` ─────────────────────────────────────
