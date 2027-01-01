@@ -244,7 +244,9 @@ of its failed jobs never started and passed on the pull request at a commit with
 host had no machine for it, so nothing ran, and a merge changes no result when it changes no file.
 Given a `remote`, which only `wrap-up` passes, the proof also accepts a branch with no merged pull
 request whose work `inspectBranchLanding` finds in the base. The local branch must exist, the remote tip
-must be its tip or an ancestor, and no pull request may be open.
+must be its tip or an ancestor, and no pull request may be open. Both forms of `wrap-up` first refuse a
+branch `isProtectedBranch` names, the same list the push guard holds; `post-merge` deletes nothing, so it
+does not.
 
 `wrap-up --closed` replaces the shared proof with `closed-change.mjs`, since nothing landed. `proveClosed`
 needs the pull request closed, its `headReference` fetched and equal to its head, both branch tips

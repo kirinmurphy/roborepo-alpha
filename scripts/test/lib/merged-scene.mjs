@@ -9,12 +9,11 @@ import { planDoc } from "./plan-git-fixture.mjs";
 export function createMergedScenes(fixture) {
   const { tmp, git, tryGit } = fixture;
 
-  // A repository whose `feature/<name>` branch has its own commit, pushed, then squash-merged into
+  // A repository whose `branch` (`feature/<name>` by default) has its own commit, pushed, then squash-merged into
   // origin/main from a separate clone, as a host merge would. Returns the paths and commits.
-  function mergedScene(name, { store = false, postMerge = null, beforeMerge = null, fastForward = false } = {}) {
+  function mergedScene(name, { store = false, postMerge = null, beforeMerge = null, fastForward = false, branch = `feature/${name}` } = {}) {
     const root = fixture.repository(`repo-${name}`, { "README.md": "fixture\n" }, { store });
     const origin = git(root, "remote", "get-url", "origin");
-    const branch = `feature/${name}`;
     const worktree = fixture.worktree(root, branch);
     const files = { "feature.txt": `feature ${name}\n` };
     if (postMerge) files[".roborepo/post-merge.json"] = JSON.stringify(postMerge);

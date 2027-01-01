@@ -734,7 +734,7 @@ worktree's), and `--plan` a closed plan. Its steps, in order:
 
 | Step | What it does | Stops the run when |
 | --- | --- | --- |
-| Target | Finds the worktree and branch | An unfinished plan names the worktree (it names `/plan-close <plan>`), or the plan is not closed |
+| Target | Finds the worktree and branch | An unfinished plan names the worktree (it names `/plan-close <plan>`), the plan is not closed, or the branch is protected: `main`, `master`, the remote's default branch, the base, or one named in `ROBOREPO_PROTECTED_BRANCHES` |
 | Update main | Runs `update-main` | Never: a refusal is reported and the rest is checked against `<remote>/<base>` |
 | Merge evidence | Branch mode: the merged pull request for the branch, into the base, at the branch's own commit or a later one (a local branch behind the head holds nothing the merge lacks) | No merged pull request, unless the branch's work is already in the base (below), another base, local commits after its head, or the host could not be asked |
 | Landing | Proves the branch's work is in the base, after a squash or rebase too; plan mode verifies the plan's recorded absorbing commit | Not landed |
@@ -755,7 +755,8 @@ It exits 1 when a step refused or failed. `post-merge` reports in the same shape
 **Work already in the base.** `wrap-up --branch` also accepts a branch with no merged pull request of
 its own when its work reached the base another way, such as through another pull request. The local
 branch must exist and have work of its own, the remote branch may hold nothing the local one lacks, and
-no pull request for it may be open. `post-merge` still requires a merged pull request.
+no pull request for it may be open. The report ends with the `git branch` command that restores the
+branch, which works until Git prunes its commits. `post-merge` still requires a merged pull request.
 
 #### Cleaning up a closed pull request
 
@@ -763,6 +764,7 @@ no pull request for it may be open. `post-merge` still requires a merged pull re
 closed without merging. Nothing landed, so it first proves that the commits can be brought back. It
 refuses, keeping everything, unless all of these hold:
 
+- the branch is not a protected one;
 - the branch's latest pull request is closed and unmerged, and none is open;
 - the Git host still serves its head commit from a reference that outlives the branch (on GitHub,
   `refs/pull/<number>/head`), and that reference can be fetched;
@@ -870,15 +872,15 @@ A check that fails on four commits in a row ends on `stop` with cause `fixes-spe
 survives sessions, and `--reset-fixes` clears it when the user says to try again. A wait that has
 lasted three hours at one commit, counted from the first wait after the last result CI gave there, ends on `stop` with cause `ci-timeout`. `--retry-run <run-id>`
 restarts a failed first attempt the agent judges to be a runner or network error. `--remote`,
-Before it prints a push, it records the remote's default branch in `refs/remotes/<remote>/HEAD` when
-that is missing, because the push hook asks about a push it cannot compare with the default branch. A
-recorded value is left alone. When the remote names none, the push is still printed, with a note that
-it may wait for your approval.
-
 `--base` and `--timeout` are carried into every `roborepo delivery next` command the run prints; the
 `--branch <name>` command carries `--remote` alone. `check-on-base` prints a check's bare name
 where that names one failing check and needs no quoting, and its `workflow / name` label, quoted,
 otherwise; a quoted command is one Codex asks the user to approve.
+
+Before it prints a push, it records the remote's default branch in `refs/remotes/<remote>/HEAD` when
+that is missing, because the push hook asks about a push it cannot compare with the default branch. A
+recorded value is left alone. When the remote names none, the push is still printed, with a note that
+it may wait for your approval.
 
 `--json` prints one object in place of the text. Programs may rely on these names and values:
 

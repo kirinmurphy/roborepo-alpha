@@ -162,6 +162,9 @@ try {
   assertSteps(report, { "merge-evidence": "ok", landing: "ok", "remote-branch": "ok", cleanup: "ok" });
   assert.match(step(report, "merge-evidence").summary, /no merged pull request .* its work is already in the base/);
   assertGone(scene);
+  assert.match(formatWrapUp(report), new RegExp(`To bring the branch back: git branch feature/landed ${scene.head}`));
+  git(scene.root, ...report.restoreCommand.split(" ").slice(1));
+  assert.equal(git(scene.root, "rev-parse", scene.branch), scene.head, "the printed command restores the branch");
   for (const [name, options, prepare, reason] of [
     ["landed-open", { status: { number: 7, state: "open" } }, null, /pull request #7 for feature\/landed-open is still open/],
     ["landed-no-local", { status: null }, (s) => { git(s.root, "worktree", "remove", "--force", s.worktree.path); git(s.root, "branch", "-D", s.branch); }, /its local branch is gone/],
@@ -184,6 +187,26 @@ try {
   assert.equal(tryGit(scene.root, "rev-parse", "--verify", "--quiet", "refs/heads/just-made").status, 0);
   console.log("✓ Work already in the base is cleaned up; an open pull request, a missing local branch, newer remote work, an unreachable host, and a branch with no work of its own are refused.");
 
+  // A long-lived branch the push guard protects is never cleaned up, whatever proves its work safe.
+  process.env.ROBOREPO_PROTECTED_BRANCHES = "develop";
+  for (const branch of ["develop", "master"]) {
+    for (const [name, makeScene, options] of [
+      ["closed", closedScene, {}],
+      ["landed", mergedScene, { ...landed, status: null }],
+      ["merged", mergedScene, { closed: false }],
+    ]) {
+      scene = makeScene(`protected-${branch}-${name}`, { branch });
+      report = await run(scene, options);
+      assertSteps(report, { target: "refused", "merge-evidence": "not-run", "remote-branch": "not-run", cleanup: "not-run" });
+      assert.match(step(report, "target").summary, new RegExp(`^${branch} is a protected branch`));
+      assertKept(scene);
+      // Every scene's worktrees share one folder, named by branch.
+      git(scene.root, "worktree", "remove", scene.worktree.path);
+    }
+  }
+  delete process.env.ROBOREPO_PROTECTED_BRANCHES;
+  console.log("✓ A protected branch keeps its worktree and both branches, whether its pull request closed, merged, or never existed.");
+
   // post-merge runs a repo's own commands, so it still needs a merged pull request.
   scene = mergedScene("post-merge", { postMerge: { schemaVersion: 1, commands: [{ name: "mark", argv: [process.execPath, "-e", "require('fs').writeFileSync('ran','')"] }] } });
   git(scene.root, "fetch", "--quiet", "origin");
@@ -198,11 +221,10 @@ try {
   fixture.cleanup();
 }
 
-// A repo whose `feature/<name>` branch was pushed and whose pull request #7 was closed without merging:
+// A repo whose `branch` was pushed and whose pull request #7 was closed without merging:
 // the origin keeps its head at refs/pull/7/head.
-function closedScene(name, { store = false, beforeClose = null } = {}) {
+function closedScene(name, { store = false, beforeClose = null, branch = `feature/${name}` } = {}) {
   const root = fixture.repository(`repo-${name}`, { "README.md": "fixture\n", ".gitignore": "node_modules/\n*.local\n" }, { store });
-  const branch = `feature/${name}`;
   const scene = { root, origin: git(root, "remote", "get-url", "origin"), branch, worktree: fixture.worktree(root, branch) };
   scene.head = fixture.commit(scene.worktree.path, "Feature", { "feature.txt": `feature ${name}\n` });
   git(scene.worktree.path, "push", "--quiet", "origin", `${branch}:${branch}`);

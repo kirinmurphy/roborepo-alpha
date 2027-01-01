@@ -38,6 +38,7 @@ import { proveClosed, removeClosed } from "./closed-change.mjs";
 import { leftoverScratchName, moveLeftovers, openLeftoverFolder } from "./leftovers.mjs";
 import { defaultForge, git, proveLanding, proveMerge, Report, reportLines, resolveTarget, revParse, short, worktreeFor } from "./merged-change.mjs";
 import { fetchTrackingRefs } from "./operations.mjs";
+import { isProtectedBranch } from "./protected-branches.mjs";
 import { sweepOtherWorktrees } from "./other-worktrees.mjs";
 import { primaryCheckout, updateMain } from "./update-main.mjs";
 
@@ -73,6 +74,10 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
     planStates: { accepted: ["completed"], otherwise: "/plan-close closes it before wrapping up" },
   });
   report.target = target.public;
+  // `post-merge` takes such a branch, because it deletes nothing.
+  if (!target.refusal && target.branch && await isProtectedBranch(primary, target.branch, remote)) {
+    target.refusal = `${target.branch} is a protected branch, which this command never deletes`;
+  }
   if (target.refusal) {
     report.add("target", "refused", target.refusal, target.evidence);
     return report.finish();
@@ -127,7 +132,9 @@ export async function wrapUp({ cwd = process.cwd(), branch = null, plan = null, 
   if (pending) cleaned.summary += `; ${pending} legacy recovery cop${pending === 1 ? "y is" : "ies are"} pending review: roborepo git worktrees legacy-recovery`;
   report.add("cleanup", cleaned.status, cleaned.summary, { ...cleaned.evidence, legacyRecoveryPending: pending });
   if (["ok", "skipped"].includes(cleaned.status)) await sweepOthers({ d, report, primary, cwd, target, remote, defaultBranch, dryRun });
-  return report.finish();
+  // No pull request records these commits, and the base can hold their changes without them.
+  const unrecorded = !plan && !mergedPullRequest && cleaned.status === "ok" && !dryRun;
+  return { ...report.finish(), ...(unrecorded && { restoreCommand: `git branch ${shellQuote(target.branch)} ${tip}` }) };
 }
 
 async function sweepOthers({ d, report, primary, cwd, target, remote, defaultBranch, dryRun }) {

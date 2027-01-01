@@ -107,10 +107,14 @@ its `evidence`.
 | Row refused or failed | What it means | What to tell the user |
 | --- | --- | --- |
 | `target` names `/plan-close` | An unfinished plan owns this worktree | Run `/plan-close <plan>` instead; nothing was changed |
+| `target` names a protected branch (`wrap-up`) | The branch is one that is never deleted, such as `develop` in a repo that protects it | Nothing was changed, and its worktree stays; there is no branch to clean up |
 | `target`, other reason | The branch or plan could not be resolved, or the plan is in a folder the command does not accept: `post-merge` takes `review/` and `completed/`, `wrap-up` only `completed/` | The reason, and the plan's next command when it names one |
 | `base` (`post-merge`) | The local base branch does not hold the remote one | Run `update-main` again as its own call, then rerun |
 | `update-main` (`wrap-up`) | Git refused the fast-forward; the run checked the remote branch instead and went on | The `command` in its evidence, for the user to run in the primary checkout |
-| `merge-evidence` | No merged pull request for this branch, the wrong base, or local commits made after its head | The commits named never reached the base branch: push them in a new pull request, then rerun |
+| `merge-evidence` names local commits or another base | Local commits were made after the pull request's head, or it merged into a different base | The commits named never reached the base branch: push them in a new pull request, then rerun. For another base, rerun with `--base` if the user meant that one |
+| `merge-evidence` says the pull request was closed without merging | The work was abandoned, or belongs in another pull request | The reason, and ask whether the work is abandoned. Only on a yes, run the command in its evidence's `closedCommand` alone in its shell call; it removes the worktree and both branches |
+| `merge-evidence` says the pull request is still open | It has not merged | Wait for the merge, then rerun |
+| `merge-evidence`, other reason | No merged pull request, and the work could not be shown to be in the base: it is not there, the local branch is gone, the remote branch holds commits the local one lacks, or the Git host could not be asked | The reason. Work that never landed needs its own pull request; after a host failure, rerun |
 | `landing` | The branch's work is not in the base branch, or a plan's branch is gone and no recorded commit proves it landed | Nothing ran or was removed; name the branch, base, and reason |
 | `ci` | A CI run failed on the base branch for the merged commit, or CI could not be read from the Git host. A job that never started is accepted when it passed on the pull request with the same files | The failing runs and their links, or the host's message; nothing ran or was removed |
 | `post-merge` failed | A repo post-merge command failed, or the repo's `.roborepo/post-merge.json` is invalid | Each failed command with its exit code or the reason it stopped (such as its timeout), and its last output lines |

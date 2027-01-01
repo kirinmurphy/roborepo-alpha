@@ -257,6 +257,16 @@ try {
   assert.deepEqual([shape(outcome), scene.opened], [["pushed", "closed", "stop", "closed", 1], []], "a commit whose pull request already merged gets no second one");
   console.log("✓ The run opens a draft pull request and asks for a review once, updates a changed body, and stops when the host refuses.");
 
+  // ---- a push to an open pull request, in a clone that never recorded the remote's default branch
+  scene = newScene();
+  commitFiles(scene, { "next.txt": "next\n" }, { pushed: false });
+  const recordedHead = () => spawnSync("git", ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], { cwd: scene.checkout, encoding: "utf8" }).stdout.trim();
+  assert.equal(recordedHead(), "");
+  outcome = await next(scene, [{ checks: ALL_GREEN }]);
+  assert.deepEqual([outcome.action, outcome.pullRequest?.number], ["push", 160]);
+  assert.equal(recordedHead(), "refs/remotes/origin/main", "recorded before the push is printed, though the base came from the pull request");
+  console.log("✓ A push to an open pull request records a missing default branch first.");
+
   // ---- failed: fix, with the count and the excerpt
   scene = newScene();
   scene.baseChecks = BASE_PASSES;
