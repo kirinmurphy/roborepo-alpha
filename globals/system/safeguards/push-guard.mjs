@@ -3866,7 +3866,7 @@ function decide(request, requestContext) {
   // stop the owner for a command the agent can restate.
   const skeleton = withoutHeredocBodies(command, true)
   const interpreter = heredocInterpreter(skeleton)
-  // A push refusal below says more about the same command, so the body's own refusal comes last.
+  // A push refusal below says more about the same command, so the body's own refusal comes after it.
   const bodyHidesCommands = text !== skeleton && !quotesClose(withoutComments(text))
     && quotesClose(withoutComments(skeleton)) && KEYWORDS.test(skeleton)
   if (bodyHidesCommands && interpreter) result = stricter(result, refuseHeredocScript(interpreter, 'its body unbalances the quotes the hook reads'))

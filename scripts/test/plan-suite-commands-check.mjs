@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { buildPlanSnapshot, parsePlanMarkdown, validateRepositoryPlans } from "../../modules/plan-suite/index.mjs";
 import { addRepositorySource } from "../cli/repository-sources.mjs";
 import { createPlanFixture, planDoc as assignedPlanDoc } from "./lib/plan-git-fixture.mjs";
+import { createGuardedFile } from "../cli/guarded-file.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const fx = createPlanFixture("roborepo-plan-suite-commands-");
@@ -445,6 +446,23 @@ id: fence001
     }
     assert.equal(fs.existsSync(path.join(root, "test-export.md")), false, "nothing was written into the checkout");
     assert.equal(show("--out").status, 2, "--out needs a folder");
+
+    // The folder becomes a link into the checkout between its check and the file's creation.
+    if (process.platform !== "win32") {
+      const swapped = path.join(fs.realpathSync(tmp), "swapped");
+      fs.mkdirSync(swapped);
+      const open = fs.openSync;
+      fs.openSync = (...args) => {
+        fs.openSync = open;
+        fs.renameSync(swapped, `${swapped}-moved`);
+        fs.symlinkSync(root, swapped);
+        return open(...args);
+      };
+      try {
+        assert.throws(() => createGuardedFile(swapped, "late.md", "plan text\n", { roots: [fs.realpathSync(tmp)] }), /changed while the file was being created/);
+      } finally { fs.openSync = open; }
+      assert.equal(fs.readFileSync(path.join(root, "late.md"), "utf8"), "", "no plan text goes through the link");
+    }
 
     if (process.platform !== "win32") {
       const system = fs.mkdtempSync("/tmp/roborepo-plan-export-");

@@ -152,16 +152,19 @@ async function wrapUpClosed({ d, report, primary, cwd, forge, remote, target, ba
   report.add("landing", "skipped", "nothing merged");
   report.add("ci", "skipped", "nothing merged");
 
-  const servers = await stopServers({ d, target, plan: null, primary, dryRun });
+  const stop = lookThenStop(d.stop);
+  const servers = await stopServers({ d: { ...d, stop }, target, plan: null, primary, dryRun });
   // Elsewhere an unsupported lookup is reported and the run goes on, because the work landed.
   if (servers.unsupported) {
-    report.add("servers", "refused", `kept worktree ${target.worktree.path}: whether an agent session is working there could not be looked up: ${servers.reason}`, servers.evidence);
+    const running = servers.evidence.servers.filter((server) => server.result === "would-stop").map((server) => server.pid);
+    const left = running.length ? `; dev servers there were left running (pid ${running.join(", ")})` : "";
+    report.add("servers", "refused", `kept worktree ${target.worktree.path}: whether an agent session is working there could not be looked up: ${servers.reason}${left}`, servers.evidence);
     return report.finish();
   }
   report.add("servers", servers.status, servers.summary, servers.evidence);
   if (servers.status === "refused") return report.finish();
 
-  const cleaned = await removeClosed({ primary, cwd, target, baseRef, tip, stateRoot: d.stateRoot, stop: d.stop, dryRun });
+  const cleaned = await removeClosed({ primary, cwd, target, baseRef, tip, stateRoot: d.stateRoot, stop, dryRun });
   report.add("cleanup", cleaned.status, cleaned.summary, cleaned.evidence);
   if (cleaned.status === "refused") return report.finish();
 
@@ -171,6 +174,16 @@ async function wrapUpClosed({ d, report, primary, cwd, forge, remote, target, ba
   return {
     ...report.finish(),
     restoreCommand: dryRun ? null : `git fetch ${shellQuote(remote)} ${shellQuote(`${proof.reference}:refs/heads/${target.branch}`)}`,
+  };
+}
+
+// Stops nothing unless a look first shows that no agent session is there: a refused cleanup keeps the
+// checkout, and a session the look could not rule out may be using its servers.
+function lookThenStop(stop) {
+  return async (checkout, options) => {
+    const found = await stop(checkout, { ...options, dryRun: true });
+    const clear = found.ok && found.supported !== false && !found.unread && !found.sessions?.length;
+    return options.dryRun || !clear ? found : stop(checkout, options);
   };
 }
 

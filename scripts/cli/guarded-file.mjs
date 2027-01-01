@@ -133,11 +133,7 @@ export function readGuardedFile(file, { roots, label, location, extension = null
     fd = fs.openSync(resolved, OPEN_FLAGS);
     const opened = fs.fstatSync(fd);
     if (!opened.isFile()) throw new Error(`${label} must be a regular file`);
-    const recheck = fs.realpathSync(resolved);
-    const current = fs.statSync(recheck);
-    const changed = recheck !== resolved || current.dev !== opened.dev || current.ino !== opened.ino
-      || (process.platform === "linux" && fs.readlinkSync(`/proc/self/fd/${fd}`) !== resolved);
-    if (changed) throw new Error(`${label} changed while it was being checked (path not printed)`);
+    if (pathMoved(fd, opened, resolved)) throw new Error(`${label} changed while it was being checked (path not printed)`);
     return fs.readFileSync(fd, "utf8");
   } catch (error) {
     if (!error.code) throw error;
@@ -147,10 +143,20 @@ export function readGuardedFile(file, { roots, label, location, extension = null
   }
 }
 
+// Whether `resolved` no longer leads to the file opened as `fd`, whose `fstat` is `opened`.
+function pathMoved(fd, opened, resolved) {
+  const recheck = fs.realpathSync(resolved);
+  const current = fs.statSync(recheck);
+  return recheck !== resolved || current.dev !== opened.dev || current.ino !== opened.ino
+    || (process.platform === "linux" && fs.readlinkSync(`/proc/self/fd/${fd}`) !== resolved);
+}
+
 // Creates `name` holding `text` in a folder an agent names to a command that runs outside its sandbox,
 // and returns the file's path. The folder must exist: a missing path cannot be resolved, so one below a
 // link would pass by its name and could lead anywhere. A folder in a Git checkout is refused even when
-// it is under a temporary folder, and an existing file is never replaced or followed as a link.
+// it is under a temporary folder, and an existing file is never replaced or followed as a link. The file is
+// created empty and rechecked as `readGuardedFile` does, with the same remaining window, before any text
+// goes in, so a folder swapped for a link meanwhile leaves an empty file behind it instead of the text.
 export function createGuardedFile(folder, name, text, { roots = bodyRoots() } = {}) {
   let resolved = null;
   try {
@@ -164,10 +170,16 @@ export function createGuardedFile(folder, name, text, { roots = bodyRoots() } = 
   const checkout = checkoutAbove(resolved);
   if (checkout) throw new Error(`${folder} is inside the Git checkout ${checkout}; use a folder outside any checkout`);
   const file = path.join(resolved, name);
+  let fd;
   try {
-    fs.writeFileSync(file, text, { flag: "wx" });
+    fd = fs.openSync(file, "wx");
+    if (pathMoved(fd, fs.fstatSync(fd), file)) throw new Error(`${folder} changed while the file was being created; nothing was written to it`);
+    fs.writeFileSync(fd, text);
   } catch (error) {
+    if (!error.code) throw error;
     throw new Error(error.code === "EEXIST" ? `${file} already exists and was not changed; use another folder, such as a new one from \`roborepo scratch <name> --fresh\`` : `${file} could not be created (${error.code})`);
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
   }
   return file;
 }

@@ -251,9 +251,10 @@ does not.
 `wrap-up --closed` replaces the shared proof with `closed-change.mjs`, since nothing landed. `proveClosed`
 needs the pull request closed, its `headReference` fetched and equal to its head, both branch tips
 within that head, and no tracked edit; a null reference refuses. The order then keeps any file from
-being deleted unseen: stop servers, move untracked and ignored files to scratch (`leftovers.mjs`, shared
-with the landed cleanup), take the discard preview, refuse if it lists anything but build output, apply
-that receipt, delete the remote branch at the proven commit, and print the restore command. A session
+being deleted unseen: look for agent sessions, stop servers only when that look is complete and finds
+none, move untracked and ignored files to scratch (`leftovers.mjs`, shared with the landed cleanup), take
+the discard preview, refuse if it lists anything but build output, apply that receipt, delete the remote
+branch at the proven commit, and print the restore command. A session
 lookup that failed, for all listeners or for one that still runs, or that a sandbox kept from seeing
 other programs (`unread` from `modules/developer-runtime/stop.mjs`), counts as unsupported and refuses.
 `closedCommandFor` in `scripts/cli/worktree-cleanup.mjs` gives `discard-preview` its suggestion, and

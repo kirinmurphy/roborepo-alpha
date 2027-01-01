@@ -81,6 +81,24 @@ try {
     assert.match(step(report, "servers").summary, /could not be looked up: (not on this system|listener discovery failed: lsof)/);
     assertKept(scene);
   }
+  // A server it can see is not stopped for a cleanup it then refuses, at either of the two looks.
+  const server = { pid: 41, ports: [3000] };
+  const partial = { supported: true, unread: true, warnings: ["the folder of pid 42 could not be read"], sessions: [] };
+  for (const incompleteFrom of [1, 2]) {
+    scene = closedScene(`partial-${incompleteFrom}`);
+    const asked = [];
+    report = await run(scene, { stop: async (_path, { dryRun = false }) => {
+      asked.push(dryRun ? "look" : "stop");
+      const result = { ...server, result: dryRun ? "would-stop" : "stopped" };
+      return asked.filter((kind) => kind === "look").length < incompleteFrom
+        ? { ok: true, supported: true, warnings: [], sessions: [], servers: [result] }
+        : { ok: true, ...partial, servers: [result] };
+    } });
+    assert.deepEqual(asked, incompleteFrom === 1 ? ["look"] : ["look", "stop", "look"], "an incomplete look is never followed by a stop");
+    assertSteps(report, incompleteFrom === 1 ? { servers: "refused", cleanup: "not-run" } : { servers: "ok", cleanup: "refused" });
+    if (incompleteFrom === 1) assert.match(step(report, "servers").summary, /the folder of pid 42 could not be read; dev servers there were left running \(pid 41\)$/);
+    assertKept(scene);
+  }
   scene = closedScene("owned", { store: true });
   addPlan(scene, { id: "own12345", lifecycle: "review" });
   report = await run(scene);
@@ -92,8 +110,8 @@ try {
   scene = closedScene("appears");
   write(path.join(scene.worktree.path, "draft.md"), "draft\n");
   let calls = 0;
-  report = await run(scene, { stop: async () => {
-    if (++calls === 2) write(path.join(scene.worktree.path, "new.md"), "new\n");
+  report = await run(scene, { stop: async (_path, { dryRun = false }) => {
+    if (!dryRun && ++calls === 2) write(path.join(scene.worktree.path, "new.md"), "new\n");
     return { ok: true, supported: true, warnings: [], servers: [], sessions: [] };
   } });
   assert.equal(calls, 2);

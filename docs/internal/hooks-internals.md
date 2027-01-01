@@ -134,8 +134,9 @@ Four refusals replace asks. A delete whose path starts with a variable the guard
 (`classifyDelete`) is denied where it would ask, in a protected checkout or outside the sandbox, with
 `refuseVariableDelete`'s fix: write the path out, or use `roborepo scratch <name> --fresh`. A heredoc
 body that unbalances the quotes in a command that could push, delete, or merge is denied with
-`refuseHeredocBody`'s fix: write the file with the file tool. That refusal is applied last in `decide`,
-so a push refusal found in the same command keeps its own reason.
+`refuseHeredocBody`'s fix: write the file with the file tool. `decide` applies that refusal after
+the push refusals, so one found in the same command keeps its own reason. Only the guarded-command check
+(`classifyPolicyApply`) comes later.
 
 The other two send the agent to a form that needs no approval, so an ask would only make the user wait:
 
