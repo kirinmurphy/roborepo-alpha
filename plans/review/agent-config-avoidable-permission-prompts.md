@@ -475,6 +475,10 @@ path rewritten to a fixture worktree.
 - The checks named under Validation passed locally; the ones that create worktrees or listen on a port ran
   outside the sandbox, which blocks both. The two new tests fail on the code before 3001b7ea2. With real
   processes and no locale set, the old lookup misses a folder named with `ü` and the new one finds it.
+- Review: clean on pass 2 at 63c9ac5d2 (fresh-context subagent), with 2 notes, both fixed in 4bc7c2a5d, which
+  changes two docs and one test comment. 63c9ac5d2 holds the fixes for the pull request's review comments.
+- `safeguard-bridge-check.mjs` failed once at 63c9ac5d2 while six checks ran together, then passed three times.
+  The guard refuses when Git does not answer in time; a stalled Git gives the same refusal on demand.
 
 ## Open questions
 
