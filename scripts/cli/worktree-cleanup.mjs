@@ -22,7 +22,7 @@ import { checkoutRootsFor, loadRegistry, repositoryRecordFor } from "../../modul
 import { activeWorktreeNames, findPlanAbsorbingCommit, findPlanWorktree, needsWorktreeFolder, plansByWorktree, worktreeFolder } from "./worktree-policy.mjs";
 import { previewWorktreeDiscard, applyWorktreeDiscard, discardBlocker, sessionsHold } from "../../modules/repositories/worktree-discard.mjs";
 import { legacyRecovery, restoreLegacyBackup, legacyRecoveryCount } from "../../modules/repositories/worktree-legacy-recovery.mjs";
-import { closedWrapUpCommand } from "../../modules/delivery/merged-change.mjs";
+import { closedWrapUpCommand, worktreeFor } from "../../modules/delivery/merged-change.mjs";
 import { pullRequestPhrase, readWorktreePullRequests, standingOf } from "./worktree-pull-requests.mjs";
 import { STATE_ROOT } from "./paths.mjs";
 import { shellQuote } from "../harnesses/shell-quote.mjs";
@@ -246,7 +246,7 @@ async function describeKept(context, { worktree, row, preservation, landing, che
     if (!inside.ok) row.reason = inside.reason;
   }
   row.nextStep = context.activePlans.unreadable || worktree.locked || isCurrentCheckout(worktree.path, context.currentPath) ? null
-    : freeingStep({ worktree, plan, row, landing, base: await nonDefaultBase(context), inFolder: Boolean(context.worktreeRoot && isInside(worktree.path, context.worktreeRoot)) });
+    : freeingStep({ worktree, plan, row, landing, mainPath: context.mainPath, base: await nonDefaultBase(context), inFolder: Boolean(context.worktreeRoot && isInside(worktree.path, context.worktreeRoot)) });
   if (row.nextStep?.command.startsWith(DISCARD_PREVIEW)) {
     row.discardBlocker = await discardBlocker({ worktree, mainPath: context.mainPath, currentPath: context.currentPath });
     if (row.discardBlocker) row.nextStep = null;
@@ -272,7 +272,7 @@ async function nonDefaultBase({ mainPath, landingBase }) {
   return landingBase && landingBase !== await defaultLandingBase((args) => runGitProcess(mainPath, args)) ? landingBase : null;
 }
 
-function freeingStep({ worktree, plan, row, landing, base, inFolder }) {
+function freeingStep({ worktree, plan, row, landing, mainPath, base, inFolder }) {
   // Only a plan in review can be closed; an active one is reviewed first.
   // A plan in review has commits of its own, so when the base lacks none of them it was fast-forwarded.
   const merged = landing.landed || (plan?.lifecycle === "review" && row.unmergedCommits === 0);
@@ -281,6 +281,11 @@ function freeingStep({ worktree, plan, row, landing, base, inFolder }) {
   const preview = (scope) => ({ command: `${DISCARD_PREVIEW} ${shellQuote(worktree.name)} --scope ${scope}${base ? ` --base ${shellQuote(base)}` : ""}`, note: null });
   if (landing.reason === "no own work" && row.unmergedCommits === 0) return preview("all");
   if (landing.landed) return row.preservation === "remaining" ? preview("leftovers") : null;
+  // An archived plan's closed pull request keeps its commits, so the closed wrap-up can drop the branch
+  // too, the step `/plan-archive` takes. It removes the branch's first checkout, so it is named only
+  // when that checkout is this one: a branch checked out twice keeps the worktree-specific preview.
+  const closedTargetsThis = worktree.branch && worktreeFor(mainPath, { branch: worktree.branch })?.name === worktree.name;
+  if (plan?.lifecycle === "archived" && row.pullRequest?.state === "closed" && closedTargetsThis) return { command: closedWrapUpCommand(worktree.branch), note: null };
   return (plan?.lifecycle === "archived" || row.pullRequest?.standing === "closed") && worktree.branch ? preview("all --keep-branch") : null;
 }
 
