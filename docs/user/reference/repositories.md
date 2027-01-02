@@ -446,7 +446,7 @@ The two delivery commands print the result as one **Other worktrees** row:
 | A kept worktree | What frees it |
 | --- | --- |
 | Landed, but its plan is not closed | `/plan-close <id>`, or `/plan-review <id>` while the plan is still active |
-| Named by an archived plan, with a branch checked out | `wrap-up --branch <branch> --closed` when its pull request was closed without merging; otherwise `discard-preview <name> --scope all --keep-branch` |
+| Named by an archived plan, with a branch checked out | `wrap-up --branch <branch> --closed` when its pull request was closed without merging; `discard-preview <name> --scope all --keep-branch` when it has no pull request or one still open. `/plan-archive` cleans up nothing when the pull request merged or `--closed` refuses |
 | Holds no commits the base lacks | `discard-preview <name> --scope all` |
 | Landed, with local files the base lacks | `discard-preview <name> --scope leftovers` |
 | Its pull request is idle | Merging or closing the pull request, which the row links |

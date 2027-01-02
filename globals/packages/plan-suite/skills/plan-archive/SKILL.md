@@ -1,6 +1,6 @@
 ---
 name: plan-archive
-description: Use to retire one repository plan that will not be completed because it was superseded or abandoned. Accepts a plan in backlog, ready, active, or review. Records the reason in the plan and commits the move to the store's archived/ folder, then offers to clean up the plan's worktree: when its pull request was closed without merging, `roborepo delivery wrap-up --closed` removes the worktree and both branches once the commits are proven recoverable; otherwise only the worktree goes and the branch stays. Trigger on explicit /plan-archive or requests to archive this plan or retire this plan. Do not use for closing finished work (plan-close), cleaning up worktrees no archived plan names, deleting branches, or revising a plan (plan-write).
+description: Use to retire one repository plan that will not be completed because it was superseded or abandoned. Accepts a plan in backlog, ready, active, or review. Records the reason in the plan and commits the move to the store's archived/ folder, then offers to clean up the plan's worktree. When its pull request was closed without merging, `roborepo delivery wrap-up --closed` removes the worktree and both branches once the commits are proven recoverable; otherwise only the worktree goes and the branch stays. Trigger on explicit /plan-archive or requests to archive this plan or retire this plan. Do not use for closing finished work (plan-close), cleaning up worktrees no archived plan names, deleting branches, or revising a plan (plan-write).
 ---
 
 # Plan Archive
@@ -88,9 +88,12 @@ checkout: leave the worktree first if the session is in it (`ExitWorktree` in Cl
 
 A refused `servers` or `cleanup` row in the dry run also keeps everything; read it the same way.
 
-**Full cleanup.** Show the user what the dry run's `cleanup` and `remote-branch` rows say would go:
-the worktree, the local branch, the remote branch, and the untracked files that move to scratch. Ask
-for an explicit yes; without one, leave everything in place. On a yes, run the same command without
+**Full cleanup.** Stop if the dry run's `target.worktree.path` is not the plan's worktree: a branch
+checked out in two worktrees resolves to the first. Show the user what the dry run's `cleanup`,
+`remote-branch`, and `other-worktrees` rows say would go: the worktree, the local branch, the remote
+branch, the untracked files that move to scratch, and any of the repo's other worktrees whose work
+landed more than a day ago, with their branches. Ask for an explicit yes that covers all of it;
+without one, leave everything in place. On a yes, run the same command without
 `--dry-run`, following `merged-pr-wrapup`'s "Run the commands" rules for `wrap-up` (sandbox reruns
 included). Read its rows with that skill's "Read the report" table, relay the `other-worktrees` row
 as it says, and give the user the report's `restoreCommand`, which brings the branch back from the
@@ -110,8 +113,9 @@ reason; relay it and leave the worktree in place. Leave out `--keep-branch` only
 to delete the branch too. Unmerged commits are then lost: name them from the preview, and get an
 explicit yes first.
 
-After any refusal, the worktree and branches stay as they are. Never remove a worktree, delete a
-branch, or move files by hand to get past one.
+A refusal can come after part of the cleanup ran: files moved to scratch, or the worktree removed
+while a branch stayed. Report what the rows say was done, with the scratch folder, and what was kept.
+Never remove a worktree, delete a branch, or move files by hand to get past a refusal.
 
 ## Final Report
 
