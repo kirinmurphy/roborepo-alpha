@@ -503,6 +503,11 @@ path rewritten to a fixture worktree.
 - Landing, 2027-01-02: pull request 238 merged into `main`. The landed files are identical to the approved
   commit 4bc7c2a5d (same Git tree), and the approval is fresh.
 - `roborepo delivery post-merge` installed the merged version on this machine on 2027-01-02.
+- CI passed at 8bc257666 on Linux, macOS, and Windows (run 53254623599).
+- Focused checks at 8bc257666, 2027-01-02: every `scripts/test/` check named under Validation was also
+  run locally with `node scripts/test/run-checks.mjs --filter <name>`, and passed. The ones
+  that create worktrees ran outside the sandbox, which blocks that.
+- Close review at 8bc257666: no findings in the landed code; the docs under Documentation impact match it.
 
 ## Open questions
 
