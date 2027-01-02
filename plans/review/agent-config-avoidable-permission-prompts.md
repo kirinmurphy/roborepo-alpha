@@ -443,8 +443,9 @@ path rewritten to a fixture worktree.
 - [x] `wrap-up --closed` read a lookup blinded by a sandbox as proof that no agent session was in the worktree — fixed (bdef99462)
 - [x] `wrap-up --closed` stopped the worktree's dev servers before refusing on an incomplete session lookup — fixed (7d4a5b62e)
 - [x] The `merged-pr-wrapup` skill misread `--closed` refusals as a stuck dev server or as work missing from the base — fixed (2e67eb5e8)
-- [ ] `wrap-up --closed` misses an agent session when the worktree's path has a non-ASCII character and no UTF-8 locale is set, because `lsof` prints the folder escaped (`modules/developer-runtime/listeners.mjs`)
-- [ ] The CLI reference says `delivery next` refuses whenever no base is known; a branch already pushed still gets its push line (`docs/user/reference/roborepo-cli.md`)
+- [x] `wrap-up --closed` missed an agent session when the worktree's path has a non-ASCII character and no UTF-8 locale is set, because `lsof` prints the folder escaped — fixed in review (3001b7ea2)
+- [x] The CLI reference said `delivery next` refuses whenever no base is known; a branch already pushed still gets its push line — fixed in review (3001b7ea2)
+- [x] `wrap-up --closed` claimed extra commits, naming none, when Git could not compare a branch with the pull request — fixed in review (3001b7ea2)
 
 ### Verification
 
@@ -468,6 +469,12 @@ path rewritten to a fixture worktree.
   fixed too: a session lookup that becomes incomplete during the removal gives its real reason.
 - Validation: clean on pass 7 at 2e67eb5e8 (fresh-context subagent), with 1 note left as it is: when a
   branch name was reused, a merged older pull request hides the `--closed` command for the newer closed one.
+- Review: `main` had nothing new to merge (018c41039). CI passed at 8f35376b0 on Linux, macOS, and Windows.
+- Review pass 1 at 8f35376b0 (fresh-context subagent): 0 blocking, 2 actionable. Its side-by-side run of the
+  old and new guard, 528 decisions, changed 78, every one from ask to refusal.
+- The checks named under Validation passed locally; the ones that create worktrees or listen on a port ran
+  outside the sandbox, which blocks both. The two new tests fail on the code before 3001b7ea2. With real
+  processes and no locale set, the old lookup misses a folder named with `ü` and the new one finds it.
 
 ## Open questions
 
