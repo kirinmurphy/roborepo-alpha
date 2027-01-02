@@ -1,6 +1,6 @@
 ---
 id: i7utahxg
-next_action: The pull request has merged; run the delivery check in each enabled harness (Post-merge checks), then run /plan-close on this plan.
+next_action: Every post-merge check is settled; run /plan-close on this plan to move it to completed.
 blocked_by: []
 depends_on: []
 related: [vttxofoy, q3ie7412, h7c3pz5k, r7zlk6zh, oprgovrx]
@@ -207,9 +207,14 @@ A pushed branch gives the same answer as before, including the parent of an allo
 
 ## Post-merge checks
 
-- [ ] `roborepo dev delivery-check --deliver` completes in each enabled harness, as
+- [x] `roborepo dev delivery-check --deliver` completes in each enabled harness, as
       `docs/internal/testing.md` asks after a change to `delivery next`. Needs the merge: each session
       runs the installed version. The command asks the user first.
+      — Verified by agent 2027-01-01 at 018c410394e8: `roborepo dev delivery-check --deliver --harness <id>`,
+      once per harness → Claude Code (#239) and OpenCode (#241) exited 0 with no deviations. Codex
+      (#240) delivered and ended on a successful `delivery next`, but exited 1 on one deviation:
+      `api.github.com` was blocked during one wait, and the same command then worked.
+      — Confirmed by the user 2027-01-01: accepted the Codex result with that deviation.
 
 ## Decision Log
 
@@ -283,3 +288,12 @@ None block promotion.
 - CI passed on Linux, macOS, and Windows at the absorbing commit
 - Passed locally at the absorbing commit: `delivery-next-check.mjs`, `codex-guarded-approval-check.mjs`, `cli-command-catalog-check.mjs`, `plan-suite-skills-check.mjs`, `npm run check:prose`, `bash scripts/doctor.sh --quiet`
 - `docs/user/reference/roborepo-cli.md` and `docs/user/guides/plan/lifecycle/plan-suite.md` match the landed code
+- Delivery check in real sessions: clean in Claude Code and OpenCode; Codex delivered with one network deviation the user accepted (see Post-merge checks). The cause of that deviation was not confirmed; `docs/internal/testing.md` lists the message under failed or slow DNS lookups
+
+## Completion summary
+
+Dependent steps of a plan now ship as commits in one pull request by default, and the plan skills say
+so. `roborepo delivery next` stops before the first push of a branch built on another open pull
+request, names that pull request, and prints how to add the work to it. `--stacked` lets a stack the
+user asked for through. The gap under Proposed design remains: a stack is missed when the parent
+gained commits after the branch left it.
