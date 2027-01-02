@@ -32,6 +32,7 @@ async function checkGitHubRead() {
       "feature/merged": [node(3, "MERGED", "SUCCESS")],
       "feature/closed": [node(4, "CLOSED", null, { updatedAt: "2026-01-03T00:00:00Z", closedAt: "2026-01-02T00:00:00Z" })],
       "feature/reopened": [node(6, "CLOSED", "ERROR"), node(5, "OPEN", "EXPECTED")],
+      "feature/crowded": [...Array.from({ length: 10 }, (_, index) => node(30 - index, "CLOSED", null)), node(8, "OPEN", null)],
       "feature/fork": [node(7, "OPEN", "SUCCESS", { isCrossRepository: true })],
     };
     fs.writeFileSync(path.join(root, "gh"), `#!${process.execPath}
@@ -40,8 +41,13 @@ require("node:fs").appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) +
 const byBranch = ${JSON.stringify(byBranch)};
 const repository = {};
 for (const arg of args) {
-  const match = /^(b\\d+)=(.*)$/.exec(arg);
-  if (match) repository[match[1]] = { nodes: byBranch[match[2]] || [] };
+  const match = /^b(\\d+)=(.*)$/.exec(arg);
+  if (!match) continue;
+  const nodes = byBranch[match[2]] || [];
+  repository["b" + match[1]] = { nodes: nodes.slice(0, 10) };
+  if (args.some((text) => text.includes("open" + match[1] + ": pullRequests(") && text.includes("states: OPEN"))) {
+    repository["open" + match[1]] = { nodes: nodes.filter((item) => item.state === "OPEN").slice(0, 10) };
+  }
 }
 process.stdout.write(JSON.stringify({ data: { repository } }));
 `, { mode: 0o755 });
@@ -55,6 +61,7 @@ process.stdout.write(JSON.stringify({ data: { repository } }));
       ["feature/merged", 3, "merged", "success"],
       ["feature/closed", 4, "closed", null],
       ["feature/reopened", 5, "open", "pending"],
+      ["feature/crowded", 8, "open", null],
     ], "an open pull request wins over a newer closed one; a fork's and a missing one are left out");
     assert.deepEqual([statuses.get("feature/closed").updatedAt, statuses.get("feature/closed").closedAt], ["2026-01-03T00:00:00Z", "2026-01-02T00:00:00Z"]);
     assert.equal(statuses.get("feature/open").checksUrl, "https://github.com/example/project/pull/1/checks");

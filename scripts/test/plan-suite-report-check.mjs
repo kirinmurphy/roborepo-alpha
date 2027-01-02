@@ -400,6 +400,22 @@ try {
   assert.equal(git(store, "status", "--porcelain"), "", "reporting changes nothing in the store");
 
   console.log("plan-suite-report-check: ok");
+
+  // From the plan's own worktree, /plan-review is told to leave it, because cleanup keeps a worktree in use.
+  {
+    const from = (cwd, command) => {
+      const result = roborepo(["plans", "report", "reva0001", "--command", command], { cwd });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout;
+    };
+    const line = `\nFor this session, not the report: make ${root} the working directory again. \`roborepo delivery wrap-up\` keeps a worktree while an agent session works in it.\n`;
+    assert.ok(from(worktreePaths["feat-await"], "plan-review").endsWith(line));
+    const elsewhere = worktree(root, "feat-elsewhere").path;
+    for (const [cwd, command] of [[root, "plan-review"], [elsewhere, "plan-review"], [worktreePaths["feat-await"], "plan-execute"]]) {
+      assert.doesNotMatch(from(cwd, command), /For this session/, `${command} from ${cwd}`);
+    }
+    console.log("✓ A review reported from the plan's worktree says to return to the primary checkout; no other report does.");
+  }
 } finally {
   fx.cleanup();
 }

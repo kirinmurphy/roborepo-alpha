@@ -209,7 +209,8 @@ a child process, a benchmark, a manual smoke that binds a port — add it to `EX
 to the delivery rules, `roborepo delivery next`, a permission hook or plugin, or a harness's rendered
 permissions, once `roborepo update` has installed that change: the sessions use the installed
 RoboRepo, not the checkout the command runs from. It is never part of CI, because it uses model tokens, opens real
-pull requests, and takes about an hour per harness. See
+pull requests, and takes about an hour per harness. `roborepo dev delivery-check-preview` says what it
+would run and starts nothing. See
 [Development checkout helpers](../user/reference/roborepo-cli.md#development-checkout-helpers).
 
 What CI covers instead: `dev-delivery-check-check.mjs` runs the command with stand-in sessions and a

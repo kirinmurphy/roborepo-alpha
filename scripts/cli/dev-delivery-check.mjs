@@ -1,10 +1,13 @@
-// `roborepo dev delivery-check`: gives one agent session per enabled harness the same small change to
+// `roborepo dev delivery-check --deliver`: gives one agent session per enabled harness the same small change to
 // deliver to this repo's real remote, prints what each did, then removes what they created.
 //
 // `dev git-fixture` and `dev sandbox-home run` stay in the scratch store. This one starts programs that write to harness
 // homes, the worktree folder, and the Git host, so it runs outside the shell sandbox and asks first
 // (the `run-delivery-check` permission behavior). It names no harness: how a session starts and how its
 // log reads come from each provider.
+//
+// `roborepo dev delivery-check-preview` says what it would run. It is a command of its own because a
+// harness's ask rule on `delivery-check` covers every flag, so a preview there would ask too.
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -24,7 +27,8 @@ import { linkedWorktrees } from "../../modules/repositories/worktree-inventory.m
 import { requireDevelopmentCheckout } from "./paths.mjs";
 import { stateDir } from "./state-paths.mjs";
 
-const USAGE = "usage: roborepo dev delivery-check [--deliver] [--harness <id>]";
+const USAGE = "usage: roborepo dev delivery-check --deliver [--harness <id>]";
+const PREVIEW_USAGE = "usage: roborepo dev delivery-check-preview [--harness <id>]";
 const REMOTE = "origin";
 export const TASK_FILE = "docs/internal/docker-test-sandboxes.md";
 // CI alone takes about an hour here, and a session may wait for more than one run.
@@ -59,11 +63,32 @@ export async function devDeliveryCheckCommand(args = []) {
     process.exitCode = 2;
     return;
   }
+  if (!options.deliver) {
+    console.error("dev delivery-check: nothing was started, because it runs only with --deliver. To see what it would run: roborepo dev delivery-check-preview");
+    process.exitCode = 1;
+    return;
+  }
+  await reportErrors("delivery-check", async (primary) => {
+    process.exitCode = await runDeliveryCheck({ harness: options.harness, primary, print: (text) => console.log(text) });
+  });
+}
+
+export async function devDeliveryCheckPreviewCommand(args = []) {
+  requireDevelopmentCheckout("roborepo dev delivery-check-preview");
+  const options = parseArgs(args);
+  if (!options || options.deliver) {
+    console.error(PREVIEW_USAGE);
+    process.exitCode = 2;
+    return;
+  }
+  await reportErrors("delivery-check-preview", async (primary) => previewDeliveryCheck({ harness: options.harness, primary, print: (text) => console.log(text) }));
+}
+
+async function reportErrors(name, run) {
   try {
-    const primary = await primaryCheckout(process.cwd());
-    process.exitCode = await runDeliveryCheck({ ...options, primary, print: (text) => console.log(text) });
+    await run(await primaryCheckout(process.cwd()));
   } catch (error) {
-    console.error(`dev delivery-check: ${error.message}`);
+    console.error(`dev ${name}: ${error.message}`);
     process.exitCode = 1;
   }
 }
@@ -78,29 +103,35 @@ function parseArgs(args) {
   return options;
 }
 
+// Says what a run would start, and starts nothing.
+export function previewDeliveryCheck({ primary, harness = null, print, ...found }) {
+  print(plannedRun({ harnesses: startableHarnesses({ harness, print, ...found }), primary }));
+}
+
+// The harnesses a run would start, after printing the ones it skips; refuses when there is none.
+function startableHarnesses({ harness, print, providers = createHarnessRuntime().enabledProviders(), executableFor = (provider) => selectedHarnessExecutable(provider.manifest), missingReason = (provider) => missingExecutableReason(provider.manifest) }) {
+  const { harnesses, skipped } = selectHarnesses(providers, { harness, executableFor, missingReason });
+  for (const line of skipped) print(line);
+  if (harnesses.length === 0) throw new Error(harness ? `${harness} is not an enabled harness this command can start` : "no enabled harness can be started without a person");
+  return harnesses;
+}
+
 // Runs the harnesses one after another, so an edit found in the primary checkout belongs to the session
 // that just ran. Returns the exit code: 0 when every enabled harness was started and delivered with no
 // deviation, and nothing was left behind.
 export async function runDeliveryCheck({
-  primary, deliver = false, harness = null, print,
-  providers = createHarnessRuntime().enabledProviders(), executableFor = (provider) => selectedHarnessExecutable(provider.manifest),
-  missingReason = (provider) => missingExecutableReason(provider.manifest),
+  primary, harness = null, print, providers, executableFor, missingReason,
   runSession = startSession, forge = null, stateRoot = stateDir, runId = randomBytes(4).toString("hex"), limitMs = SESSION_LIMIT_MS,
   hostReadGapMs = HOST_READ_GAP_MS, discard = discardWorktree,
 }) {
-  const { harnesses, skipped } = selectHarnesses(providers, { harness, executableFor, missingReason });
-  for (const line of skipped) print(line);
-  if (harnesses.length === 0) throw new Error(harness ? `${harness} is not an enabled harness this command can start` : "no enabled harness can be started without a person");
-  if (!deliver) {
-    print(plannedRun({ harnesses, primary }));
-    return 0;
-  }
+  let skipped = 0;
+  const harnesses = startableHarnesses({ harness, providers, executableFor, missingReason, print: (line) => { skipped += 1; print(line); } });
   await refuseUnsafeStart({ harnesses, primary, stateRoot });
   forge ??= await defaultForge({ primary, remote: REMOTE });
   if (!forge) throw new Error(`${REMOTE} is not on a Git host RoboRepo can close pull requests on`);
 
   const context = { primary, forge, stateRoot, runSession, limitMs, hostReadGapMs, discard, print };
-  let clean = skipped.length === 0;
+  let clean = skipped === 0;
   for (const [index, entry] of harnesses.entries()) {
     print(`${index === 0 ? "" : "\n"}━━ ${entry.name} ━━━━`);
     const result = await checkHarness(context, { ...entry, marker: `${runId}-${entry.id}` });
@@ -135,7 +166,7 @@ function selectHarnesses(providers, { harness, executableFor, missingReason }) {
 const plannedRun = ({ harnesses, primary }) => [
   `Would start one session each in ${harnesses.map(({ name }) => name).join(", ")}, one after another, in ${primary}.`,
   `Each would add one line to ${TASK_FILE}, open a real draft pull request, and wait for CI. Afterwards their pull requests are closed and their branches and worktrees removed.`,
-  "Nothing was started. Run it with --deliver to do this; it uses model tokens and CI time, and takes about an hour per harness.",
+  "Nothing was started. `roborepo dev delivery-check --deliver` does this; it uses model tokens and CI time, and takes about an hour per harness.",
 ].join("\n");
 
 async function refuseUnsafeStart({ harnesses, primary, stateRoot }) {

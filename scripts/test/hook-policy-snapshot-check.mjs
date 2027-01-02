@@ -306,8 +306,10 @@ try {
         ["roborepo delivery <<< '' update-main; roborepo 2>'a b' update", "roborepo update"],
       ]) {
         const answer = guard(hook, command);
-        assert.equal(answer.permissionDecision, hook === HOOKS.codexPush ? "deny" : "ask", `stops ${command}`);
-        assert.ok(answer.permissionDecisionReason.includes(`Run \`${named}\` as its own shell call`), `and says to run ${named} alone: ${answer.permissionDecisionReason}`);
+        assert.equal(answer.permissionDecision, "deny", `refuses ${command}`);
+        assert.ok(answer.permissionDecisionReason.includes(`If this call runs \`${named}\`, run it as its own shell call`), `and says to run ${named} alone: ${answer.permissionDecisionReason}`);
+        assert.ok(answer.permissionDecisionReason.includes("create the file with your file-writing tool"), "and what to do when it only names the command");
+        assert.ok(answer.permissionDecisionReason.includes(`run \`roborepo help ${named.replace("roborepo ", "")}\``), "and how to read its help");
       }
     }
 
@@ -320,9 +322,10 @@ try {
     const refused = guard(HOOKS.codexPush, "roborepo update");
     assert.equal(refused.permissionDecision, "deny", "Codex cannot ask, so it refuses");
     assert.match(refused.permissionDecisionReason, /run `roborepo update` yourself/);
-    for (const command of ["cd /tmp && roborepo update", "roborepo update --dry-run", "ROBOREPO_X=1 roborepo  update", "ro\\borepo up''date"]) {
+    for (const command of ["cd /tmp && roborepo update", "roborepo update --dry-run", "ROBOREPO_X=1 roborepo  update"]) {
       assert.equal(guard(HOOKS.claudePush, command).permissionDecision, "ask", `asks for ${command}`);
     }
+    assert.equal(guard(HOOKS.claudePush, "ro\\borepo up''date").permissionDecision, "deny", "a spelling the hook cannot read is refused");
     const askedPostMerge = guard(HOOKS.claudePush, "roborepo delivery post-merge --branch x");
     assert.equal(askedPostMerge.permissionDecision, "ask", "the post-merge commands can run update, so they ask too");
     assert.match(askedPostMerge.permissionDecisionReason, /`roborepo delivery post-merge` would apply .*agent-permissions\.json/, "and the prompt names the command it matched");
@@ -511,10 +514,10 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "roborepo update | tail -15 notes.txt",
       "roborepo update && echo $(cat x)",
       "roborepo delivery post-merge --branch x | tail -5",
-    ]) assert.equal(decision(command), "ask", `a call that could write a permission file after the check asks: ${command}`);
-    // A word the shell fills in could become --accept-repo, so it asks even with nothing changed.
+    ]) assert.equal(decision(command), "deny", `a call that could write a permission file after the check is refused: ${command}`);
+    // A word the shell fills in could become --accept-repo, so it is refused even with nothing changed.
     for (const command of ["roborepo update $'--accept-repo'", "roborepo update $A", "roborepo update --accept-r?po", "roborepo update \\--accept-repo"]) {
-      assert.equal(decision(command), "ask", `an option the hook cannot read asks: ${command}`);
+      assert.equal(decision(command), "deny", `an option the hook cannot read is refused: ${command}`);
     }
     assert.equal(decision("roborepo update 2>&1 | grep -i 'err*'"), "defer", "a single-quoted pattern is plain text");
     // A call that only names a guarded command runs nothing it guards: unchanged files defer.
@@ -547,7 +550,14 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       fs.renameSync(`${evidenceScript}.off`, evidenceScript);
       fs.writeFileSync(manifest, pending);
     }
-    // A run the CLI still dispatches, however it is spelled, keeps both asks.
+    // An edit script whose text names a guarded command is refused. The same script, created by the
+    // file-writing tool and run by its path, runs.
+    const heredoc = guard("cat > /tmp/edit.py <<'EOF'\ntext = 'then run roborepo update'\nEOF\npython3 /tmp/edit.py");
+    assert.equal(heredoc.permissionDecision, "deny", "a heredoc naming the command is refused, not asked about");
+    assert.match(heredoc.permissionDecisionReason, /file-writing tool/);
+    assert.equal(decision("python3 /tmp/edit.py"), "defer", "the restated call runs");
+    assert.equal(decision("roborepo help update"), "defer", "help for the command runs");
+    // A run the CLI still dispatches, however it is spelled, is still refused.
     for (const command of [
       "bash -c 'roborepo update; cat evil.json > manifests/inventory/agent-permissions.json'",
       "cp evil.json manifests/inventory/agent-permissions.json; roborepo --no-presets-onboard update",
@@ -563,7 +573,7 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "roborepo delivery $(cp evil.json manifests/inventory/agent-permissions.json; echo post-merge)",
       "cp a b; roborepo ${X:-update}",
       "cp a b; roborepo {update,}",
-    ]) assert.equal(decision(command), "ask", `a call that runs a guarded command is still checked: ${command}`);
+    ]) assert.equal(decision(command), "deny", `a call that runs a guarded command is still checked: ${command}`);
     assert.equal(decision("roborepo plans show $ID | grep update"), "defer", "a plain verb that is not guarded needs no prompt");
     // `roborepo` as a search pattern runs nothing, whatever words follow it.
     for (const command of [
@@ -589,12 +599,13 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       "cp a b; doas roborepo delivery post-merge",
       "cp a b; ionice -c3 roborepo delivery post-merge",
       "cp a b; gstdbuf -oL roborepo update",
-    ]) assert.equal(decision(command), "ask", `a launcher that runs roborepo still counts: ${command}`);
-    assert.equal(decision("cp a b; find . -maxdepth 0 -exec roborepo ${X:-update} \\;"), "ask", "find -exec runs roborepo, so a filled-in verb still counts");
+    ]) assert.equal(decision(command), "deny", `a launcher that runs roborepo still counts: ${command}`);
+    assert.equal(decision("cp a b; find . -maxdepth 0 -exec roborepo ${X:-update} \\;"), "deny", "find -exec runs roborepo, so a filled-in verb still counts");
     // A mention of `web` beside an update is not a portal launch, and must not hide the update.
     fs.writeFileSync(manifest, original.replace('"bucket": "deny"', '"bucket": "ask"'));
     assert.equal(decision("roborepo update"), "ask", "an unmerged change asks");
-    for (const command of ["roborepo update 2>&1 | grep web", "roborepo update && echo web", "roborepo update # web", "roborepo delivery post-merge --branch web"]) {
+    assert.equal(decision("roborepo update && echo web"), "deny", "a shared call is refused before the files are compared");
+    for (const command of ["roborepo update 2>&1 | grep web", "roborepo update # web", "roborepo delivery post-merge --branch web"]) {
       assert.equal(decision(command), "ask", `a local edit still asks when the call mentions web: ${command}`);
     }
     merge();

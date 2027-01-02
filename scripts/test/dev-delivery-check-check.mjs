@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// `roborepo dev delivery-check` with stand-in sessions and a stand-in Git host: nothing starts without
-// --deliver or from an unsafe state, a session handed a worktree is continued there, an edit left in
+// `roborepo dev delivery-check` with stand-in sessions and a stand-in Git host: the preview
+// starts nothing, no run starts from an unsafe state, a session handed a worktree is continued there, an edit left in
 // the primary checkout stops the run, and cleanup removes what the sessions created and nothing else.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { TASK_FILE, findDeviations, runDeliveryCheck, startSession } from "../cli/dev-delivery-check.mjs";
+import { TASK_FILE, findDeviations, previewDeliveryCheck, runDeliveryCheck, startSession } from "../cli/dev-delivery-check.mjs";
 import { nextAction } from "../../modules/delivery/next-action.mjs";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 
@@ -76,7 +76,7 @@ async function run(sessions, options = {}) {
     return { ...ENDED, ...ended };
   };
   const code = await runDeliveryCheck({
-    primary, deliver: true, runId: "run1", stateRoot, forge, runSession, hostReadGapMs: 0,
+    primary, runId: "run1", stateRoot, forge, runSession, hostReadGapMs: 0,
     providers: Object.keys(sessions).map(provider), executableFor: ({ id }) => `/bin/${id}`, print: (text) => printed.push(text), discard: quickDiscard, ...options,
   });
   return { code, started, text: printed.join("\n") };
@@ -118,10 +118,16 @@ async function hasEnded(pid) {
 try {
   // ---- before any session ----
   {
-    const { code, started, text } = await run({ one: [unused], two: [unused] }, { deliver: false });
-    assert.deepEqual([code, started.length], [0, 0]);
-    assert.match(text, /ONE, TWO/);
-    assert.match(text, /Nothing was started/);
+    const said = [];
+    const startable = (id) => ({ id, manifest: { id, displayName: id.toUpperCase(), paths: { home: { path: `~/.${id}`, kind: "directory" } }, extensions: { app: { headlessPromptArgs: ["run", "{prompt}"] } } }, adapters: { sessionLog: {} } });
+    previewDeliveryCheck({ primary, providers: [startable("one"), startable("two")], executableFor: ({ id }) => id, print: (text) => said.push(text) });
+    assert.match(said.join("\n"), /ONE, TWO/);
+    assert.match(said.join("\n"), /Nothing was started/);
+    const cli = (...args) => spawnSync(process.execPath, [path.resolve("scripts/cli/main.mjs"), "dev", ...args], { encoding: "utf8" });
+    const bare = cli("delivery-check");
+    assert.equal(bare.status, 1);
+    assert.match(bare.stderr, /nothing was started.*roborepo dev delivery-check-preview$/m);
+    assert.equal(cli("delivery-check-preview", "--deliver").status, 2, "the preview has no form that delivers");
 
     fs.writeFileSync(path.join(primary, "draft.txt"), "someone's work");
     await assert.rejects(run({ one: [unused] }), /uncommitted changes \(draft\.txt\)/);
@@ -136,7 +142,7 @@ try {
     }
     await assert.rejects(run({ one: [unused] }, { log: { find: () => { throw new Error("needs a newer Node"); } } }), /ONE session log could not be read \(needs a newer Node\)\. Nothing was started/);
     await assert.rejects(run({ one: [unused] }, { harness: "three" }), /three is not an enabled harness/);
-    console.log("✓ Nothing starts without --deliver, with a dirty primary checkout, or where a harness home cannot be written.");
+    console.log("✓ Nothing starts from the preview, without --deliver, with a dirty primary checkout, or where a harness home cannot be written.");
   }
 
   // ---- a clean run, with other sessions' work beside it ----

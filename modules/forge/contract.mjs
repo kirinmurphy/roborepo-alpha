@@ -53,6 +53,10 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // checksUrl, state: "draft" | "open" | "closed" | "merged", checks: "pending" | "success" |
   // "failure" | null, updatedAt, closedAt }, where null checks means none has reported; the times are
   // ISO, and closedAt is null while the pull request is open.
+  // headReference(cwd, repo, number, { env, timeoutMs }) -> { reference, commit }: the ref under which
+  // the host keeps a pull request's head commit after its branch is deleted (GitHub:
+  // "refs/pull/<number>/head"), which Git can fetch, and the commit it serves there; null when the host
+  // keeps none.
   // findPullRequests(cwd, repo, branch, { env, timeoutMs }) reads as the account `env` signs in.
   // CI at one commit. pullRequestChecks(cwd, repo, number, { env, timeoutMs }) -> { state: "OPEN" |
   // "CLOSED" | "MERGED", head, base (branch name), mergeable: "mergeable" | "conflicting" | "unknown",
@@ -86,7 +90,7 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
       "repositoryUrl", "pullRequestUrl", "checkRunUrl", "repositoryInfo", "findPullRequests", "checkRun", "editBody", "markReady",
       "rerunFailedChecks", "readConversation", "comment", "findMergedPullRequests", "commitCheckRuns", "deleteBranch",
       "branchStatuses", "pullRequestChecks", "commitChecks", "jobLog", "stoppedJobs", "runJobs", "reviewThreads",
-      "reviewThread", "replyToThread", "resolveThread", "createPullRequest",
+      "reviewThread", "replyToThread", "resolveThread", "createPullRequest", "headReference",
     ],
   },
 });

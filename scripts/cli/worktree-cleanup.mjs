@@ -22,6 +22,7 @@ import { checkoutRootsFor, loadRegistry, repositoryRecordFor } from "../../modul
 import { activeWorktreeNames, findPlanAbsorbingCommit, findPlanWorktree, needsWorktreeFolder, plansByWorktree, worktreeFolder } from "./worktree-policy.mjs";
 import { previewWorktreeDiscard, applyWorktreeDiscard, discardBlocker, sessionsHold } from "../../modules/repositories/worktree-discard.mjs";
 import { legacyRecovery, restoreLegacyBackup, legacyRecoveryCount } from "../../modules/repositories/worktree-legacy-recovery.mjs";
+import { closedWrapUpCommand } from "../../modules/delivery/merged-change.mjs";
 import { pullRequestPhrase, readWorktreePullRequests, standingOf } from "./worktree-pull-requests.mjs";
 import { STATE_ROOT } from "./paths.mjs";
 import { shellQuote } from "../harnesses/shell-quote.mjs";
@@ -503,9 +504,20 @@ export async function worktreeDiscardPreviewCommand(args) {
     scope: options.plan ? "leftovers" : options.scope, base: options.base || (options.plan ? "refs/heads/main" : null), keepBranch: Boolean(options.keepBranch),
   });
   if (result.receipt) result.discardCommand = discardCommandFor(options, result.receipt);
+  // `--keep-branch` keeps the commits here, so there is nothing for the closed cleanup to add.
+  const closedCommand = options.plan || options.keepBranch ? null : await closedCommandFor(main, worktree.branch);
+  if (closedCommand) result.closedCommand = closedCommand;
   console.log(JSON.stringify(result, null, 2));
   if (!result.receipt) process.exitCode = 1;
   return result;
+}
+
+// The wrap-up that removes `branch` without asking once it proves the closed pull request keeps its
+// commits, or null when the branch's pull request is not closed or the host does not answer.
+export async function closedCommandFor(mainPath, branch, { stateRoot = STATE_ROOT, providers } = {}) {
+  if (!branch) return null;
+  const { statuses } = await readWorktreePullRequests(mainPath, [branch], { stateRoot, providers });
+  return statuses.get(branch)?.state === "closed" ? closedWrapUpCommand(branch) : null;
 }
 
 // The discard command a preview prints, quoted for the shell: a branch such as `feature/a&b` would

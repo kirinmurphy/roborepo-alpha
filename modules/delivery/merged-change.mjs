@@ -11,6 +11,7 @@ import { buildRepositoryPlanSnapshot, selectRepositoryPlan } from "../plan-suite
 import { planLanding, recordedAbsorbingCommit } from "../plan-suite/landing-gate.mjs";
 import { linkedWorktreeNamed } from "../plan-suite/plan-git.mjs";
 import { activeWorktreeNames } from "../../scripts/cli/worktree-policy.mjs";
+import { shellQuote } from "../../scripts/harnesses/shell-quote.mjs";
 import { ciChecks } from "./ci-status.mjs";
 import { remoteDefaultBranch } from "./operations.mjs";
 
@@ -87,14 +88,22 @@ export async function resolveTarget({ cwd, primary, branch, plan, remote, reques
 }
 
 // Adds the merge-evidence, landing, and ci rows, stopping at the first refusal. `proven` is false
-// then, and the caller finishes its report.
-export async function proveMerge({ report, primary, forge, target, base, baseRef, tip }) {
+// then, and the caller finishes its report. With `remote`, a branch that has no merged pull request of
+// its own is also accepted when its work is already in the base (`landedWithoutMerge`); a caller that
+// runs commands once this passes leaves it out.
+export async function proveMerge({ report, primary, forge, target, base, baseRef, tip, remote = null }) {
   // The merged pull request for this branch, into the base, at the commit this branch holds.
   let mergedPullRequest = null;
   if (target.record) {
     report.add("merge-evidence", "skipped", "plan mode: the landing check proves the merge");
   } else {
     const evidence = await mergeEvidence({ primary, forge, target, base, tip });
+    if (evidence.noneMerged && remote) {
+      const landed = await landedWithoutMerge({ primary, forge, target, baseRef, tip, remote, noneMerged: evidence.refusal });
+      report.add("merge-evidence", landed.status, landed.summary, landed.evidence);
+      if (landed.status !== "ok") return { proven: false };
+      return proveLandedAndCi({ report, primary, forge, target, baseRef, tip, landing: landed.landing });
+    }
     if (evidence.refusal) {
       report.add("merge-evidence", "refused", evidence.refusal, evidence.details);
       return { proven: false };
@@ -102,7 +111,11 @@ export async function proveMerge({ report, primary, forge, target, base, baseRef
     mergedPullRequest = evidence.pr;
     report.add("merge-evidence", "ok", `pull request #${evidence.pr.number} merged into ${base} at ${short(evidence.pr.mergeCommit?.oid)}`, { number: evidence.pr.number, url: evidence.pr.url, mergeCommit: evidence.pr.mergeCommit?.oid ?? null, head: evidence.pr.headRefOid });
   }
-  const landing = await proveLanding({ primary, target, baseRef, tip, mergedPullRequest });
+  return proveLandedAndCi({ report, primary, forge, target, baseRef, tip, mergedPullRequest });
+}
+
+async function proveLandedAndCi({ report, primary, forge, target, baseRef, tip, mergedPullRequest = null, landing = null }) {
+  landing ??= await proveLanding({ primary, target, baseRef, tip, mergedPullRequest });
   report.add("landing", landing.status, landing.summary, landing.evidence);
   if (landing.status === "refused") return { proven: false };
 
@@ -111,6 +124,38 @@ export async function proveMerge({ report, primary, forge, target, base, baseRef
   const ci = await readCi({ forge, commit: ciCommit, heads: [mergedPullRequest?.headRefOid, tip], cwd: primary });
   report.add("ci", ci.status, ci.summary, ci.evidence);
   return { proven: ci.status !== "refused", mergedPullRequest, landing };
+}
+
+// Whether a branch with no merged pull request is finished anyway: Git finds its work in the base, no
+// pull request for it is open, and the remote branch holds nothing more. A closed pull request whose
+// work is not in the base gets the command that cleans it up.
+async function landedWithoutMerge({ primary, forge, target, baseRef, tip, remote, noneMerged }) {
+  const { branch } = target;
+  const refuse = (summary, evidence = {}) => ({ status: "refused", summary, evidence });
+  let pullRequest;
+  try {
+    pullRequest = (await forge.pullRequests.branchStatuses(primary, forge.repo, [branch])).get(branch) ?? null;
+  } catch (error) {
+    return refuse(`${noneMerged}, and the Git host could not be asked whether one is open: ${error.message}`);
+  }
+  const evidence = pullRequest ? { number: pullRequest.number, url: pullRequest.url } : {};
+  if (["open", "draft"].includes(pullRequest?.state)) return refuse(`pull request #${pullRequest.number} for ${branch} is still open`, evidence);
+  const closedCommand = pullRequest?.state === "closed" ? closedWrapUpCommand(branch, remote) : null;
+  const closed = closedCommand ? `; pull request #${pullRequest.number} was closed without merging` : "";
+  const unproven = (reason) => refuse(`${noneMerged}${closed}, and ${reason}`, { ...evidence, ...(closedCommand && { closedCommand }) });
+  if (!tip) return unproven("its local branch is gone, so its work cannot be looked for in the base");
+  const landing = await proveLanding({ primary, target, baseRef, tip, mergedPullRequest: null });
+  if (landing.status !== "ok") return unproven(landing.summary);
+  const remoteTip = await revParse(primary, `refs/remotes/${remote}/${branch}`);
+  if (remoteTip && (await git(primary, ["merge-base", "--is-ancestor", remoteTip, tip])).code !== 0) {
+    return unproven(`${remote}/${branch} is at ${short(remoteTip)}, which the local branch does not hold`);
+  }
+  return { status: "ok", summary: `${noneMerged}, but its work is already in the base`, evidence, landing };
+}
+
+// The command that cleans up a branch whose pull request was closed without merging.
+export function closedWrapUpCommand(branch, remote = "origin") {
+  return `roborepo delivery wrap-up --branch ${shellQuote(branch)} --closed${remote === "origin" ? "" : ` --remote ${shellQuote(remote)}`}`;
 }
 
 export async function revParse(cwd, ref) {
@@ -205,7 +250,7 @@ async function mergeEvidence({ primary, forge, target, base, tip }) {
     return { refusal: `the Git host could not be asked for the merged pull request: ${error.message}` };
   }
   const pr = Array.isArray(prs) ? prs.find((item) => item.headRefName === target.branch && !item.isCrossRepository) : null;
-  if (!pr) return { refusal: `no merged pull request from ${target.branch} was found` };
+  if (!pr) return { noneMerged: true, refusal: `no merged pull request from ${target.branch} was found` };
   const problems = [];
   if (pr.state !== "MERGED") problems.push(`state is ${pr.state}, expected MERGED`);
   if (pr.baseRefName !== base) problems.push(`it merged into ${pr.baseRefName}, not ${base}`);

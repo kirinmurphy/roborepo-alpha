@@ -396,6 +396,11 @@ proof of preservation; confirmation alone cannot discard unmerged commits.
 
 Without `--plan` or `--remove`, cleanup is the automatic sweep of every linked worktree.
 
+For one branch, [`roborepo delivery wrap-up`](roborepo-cli.md#guarded-feature-delivery) also removes the
+remote branch. It accepts a merged pull request, work that reached the base without one of its own, and,
+with `--closed`, a pull request [closed without merging](roborepo-cli.md#cleaning-up-a-closed-pull-request).
+Agents run all three without asking you.
+
 #### When the sweep runs
 
 | Runs from | Limit | Landed branches with no worktree |
@@ -530,7 +535,9 @@ roborepo git worktrees discard <branch-or-name> --receipt <receipt> --apply --js
 ```
 
 The preview deletes nothing, so agents run it without a prompt; it prints the `discard` command
-that applies its receipt. `discard` itself deletes, refuses without a receipt, and still prompts.
+that applies its receipt. `discard` itself deletes, refuses without a receipt, and still prompts. When the
+branch's pull request was closed without merging, the preview also prints the `wrap-up --closed` command,
+which needs no prompt because it keeps everything recoverable.
 
 Add `--keep-branch` to the preview to remove only the checkout: the receipt then leaves the branch and
 its commits, and `git worktree add <path> <branch>` restores it. A detached worktree has no branch to

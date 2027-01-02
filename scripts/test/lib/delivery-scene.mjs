@@ -175,7 +175,7 @@ export function makeScene(root, { branch = "feature/ci", linked = false } = {}) 
       scene.pullRequests = [...(scene.pullRequests ?? []), scene.pullRequest({ number: 161, url, headRefOid })];
       return called("createPullRequest", { number: 161, url });
     },
-    ...Object.fromEntries(["markReady", "commitCheckRuns", "runJobs", "deleteBranch", "branchStatuses"].map((name) => [name, unused])),
+    ...Object.fromEntries(["markReady", "commitCheckRuns", "runJobs", "deleteBranch", "branchStatuses", "headReference"].map((name) => [name, unused])),
   };
   const agentIdentity = {
     ...fakeAgentIdentity,

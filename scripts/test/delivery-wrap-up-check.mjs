@@ -547,7 +547,7 @@ exit $code
   assert.deepEqual(deletes, []);
   assert.ok(fs.existsSync(path.join(scene.worktree.path, "leftover.txt")));
   assertKept(scene);
-  assert.match(formatWrapUp(report), /Dry run: nothing was changed\.$/);
+  assert.match(formatWrapUp(report), /Dry run: nothing was changed\. Next, alone in its shell call: roborepo delivery wrap-up$/);
   console.log("✓ --dry-run reports every mutating step and changes nothing.");
 
   // Plan mode on a closed plan: the recorded absorbing commit is reused, and a rerun skips the mutating
@@ -845,7 +845,8 @@ if (args[0] === "api" && args[1] === "graphql" && args.some((arg) => arg.startsW
   process.exit(1);
 }
 if (args[0] === "api" && args.at(-1).endsWith("/git/ref/heads/feature/moved")) process.stdout.write(JSON.stringify({ object: { sha: "def" } }));
-if (args[0] === "api" && args.at(-1).endsWith("/git/ref/heads/feature/vanished")) {
+if (args[0] === "api" && args.at(-1).endsWith("/git/ref/pull/7/head")) process.stdout.write(JSON.stringify({ object: { sha: "fed" } }));
+if (args[0] === "api" && /\\/git\\/ref\\/(heads\\/feature\\/vanished|pull\\/8\\/head)$/.test(args.at(-1))) {
   process.stdout.write(JSON.stringify({ message: "Not Found" }));
   process.stderr.write("gh: Not Found (HTTP 404)\\n");
   process.exit(1);
@@ -884,11 +885,13 @@ if (args[0] === "api" && args.at(-1).endsWith("/gone")) {
         { name: "stopped", outcome: "failed", started: true },
         { name: "waiting", outcome: "running", started: false },
       ]);
+      assert.deepEqual(await githubPullRequests.headReference(tmp, repo, 7), { reference: "refs/pull/7/head", commit: "fed" });
+      assert.equal(await githubPullRequests.headReference(tmp, repo, 8), null, "a reference the host does not keep");
       assert.deepEqual(calls[8], ["api", "--hostname", "github.com", "repos/example/project/git/ref/heads/feature/moved"]);
     } finally {
       process.env.PATH = savedPath;
     }
-    console.log("✓ The GitHub adapter finds merged pull requests, reads a commit's runs, and deletes a branch, conditionally on its commit when asked, pinned to github.com.");
+    console.log("✓ The GitHub adapter finds merged pull requests, reads a commit's runs, and deletes a branch, conditionally on its commit when asked, and reads the reference that outlives a branch, pinned to github.com.");
   }
 
   // The close skills' prose runs no Git or gh command that wrap-up runs. Reading a pull request's

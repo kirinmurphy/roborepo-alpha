@@ -189,6 +189,9 @@ try {
   const unsandboxedRequest = (event) => ({ kind: "shell", command: event.args.command, cwd: work, sandboxBypassRequested: true });
   assert.equal((await bridgeDecision(unsandboxedDelete(path.join(opencodeHome, "tmp", "x")), homed({ toRequest: unsandboxedRequest })))?.decision, "ask", "a temporary location inside a nested harness home is not temporary to the push guard");
   assert.equal(await bridgeDecision(unsandboxedDelete(path.join(fakeHome, "scratchy", "x")), homed({ toRequest: unsandboxedRequest })), null, "an ordinary temporary location still is");
+  const inWork = unsandboxedDelete(path.join(work, "a.txt"));
+  assert.equal((await bridgeDecision(inWork, homed({ toRequest: unsandboxedRequest })))?.decision, "ask", "a request that names no session folder asks about a delete in its checkout");
+  assert.equal((await bridgeDecision(inWork, homed({ toRequest: (event) => ({ ...unsandboxedRequest(event), sessionCwd: work }) })))?.decision, "deny", "one that does is sent back to the sandbox");
   const writeTo = (filePath) => ({ tool: "write", args: { filePath } });
   assert.equal(await bridgeDecision(writeTo(path.join(opencodeHome, "tmp", "x")), homed()), null, "a write inside a nested harness home defers, never allowed as temporary");
   assert.equal((await bridgeDecision(writeTo(path.join(fakeHome, "scratchy", "x")), homed()))?.decision, "allow", "a write to an ordinary temporary location is allowed");

@@ -57,7 +57,7 @@ try {
   const pullRequestManifest = { ...fakeManifest, capabilities: [...fakeManifest.capabilities, "pull-requests"] };
   for (const method of ["readConversation", "comment", "findMergedPullRequests", "commitCheckRuns", "deleteBranch", "branchStatuses",
     "pullRequestChecks", "commitChecks", "jobLog", "stoppedJobs", "runJobs", "reviewThreads", "reviewThread", "replyToThread", "resolveThread",
-    "createPullRequest"]) {
+    "createPullRequest", "headReference"]) {
     const { [method]: _missing, ...pullRequests } = githubProvider.adapters.pullRequests;
     assert.throws(() => makeFakeProvider({ manifest: pullRequestManifest, adapters: { pullRequests } }),
       new RegExp(`requires adapters\\.pullRequests\\.${method} to be a function`));
