@@ -1,6 +1,6 @@
 ---
 id: ai09i38b
-next_action:
+next_action: Ask the owner to approve the reviewed commit on PR 199 once CI and the Validator pass after the second 2026-12-29 decision are clean.
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, vttxofoy]
@@ -510,6 +510,11 @@ None.
 - [x] CI: the OpenCode reader-limit check relied on repeated `cat <<EOF` lines being slow to read — fixed in review (2117e307)
 - [x] Many heredoc openers on one line (`withoutHeredocBodies`) re-read the line at each opener (over 20 s at 32K), and the quote mask in `unsharedCompanion` and `definesDeferredCommand` backtracked on an open quote ending in a lone backslash; the over-cap timing comment named readings that block never reaches — fixed in review (185e88cd)
 - [x] Base moved: main (#238) turned the shared-call and unread-word asks into refusals (`refuseCallShape`) and runs `classifyPolicyApply` after every other refusal; the merge keeps this plan's rules for when they apply, and the size cap and unread-code rule now refuse the same way — resolved by hand in the merge (4c1241b0, 0ef5b63e); the cap's refusal, where the eleventh decision said ask, is for the human to confirm
+- [ ] Heredoc reader clears its comment risk when `withoutComments` returns a line unchanged because its quotes do not balance, so a later opener reads a comment's words as the command and drops a body that main keeps: `` `x >#'` ' <<A \' <<B `` with a `git push origin main` body defers where main denies (pass 4)
+- [ ] A `#` after `>`, `<`, `)` or a backtick, even inside quotes or `[[ ]]`, sends every later opener on the line to the full reading: quadratic, 30–60 s at 31K, about twice ac5e26fe on the backtick shape (pass 4)
+- [ ] `roborepo update; eval eval …` recurses once per `eval` in `launchedCommands`: quadratic, and a stack overflow at about 8K characters turns the refusal into an ask; main is the same (pass 4)
+- [ ] Comments still say ask for what now refuses: hook-policy-snapshot-check.mjs:833 and :861, push-guard.mjs:4190 (pass 4)
+- [ ] Plan text still says ask for the shared-call and unread-word outcomes (title, Summary, Terms, the Ask columns, Goals, Risks), and the Documentation impact row for claude-hooks.md is stale since #238 (pass 4)
 - [x] The `--experimental-sea-config sea.json` snapshot row passes on the old code; the docs leave out the SEA build options and `--build-snapshot` — fixed in review (c208b5a5)
 
 ### Verification
@@ -616,7 +621,3 @@ None.
 | --- | --- |
 | `docs/internal/hooks-internals.md` | The **Merged permission files** paragraph lists "it spans lines or defines an alias or function" among the reasons a call may run the guarded command: replace with the new `runsGuarded` rules and the subprocess test for interpreter scripts |
 | `docs/user/reference/claude-hooks.md`, `docs/user/reference/codex-hooks.md` | No change: neither describes the shared-call ask; `codex-hooks.md` describes only the digest refusal, which this plan keeps |
-
-## Archived
-
-2027-01-02: Superseded by Routine Agent Work Stops Waiting for Approvals That Protect Nothing (oprgovrx), merged as pull request 238 on 2027-01-02. Its section 1 refuses a badly shaped call with the form to use instead of asking, which removes the waiting this plan was built to remove with far less code. Pull request 199 was closed without merging; its branch policy-guard-reads-what-runs keeps the unmerged work.
