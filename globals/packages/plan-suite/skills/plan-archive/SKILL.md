@@ -1,6 +1,6 @@
 ---
 name: plan-archive
-description: Use to retire one repository plan that will not be completed because it was superseded or abandoned. Accepts a plan in backlog, ready, active, or review. Records the reason in the plan and commits the move to the store's archived/ folder, then offers to remove the plan's worktree while keeping its branch and commits. Trigger on explicit /plan-archive or requests to archive this plan or retire this plan. Do not use for closing finished work (plan-close), cleaning up worktrees no archived plan names, deleting branches, or revising a plan (plan-write).
+description: Use to retire one repository plan that will not be completed because it was superseded or abandoned. Accepts a plan in backlog, ready, active, or review. Records the reason in the plan and commits the move to the store's archived/ folder, then offers to clean up the plan's worktree: when its pull request was closed without merging, `roborepo delivery wrap-up --closed` removes the worktree and both branches once the commits are proven recoverable; otherwise only the worktree goes and the branch stays. Trigger on explicit /plan-archive or requests to archive this plan or retire this plan. Do not use for closing finished work (plan-close), cleaning up worktrees no archived plan names, deleting branches, or revising a plan (plan-write).
 ---
 
 # Plan Archive
@@ -28,6 +28,7 @@ Load these as the Load when column says; do not wait to be asked for them by nam
 | Skill | Relationship | Load when | Contributes |
 | --- | --- | --- | --- |
 | `technical-writing` | requires | **Always**: every archive writes its reason | Section content and reader clarity |
+| `merged-pr-wrapup` | requires | At `### 4. Offer to clean up the worktree and branches`, before the dry run | How to run it, and what each refused row means |
 
 Each row follows the paired-skill rule in Skill Loading: a `requires` row is always available, and
 a `recommends` row whose skill the session does not list is skipped and named once in the final report.
@@ -64,26 +65,53 @@ Run `roborepo plans archive <plan> --reason <text> --json`. Do not compose the G
   worktree:** someone wrote there directly; ask the user how to handle them.
 - Never force the move or reset a branch.
 
-### 4. Offer to remove the checkout
+### 4. Offer to clean up the worktree and branches
 
-Archiving itself removes no worktree and no branch. When the plan names a worktree that still exists,
-ask whether to remove its folder and keep its branch. Without a yes, leave both in place.
+Archiving itself removes no worktree and no branch. Once the plan is in `archived/` it no longer
+claims its worktree, so the cleanup commands accept it. When the plan names a worktree that still
+exists, take the branch checked out there; skip this step for a detached worktree or a plan with no
+worktree. A plan does not record its branch, so when its worktree is already gone, ask the user for
+the branch name instead of guessing. Run each command below alone in its shell call, from the primary
+checkout: leave the worktree first if the session is in it (`ExitWorktree` in Claude). Load
+`merged-pr-wrapup` before the first command.
 
-On a yes:
+**Find out what can go.** Run
+`roborepo delivery wrap-up --branch <branch> --closed --dry-run --json`. It deletes nothing, and its
+`merge-evidence` row decides the path:
 
-1. Leave that worktree if the session is in it, and run the rest from the primary checkout.
-2. Run `roborepo git worktrees discard-preview <worktree> --scope all --keep-branch --json`. It deletes
-   nothing. Stop if its path is not the worktree you asked about: another worktree's branch can have
-   that name. Show the user every uncommitted or untracked file it lists: those are lost, while the
-   branch and its commits stay. When it lists any, ask again before going on.
-3. Run the `discard` command the preview prints.
+| `merge-evidence` row | Path |
+| --- | --- |
+| `ok`: the pull request was closed without merging, and the host keeps its commits | **Full cleanup** |
+| Refused: no pull request from the branch, or it is still open | **Checkout only**. For an open pull request, say the user can close it on the host if the work is abandoned, then rerun this step; never close it yourself |
+| Refused: the pull request merged | Stop: the work landed, and step 1 should have sent it to `/plan-close`. Tell the user; clean up nothing |
+| Any other refusal | Relay it with `merged-pr-wrapup`'s "Read the report" table and keep everything; rerun once the user settles what it names |
+
+A refused `servers` or `cleanup` row in the dry run also keeps everything; read it the same way.
+
+**Full cleanup.** Show the user what the dry run's `cleanup` and `remote-branch` rows say would go:
+the worktree, the local branch, the remote branch, and the untracked files that move to scratch. Ask
+for an explicit yes; without one, leave everything in place. On a yes, run the same command without
+`--dry-run`, following `merged-pr-wrapup`'s "Run the commands" rules for `wrap-up` (sandbox reruns
+included). Read its rows with that skill's "Read the report" table, relay the `other-worktrees` row
+as it says, and give the user the report's `restoreCommand`, which brings the branch back from the
+host.
+
+**Checkout only.** Ask whether to remove the worktree's folder and keep its branch. Without a yes,
+leave both in place. On a yes:
+
+1. Run `roborepo git worktrees discard-preview <worktree> --scope all --keep-branch --json`. It
+   deletes nothing. Stop if its path is not the worktree you asked about: another worktree's branch
+   can have that name. Show the user every uncommitted or untracked file it lists: those are lost,
+   while the branch and its commits stay. When it lists any, ask again before going on.
+2. Run the `discard` command the preview prints.
 
 `git worktree add <path> <branch>` restores the checkout later. A preview that refuses names its
-reason; relay it and leave the worktree in place.
+reason; relay it and leave the worktree in place. Leave out `--keep-branch` only when the user asks
+to delete the branch too. Unmerged commits are then lost: name them from the preview, and get an
+explicit yes first.
 
-Leave out `--keep-branch` only when the user asks to delete the branch too. Unmerged commits are then
-lost: name them from the preview, and get an explicit yes first. Never remove a worktree or a branch
-by hand.
+After any refusal, the worktree and branches stay as they are. Never remove a worktree, delete a
+branch, or move files by hand to get past one.
 
 ## Final Report
 
@@ -94,8 +122,10 @@ copy its status line, next steps, and record. Needs you holds only what the read
 before the next step, such as the reason a refused archive needs; defaults the run chose that the
 reader may change go under Confirm or update. What is specific to this command:
 
-Give the archive reason. Name in the Record any worktree left in place, and any branch holding
-unmerged work, including one kept when its checkout was removed. Name affected
+Give the archive reason and which cleanup path step 4 took. After a full cleanup, give one line per
+`wrap-up` row in `merged-pr-wrapup`'s Report format, the scratch folder any leftovers moved to, and
+the restore command. Name in the Record any worktree left in place, and any branch holding unmerged
+work, including one kept when its checkout was removed. Name affected
 dependencies when the reader needs to act. For a refusal, give every reason and the action that
 resolves it.
 
@@ -106,5 +136,5 @@ Do not:
 - archive a plan whose work has landed;
 - remove, reset, or delete a worktree or branch without the user's explicit authorization;
 - add archive fields to the frontmatter;
-- merge a code branch;
+- merge a code branch, or close a pull request;
 - archive more than the one named plan.

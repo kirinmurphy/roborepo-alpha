@@ -446,7 +446,7 @@ The two delivery commands print the result as one **Other worktrees** row:
 | A kept worktree | What frees it |
 | --- | --- |
 | Landed, but its plan is not closed | `/plan-close <id>`, or `/plan-review <id>` while the plan is still active |
-| Named by an archived plan, with a branch checked out | `discard-preview <name> --scope all --keep-branch` |
+| Named by an archived plan, with a branch checked out | `wrap-up --branch <branch> --closed` when its pull request was closed without merging; otherwise `discard-preview <name> --scope all --keep-branch` |
 | Holds no commits the base lacks | `discard-preview <name> --scope all` |
 | Landed, with local files the base lacks | `discard-preview <name> --scope leftovers` |
 | Its pull request is idle | Merging or closing the pull request, which the row links |
@@ -542,7 +542,8 @@ which needs no prompt because it keeps everything recoverable.
 Add `--keep-branch` to the preview to remove only the checkout: the receipt then leaves the branch and
 its commits, and `git worktree add <path> <branch>` restores it. A detached worktree has no branch to
 keep, so the preview refuses it. `discard` takes the choice from the receipt and refuses the flag.
-`/plan-archive` uses this when you ask it to remove an archived plan's worktree.
+`/plan-archive` uses this when you ask it to remove an archived plan's worktree and the plan has no
+closed pull request; for a closed one it runs `wrap-up --closed` instead.
 
 Use `--scope leftovers` to require landed committed work, or `--plan <id>` to select that scope
 for a closed plan. `/plan-close` and `/quick-change-close` never discard: through
