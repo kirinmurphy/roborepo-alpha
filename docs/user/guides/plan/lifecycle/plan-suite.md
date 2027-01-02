@@ -611,8 +611,14 @@ runs `roborepo plans archive <plan> --reason "<why>"`, which writes the reason u
 `## Archived` heading, clears `next_action`, and commits the move to `archived/`.
 
 Archiving itself removes no worktree or branch. When the plan names a worktree that still exists,
-`/plan-archive` offers to remove that folder and keep its branch, so unmerged commits stay reachable.
-It shows any uncommitted files first, since those would be lost.
+`/plan-archive` offers to clean it up, and asks before anything goes:
+
+- **Its pull request was closed without merging:** `roborepo delivery wrap-up --branch <name> --closed`
+  proves the Git host keeps the commits, stops the worktree's dev servers, moves untracked files to
+  scratch, and removes the worktree, the local branch, and the remote branch. It prints the command
+  that restores the branch.
+- **No pull request, or one still open:** it removes only the folder and keeps the branch, so unmerged
+  commits stay reachable. It shows any uncommitted files first, since those would be lost.
 
 ## Not Tested
 
