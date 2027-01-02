@@ -46,6 +46,7 @@ export default {
       updateSession: typeof ctx?.session?.update === 'function' ? (input) => ctx.session.update(input) : null,
       putInstruction: typeof put === 'function' ? (input) => put(input) : null,
       removeInstruction: typeof remove === 'function' ? (input) => remove(input) : null,
+      continueSession: typeof ctx?.session?.synthetic === 'function' ? (input) => ctx.session.synthetic(input) : null,
     })
     const hooks = []
     for (const [name, handler] of Object.entries(plugin.hooks)) {

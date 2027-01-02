@@ -15,7 +15,7 @@ thin composition root; commands are declared as JSON under
 | `scripts/cli/skill-inventory.mjs` | read-only skill inventory used by `skill inspect` and `/agents` source popups |
 | `scripts/cli/run.mjs` | `run`, `agent-run` |
 | `scripts/cli/scratch.mjs` | `scratch <name>`: hands out a folder in the `scratch` retention store and prunes the store by its policy on every call |
-| `scripts/cli/guarded-file.mjs` | the guarded read behind `delivery pr-body` and `case-study save`, commands agents run unprompted outside the sandbox: accepted folders, the credential denylist, link and swap checks |
+| `scripts/cli/guarded-file.mjs` | the guarded read behind `delivery pr-body` and `case-study save`, and the guarded create behind `plans show --out`, commands agents run unprompted outside the sandbox: accepted folders, the credential denylist, link and swap checks |
 | `scripts/cli/package-setup.mjs` | setup a built-in package asks for when it turns on, as its manifest's `"setup"` describes it (kind, wording, `setting`): checking that field, the registry of settings a setup may write (today `case-study.destination`, from `modules/case-study/settings.mjs`), which setups are still to do after an enable, the terminal prompt, the line printed where nothing can ask, the value a row shows, and the save |
 | `scripts/cli/case-study.mjs` + `modules/case-study/` | `case-study config\|where\|save`. The CLI file owns arguments, the state-root check, reading the draft, and the printed report; the module owns `<stateRoot>/case-study/settings.json`, resolving a repo's folder, the filename, the save, and the `written.json` ledger |
 | `scripts/cli/browser.mjs` + `scripts/cli/browser/` | `browser probe\|run`: package gate, provider contract and validation, Playwright and stub providers, evidence store, local-service lifecycle |
@@ -178,20 +178,31 @@ These serve `roborepo delivery ci`, `retry-ci`, and `review-threads list`:
 | `pullRequestChecks` | The pull request's state, head, base, whether it merges cleanly, and every check at the head. |
 | `commitChecks` | The same checks for one commit of the base branch |
 | `jobLog` | One finished job's output, ending at its last error when it marks one |
-| `timedOutJobs` | The run's jobs the host stopped at their time limit |
+| `stoppedJobs` | The run's jobs the host itself stopped: `timedOut` at their time limit, `noMachine` because no machine was free |
 | `reviewThreads` | Review threads, reviews, and conversation comments, each author with their standing in the repo |
 
 | Module under `modules/delivery/` | Owns |
 | --- | --- |
 | `ci-status.mjs` | The states, the wait loop, the base comparison, and log excerpts. It keys a check by workflow, event, and job, so one job name run by two events is two checks. It takes its clock and providers as arguments, so tests run without waiting |
-| `ci-record.mjs` | One record per pull request: the last read of a live wait, and how many commits in a row each check has failed on |
+| `next-action.mjs` | `roborepo delivery next`. `nextAction(facts)` is a pure function from the facts of one read (the kind of checkout, how the local and remote branches relate, a merge in progress, the CI report, counts, elapsed time) to one action or one internal step; `deliveryNext` loops: read the facts, ask `nextAction`, perform a step (worktree, pull request and review request, CI wait, restart, base merge, fast-forward) and read again, or return the action. The sentence each action prints lives beside it in one table, `SENTENCES`, so changing what an agent is told is one line with a test (`scripts/test/delivery-next-check.mjs`), not a rule edit |
+| `ci-record.mjs` | One record per pull request: the last read of a live wait, how many commits in a row each check has failed on, when the wait at the current commit began, counted again after each result there (the three-hour stop), and an agent's answers about whether a check fails on the base, each kept with the base commit it was run on |
 | `review-threads.mjs` | The trust rule for comment text |
 | `agent-account.mjs` | The agent's own account, or null when agents act as the user |
-| `follow-up.mjs` | The message hook's decision and the claim ([Hooks Internals](hooks-internals.md#pull-request-follow-up--userpromptsubmit)) |
+| `follow-up.mjs` | The turn hooks' decision and the claim ([Hooks Internals](hooks-internals.md#pull-request-follow-up--userpromptsubmit--stop)) |
 
-GitHub reports a job that ran out of time as `cancelled`, the same as one a person stopped. Only the
-job's annotation tells them apart, so the GitHub provider reads it, and `retry-ci` accepts a cancelled
-run only when a job in it timed out.
+GitHub reports a job that ran out of time, or that it found no machine for, as `cancelled`, the same as
+one a person stopped. A job stopped while still queued has no runner and no steps either, so only the
+job's annotation tells them apart, and the GitHub provider reads it:
+
+| What ended the job | Annotation | Run's conclusion |
+| --- | --- | --- |
+| Its time limit | `has exceeded the maximum execution time` | `cancelled` |
+| No machine free | `was not acquired by Runner` | `failure` |
+| A person | `The run was canceled by @<login>` | `cancelled` |
+| A newer push | `Canceling since a higher priority waiting request` | `cancelled` |
+
+`retry-ci` accepts a failed run, and a cancelled one only when a job in it timed out. So when a person or
+a newer push stopped a run that also had a job with no machine, it is refused.
 
 Two more methods exist for review requests:
 `readConversation` returns a pull request's opened time, its commits with their commit times, and
@@ -212,11 +223,13 @@ list; adding a Git host gives it the two forge methods.
 request, its state, and its CI result (see Repository Overview Aggregation in
 `docs/internal/portal-architecture.md`).
 
-Four more `pull-requests` methods serve `roborepo delivery post-merge` and `wrap-up` after a merge:
+Five more `pull-requests` methods serve `roborepo delivery post-merge` and `wrap-up` after a merge:
 `findMergedPullRequests` (the merged pull requests whose head is a branch, with their merge
 commit), `commitCheckRuns` (the CI runs for one commit), `runJobs` (one run's jobs, and whether each
-ever got a machine), and `deleteBranch` (returns `deleted`, or
-`already-gone` when the host has no such branch). A close runs three commands, each in its own
+ever got a machine), `deleteBranch` (returns `deleted`, or
+`already-gone` when the host has no such branch), and `headReference` (the reference that keeps a pull
+request's head once its branch is deleted, with the commit the host serves there, or null when the host
+keeps none). A close runs three commands, each in its own
 module under `modules/delivery/`:
 
 | Command | Module | Runs |
@@ -229,11 +242,30 @@ module under `modules/delivery/`:
 `inspectBranchLanding` and `planLanding`, and CI) and the report. A failed run does not refuse when each
 of its failed jobs never started and passed on the pull request at a commit with the same Git tree: the
 host had no machine for it, so nothing ran, and a merge changes no result when it changes no file.
+Given a `remote`, which only `wrap-up` passes, the proof also accepts a branch with no merged pull
+request whose work `inspectBranchLanding` finds in the base. The local branch must exist, the remote tip
+must be its tip or an ancestor, and no pull request may be open. Both forms of `wrap-up` first refuse a
+branch `isProtectedBranch` names, the same list the push guard holds; `post-merge` deletes nothing, so it
+does not.
+
+`wrap-up --closed` replaces the shared proof with `closed-change.mjs`, since nothing landed. `proveClosed`
+needs the pull request closed, its `headReference` fetched and equal to its head, both branch tips
+within that head, and no tracked edit; a null reference refuses. The order then keeps any file from
+being deleted unseen: stop servers, which `requireComplete` holds back unless the look for agent sessions is complete
+and finds none, move untracked and ignored files to scratch (`leftovers.mjs`, shared with the landed cleanup), take
+the discard preview, refuse if it lists anything but build output, apply that receipt, delete the remote
+branch at the proven commit, and print the restore command. A session
+lookup that failed, for all listeners or for one that still runs, or that a sandbox kept from seeing
+other programs (`unread` from `modules/developer-runtime/stop.mjs`), counts as unsupported and refuses.
+`closedCommandFor` in `scripts/cli/worktree-cleanup.mjs` gives `discard-preview` its suggestion, and
+gives none when the host cannot answer.
+
 `post-merge` never moves the base:
 the push guard compares the permission files before the command starts, so a command that brought the
 merged files in itself would install them unchecked. For the same reason `wrap-up`, which does update
 the base, never runs the repo's commands. Their `deps` option replaces the forge, server, and state
-hooks in `scripts/test/delivery-post-merge-commands-check.mjs` and `delivery-wrap-up-check.mjs`. The `roborepo protect` command, doctor, and the portal's
+hooks in `scripts/test/delivery-post-merge-commands-check.mjs`, `delivery-wrap-up-check.mjs`, and
+`delivery-wrap-up-closed-check.mjs`. The `roborepo protect` command, doctor, and the portal's
 `/api/repositories/:id/protection` routes all call `readProtection` and `applyProtection` in
 `protection.mjs`, so the three report the same state. The shared commands
 `scripts/cli/forge-identity.mjs` (status, doctor) and `scripts/cli/forge-setup.mjs` (guided setup)

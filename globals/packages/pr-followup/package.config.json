@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "pr-followup",
   "label": "PR Follow-up",
-  "description": "Agents finish their own pull requests: wait for CI, fix what fails, and answer unresolved review comments from people the repo trusts. Any session on the branch picks the pull request up at your next message. Agents never merge.",
+  "description": "Agents finish their own pull requests: wait for CI, fix what fails, and answer unresolved review comments from people the repo trusts. Any session on the branch picks the pull request up after answering your next message. Agents never merge.",
   "lifecycle": "optional",
   "presentation": {
     "category": "skills-dev-lifecycle",

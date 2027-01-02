@@ -36,11 +36,14 @@ so the page can say discovery is unsupported instead of implying that no apps ar
 On macOS, RoboRepo:
 
 - collects TCP listeners with `lsof` field output
+- warns that the list is incomplete when a sandbox hides other programs from it
 - resolves each PID's working directory with `lsof -a -p <pid> -d cwd`
 - walks to the nearest Git boundary
 - normalizes SSH/HTTPS Git remotes into `git:<host>/<owner>/<repo>`
 - falls back to `path:<realpath>` or low-confidence `process:<cwd>:<command>`
 - probes only loopback-compatible origins and excludes non-HTTP listeners from the default snapshot
+- lists a running Codex process once, without sending its ports a request: they belong to Codex's
+  sandbox, and a request to them stops the command Codex is running
 - leaves out listeners started with a different `ROBOREPO_STATE_ROOT`, such as a hermetic test
   portal, and names each one in a warning on the Runtime page so a leftover can be stopped
 

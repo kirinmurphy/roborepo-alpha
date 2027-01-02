@@ -59,7 +59,7 @@
     "session-title-rename",
     "paired-skill-gate",
     "background-wake",
-    "prompt-context"
+    "turn-end-context"
   ],
   "extensions": {
     "app": {

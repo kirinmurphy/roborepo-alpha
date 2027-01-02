@@ -13,12 +13,14 @@ How telemetry is built, for people changing it. User-facing behavior is in
 | `scripts/cli/telemetry-repository.mjs` | Which repository an event belongs to (`repositoryRefForEvent`), and the name reports show for it (`repositoryNames`). |
 | `scripts/cli/telemetry-compare.mjs` | Marker-relative comparison. |
 | `scripts/cli/telemetry-analyze.mjs` | Public analysis entry point: cohort filtering, normalization, conditions, setups, and the audit window. |
-| `scripts/cli/telemetry-analysis/` | Production report assembly (`rows.mjs`), capture indexing, sessions, costs, findings, regression, data-quality warnings, and testing metrics in focused modules. |
+| `scripts/cli/telemetry-analysis/` | Production report assembly (`rows.mjs`), capture indexing, sessions, token prices (`pricing.mjs`), costs, findings, regression, data-quality warnings, and testing metrics in focused modules. |
 | `scripts/cli/telemetry-insights.mjs` | The ranked actions, their definitions by kind, and the one verdict vocabulary. |
 | `scripts/cli/telemetry-setups.mjs` | Setup comparison, setup changes, and each change marker's nearby span, overlaps and verdicts. |
+| `scripts/cli/telemetry-skill-use.mjs` | Whether a session used a skill, and which sessions a change marker compares. |
 | `scripts/cli/telemetry-audit-window.mjs` | What was captured since the last audit marker. |
 | `scripts/cli/telemetry-policy.mjs` | Package telemetry policy validation and evaluation. |
 | `scripts/cli/telemetry-markers.mjs` | `createMarker()` and the experiment functions behind the CLI. |
+| `scripts/cli/update-markers.mjs` | Which rule and skill changes `roborepo update` records as change markers, and recording them. |
 | `scripts/cli/telemetry-task-infer.mjs` | An analysis-time task inference path with no live caller; outcome categories are always explicit. |
 
 ## Analytics Correctness
@@ -26,7 +28,8 @@ How telemetry is built, for people changing it. User-facing behavior is in
 The analysis is one pipeline: `analyzeTelemetry()` normalizes events into observations, keeps one
 representative row per operation (`canonicalFlowRows`), assigns each row to a counter and recomputes
 its delta (`withCounterDeltas`, which also splits the delta by usage kind as `delta_usage` and into
-re-read, new and output as `delta_parts`, and counts its model calls as `delta_calls`), derives
+re-read, new and output as `delta_parts`, counts its model calls as `delta_calls`, and settles the
+model it is priced by), derives
 spikes, loops, read warnings and tool costs from those rows, then always builds the conditions
 report from the same findings. There is no second "legacy" rollup. Sessions are identified by
 `[harness, session_id]` everywhere; a bare `session_id` is never a key, because providers reuse ids
@@ -46,18 +49,25 @@ that fails if it breaks. When adding analytics, add the rule's check first.
 | Boundary sessions are excluded, not assigned; one rule for every marker | `splitObservationBoundary`, which `splitCohortsByMarker` delegates to | `telemetry-boundaries-check`, `telemetry-comparison-integrity-check` (equivalence) |
 | An unknown-scope marker is "can't compare fairly", not "too little data" | `compareObservationBoundary`, `compareAcrossMarker` | `telemetry-comparison-integrity-check` |
 | Ledger ties break on persisted order | ledger sort in `telemetry-conditions.mjs`, `ambientChanges` | `telemetry-comparison-integrity-check` |
-| A supersede names a real, active change marker | `assertSupersedable` in `telemetry-markers.mjs` | `telemetry-comparison-integrity-check` |
+| A supersede names a real, active change marker, and only a change marker can make one | `assertSupersedable`, `createMarker` in `telemetry-markers.mjs` | `telemetry-comparison-integrity-check`, `update-markers-check` |
+| A superseding marker keeps the superseded one's `effective_at`, so sessions since the change stay after it | `createMarker` in `telemetry-markers.mjs` | `update-markers-check` |
+| An update marks size changes in a harness it already served and in skills it already had, never the harness, package or skill it added or removed, and a failure to record never fails the update | `largeTextChanges`, `recordUpdateMarkers` in `update-markers.mjs` | `update-markers-check`, `test-cli.sh` |
 | Findings that cannot be tied to a session are counted, not silently dropped | `data_quality.findings_lost_to_fallback` | `telemetry-comparison-integrity-check` |
 | Shell results group by the command behind them, never by shell tool name; only shell tools are classified | `linkShellResultCategories` in `telemetry-analyze.mjs`; `SHELL_TOOL_NAMES`/`shellOperation` in `telemetry-classify.mjs` | `telemetry-shell-groups-check`, `telemetry-classify-check` |
 | `edit_since_last_test` compares with the previous test run, not the previous capture; a run's Pre and Post agree | `editSinceLastTestRun` in `telemetry-capture.mjs` | `telemetry-capture-signals-check` (edit between passing runs, Codex `apply_patch`, shell edit on a clean tree) |
 | A delta never subtracts one counter's total from another's | `withCounterDeltas` in `telemetry-analysis/counters.mjs`; capture cursors keyed by session and transcript | `telemetry-detector-rules-check` (interleaved counters), `telemetry-capture-v3-check` (alternating transcripts, a transcript that moves) |
 | A filter never moves usage from a dropped capture to a kept one | `analyzeTelemetry`, `tokenComposition` | `telemetry-detector-rules-check`, `telemetry-token-report-check` (each filtered mid-session) |
 | A model call is counted only for a real response: not for a notice Claude Code writes itself, nor a Codex usage event that repeats the last total | `countModelResponse`, `applyCodexEntry` in `scripts/harnesses/transcript-parse.mjs` | `telemetry-correctness-check` |
+| A skill load that could not be read is unknown, never "not loaded": a cursor saved without the list, a Codex file read with no known skills folder, a transcript line that is not JSON, a Claude `Skill` call with no readable name, an OpenCode record that cannot be read or has no id, or an OpenCode table that cannot be queried gives `null` | `transcriptStats`; `loadedSkills` in `scripts/harnesses/opencode/transcripts.mjs` | `telemetry-correctness-check`, `opencode-provider-check` |
+| Unknown skill use is not absence: a marker with a `session_skill` compares only sessions known to have used it, worked out from every capture whatever filter scopes the report, and counts the unknown ones | `sessionSkillUse`, `sessionsForMarker` in `telemetry-skill-use.mjs` | `telemetry-conditions-check` (each case, under a filter), `telemetry-compare-check`, `telemetry-setups-check`, `telemetry-oracle-check` |
+| The paired-skill gates and telemetry read a load from the same record patterns; only telemetry limits Codex file reads to installed skills | `skill-loads.mjs` in `scripts/harnesses/claude/` and `scripts/harnesses/codex/` | `plans-skill-gate-check`, `telemetry-correctness-check` |
 | A model response counts once, however many transcript entries repeat its usage | `transcriptStats` in `scripts/harnesses/transcript-parse.mjs` | `telemetry-capture-v3-check`, `telemetry-correctness-check` (a response split across captures) |
 | A loop repeats one shell command or one file read; any other call never extends a run | `detectLoops` in `telemetry-analysis/loops.mjs`, `REPEATABLE_FILE_TOOLS` in `policy.mjs` | `telemetry-detector-rules-check` |
 | Startup context is a figure captured at the start of a counter, never a mid-session context size | `trackCounter` in `telemetry-analysis/sessions.mjs`, `STARTUP_MAX_MODEL_CALLS` | `telemetry-token-report-check` |
 | A spike cause is named only from a measured size, of the tool result or of the prompt | `spikeCause` in `telemetry-analysis/spikes.mjs` | `telemetry-detector-rules-check` |
 | A capture's split is taken within its own counter and never exceeds its delta | `splitDelta` in `telemetry-analysis/counters.mjs` | `telemetry-token-report-check` |
+| Usage without a known price is counted as unpriced, never guessed, and no share mixes it with cost | `priceUsage` in `telemetry-analysis/pricing.mjs`; `sizeActions` | `telemetry-pricing-check`, `telemetry-token-report-check` |
+| A cost comparison never reads a model switch, or the way old captures are priced, as a change of habit | `oneModelSessions` in `telemetry-compare.mjs`, before `equalizeCohorts`; `rankSetups` in `telemetry-setups.mjs` | `telemetry-compare-check`, `telemetry-setups-check` |
 | The text and JSON reports show one ranked action list | `deriveInsights` in `telemetry-insights.mjs` | `telemetry-token-report-check` |
 
 ### Repository names
@@ -152,24 +162,54 @@ context size on the counter that appeared first, or unknown when a filter leaves
 `tokenComposition` adds up each row's own growth instead, because a peak also holds the usage of
 rows that a filter or time window left out.
 
+### Pricing
+
+`telemetry-analysis/pricing.mjs` holds the lookup and the arithmetic. The prices are data:
+`manifests/platform/token-price-ratios.json` has one entry per model, relative to that model's fresh
+input. Today's ratios price every capture, old and new, so a price change moves both sides of a
+comparison alike.
+
+**To add a model** named by an `unpriced_model` warning, add one entry: the id without a provider prefix,
+bracketed suffix or eight-digit date, its `cache_read` and `output` ratios, `cache_write` per lifetime
+when the provider charges for it, the `source` page and the date `checked`. `validatePriceRatios` refuses an
+incomplete entry when the table loads. There is no family match: a new model starts unpriced.
+
+`rollupSessions` prices each counter's captures in time order, so a session cost covers the same usage as
+its `total_tokens`. Captures a filter dropped are priced by their own models (`previous_in_counter`), up to the highest total kept.
+`tokenComposition` prices each row's own growth, as it does for tokens. Each finding carries its cost as a **stake**: `{ cost, unpriced_tokens,
+unpriced_models }`.
+
+Comparisons use complete sessions only (`cost_state`). A Claude capture from before lifetimes were
+recorded is priced at the lowest write ratio, 1.25, and a new main session at 2. Mixing them would make an
+unchanged habit look worse after any marker. Sizes are estimates and accept the assumption. A metric that
+defines `comparableByModel` gets this treatment from `compareAcrossMarker`, which returns
+`compared_model`, `left_out_for_cost` and `compared_sessions`; the last one also decides `nearby_span`.
+The note it adds to `data_quality_issues` must not contain "excluded" or "dominates", which
+`confidenceLabel` reads as defects.
+
+The oracle has no prices, because it compares none of the figures that use them.
+
 ### Action ranking
 
 `deriveInsights` (`telemetry-insights.mjs`) builds one action per rule, every time: a rule without
 the data it needs returns its action as unmeasured, with a reason, instead of dropping it. Whether a
 rule has data is read from `report.action_evidence`, counts `analyzeRows` takes from the captures.
-`sizeActions` gives each action its `share` of the report's tokens and a first status: `todo` at or
-above `ACTION_MIN_SHARE` (`telemetry-analysis/policy.mjs`), otherwise `checked`, or `not_measured`.
-The list is sorted by `tokens_at_stake` and not capped.
+`sizeActions` gives each action its `cost_share` of `composition.session_cost`, its `share` of the
+report's tokens, and a first status: `todo` when `cost_share` is at or above `ACTION_MIN_SHARE`
+(`telemetry-analysis/policy.mjs`), otherwise `checked`, or `not_measured`. An action that would be `checked`
+is `not_measured` when more than half its tokens at stake are unpriced, and then shows its
+`when_unpriced` evidence and sessions if it has them. The list is sorted by
+`cost_at_stake` and not capped.
 
 How each action is sized:
 
-| Action | Tokens at stake |
-| --- | --- |
-| `long_sessions` | Over sessions with a trusted `tokens_per_tool_call`: for each above the median per-call cost, `total_tokens - tool_calls × median` |
-| `startup_context` | `startup_context × model_calls`, summed over sessions that measured both |
-| `oversized_tool_output` | `total_delta` of the spike causes in `OVERSIZED_RESULT_CAUSES` |
-| `document_reads`, `redundant_test_runs`, `repeated_failing_runs` | The waste ledger's `reads`, `testing` and `failing_reruns` categories |
-| `repeated_commands` | `wasted_tokens` summed over the loops |
+| Action | Tokens at stake | Cost at stake |
+| --- | --- | --- |
+| `long_sessions` | Over sessions with a trusted `tokens_per_tool_call`: for each above the median per-call cost, `total_tokens - tool_calls × median` | The same over `cost_per_tool_call`, which leaves out sessions with unpriced usage. Their tokens at stake count as unpriced in full |
+| `startup_context` | `startup_context × model_calls`, summed over sessions that measured both | `startup_context × (write + reread × (model_calls - 1))`: the session's average price for new text, and the reread price of its first capture's model, up to the session's own cost |
+| `oversized_tool_output` | `total_delta` of the spike causes in `OVERSIZED_RESULT_CAUSES` | The cost of those captures |
+| `document_reads`, `redundant_test_runs`, `repeated_failing_runs` | The waste ledger's `reads`, `testing` and `failing_reruns` categories | The cost of the same captures. For reads, the estimated tokens at the capture's average price for new text |
+| `repeated_commands` | `wasted_tokens` summed over the loops | The cost of the repeats |
 
 Status needs the change verdicts, which the conditions report builds after `analyzeRows`, so
 `analyzeTelemetry` calls `attachActionStatus(report)` last. It takes the latest change marker whose
@@ -181,7 +221,7 @@ into `done`. A `todo` action stays `todo`, with its note.
 `changeStatus` is the one status vocabulary for both kinds of verdict. The conditions report calls
 it for every change comparison and metric comparison it builds, so `printInsights` and the JSON
 report read `status.label` instead of mapping states themselves. For a metric it checks, in order:
-unknown scope, empty scope, fewer than `minimum_sessions` eligible before, no value before, fewer
+unknown scope, sessions that are all left out for cost, empty scope, fewer than `minimum_sessions` eligible before, no value before, fewer
 than the minimum after (collecting), no value after; then the relative change against the display
 band. A problem comparison follows the same order on observations, and is "can't judge" when
 `relative_delta` is null. The oracle's comparator never imports it, so the independent check stays
@@ -232,7 +272,8 @@ Known limits, so they are not mistaken for bugs:
 
 - The waste ledger counts each turn once (`telemetry-waste.mjs`): loops, redundant reads, spike excess,
   testing and failing reruns each nominate turns with a token amount, and the largest nomination
-  wins (ties go to the earlier category), so category totals add up. The families still use
+  wins (ties go to the earlier category), so category totals add up. Tokens choose the category and the
+  cost follows, so a turn can sit under the problem that costs less. The families still use
   different measurement bases (hook deltas vs. characters/4 for reads); testing counts only
   full-suite reruns with no edit since the previous test run, and failing reruns only full-suite runs
   that failed with the same signature as the failing run before.
@@ -258,7 +299,7 @@ or presentation helpers, fixtures, logging, or filesystem reads.
 | --- | --- |
 | `telemetry-oracle-observations.mjs` | Raw acceptance, operation deduplication, harness-scoped sessions, and independent repository identity checks. |
 | `telemetry-oracle-findings.mjs` | Spike, loop, and read-warning detection. |
-| `telemetry-oracle-cohorts.mjs` | Condition rates, marker boundaries and exclusions, and locally encoded evidence policy. |
+| `telemetry-oracle-cohorts.mjs` | Condition rates, marker boundaries and exclusions, the sessions that used a marker's skill, and locally encoded evidence policy. |
 | `telemetry-oracle-regression.mjs` | Per-call regression at distinct timestamp boundaries. |
 | `telemetry-oracle-run.mjs` | Independent calculation and evidence coverage inspection. |
 | `telemetry-oracle-compare.mjs` | Black-box production invocation, covered projections, and sanitized comparison output. This boundary alone knows both implementations. |
@@ -336,6 +377,7 @@ volume, plus sessions × condition cardinality and sessions × watched markers.
 | Evidence reading | `telemetry-oracle-evidence-check` | The reader counts skipped records per store and preserves raw evidence for support checks; unresolved legacy repository identity keeps the result `partial`, never `passed`; I/O failure reports `unavailable`. |
 | Command | `telemetry-oracle-command-check` | The real command exits 0 on a supported spool and 2 on an empty one, maps all four statuses to exit codes, and prints `--json` without raw fields, prompt text, or paths. |
 | Spool signature | `telemetry-spool-signature-check` | Every capture file takes part in a metadata-only signature, including replacements and same-size edits; an unreadable entry degrades instead of throwing. |
+| Prices | `telemetry-pricing-check` | Costs match hand-worked numbers per kind; ids match only their own entry; the table refuses an entry without a source or date. |
 | Verdict and setup rules | `telemetry-token-report-check`, `telemetry-setups-check` | Thin evidence gives no verdict, and the JSON report carries its documented fields. |
 
 Run `npm run test:telemetry-oracle` for the deterministic comparison summary. Run
@@ -365,7 +407,7 @@ of the independent calculation modules.
 | Missing model, missing referenced snapshot, unknown snapshot evaluability, or conflicting session condition evidence | Counted coverage gaps; agreeing calculations remain `partial`. A session that changes snapshot IDs is conservatively partial. |
 | Snapshot schema `2` | Independently evaluate package/skill arrays and their evaluability. Other schemas, malformed arrays, and duplicate IDs make input unavailable. |
 | Native tool names (any bare name such as `Read`, `Bash`, `Skill`, `Agent`, or `apply_patch`) and prefixed `mcp__...` tool names | Supported. Only a prefixed `mcp__<server>__<tool>` name is attributed to an MCP server; every bare name is a native tool on both sides. |
-| Marker schema `2` | Supported arithmetic for active change markers watching spike, loop, and read-warning. Unknown scope, missing watched kinds, or unresolved supersede references prevent a pass. |
+| Marker schema `2` | Supported arithmetic for active change markers watching spike, loop, and read-warning. A `session_skill` is computed again from the raw rows. Unknown scope, missing watched kinds, or unresolved supersede references prevent a pass. |
 | Unsupported watched kinds such as `over-testing`, malformed/unknown markers, or duplicate marker IDs | Input unavailable. Phase, outcome, experiment, and note markers have no covered change projection. |
 | Filtered analysis options | Unsupported. The live boundary accepts an unfiltered evidence snapshot. |
 | Reader-skipped or malformed persisted records | The evidence reader supplies nonnegative parse-failure counts for events, markers, and snapshots through `skippedEvidence`; any positive count prevents a pass. Parsed unsafe shapes remain in the supplied evidence. |
@@ -395,7 +437,8 @@ enabled providers in registry order, skipping missing or malformed
 resolves a validated PATH runtime before a desktop runtime. The resolved path is spawned directly;
 the result's `cli` keeps the manifest's command name. Exactly one `{prompt}` argument is replaced by
 `DEEP_READ_PROMPT + insightsSummary(report)`. The 60-second timeout, nonzero exit, empty-output, and
-process-error paths return best-effort failures.
+process-error paths return best-effort failures. `roborepo dev delivery-check` starts its sessions from
+the same field ([Optional headless prompt arguments](harness-provider-interface.md#optional-headless-prompt-arguments)).
 
 The synthetic-provider check asserts literal argument transport (including quotes, newlines,
 leading dashes, and shell metacharacters), eligibility, registry order, and failure behavior.

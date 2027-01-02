@@ -118,6 +118,10 @@ try {
   scene.logs = {};
   report = await run(scene, [{ checks: oneDown }]);
   assert.deepEqual([report.state, only(report).logExcerpt, only(report).logError], ["failed", null, "the log is gone"]);
+  // A caller whose sandbox would end the command for contacting the log's server asks for no log.
+  scene.logs = { 701: "Error: never read" };
+  report = await run(scene, [{ checks: oneDown }], { logsUnread: "the sandbox forbids it" });
+  assert.deepEqual([report.state, only(report).logExcerpt, only(report).logError, scene.calls.includes("jobLog")], ["failed", null, "the sandbox forbids it", false]);
   console.log("✓ A failure returns at once with its log, and --all waits for every check.");
 
   // The base comparison.
@@ -155,14 +159,24 @@ try {
   scene.baseChecks = [];
   console.log("✓ A failure the base commit has too is reported apart, once every check is done.");
 
-  // Time limits, which the host may conclude as a plain cancel.
-  for (const [conclusion, timedOut, attempt, want] of [["timed_out", [], 1, true], ["cancelled", ["701"], 2, true], ["cancelled", [], 1, false], ["cancelled", null, 1, null]]) {
-    Object.assign(scene, { timedOut, attempts: { 71: attempt } });
-    const failure = only(await run(scene, [{ checks: [check("linux", conclusion)] }]));
-    assert.deepEqual([failure.timedOut, failure.attempt], [want, attempt]);
+  // Time limits and missing machines, which the host may conclude as a plain cancel.
+  const none = { timedOut: [], noMachine: [] };
+  for (const [conclusion, stopped, attempt, timedOut, noMachine, says] of [
+    ["timed_out", none, 1, true, false, /hit its time limit/],
+    ["cancelled", { ...none, timedOut: ["701"] }, 2, true, false, /hit its time limit/],
+    ["cancelled", { ...none, noMachine: ["701"] }, 1, false, true, /never started: the host had no machine for it, run 71, attempt 1/],
+    ["cancelled", { ...none, noMachine: ["702"] }, 1, false, false, /\(cancelled, run 71/],
+    ["cancelled", none, 1, false, false, /\(cancelled, run 71/],
+    ["cancelled", null, 1, null, null, /could not tell what cancelled it/],
+  ]) {
+    Object.assign(scene, { stopped, attempts: { 71: attempt } });
+    report = await run(scene, [{ checks: [check("linux", conclusion)] }]);
+    const failure = only(report);
+    assert.deepEqual([report.state, failure.timedOut, failure.noMachine, failure.attempt], ["failed", timedOut, noMachine, attempt]);
+    assert.match(formatCiReport(report), says);
   }
-  Object.assign(scene, { timedOut: [], attempts: {} });
-  console.log("✓ A check that hit its time limit is told apart from a cancelled one, with its attempt.");
+  Object.assign(scene, { stopped: none, attempts: {} });
+  console.log("✓ A check that hit its time limit or never got a machine is told apart from a cancelled one, with its attempt.");
 
   // The host shows the old head for a while after a push; a newer push ends the wait.
   const previous = scene.head;

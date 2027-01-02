@@ -43,7 +43,7 @@ function commandDescription(command) {
   return command.description || command.packageDescription;
 }
 
-function frontmatterDescription(source) {
+export function frontmatterDescription(source) {
   if (!source) return null;
   const frontmatter = source.match(/^---\n([\s\S]*?)\n---/)?.[1];
   if (!frontmatter) return null;

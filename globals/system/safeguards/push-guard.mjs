@@ -6,7 +6,7 @@ import path from 'node:path'
 
 // The push guard's decision: whether an agent's shell command may run, given what it pushes,
 // deletes, merges, or does on a Git host. Harness-neutral: a protocol turns its harness's hook input
-// into a request ({ kind: 'shell', command, cwd, sandboxBypassRequested }) and supplies a context
+// into a request ({ kind: 'shell', command, cwd, sessionCwd, sandboxBypassRequested }) and supplies a context
 // ({ gitHooksDir, backstopWired, shellsActAsBot(entry, botDir), harnessHomes }), then turns the decision
 // ({ decision: 'allow' | 'ask' | 'deny' | 'defer', reason, refusal? }) back into its harness's answer.
 // Nothing here knows which harness asked. It imports only Node built-ins because it runs as installed
@@ -1237,6 +1237,13 @@ const XARGS_VALUE_OPTIONS = new Set(['-n', '-I', '-i', '-P', '-L', '-l', '-s', '
 // How far below a deleted folder to look for a checkout on a protected branch.
 const CONTAINED_CHECKOUT_DEPTH = 2
 const checkoutCache = new Map()
+// The top folder of the checkout holding each folder, or ''. Like checkoutCache, it lasts one request.
+const topFolderCache = new Map()
+
+function topFolder(dir) {
+  if (!topFolderCache.has(dir)) topFolderCache.set(dir, git(dir, ['rev-parse', '--show-toplevel']))
+  return topFolderCache.get(dir)
+}
 
 // `dir` with symlinks resolved, or `dir` itself when it cannot be read.
 function realDirectory(dir) {
@@ -1455,7 +1462,8 @@ function protectedCheckout(target) {
   return containedCheckout(dir, CONTAINED_CHECKOUT_DEPTH)
 }
 
-function containedCheckout(dir, depth) {
+// What `judge` answers for the first checkout within `depth` folders below `dir`, or null.
+function containedCheckout(dir, depth, judge = checkoutAt) {
   if (depth === 0) return null
   let entries = []
   try {
@@ -1465,7 +1473,7 @@ function containedCheckout(dir, depth) {
   }
   for (const entry of entries.filter((e) => e.isDirectory() && e.name !== '.git' && e.name !== 'node_modules').slice(0, 200)) {
     const child = path.join(dir, entry.name)
-    const found = fs.existsSync(path.join(child, '.git')) ? checkoutAt(child) : containedCheckout(child, depth - 1)
+    const found = fs.existsSync(path.join(child, '.git')) ? judge(child) : containedCheckout(child, depth - 1, judge)
     if (found) return found
   }
   return null
@@ -1531,10 +1539,16 @@ function operandPath(cwd, word) {
 
 // Asks when any target lies in, or holds, a checkout on a protected branch. A command the harness runs
 // outside its sandbox (request.sandboxBypassRequested) has no write limit, so there any delete outside
-// the temp folders asks.
+// the temp folders asks, except an rm, rmdir, or unlink whose every such target is inside the session's
+// own checkout: the sandbox runs that one without a prompt, so it is refused with that form. The other
+// delete commands keep asking: the hook cannot see what `find` or `xargs` will delete, and a stash is
+// shared by every worktree, so the sandbox does not contain a git command that discards work.
 let unsandboxed = false
+// The session's current folder (request.sessionCwd), or null when the harness does not say.
+let sessionFolder = null
 
 function classifyDelete(cwd, command, targets) {
+  let sandboxedForm = null
   for (const word of targets.length ? targets : ['.']) {
     const target = operandPath(cwd, word)
     if (inTemp(target)) continue
@@ -1548,11 +1562,43 @@ function classifyDelete(cwd, command, targets) {
     const checkout = protectedCheckout(target)
     if (variable && (checkout || unsandboxed)) return refuseVariableDelete(command, variable, checkout ? `in ${checkout.top}, which has protected branch "${checkout.branch}" checked out` : 'outside the harness\'s shell sandbox')
     if (checkout) return askDelete(command, checkout)
-    if (unsandboxed) {
+    if (unsandboxed && DELETE_PROGRAMS.has(command) && inSessionCheckout(target)) {
+      sandboxedForm = {
+        decision: 'deny',
+        reason: `roborepo: \`${command}\` deletes ${target} outside the harness's shell sandbox. Run this delete as its own shell call, inside the sandbox, where it needs no approval. If the sandbox blocks it, tell the user the command to run.`,
+      }
+    } else if (unsandboxed) {
       return { decision: 'ask', reason: `roborepo: \`${command}\` deletes ${target} outside the harness's shell sandbox, which would otherwise limit it to the checkout and temp folders. Confirm this delete.` }
     }
   }
-  return null
+  return sandboxedForm
+}
+
+// Whether the nearest checkout holding `target` is the one the session's folder is in. The checkout's
+// root, its Git data, and a folder holding another checkout (a worktree nested under this one) do not
+// count.
+function inSessionCheckout(target) {
+  if (!sessionFolder || target.split(path.sep).includes('.git')) return false
+  const top = topFolder(sessionFolder)
+  if (!top || target === top) return false
+  const folder = nearestFolder(target)
+  if (topFolder(folder) !== top) return false
+  return folder !== target || !(containedCheckout(folder, CONTAINED_CHECKOUT_DEPTH, () => true) || holdsWorktree(folder, top))
+}
+
+// Whether `folder` holds a worktree registered with the repository at `top`, however deep it is.
+function holdsWorktree(folder, top) {
+  const inside = realDirectory(folder) + path.sep
+  return git(top, ['worktree', 'list', '--porcelain']).split('\n')
+    .some((line) => line.startsWith('worktree ') && realDirectory(line.slice('worktree '.length)).startsWith(inside))
+}
+
+// `target` when it is a folder, else its nearest existing parent folder. A symbolic link counts as a
+// file: deleting it leaves what it points to.
+function nearestFolder(target) {
+  let dir = target
+  while (path.dirname(dir) !== dir && !fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) dir = path.dirname(dir)
+  return dir
 }
 
 function refuseVariableDelete(command, variable, where) {
@@ -3436,10 +3482,33 @@ function bodySubstitutions(body) {
 const BRACKET_EXPRESSION = /^[!^]?\]?[^\s\];|&<>]*\]/
 
 // Whether a word holds a brace list: an unquoted `{` that opens no parameter (`${…}`), with a comma
-// after it. The list may be cut short where a substitution ends the word (`{git,$(echo push)}`).
-function holdsBraceList(word) {
-  const open = word.search(/(?:^|[^$])\{/)
-  return open !== -1 && word.indexOf(',', open) !== -1
+// at its own level before a later `}`, as the shell requires. A `{` left open counts when a comma
+// follows it. Interpreter code is full of braces that are no list: `get("a",{})`, `get(s,{}).get(i,{})`.
+//
+// Bash reads a `}` that ends a pair with no comma as text and looks for a later one
+// (`{a},git,push}` is `a} git push`), while zsh ends the pair there, so either reading counts.
+//
+// Matching needs the whole word, with every `}` structural. A backslash, a glob, or an expansion can
+// make one literal or make an item vanish (`{[}],git,push}` under nullglob, `{${x+"}"},git,push}` with
+// x unset), and the readers have already dropped the quotes that would tell. A substitution cuts the
+// word short (`{a},git,$(echo push)}`); `cut` says so. Either way a comma anywhere after a `{` counts.
+function holdsBraceList(word, cut = false) {
+  if (cut || /[\\*?[$`]/.test(word)) {
+    const open = word.search(/(?<!\$)\{/)
+    return open !== -1 && word.indexOf(',', open) !== -1
+  }
+  const commas = [] // per unclosed `{`: whether a comma sits at its own level
+  let outerEnded = false // the outermost `{` met a `}` with no comma: only bash still reads on from it
+  for (const ch of word) {
+    if (ch === '{') commas.push(false)
+    else if (ch === '}' && commas.length) {
+      if (commas.at(-1)) return true
+      // An inner `{` needs no reading on of its own: the one around it sees every later comma too.
+      if (commas.length > 1) commas.pop()
+      else outerEnded = true
+    } else if (ch === ',' && commas.length) commas[commas.length - 1] = true
+  }
+  return commas.includes(true, outerEnded ? 1 : 0)
 }
 
 // The words a word becomes where an `${IFS}` or a blank splits it. A word with neither stays whole,
@@ -3474,14 +3543,17 @@ function globbedGitPushRead(text, braces) {
   let word = ''
   let depth = 0
   let target = false // the next word is a redirect's target, not an argument
-  const endWord = () => {
-    if (word && !target) commands.at(-1).push(word.replaceAll(EMPTY_QUOTE, ''))
+  const cutWords = new Set() // words a substitution ends, so the rest of the word is not in them
+  const endWord = (cut = false) => {
+    const read = word.replaceAll(EMPTY_QUOTE, '')
+    if (cut) cutWords.add(read)
+    if (word && !target) commands.at(-1).push(read)
     if (word) target = false
     word = ''
     depth = 0
   }
-  const endCommand = () => {
-    endWord()
+  const endCommand = (cut = false) => {
+    endWord(cut)
     target = false
     commands.push([])
   }
@@ -3493,7 +3565,7 @@ function globbedGitPushRead(text, braces) {
       word = ''
       endCommand() // zsh's process substitution, `=(…)`
     } else if ((ch === '$' && plain[i + 1] === '(') || ch === '`') {
-      endCommand()
+      endCommand(true)
       if (ch === '$') i += 1
     } else if (ch === '$' && plain[i + 1] === '{') {
       const close = plain.indexOf('}', i)
@@ -3516,7 +3588,7 @@ function globbedGitPushRead(text, braces) {
       depth -= 1
       word += ch
     } else if (depth === 0 && (ch === '<' || ch === '>') && plain[i + 1] === '(') {
-      endCommand() // a process substitution, `<(…)` or `>(…)`
+      endCommand(true) // a process substitution, `<(…)` or `>(…)`
       i += 1
     } else if (depth === 0 && (ch === '<' || ch === '>')) {
       // A redirect (`>log`, `2>&1`, `<<EOF`): its descriptor digits and its target are not words.
@@ -3536,7 +3608,7 @@ function globbedGitPushRead(text, braces) {
     const split = []
     const fromIfs = new Set()
     for (const word of named) {
-      const parts = holdsBraceList(word) ? [word] : splitAtIfs(word)
+      const parts = holdsBraceList(word, cutWords.has(word)) ? [word] : splitAtIfs(word)
       for (const part of parts) {
         const at = split.push(part) - 1
         if (parts.length > 1 || word.includes(IFS_MARK)) fromIfs.add(at)
@@ -3550,7 +3622,7 @@ function globbedGitPushRead(text, braces) {
     // commands never start with one. The program and runners are found on IFS-split words
     // (`env${IFS}X=1 {git,push}`).
     const first = programIndex(split)
-    const list = split.find((word, g) => holdsBraceList(word)
+    const list = split.find((word, g) => holdsBraceList(word, cutWords.has(word))
       && (strict ? mayExpandTo(word, 'git', true) && (mayExpandTo(word, 'push', true) || [split[g + 1] ?? ''].some((next) => next === 'push' || mayExpandTo(next, 'push', true)))
         : braces === 'all' || mayFormGit(word))
       && (g === first || followsRunner(split, g)))
@@ -3717,7 +3789,8 @@ function quotesClose(text) {
 // alone needs no prompt; one that changes it, or an agent's own edit, does.
 //
 // It matches the command loosely (the words in order, anywhere in the command), so a wrapper or a
-// chain cannot hide it; over-matching only asks while the policy differs. A sandboxed wrapper
+// chain cannot hide it. Over-matching asks only while the policy differs, or refuses a call whose shape
+// leaves it unclear whether the command runs. A sandboxed wrapper
 // cannot reach the state root anyway. The check and the update's own copy are two steps, so a
 // background process that swaps the files between them goes unseen; the snapshot then records the
 // swapped digests, and the next update asks.
@@ -3784,10 +3857,18 @@ function askPolicy(command, problem) {
   }
 }
 
-function askSeparateCall(command, other) {
-  const detail = `\`${command}\` shares this shell call with ${other}, so agent permission changes that arrive during the call would be applied unchecked`
-  const instead = `Run \`${command}\` as its own shell call.`
-  return { decision: 'ask', reason: `roborepo: ${detail}. ${instead}`, refusal: { lead: `roborepo: ${detail}`, scope: '', instead } }
+// A refusal, not an ask, for a call whose shape is the problem: the agent can restate it, while an ask
+// would stop the owner. The hook cannot always tell a call that runs the command from one that only
+// names it (an edit script in a heredoc), so the reason gives the form for each.
+function refuseCallShape(command, problem) {
+  return {
+    decision: 'deny',
+    reason: `roborepo: ${problem}. If this call runs \`${command}\`, run it as its own shell call with its options written out. If it only mentions the command, create the file with your file-writing tool and run it by its path. For help, run \`roborepo help ${command.replace(/^roborepo /, '')}\`.`,
+  }
+}
+
+function refuseSharedCall(command, other) {
+  return refuseCallShape(command, `\`${command}\` shares this shell call with ${other}, so agent permission changes that arrive during the call would be applied unchecked`)
 }
 
 // Every simple command `text` runs, as the launched program's name and its arguments without
@@ -3828,11 +3909,11 @@ function runsWords(command, expected, { literal = false } = {}) {
 function classifySharedCall(text, guarded) {
   const commands = launchedCommands(text)
   const runs = (expected) => commands.some((words) => runsWords(words, expected))
-  if (commands.length > 1 && runs(['roborepo', 'delivery', 'post-merge'])) return askSeparateCall('roborepo delivery post-merge', 'another command')
+  if (commands.length > 1 && runs(['roborepo', 'delivery', 'post-merge'])) return refuseSharedCall('roborepo delivery post-merge', 'another command')
   const movesBase = BASE_MOVING_COMMANDS.find(runs)
-  if (movesBase && runs(['roborepo', 'update'])) return askSeparateCall('roborepo update', `\`${movesBase.join(' ')}\``)
+  if (movesBase && runs(['roborepo', 'update'])) return refuseSharedCall('roborepo update', `\`${movesBase.join(' ')}\``)
   const other = guarded === 'roborepo delivery post-merge' ? null : unsharedCompanion(text, commands)
-  return other ? askSeparateCall(guarded, other) : null
+  return other ? refuseSharedCall(guarded, other) : null
 }
 
 // What a call that runs `roborepo update` (or `roborepo web`) runs beside it that could write a
@@ -4365,7 +4446,7 @@ function classifyPolicyApply(text, command = text) {
   // its size: one that holds a guarded command's words counts as unread, so no policy reading runs long.
   const tooLong = command.length > POLICY_READ_MAX_CHARS || text.length > POLICY_READ_MAX_CHARS
   const named = tooLong && POLICY_GUARDED_COMMANDS.find((guarded) => guarded.every((word) => words.includes(word)))
-  if (named) return askSeparateCall(named.join(' '), `more than ${POLICY_READ_MAX_CHARS / 1024}K characters of text this hook does not read`)
+  if (named) return refuseSharedCall(named.join(' '), `more than ${POLICY_READ_MAX_CHARS / 1024}K characters of text this hook does not read`)
   // The last word ends there: `roborepo delivery update-main` is not `roborepo update`.
   // `web` is a common word, so it counts only when the call runs the portal: `roborepo web` with any
   // options, and never `roborepo web stop`, which applies nothing. Dropping it before the pick keeps
@@ -4374,7 +4455,7 @@ function classifyPolicyApply(text, command = text) {
   const guarded = POLICY_GUARDED_COMMANDS.filter((command) => holdsInOrder(words, command))
     .filter((command) => command.join(' ') !== 'roborepo web' || launchesPortal()).at(-1)?.join(' ')
   if (!guarded) return null
-  // The shared-call and unread-word asks are for a call that may run the guarded command, read with
+  // The shared-call and unread-word refusals are for a call that may run the guarded command, read with
   // each heredoc body placed by its reader (`policyReading`): one that launches its words in order
   // (`runsWords`), defines an alias, function, hashed name, or trap, could run shell text (a shell,
   // `eval`, `source`, a runner such as `xargs`, a program named by a variable or path), or runs an
@@ -4396,12 +4477,12 @@ function classifyPolicyApply(text, command = text) {
     if (shared) return shared
     // That code is not in the shell text, so no rule above saw what it runs beside the guarded
     // command: it is the companion.
-    if (unseenCodeRuns) return askSeparateCall(guarded, 'code this hook cannot read that could start a process')
+    if (unseenCodeRuns) return refuseSharedCall(guarded, 'code this hook cannot read that could start a process')
     // The guard reads the call's words as written, so a word the shell fills in could hide an option
     // it would answer differently, such as `$'--accept-repo'` or `--accept-r?po`. Only single-quoted
-    // text is plain; a `$`, backtick, backslash, or glob anywhere else asks.
+    // text is plain; a `$`, backtick, backslash, or glob anywhere else is refused.
     const unread = withoutComments(shellText).replace(/(^|[^$])'[^']*'/g, '$1Q').match(/[$`\\*?[]/)
-    if (unread) return askPolicy(guarded, `options this hook cannot read (the call holds \`${unread[0]}\`)`)
+    if (unread) return refuseCallShape(guarded, `this call holds \`${unread[0]}\`, so this hook cannot read every option \`${guarded}\` would get`)
   }
   const stateDir = process.env.ROBOREPO_STATE_ROOT || path.join(os.homedir(), '.roborepo')
   let applied = null
@@ -4588,8 +4669,10 @@ function decide(request, requestContext) {
   context = requestContext
   hostIdentityChanged = false
   unsandboxed = request.sandboxBypassRequested === true
+  sessionFolder = request.sessionCwd || null
   pushesRead = 0
   checkoutCache.clear()
+  topFolderCache.clear()
   branchChanges.clear()
   stalledGit = null
   FIXED_PROTECTED = fixedProtectedBranches()
@@ -4620,7 +4703,6 @@ function decide(request, requestContext) {
   // A delete's, merge's, or gh/codex launch's ask or deny outranks a verified push, so the push allow
   // never covers it.
   let result = stricter(stricter(classifyCommand(text, cwd), classifyDeletes(text, cwd)), classifyLaunches(text))
-  result = stricter(result, classifyPolicyApply(text, command))
   // The walks read a body that a program reads (`node <<'EOF'`, `bash <<EOF`) as shell, so an
   // apostrophe in it can hide the commands after it. When the bodies alone unbalance the quotes and
   // the rest of the command could push, delete, or merge, refuse with the fix: a body written with the
@@ -4628,7 +4710,7 @@ function decide(request, requestContext) {
   // stop the owner for a command the agent can restate.
   const skeleton = withoutHeredocBodies(command, true)
   const interpreter = heredocInterpreter(skeleton)
-  // A push refusal below says more about the same command, so the body's own refusal comes last.
+  // A push refusal below says more about the same command, so the body's own refusal comes after it.
   const bodyHidesCommands = text !== skeleton && !quotesClose(withoutComments(text))
     && quotesClose(withoutComments(skeleton)) && KEYWORDS.test(skeleton)
   if (bodyHidesCommands && interpreter) result = stricter(result, refuseHeredocScript(interpreter, 'its body unbalances the quotes the hook reads'))
@@ -4648,5 +4730,7 @@ function decide(request, requestContext) {
     result = stricter(result, refusePush('this command changes the environment or git configuration a push reads (`export`, `unset`, `source`, a GIT_* or PATH assignment, `git config`, `git remote`, or `git branch -u`) before it pushes, so the hook cannot tell where the push lands'))
   }
   if (bodyHidesCommands && !interpreter) result = stricter(result, refuseHeredocBody())
+  // After every other refusal, whose reason says more about the command it names than this one.
+  if (result?.decision !== 'deny') result = stricter(result, classifyPolicyApply(text, command))
   return result
 }

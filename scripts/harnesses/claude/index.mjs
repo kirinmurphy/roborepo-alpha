@@ -22,7 +22,7 @@ import { withdrawJsonConfig } from "../config-withdraw.mjs";
 import { mergeClaudeSettings, normalizeRootConfigContent } from "../../cli/root-config-merge.mjs";
 import { claudeManagedRules, renderClaudeSettings, resolveBehaviors } from "../permissions-render.mjs";
 import { claudeSandboxSettings } from "./sandbox-settings.mjs";
-import { promptContextAdapter } from "../prompt-context.mjs";
+import { turnEndContextAdapter } from "../turn-end-context.mjs";
 import { claudeSessionTitle } from "./session-title.mjs";
 import { claudePairedSkillGate } from "./paired-skill-gate.mjs";
 import { mcpRemove, mcpAddServer, mcpRemoveServer, mcpList } from "./mcp.mjs";
@@ -30,6 +30,7 @@ import { hooksWriteRemove } from "./hooks-withdraw.mjs";
 import { transcriptStats } from "../transcript-parse.mjs";
 import { jsonConfigEdit } from "../config-edit/json.mjs";
 import { locateTranscriptIn } from "../transcript-locate.mjs";
+import { findClaudeSession, readClaudeSession } from "./session-log.mjs";
 
 const PACKAGES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "globals", "packages");
 
@@ -132,7 +133,12 @@ export const claudeProvider = defineHarnessProvider({
     },
     projectInventory: claudeProjectInventory,
     sessionTitle: claudeSessionTitle,
-    promptContext: promptContextAdapter(),
+    // Claude runs the message hook when a finished background task or another session wakes it. The tag
+    // may follow a line of text. A message that quotes one costs a note at most; a missed wake-up
+    // would let a follow-up start another.
+    turnEndContext: turnEndContextAdapter({
+      isWake: (prompt) => /<(task-notification|agent-message|cross-session-message|side-sessions-event|ci-monitor-event)\b/.test(prompt),
+    }),
     pairedSkillGate: claudePairedSkillGate,
     mcp: {
       ...stubGroups.mcp,
@@ -155,6 +161,7 @@ export const claudeProvider = defineHarnessProvider({
       locate,
       parse,
     },
+    sessionLog: { find: (query) => findClaudeSession({ ...query, root: CLAUDE_TRANSCRIPT_ROOT }), read: readClaudeSession },
     // 4th param (target path) is Codex-only (used in an error message). The optional 5th param lets
     // the generated build render a deterministic home while live config renders keep using os.homedir().
     permissions: {

@@ -3,8 +3,8 @@
 // `github.com/<owner>/<name>`, so GH_HOST cannot send it to another instance. The answers keep gh's
 // field names, which the contract (modules/forge/contract.mjs) documents as the shared shape.
 import { normalizeGitRemote } from "../../../repositories/identity.mjs";
-import { githubCommitChecks, githubJobLog, githubPullRequestChecks, githubRunJobs, githubTimedOutJobs } from "./checks.mjs";
-import { describeGhFailure, githubClient, readJson, runGh } from "./client.mjs";
+import { githubCommitChecks, githubJobLog, githubPullRequestChecks, githubRunJobs, githubStoppedJobs } from "./checks.mjs";
+import { describeGhFailure, githubClient, readJson, restJson, runGh } from "./client.mjs";
 import { githubDefaultBranchFiles } from "./default-branch-files.mjs";
 import { githubReplyToThread, githubResolveThread, githubReviewThread, githubReviewThreads } from "./review-threads.mjs";
 
@@ -64,16 +64,18 @@ async function deleteBranchAt(cwd, host, owner, name, branch, encoded, expectedO
   }
 }
 
-const PULL_REQUEST_STATUS_FIELDS = "number title url state isDraft isCrossRepository statusCheckRollup { state }";
+const PULL_REQUEST_STATUS_FIELDS = "number title url state isDraft isCrossRepository updatedAt closedAt statusCheckRollup { state }";
 const STATUS_BRANCHES_PER_QUERY = 50;
 const CHECK_STATES = { SUCCESS: "success", FAILURE: "failure", ERROR: "failure", PENDING: "pending", EXPECTED: "pending" };
 
-// One query for many branches, each under its own alias. Branch names travel as variables, never
+// One query for many branches, each under its own aliases. Open pull requests are asked for on their
+// own, so one older than the ten newest is still found. Branch names travel as variables, never
 // inside the query text.
 function branchStatusQuery(count) {
   const indexes = Array.from({ length: count }, (_, index) => index);
   const variables = indexes.map((index) => `$b${index}: String!`).join(", ");
-  const fields = indexes.map((index) => `b${index}: pullRequests(headRefName: $b${index}, first: 10, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { ${PULL_REQUEST_STATUS_FIELDS} } }`).join(" ");
+  const newest = (alias, index, filter = "") => `${alias}${index}: pullRequests(headRefName: $b${index}, ${filter}first: 10, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { ${PULL_REQUEST_STATUS_FIELDS} } }`;
+  const fields = indexes.map((index) => `${newest("b", index)} ${newest("open", index, "states: OPEN, ")}`).join(" ");
   return `query($owner: String!, $name: String!, ${variables}) { repository(owner: $owner, name: $name) { ${fields} } }`;
 }
 
@@ -89,6 +91,8 @@ function branchPullRequest(nodes) {
     checksUrl: `${found.url}/checks`,
     state: found.state === "OPEN" && found.isDraft ? "draft" : found.state.toLowerCase(),
     checks: CHECK_STATES[found.statusCheckRollup?.state] ?? null,
+    updatedAt: found.updatedAt ?? null,
+    closedAt: found.closedAt ?? null,
   };
 }
 
@@ -105,7 +109,7 @@ export const githubPullRequests = {
   async findPullRequests(cwd, repo, branch, options = {}) {
     const found = await readJson(cwd, [
       "pr", "list", "--repo", repo, "--head", branch, "--state", "open",
-      "--json", "number,headRefName,headRefOid,baseRefName,isCrossRepository,state,url,author",
+      "--json", "number,headRefName,headRefOid,baseRefName,isCrossRepository,state,url,author,body",
     ], options);
     return found.map((pr) => ({ ...pr, author: pr.author?.login ?? null }));
   },
@@ -166,16 +170,27 @@ export const githubPullRequests = {
         ...batch.flatMap((branch, index) => ["-f", `b${index}=${branch}`])];
       const found = JSON.parse(await runGh(cwd, args, "", options)).data.repository;
       batch.forEach((branch, index) => {
-        const pullRequest = branchPullRequest(found[`b${index}`]?.nodes);
+        const pullRequest = branchPullRequest([...(found[`open${index}`]?.nodes ?? []), ...(found[`b${index}`]?.nodes ?? [])]);
         if (pullRequest) statuses.set(branch, pullRequest);
       });
     }
     return statuses;
   },
+  async headReference(cwd, repo, number, options = {}) {
+    const [host, owner, name] = repo.split("/");
+    const reference = `refs/pull/${number}/head`;
+    try {
+      const commit = (await restJson(cwd, host, `repos/${owner}/${name}/git/ref/pull/${number}/head`, options))?.object?.sha;
+      return commit ? { reference, commit } : null;
+    } catch (error) {
+      if (error.kind === "http" && error.status === 404) return null;
+      throw error;
+    }
+  },
   pullRequestChecks: githubPullRequestChecks,
   commitChecks: githubCommitChecks,
   jobLog: githubJobLog,
-  timedOutJobs: githubTimedOutJobs,
+  stoppedJobs: githubStoppedJobs,
   runJobs: githubRunJobs,
   reviewThreads: githubReviewThreads,
   reviewThread: githubReviewThread,

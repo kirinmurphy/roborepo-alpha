@@ -40,7 +40,9 @@ permissions render also installs any core file missing from `~/.claude/safeguard
 write-scope entry it copies to `hooks/provider/` (`ensureClaudePermissionHookAssets` in
 `scripts/cli/permissions-render.mjs`); it never replaces an existing one, which the base bundle
 updates under your conflict policy. It imports only
-Node built-ins, because it runs as installed files with no repository modules beside it.
+Node built-ins, because it runs as installed files with no repository modules beside it. The one
+exception is `bridge-child.mjs`: for a file write from an entry that sets `writesInWorktrees`, it
+loads `worktreeEntryDecision` from the hook snapshot, and trusts no worktree when that fails.
 
 **Requests, context, decisions.** A request is `{ kind: 'shell' | 'file-read' | 'file-write',
 command, filePath, cwd, sandboxBypassRequested }`. The entry supplies the context only its side
@@ -50,7 +52,8 @@ or sit inside one), `temporaryLocationsFor` (the harness whose `temporaryLocatio
 guard counts every entry when it is absent, as Codex's is; `TMPDIR` counts too unless the list gives
 it to other harnesses only), and for the write-scope check `guardedProjectFiles`
 (files in a checkout, such as Claude's project settings and `.mcp.json`, whose writes it never
-approves). A decision is `{ decision: 'allow' | 'ask' | 'deny' | 'defer', reason }`; `defer` is no
+approves) and `trustsWorktree(cwd, checkoutRoot)` (whether a write may also land in that other
+checkout; the bridge supplies it for `writesInWorktrees`, which only OpenCode's plugin sets). A decision is `{ decision: 'allow' | 'ask' | 'deny' | 'defer', reason }`; `defer` is no
 answer, which leaves the call to the harness's own rules. The core never knows which harness called
 it: Codex's `config.toml` reading, paths resolved from the entry's own folder, the `ask` to `deny`
 rewording, the harness homes and project files, and the tool-name lists all live in the entries. A
@@ -93,8 +96,9 @@ readers split a zsh glob group at its parenthesis and drop which part of a word 
   `=(…)`), function definitions, and case patterns. `${IFS}` splits a word, and a literal
   `git push` it splits out counts; an operator form such as `${IFS:0:0}` is read both as a split
   and as any text.
-- A brace list (a `{` with a comma after it; `${…}` is no list) as the program or behind a runner
-  is refused outright, whatever it holds: it can spell any command (`{git,push}`,
+- A brace list (a `{` with a comma at its own level before a later `}`, or left open; `${…}` is no
+  list, nor is `get("a",{})` in interpreter code) as the program or behind a runner is refused
+  outright, whatever it holds: it can spell any command (`{git,push}`,
   `{git,$(echo push)}`), and expanding it exactly leaves gaps (a word cap, a substitution, a
   parameter). An agent's ordinary commands never start with one; lists in arguments
   (`cp f{,.bak}`) are read as before. A zsh null glob
@@ -126,12 +130,26 @@ count, a flat brace list is read as its alternatives, and a leading `^` matches 
 That keeps `awk '/^## Non-goals/'` and `grep -E '^[a-z]+:'` from being read as spelled pushes, while
 `[g][i][t] [p][u][s][h] | bash` and `{g,}i{t,} {p,}ush | bash` still read under the loose rule.
 
-Two refusals replace asks. A delete whose path starts with a variable the guard cannot read
+Four refusals replace asks. A delete whose path starts with a variable the guard cannot read
 (`classifyDelete`) is denied where it would ask, in a protected checkout or outside the sandbox, with
 `refuseVariableDelete`'s fix: write the path out, or use `roborepo scratch <name> --fresh`. A heredoc
 body that unbalances the quotes in a command that could push, delete, or merge is denied with
-`refuseHeredocBody`'s fix: write the file with the file tool. That refusal is applied last in `decide`,
-so a push refusal found in the same command keeps its own reason.
+`refuseHeredocBody`'s fix: write the file with the file tool. `decide` applies that refusal after
+the push refusals, so one found in the same command keeps its own reason. Only the guarded-command check
+(`classifyPolicyApply`) comes later.
+
+The other two send the agent to a form that needs no approval, so an ask would only make the user wait:
+
+- **A guarded RoboRepo command in the wrong shape** (`refuseCallShape`, described under Merged permission
+  files). The guard cannot tell a call that runs the command from one that only mentions it, so the
+  reason covers both.
+- **A bypassed `rm`, `rmdir`, or `unlink` in the session's own checkout.** Inside the sandbox the same
+  delete needs no prompt. The target must belong to the checkout that holds `sessionCwd`, found as the
+  nearest checkout and not by path prefix, so a nested sibling worktree still asks. The checkout's root,
+  `.git`, a folder holding a nested checkout, a request with no session folder, and deletes whose targets
+  the guard cannot see (`find -delete`, `xargs rm`) ask as before. A nested checkout is found at any depth
+  when Git lists it as a worktree of the same repository, and at most two folders down when it is a
+  separate clone. In a delete with mixed targets, the ask wins. Nothing new is allowed, so a misread target costs a retry, not a file.
 
 **Merged permission files.** `classifyPolicyApply` guards `roborepo update`, `roborepo delivery
 post-merge`, and `roborepo web` (`POLICY_GUARDED_COMMANDS`; for `web` it reads `launchedCommands`,
@@ -145,13 +163,14 @@ a different origin, a failed or truncated answer. An `--accept-repo` update alwa
 both repositories.
 
 A call longer than 32K characters (`POLICY_READ_MAX_CHARS`) that holds a guarded command's words
-asks before any of the readings below runs, since each costs time in the call's size and the edit
+is refused before any of the readings below runs, since each costs time in the call's size and the edit
 scripts agents were measured writing are a few thousand characters.
 
-Two more rules apply when the call may run the guarded command: `unsharedCompanion` lets `update`
+Two more rules apply when the call may run the guarded command, and a call that breaks one is
+refused in every harness, after the other refusals so that theirs keep their reasons: `unsharedCompanion` lets `update`
 and `web` share a call only with a `cd`, an output redirect, and a `head`, `tail`, `cat`, or `grep`
 reading the output, naming the companion it finds (a command on another line is named by its words),
-and a call whose words hold a `$`, backtick, backslash, or glob outside single quotes asks, since
+and a call whose words hold a `$`, backtick, backslash, or glob outside single quotes is refused, since
 the hook cannot read the options they become.
 
 The call may run it when any of these holds:
@@ -241,11 +260,11 @@ the builtin `compile` (not `re.compile`), any dunder name but `__name__`, `__mai
 `breakpoint` (which runs a `.pdbrc`), `addpackage`, or `sys`, `os`, or `posix` (which every listed
 module hands out, as `pathlib.os` or `re.enum.sys`) counts wherever it sits, at a word's start after
 any leading `_` (`os._execvpe`, not `my_system`), and `exec` with a trailing `_…`
-(`loader.exec_module`), comments and strings included, so prose that names one asks too; a word with
+(`loader.exec_module`), comments and strings included, so prose that names one counts too; a word with
 a `/` after it is a folder in a path (`globals/system/rules`), not a call. A `json.py`, `re.py`,
 `pathlib.py`, or `textwrap.py` in the working folder shadows the listed module, since `python3 -`
 puts that folder first on the path; that script relies on the file comparison and the sandbox. When
-the rules above find no other companion, the shared-call ask names that unread code. A call that
+the rules above find no other companion, the shared-call refusal names that unread code. A call that
 only names the command, such as `grep -rn "roborepo update" docs`, `echo roborepo update`, `roborepo
 plans show x | grep update`, a `python3 -` edit script whose text names it, or a one-line `perl -pi
 -e 's/…/…/'`, gets the file comparison alone. A `python3 -` script fed on another descriptor
@@ -375,13 +394,23 @@ installed copy as a subprocess against fixture repos.
 
 ---
 
-#### Pull request follow-up — UserPromptSubmit
+#### Pull request follow-up — UserPromptSubmit / Stop
 
-`roborepo delivery follow-up --harness <id>` (package `pr-followup`) runs on every message in Claude,
-Codex, and OpenCode. The decision is in `modules/delivery/follow-up.mjs`; each harness's
-`prompt-context` adapter translates input and output.
+`roborepo delivery follow-up --harness <id> --turn <start|end>` (package `pr-followup`) runs at both
+ends of every turn in Claude, Codex, and OpenCode. The decision is in `modules/delivery/follow-up.mjs`;
+each harness's `turn-end-context` adapter translates input and output.
 
-- **Cheap first.** Local state decides most messages: a plan command, the branch, the remote, another
+- **After the answer.** The note is given when a turn ends, never with the message: told along with the
+  message, agents followed up before they answered. `--turn start` only records, per session, whether
+  the message runs a plan command, because the end of a turn does not show the message.
+- **One note per message.** The session's record also says a note was given, until the user's next
+  message, so a follow-up never starts another. Claude runs the message hook when a background task or
+  another session wakes it too; the adapter reports those as `wake`, and they change nothing.
+  With no record, as when the message hook is not trusted in Codex, the hook stays silent.
+- **Only when the agent is done.** The adapter reports `busy` for a subagent's turn and a turn with
+  background work still running, such as a CI wait. Codex reports no background work, so there a note can arrive while a
+  background command runs. A claim during a live CI wait is refused.
+- **Cheap first.** Local state decides most turns: a plan command, the branch, the remote, another
   session's live claim, and a live CI wait on the pull request it last saw. Only then does it ask the
   host, with one three-second limit, after which the process exits. It keeps the answer, a failed read
   included, for a minute.
@@ -390,10 +419,11 @@ Codex, and OpenCode. The decision is in `modules/delivery/follow-up.mjs`; each h
   request. It exits 2, with `Could not write the follow-up record (<code>)`, when the record or its
   lock cannot be written (`EPERM`, `EACCES`, `EROFS`), so a sandbox refusal is never read as a taken
   pull request. Its answer says again what an open plan's branch allows, since the plan can have moved
-  since the note. A running `delivery ci --wait` holds the pull request too.
+  since the note. A running `delivery next` wait holds the pull request too, as a `delivery ci --wait` does.
 - **No host text.** The agent reads the note as an instruction, so it holds only RoboRepo's words, the
   pull request number, and a count.
-- **Records** are one file per branch under `~/.roborepo/delivery/follow-up/`, beside the CI wait's
+- **Records** are one file per branch, and one per session for its last message, under
+  `~/.roborepo/delivery/follow-up/`, beside the CI wait's
   records in `~/.roborepo/delivery/ci/`. Both are retention stores: 14 days, 5 MB. Sandboxed Claude
   (while `write-scope` is `allow`) and Codex shells may write both folders, and nothing else under
   `~/.roborepo` beside the scratch folder (`scripts/harnesses/delivery-records.mjs`), so a chained claim or CI wait still keeps
@@ -628,7 +658,8 @@ prefix rules in `generated/codex/rules/roborepo.rules`, and Claude
 
 Command behaviors and arbitrary entries map to Codex `forbidden`, `allow`, and `prompt` rules,
 and Claude's `deny`, `allow`, and `ask` arrays. An ask entry also selects Codex's `on-request`
-approval policy. The renderer preserves the user-owned `approvals_reviewer` setting.
+approval policy. The block states `approvals_reviewer = "user"` unless the user's config sets a
+top-level value, which is kept above the block, once.
 The verified push exception uses the approval-event hook described above.
 
 RoboRepo's Codex rules install as `~/.codex/rules/roborepo.rules`, a `managed_copy` row with the
@@ -673,12 +704,12 @@ the permission render fills the rest (`opencodePluginOptions`).
 | `tool.execute.before` | Records the call id and tool, for `external_directory`; runs sidecar `PreToolUse` hooks |
 | `shell.create.before` | Adds `options.env` to the shell; runs sidecar `ShellRewrite` hooks (the minimizer) with `Bash` input and applies `updatedInput.command`, or stops the command on a `deny`; swaps `shell` for a wrapper that hides secret files (below); records the command and folder for the permission check that follows |
 | `permission.evaluate` `shell` | The core's push decision on the whole command, then the guarded-request conditions below |
-| `permission.evaluate` `read`, `edit` | Only refuses: a file a denied row names (by its real path, so a link does not pass), a core `deny` or `ask`, and a write the core leaves alone inside the repo (`opencode.json(c)`, `.opencode/`, `.git/`), an edit of an existing secret file (an edit shows its text, a patch can move it), and a change to the repo folder itself. A core `allow` means "inside the repo", not permission, so an ask OpenCode or the person set stands |
-| `permission.evaluate` `external_directory` | Each folder as one core request, a read for the `read`, `glob`, and `grep` tools and a write otherwise (or when the call is unknown); a `*` resource is denied unless `repo-write-boundary` is `allow` |
+| `permission.evaluate` `read`, `edit` | Only refuses: a file a denied row names (by its real path, so a link does not pass), a core `deny` or `ask`, and a write the core leaves alone inside the repo or a worktree it may write in (`opencode.json(c)`, `.opencode/`, `.git/`, also through a link), an edit of an existing secret file (an edit shows its text, a patch can move it), and a change to the repo's or such a worktree's own folder. A core `allow` means "inside the repo", not permission, so an ask OpenCode or the person set stands |
+| `permission.evaluate` `external_directory` | Each folder as one core request, a read for the `read`, `glob`, and `grep` tools and a write otherwise (or when the call is unknown). A write may land in any registered worktree of the session's repo inside its worktree folder: the plugin sets `writesInWorktrees`, and `bridge-child.mjs` answers it with `worktreeEntryDecision` from the hook snapshot. Moving the session there raises the same request. Shell deletes stay inside the session's own checkout. A `*` resource is denied unless `repo-write-boundary` is `allow` |
 | `permission.evaluate` `grep` | Refuses a search of one secret file or folder |
 | `tool.execute.after` | Drops matches in secret files from a `grep` result; sidecar `PostToolUse` hooks |
-| `session.prompt` | On a session's first prompt: repo instructions, then sidecar `SessionStart`. Every prompt: sidecar `UserPromptSubmit`; a returned `sessionTitle` is applied with `session.update`, and returned `additionalContext` becomes the session instruction `roborepo-note`, cleared on the next message without one |
-| `session.experimental.idle` | Sidecar `Stop` (not for background sessions) |
+| `session.prompt` | On a session's first prompt: repo instructions, then sidecar `SessionStart`. Every prompt: sidecar `UserPromptSubmit`; a returned `sessionTitle` is applied with `session.update` |
+| `session.experimental.idle` | Sidecar `Stop` (not for background sessions), told about running background shells and a child session. Returned `additionalContext` continues the turn through `session.synthetic`, or is logged where the release has no such call |
 
 **Raise rules.** The plugin never answers `ask`: it cannot tell a person from an unattended
 `opencode run --auto`, which approves any ask a policy does not require. It never loosens a

@@ -34,9 +34,9 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // protection-report.mjs; `manualSteps` (data) lists what a person sets up by hand.
   // Pull request calls take `repo` as `<host>/<owner>/<name>`. Pull requests and check runs keep
   // gh's field names as the shared shape: { number, headRefName, headRefOid, baseRefName,
-  // isCrossRepository, state ("OPEN"), url, author } and { id, headBranch, headSha, status, conclusion,
-  // url, attempt }, where `author` is the login that opened the pull request and `attempt` counts the
-  // run's attempts from 1.
+  // isCrossRepository, state ("OPEN"), url, author, body } and { id, headBranch, headSha, status,
+  // conclusion, url, attempt }, where `author` is the login that opened the pull request, `body` is
+  // its description as findPullRequests reads it, and `attempt` counts the run's attempts from 1.
   // readConversation(cwd, repo, number) -> { createdAt, commits: [{ oid, committedAt }], comments:
   // [{ author, body, createdAt, viewerDidAuthor }], reviews: [{ author, commit, submittedAt }] },
   // where `viewerDidAuthor` says the identity the call ran as wrote the comment and a review's
@@ -51,7 +51,12 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // branchStatuses(cwd, repo, branches, { env, timeoutMs }) -> a Map from each branch that has a pull
   // request to the one that describes it (the open one, else the newest): { number, title, url,
   // checksUrl, state: "draft" | "open" | "closed" | "merged", checks: "pending" | "success" |
-  // "failure" | null }, where null means no check has reported.
+  // "failure" | null, updatedAt, closedAt }, where null checks means none has reported; the times are
+  // ISO, and closedAt is null while the pull request is open.
+  // headReference(cwd, repo, number, { env, timeoutMs }) -> { reference, commit }: the ref under which
+  // the host keeps a pull request's head commit after its branch is deleted (GitHub:
+  // "refs/pull/<number>/head"), which Git can fetch, and the commit it serves there; null when the host
+  // keeps none.
   // findPullRequests(cwd, repo, branch, { env, timeoutMs }) reads as the account `env` signs in.
   // CI at one commit. pullRequestChecks(cwd, repo, number, { env, timeoutMs }) -> { state: "OPEN" |
   // "CLOSED" | "MERGED", head, base (branch name), mergeable: "mergeable" | "conflicting" | "unknown",
@@ -61,8 +66,10 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
   // lowercase, null while running), url, runId, jobId, startedAt }, with null for what a check
   // posted from outside the host's CI does not have. One check can be listed more than once.
   // jobLog(cwd, repo, jobId) -> one finished job's output as plain text, ending at its last error when
-  // it marks one; untrusted text. timedOutJobs(cwd, repo, runId) -> the ids of the run's jobs that
-  // the host stopped at their time limit, which a host may conclude no differently from a cancel.
+  // it marks one; untrusted text. stoppedJobs(cwd, repo, runId) -> { timedOut, noMachine }: the ids
+  // of the run's jobs the host stopped at their time limit, and of those it gave up on because no
+  // machine was free. A host may conclude either no differently from a cancel; a job a person or a
+  // newer push stopped is in neither list.
   // runJobs(cwd, repo, runId) -> the jobs of the run's latest attempt, [{ name, outcome, started }],
   // with `outcome` as in a check; `started` is false when the host never gave the job a machine.
   // reviewThreads(cwd, repo, number, { env, timeoutMs }) -> { author, threads: [{ id, url, path,
@@ -82,8 +89,8 @@ export const FORGE_CAPABILITY_REQUIRED_METHODS = Object.freeze({
     methods: [
       "repositoryUrl", "pullRequestUrl", "checkRunUrl", "repositoryInfo", "findPullRequests", "checkRun", "editBody", "markReady",
       "rerunFailedChecks", "readConversation", "comment", "findMergedPullRequests", "commitCheckRuns", "deleteBranch",
-      "branchStatuses", "pullRequestChecks", "commitChecks", "jobLog", "timedOutJobs", "runJobs", "reviewThreads",
-      "reviewThread", "replyToThread", "resolveThread", "createPullRequest",
+      "branchStatuses", "pullRequestChecks", "commitChecks", "jobLog", "stoppedJobs", "runJobs", "reviewThreads",
+      "reviewThread", "replyToThread", "resolveThread", "createPullRequest", "headReference",
     ],
   },
 });
@@ -134,6 +141,12 @@ export function validateForgeManifest(manifest) {
       stringList(errors, "cli.tokenVariables", manifest.cli.tokenVariables, ENV_NAME_PATTERN);
       for (const name of manifest.cli.tokenVariables || []) {
         if (!identity.has(name)) errors.push(`cli.tokenVariables entry ${name} must be one of cli.identityVariables`);
+      }
+      // Optional: the variable that turns the CLI's usage reports off. It says nothing about which
+      // account the CLI acts as, so the push guard's identity checks must not cover it.
+      const telemetry = manifest.cli.telemetryVariable;
+      if (telemetry !== undefined && (!nonEmptyString(telemetry) || !ENV_NAME_PATTERN.test(telemetry) || identity.has(telemetry))) {
+        errors.push("cli.telemetryVariable must be an environment variable name outside cli.identityVariables");
       }
     }
     const agent = manifest.agent;

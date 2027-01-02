@@ -64,6 +64,8 @@ function envFor(home, stateRoot, extra = {}) {
     ROBOREPO_MODE: "development",
     ROBOREPO_NO_COLOR: "1",
     SKIP_MCP: "1",
+    // doctor's branch protection check calls the Git host, which a sandboxed session cannot reach.
+    ROBOREPO_SKIP_PROTECTION_CHECK: "1",
     ...extra,
   };
 }

@@ -132,6 +132,9 @@ try {
     assert.equal(reruns().length, 1);
     refused(runDelivery(["retry-ci", "73"], [pr], { ...run, conclusion: "cancelled" }, null, repository, jobs("The operation was canceled.")), /run conclusion is cancelled, expected failure or a time limit/);
     assert.deepEqual(reruns(), [], "a run a person stopped is not restarted");
+    // GitHub fails a run whose only trouble is a job with no machine; a cancelled one was also stopped by someone.
+    refused(runDelivery(["retry-ci", "73"], [pr], { ...run, conclusion: "cancelled" }, null, repository, jobs("The job was not acquired by Runner of type hosted even after multiple attempts")), /run conclusion is cancelled/);
+    assert.deepEqual(reruns(), [], "a job with no machine does not restart a run that was stopped");
     console.log("✓ retry-ci restarts a failed or timed-out run, waits for it to start, and leaves a cancelled one.");
 
     // request-review. The fake gh keeps the pull request's conversation in a state file: `pr view`

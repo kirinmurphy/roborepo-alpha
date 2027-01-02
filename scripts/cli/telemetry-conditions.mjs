@@ -3,18 +3,20 @@ import { normalizeObservations, evaluateCondition, aggregateCondition, CONDITION
 import { compareAcrossMarker } from "./telemetry-compare.mjs";
 import { isKnownMetric } from "./telemetry-metrics.mjs";
 import { changeStatus } from "./telemetry-insights.mjs";
+import { sessionSkillUse } from "./telemetry-skill-use.mjs";
 
 // All initial finding rates use sessions. Read warnings and loops can span flows;
 // report-wide testing warnings have no supported session denominator and stay outside.
 export const FINDING_UNITS = Object.freeze({ spike: "session", loop: "session", "read-warning": "session" });
 
-function withStatus(comparison, displayBand) {
-  return { ...comparison, status: changeStatus(comparison, { displayBand }) };
+function withStatus(comparison, displayBand, marker) {
+  return { ...comparison, status: changeStatus(comparison, { displayBand, skill: marker.session_skill }) };
 }
 
 // `metricEvents` are the captures a marker's metric is compared over: every capture, because a
-// marker owns its cohort boundary whatever filter scopes the rest of the report.
-export function buildConditionsReport(events, report, options = {}, normalized = normalizeObservations(events), metricEvents = events) {
+// marker owns its cohort boundary whatever filter scopes the rest of the report. `useOf` says which
+// sessions used a marker's skill, worked out from every capture for the same reason.
+export function buildConditionsReport(events, report, options = {}, normalized = normalizeObservations(events), metricEvents = events, useOf = sessionSkillUse(metricEvents)) {
   const snapshots = options.snapshots ?? [];
   const snapshotIndex = new Map(snapshots.map((snapshot) => [snapshot.snapshot_id, snapshot]));
   const sessionIndex = new Map(normalized.sessions.map((session) => [JSON.stringify([session.harness, session.session_id]), session]));
@@ -61,12 +63,12 @@ export function buildConditionsReport(events, report, options = {}, normalized =
   const displayBand = CONDITIONS_POLICY.display_band;
   const changes = activeMarkers.map((marker) => {
     const comparisons = (marker.watching_kinds ?? []).map((kind) => ({ event_kind: kind,
-      ...(affectedByKind.has(kind) ? compareObservationBoundary(normalized.sessions, marker, affectedByKind.get(kind), { condition: options.condition ?? null, snapshots })
+      ...(affectedByKind.has(kind) ? compareObservationBoundary(normalized.sessions, marker, affectedByKind.get(kind), { condition: options.condition ?? null, snapshots, useOf })
         : { state: "can't compare fairly", reason: "Finding has no supported session evidence" }) }));
-    const metric = marker.metric && isKnownMetric(marker.metric) ? compareAcrossMarker(tokenEvents, marker, marker.metric, { markers }) : null;
+    const metric = marker.metric && isKnownMetric(marker.metric) ? compareAcrossMarker(tokenEvents, marker, marker.metric, { markers, useOf }) : null;
     return { marker,
-      comparisons: comparisons.map((comparison) => ({ ...comparison, status: changeStatus(comparison, { displayBand }) })),
-      metric_comparison: metric ? withStatus({ ...metric, expected_direction: marker.expected_direction ?? null }, displayBand) : null };
+      comparisons: comparisons.map((comparison) => withStatus(comparison, displayBand, marker)),
+      metric_comparison: metric ? withStatus({ ...metric, expected_direction: marker.expected_direction ?? null }, displayBand, marker) : null };
   });
   const ambient = ambientChanges(normalized.sessions, snapshots);
   const markerOrder = new Map(markers.map((marker, index) => [marker.marker_id, index]));

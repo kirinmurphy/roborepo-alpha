@@ -9,6 +9,8 @@ import { normalizeObservations, canonicalFlowRows } from "./telemetry-observatio
 import { splitObservationBoundary } from "./telemetry-boundaries.mjs";
 import { getMetric, isKnownMetric, computeMetric } from "./telemetry-metrics.mjs";
 import { withCounterDeltas } from "./telemetry-analysis/counters.mjs";
+import { sessionKeyOf } from "./telemetry-analysis/captures.mjs";
+import { sessionSkillUse, sessionsForMarker } from "./telemetry-skill-use.mjs";
 
 // Minimum sessions per cohort before a comparison is even attempted (eligibility.minimum_
 // sessions_per_cohort defaults to 10 for experiments; marker-relative comparisons without an
@@ -43,12 +45,13 @@ function dominantSession(captures) {
 // Sessions that span the marker (start before it, end after) are excluded from both cohorts unless
 // the caller explicitly opts into within-session comparison (not implemented: within-session phase
 // comparison is out of scope).
-export function splitCohortsByMarker(captures, marker) {
-  const observations = normalizeObservations(captures).sessions.filter((item) => marker.scope === "all" || (marker.repository_id && item.repository_id === marker.repository_id));
+export function splitCohortsByMarker(captures, marker, { useOf = sessionSkillUse(captures) } = {}) {
+  const inScope = normalizeObservations(captures).sessions.filter((item) => marker.scope === "all" || (marker.repository_id && item.repository_id === marker.repository_id));
+  const { sessions: observations, unknown } = sessionsForMarker(inScope, marker, useOf);
   const split = splitObservationBoundary(observations, marker);
   return { before: canonicalFlowRows(normalizeObservations(split.before.flatMap((item) => item.rows))), after: canonicalFlowRows(normalizeObservations(split.after.flatMap((item) => item.rows))),
     excluded: [...split.spanning.map((item) => ({ session_id: item.session_id, reason: "session spans the marker timestamp" })),
-      ...split.ambiguous.map((item) => ({ session_id: item.session_id, reason: "ambiguous_boundary" }))] };
+      ...split.ambiguous.map((item) => ({ session_id: item.session_id, reason: "ambiguous_boundary" }))], unknown_condition: unknown };
 }
 
 // Restrict the larger of two cohorts to an equal-duration or equal-session-count window matching the
@@ -110,36 +113,70 @@ function trimToSessionCount(captures, count, edge) {
   return captures.filter((event) => keep.has(event.session_id || "unknown"));
 }
 
+// The sessions a metric that does not compare across models may use, on the one model that can be
+// judged: of the models with enough sessions before the change, the one with the most after it.
+// With none, the one with the most before, which then reads as too few. Must run before
+// equalizeCohorts, which would otherwise spend its equal counts on sessions that are left out.
+function oneModelSessions(metric, before, after, minimum) {
+  const sides = [before, after].map((rows) => metric.comparableByModel(rows));
+  const models = new Map();
+  sides.forEach((sessions, side) => {
+    for (const { model } of sessions) {
+      if (!models.has(model)) models.set(model, [0, 0]);
+      models.get(model)[side] += 1;
+    }
+  });
+  const ranked = [...models].sort(([a, [beforeA, afterA]], [b, [beforeB, afterB]]) =>
+    (beforeB >= minimum) - (beforeA >= minimum)
+    || (beforeA >= minimum ? afterB - afterA || beforeB - beforeA : beforeB - beforeA || afterB - afterA)
+    || a.localeCompare(b));
+  const model = ranked[0]?.[0] ?? null;
+  const sessions = sides.flat().filter((session) => session.model === model).map(sessionKeyOf);
+  const inScope = new Set([...before, ...after].map(sessionKeyOf)).size;
+  return { model, sessions, left_out: inScope - sessions.length };
+}
+
 // Core marker-relative comparison. Returns a structured result even when data is insufficient — the
 // caller decides whether to surface it, and insufficient data never produces a false
 // conclusion; this function never throws for thin data, only for a genuinely unknown
-// metric id or missing marker.
+// metric id or missing marker. A caller that passes only some captures, such as those with tokens,
+// must pass `useOf` built from all of them.
 export function compareAcrossMarker(allCaptures, marker, metricId, {
   markers = [],
   minimumSessionsPerCohort = DEFAULT_MIN_SESSIONS_PER_COHORT,
   equalize = "equal-session-count",
+  useOf = sessionSkillUse(allCaptures),
 } = {}) {
   if (!marker) throw new Error("compareAcrossMarker requires a marker");
   if (!isKnownMetric(metricId)) throw new Error(`unknown metric: ${metricId}`);
 
   // The split reads every capture, because a session's first and last one place it around the marker.
-  const split = splitCohortsByMarker(allCaptures, marker);
+  const split = splitCohortsByMarker(allCaptures, marker, { useOf });
   // Metrics read the same rows as the report: one per operation, its delta recomputed before any
   // cohort is cut. A stored delta can subtract across a session's counters.
   const operations = canonicalFlowRows(normalizeObservations(allCaptures));
   const recomputed = withCounterDeltas(operations, allCaptures);
   const recomputedOf = new Map(operations.map((row, index) => [row, recomputed[index]]));
   const withDeltas = (rows) => rows.map((row) => recomputedOf.get(row)).filter(Boolean);
-  const before = withDeltas(split.before), after = withDeltas(split.after), excluded = split.excluded;
+  const metric = getMetric(metricId);
+  const excluded = split.excluded;
+  let before = withDeltas(split.before), after = withDeltas(split.after);
+  const oneModel = metric.comparableByModel ? oneModelSessions(metric, before, after, minimumSessionsPerCohort) : null;
+  if (oneModel) {
+    const kept = new Set(oneModel.sessions);
+    [before, after] = [before, after].map((rows) => rows.filter((row) => kept.has(sessionKeyOf(row))));
+  }
   // Trimming below hides how many sessions each side had; a status needs both counts. A metric that
   // only some sessions can measure counts those, so a median of one measurement is not judged.
-  const counted = getMetric(metricId)?.measuredSessions ?? ((rows) => sessionIdsOf(rows).size);
+  const counted = metric.measuredSessions ?? ((rows) => sessionIdsOf(rows).size);
   const eligible = { before: counted(before), after: counted(after) };
   const { before: eqBefore, after: eqAfter, window_mode, window_value } = equalizeCohorts(before, after, { mode: equalize });
 
-  const beforeSessions = sessionIdsOf(eqBefore).size;
-  const afterSessions = sessionIdsOf(eqAfter).size;
-  const metric = getMetric(metricId);
+  // Trimming to equal durations can leave a session without the captures its cost needs. It is then not
+  // part of the figure, so it is not one of the sessions behind it.
+  const contributing = oneModel ? counted : (rows) => sessionIdsOf(rows).size;
+  const beforeSessions = contributing(eqBefore);
+  const afterSessions = contributing(eqAfter);
 
   const beforeValue = computeMetric(metricId, eqBefore, { markers });
   const afterValue = computeMetric(metricId, eqAfter, { markers });
@@ -158,6 +195,11 @@ export function compareAcrossMarker(allCaptures, marker, metricId, {
   if (dominantAfter) dataQualityIssues.push(`one session dominates the after cohort (${dominantAfter.id.slice(0, 8)})`);
   if (!scopeUnknown && (beforeValue == null || afterValue == null)) dataQualityIssues.push("metric could not be computed for one or both cohorts");
   if (excluded.length) dataQualityIssues.push(`${excluded.length} session(s) excluded (spanned the marker timestamp)`);
+
+  // Information, not a defect: confidenceLabel must not read it as one.
+  if (oneModel && !scopeUnknown) {
+    dataQualityIssues.push(`${oneModel.model ? `compared on ${oneModel.model} only` : "no session has a cost that can be compared"}; ${oneModel.left_out} session(s) left out for an incomplete cost or another model`);
+  }
 
   const effectSize = beforeValue != null && afterValue != null ? afterValue - beforeValue : null;
 
@@ -185,6 +227,10 @@ export function compareAcrossMarker(allCaptures, marker, metricId, {
     after: { sessions: afterSessions, value: afterValue },
     effect_size: effectSize,
     excluded_sessions: excluded,
+    unknown_condition: split.unknown_condition,
+    // Set only for a metric compared on one model: that model, how many sessions in scope were left
+    // out for it, and the keys (sessionKeyOf) of those kept, before the sides are trimmed.
+    ...(oneModel ? { compared_model: oneModel.model, left_out_for_cost: oneModel.left_out, compared_sessions: oneModel.sessions } : {}),
     data_quality_issues: dataQualityIssues,
     confidence,
   };

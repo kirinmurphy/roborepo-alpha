@@ -55,7 +55,7 @@ import {
   applyAgentGitRouting, dismissAgentIdentityOffer, inviteAgentBot, launchAgentIdentitySetup, listPortalForgeProviders, loadAgentIdentityAccount, loadRepositoryAgentIdentity, turnOnAgentIdentity,
 } from "./repository-agent-identity.mjs";
 import { packageStatusSummary } from "./package-status.mjs";
-import { ACTION_DEFINITIONS, insightsSummary, actionLine, actionStatusLabel } from "./telemetry-insights.mjs";
+import { ACTION_DEFINITIONS, COST_UNIT, insightsSummary, actionLine, actionStatusLabel } from "./telemetry-insights.mjs";
 import { formatCount } from "./telemetry-format.mjs";
 import { hookFilePath, writeHooksFile } from "./hook-composition.mjs";
 import { getHarnessProvider, listHarnessProviders, harnessDisplayName } from "../harnesses/registry.mjs";
@@ -114,6 +114,7 @@ export async function telemetryCommand(rest) {
 
 const MARK_USAGE = "usage: roborepo telemetry mark --type <type> --title <title> [--description <text>] "
   + "[--scope all|repo] [--package <id>]... [--skill <id>]... [--tag <tag>]... "
+  + "[--sessions-using <skill>] "
   + "[--action-kind <kind> | --metric <id>] [--expect increase|decrease|no-change] "
   + "[--session <id>] [--phase <phase>] [--status <status>] [--supersedes <marker-id>] "
   + "[--task-category <id>] [--files-touched <n>] [--directories-touched <n>] [--insertions <n>] [--deletions <n>]";
@@ -132,6 +133,7 @@ function parseMarkArgs(args) {
       case "--metric": options.metric = args[++i]; break;
       case "--action-kind": options.action_kind = args[++i] ?? ""; break;
       case "--scope": options.scope = args[++i] ?? ""; break;
+      case "--sessions-using": options.session_skill = args[++i] ?? ""; break;
       case "--expect": options.expected_direction = args[++i]; break;
       case "--session": options.session_id = args[++i]; break;
       case "--phase": options.phase = args[++i]; break;
@@ -175,6 +177,10 @@ function telemetryMark(args) {
     if (!Object.hasOwn(MARK_SCOPES, options.scope)) refuseMark(`--scope must be one of: ${Object.keys(MARK_SCOPES).join(", ")}`);
     options.scope = MARK_SCOPES[options.scope];
   }
+  if (options.session_skill != null) {
+    if (options.type !== "change") refuseMark("--sessions-using is only valid on change markers (--type change)");
+    if (!options.session_skill.trim() || options.session_skill.startsWith("--")) refuseMark("--sessions-using needs a skill name");
+  }
   if (options.action_kind != null) Object.assign(options, actionFields(options));
   if (options.type === "outcome" && (!options.status || !OUTCOME_STATUSES.has(options.status))) {
     console.error(`outcome markers require --status to be one of: ${[...OUTCOME_STATUSES].join(", ")}`);
@@ -204,6 +210,7 @@ function telemetryMark(args) {
   console.log(`  type: ${marker.type}`);
   console.log(`  title: ${marker.title}`);
   console.log(`  scope: ${marker.scope === "repository" ? "repo" : marker.scope}`);
+  if (marker.session_skill) console.log(`  sessions using: ${marker.session_skill}`);
   if (marker.action_kind) console.log(`  action: ${marker.action_kind}`);
   console.log(`  repo: ${marker.repo ?? "unknown"}  branch: ${marker.branch ?? "unknown"}  sha: ${marker.sha ?? "unknown"}`);
   console.log(`  snapshot: ${marker.config_snapshot_id ?? "unavailable"}`);
@@ -483,7 +490,7 @@ function telemetryReport(args) {
   const report = analyzeTelemetry(events, { markers, snapshots: readSnapshots(), repositoryNameOf });
   if (conditions) console.log(JSON.stringify(report.conditions, null, 2));
   // The ranked actions come first, before any raw table.
-  printInsights(report.insights);
+  printInsights(report.insights, report.composition.all.unpriced_tokens);
   printDataQualityWarnings(report.data_quality_warnings);
   printReadWarnings(report.read_warnings);
   printCodexProviderRateLimits(report.codex_provider_rate_limits);
@@ -581,7 +588,7 @@ function printRecentMarkers(markers) {
   const recent = [...markers].sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, 5);
   console.log("\nrecent markers:");
   for (const m of recent) {
-    console.log(`  ${m.ts}  [${m.type}]  ${m.title}${m.metric ? `  (metric: ${m.metric})` : ""}`);
+    console.log(`  ${m.ts}  [${m.type}]  ${m.title}${m.metric ? `  (metric: ${m.metric})` : ""}${m.session_skill ? `  (sessions using: ${m.session_skill})` : ""}`);
   }
 }
 
@@ -669,22 +676,25 @@ function printSpikeCauses(causes) {
   }
 }
 
-// Every action, largest first, with its status.
-function printInsights(insights) {
+// Every action, highest cost first, with its status. One that lacks only a price still has a size and
+// evidence to show.
+function printInsights(insights, unpricedTokens) {
   if (!insights || insights.length === 0) return;
   console.log("\n══ changes worth making ══");
+  console.log(`  cost units: ${COST_UNIT}`);
+  if (unpricedTokens > 0) console.log(`  ${formatCount(unpricedTokens)} tokens have no known price and are left out of cost`);
   insights.forEach((action, index) => {
     console.log(`  ${index + 1}. ${actionLine(action)} · ${actionStatusLabel(action)}`);
-    if (action.status !== "not_measured") console.log(`      ${action.evidence}`);
+    if (action.status !== "not_measured" || action.tokens_at_stake > 0) console.log(`      ${action.evidence}`);
     if (action.status === "todo") console.log(`      change: ${action.change}`);
   });
 }
 
-// Optional LLM "deeper read": send the computed summary (not raw spool) to `claude -p` for a written
-// synthesis. Best-effort — degrades to a note if the claude CLI is unavailable.
+// Optional LLM "deeper read": send the computed summary (not raw spool) to an enabled harness for a
+// written synthesis. Best-effort — degrades to a note when none can run.
 function printDeepRead(report) {
   const result = runDeepRead(report);
-  console.log("\n══ deeper read (claude) ══");
+  console.log(`\n══ deeper read${result.cli ? ` (${result.cli})` : ""} ══`);
   console.log(result.ok ? indent(result.text.trim(), "  ") : `  (${result.note})`);
 }
 

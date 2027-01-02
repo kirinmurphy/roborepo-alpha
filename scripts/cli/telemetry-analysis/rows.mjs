@@ -9,7 +9,8 @@ import { deltaSpikeThreshold, spikeRow, rollupCauses, compareSpikeVsNormal, spik
 import { toolCost, groupCost } from "./costs.mjs";
 import { regression } from "./regression.mjs";
 import { detectLoops } from "./loops.mjs";
-import { dataQualityWarnings } from "./data-quality.mjs";
+import { captureStake } from "./pricing.mjs";
+import { dataQualityWarnings, unpricedModelWarnings } from "./data-quality.mjs";
 import { readWarnings } from "./read-warnings.mjs";
 import { testingEfficiencySummary } from "./testing.mjs";
 // Assemble the report from focused production calculations; raw evidence stays with the caller.
@@ -25,10 +26,13 @@ export function analyzeRows(rows, scopedEvents, repositoryNameOf) {
   // Findings nominate turns; summarize only after loops and reads have contributed.
   const wasteLedger = createWasteLedger();
   const repeatedFailures = repeatedFailingFullSuiteRuns(captures);
-  for (const event of spikeCaptures) wasteLedger.add(event, "spikes", (event.delta_tokens || 0) - spikeThreshold);
+  for (const event of spikeCaptures) {
+    const excess = event.delta_tokens - spikeThreshold;
+    wasteLedger.add(event, "spikes", excess, captureStake(event, excess / event.delta_tokens));
+  }
   for (const event of captures) {
-    if (isFullSuite(event) && event.intervening?.edit_since_last_test === false) wasteLedger.add(event, "testing", event.delta_tokens || 0);
-    if (repeatedFailures.has(event)) wasteLedger.add(event, "failing_reruns", event.delta_tokens || 0);
+    if (isFullSuite(event) && event.intervening?.edit_since_last_test === false) wasteLedger.add(event, "testing", event.delta_tokens || 0, captureStake(event));
+    if (repeatedFailures.has(event)) wasteLedger.add(event, "failing_reruns", event.delta_tokens || 0, captureStake(event));
   }
   const spikeCountBySess = new Map();
   for (const event of spikeCaptures) {
@@ -67,7 +71,7 @@ export function analyzeRows(rows, scopedEvents, repositoryNameOf) {
     spike_anatomy: spikeAnatomy(captures, spikeCaptures, groupOf),
     regression: regression(captures, groupOf),
     loops: detectLoops(captures, wasteLedger, repositoryNameOf),
-    data_quality_warnings: dataQualityWarnings(scopedEvents),
+    data_quality_warnings: [...dataQualityWarnings(scopedEvents), ...unpricedModelWarnings(captures)],
     read_warnings: readWarnings(rows, wasteLedger, repositoryNameOf),
     testing_efficiency: testingEfficiencySummary(captures),
     action_evidence: actionEvidence(captures, repeatedFailures),

@@ -226,11 +226,13 @@ Codex). Adding a harness never means adding a method for one package's setting.
 
 | Op | Enable | Disable |
 | --- | --- | --- |
-| `set` | Writes the value when the key is absent, already equal, or recorded as RoboRepo's. An unmanaged different value is left and reported as a conflict. The prior state is recorded in `owned-scalars-state.mjs`. | Restores the recorded prior value, or removes a key RoboRepo introduced. A value changed since enable is left. |
+| `set` | Writes the value when the key is absent, already equal, or recorded as RoboRepo's. An unmanaged different value is left and reported as a conflict. The prior state is recorded in `owned-scalars-state.mjs`. | Restores the recorded prior value, or removes a key RoboRepo introduced. A value changed since enable is left. An equal value with no record is removed, unless the patch has `keepExisting`. |
 | `union` | Adds the missing items to the list at `path`. With `delimiter` the list is a delimited string; `"path"` means the OS path-list separator. | Removes only the package's items; an emptied list loses its key. |
 
 - `path` is an array of keys, so `["enabledPlugins", "example@marketplace"]` needs no escaping. In
   TOML, `[...table, key]` addresses `key` under `[table]`.
+- `"keepExisting": true` on a `set` treats a value that already matched before enable as the user's,
+  so disable leaves it. Use it only for a setting no earlier release wrote without a record.
 - Two packages may not `set` the same path; `validatePackageCatalog` claims each one.
 - `label` names the component in package status and in "Installed outside RoboRepo" badges.
 - The TOML editor edits only the key line it targets and keeps comments. It does not read dotted

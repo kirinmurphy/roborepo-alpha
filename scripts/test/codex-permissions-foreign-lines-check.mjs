@@ -103,6 +103,76 @@ for (let update = 2; update <= 3; update += 1) {
   assert.doesNotMatch(after(live), /\[permissions\./, `update ${update} leaves no block-owned table below the block`);
   assert.match(after(live), /\[tui\]\nstatus_line/, `update ${update} keeps the user's own table`);
 }
+// The block states `user` as the approvals reviewer unless the user's config sets one, wherever that line
+// is: above the block, or inside it, where Codex or the merge can put it. Codex refuses a repeated key.
+const reviewers = (text) => text.match(/^approvals_reviewer.*$/gm);
+const SET = { user: 'approvals_reviewer = "user"', auto: 'approvals_reviewer = "auto_review"' };
+const none = firstUpdate.replace(/^approvals_reviewer.*\n/m, "");
+const inBlock = (line) => none.replace(/^approval_policy.*\n/m, `$&${line}\n`);
+for (const [name, config, expected, where] of [
+  ["none set", none, SET.user, between],
+  ["RoboRepo's own line", firstUpdate, SET.user, between],
+  ["auto_review above the block", `${SET.auto}\n${none}`, SET.auto, before],
+  ["auto_review above RoboRepo's own line", `${SET.auto}\n${firstUpdate}`, SET.auto, before],
+  ["auto_review inside the block", inBlock(SET.auto), SET.auto, before],
+  ["auto_review with a comment, inside the block", inBlock(`${SET.auto} # mine`), `${SET.auto} # mine`, before],
+  ["the user's own user line above RoboRepo's", `${SET.user}\n${firstUpdate}`, SET.user, (text) => text],
+  ["the user's own user line, before RoboRepo stated one", `${SET.user}\n${none}`, SET.user, (text) => text],
+  ["auto_review with no block yet", `${SET.auto}\nmodel_reasoning_effort = "high"\n`, SET.auto, before],
+]) {
+  for (const [route, update] of [["render", render], ["merge then render", (text) => render(mergeCodexConfig(template, text))]]) {
+    let text = config;
+    for (let round = 1; round <= 2; round += 1) {
+      text = update(text);
+      assert.deepEqual(reviewers(text), [expected], `${name}: one reviewer line after ${route} ${round}`);
+      assert.deepEqual(reviewers(where(text)), [expected], `${name}: in its place after ${route} ${round}`);
+    }
+    assert.equal(update(text), text, `${name}: ${route} again changes nothing`);
+  }
+}
+// Directly below the block, a line belongs to the block's last table and sets nothing.
+for (const line of Object.values(SET)) {
+  const below = none.replace(/^# END GENERATED AGENT PERMISSIONS$/m, `$&\n${line}`);
+  for (const text of [render(below), render(mergeCodexConfig(template, below))]) assert.deepEqual(reviewers(between(text)), [SET.user], `${line} below the block: the person still approves`);
+}
+// What the user wrote above their own reviewer stays above it: a comment, and a setting whose key has
+// quoted parts.
+for (const held of ["# why the AI reviews", 'projects."/x".trust_level = "trusted"']) {
+  for (const config of [`${held}\n${SET.auto}\n${none}`, `${held}\n${SET.auto}\n${firstUpdate}`, `${held}\n${SET.auto}\nmodel_reasoning_effort = "high"\n`]) {
+    const once = render(mergeCodexConfig(template, config));
+    assert.ok(before(once).includes(`${held}\n${SET.auto}\n`), `an update keeps ${held}`);
+    assert.equal(once.split(held).length, 2, "once");
+    assert.equal(render(mergeCodexConfig(template, once)), once);
+  }
+  // Their own `user` line becomes RoboRepo's, and what was above it stays through later updates.
+  let text = `model = "m"\nmodel_reasoning_effort = "high"\n${held}\n${SET.user}\n`;
+  for (let update = 1; update <= 3; update += 1) {
+    text = render(mergeCodexConfig(template, text));
+    assert.equal(before(text).split(held).length, 2, `update ${update} keeps ${held} once`);
+  }
+}
+const quoted = `developer_instructions = """\n[Rules]\napprovals_reviewer = "x"\n"""\n`;
+assert.equal(render(`${quoted}${SET.auto}\n${none}`).split(SET.user).length, 1, "a line like a table inside a string does not hide the user's reviewer");
+assert.match(between(render(`${quoted}${none}`)), /^approvals_reviewer = "user"$/m, "a line inside a string is not a setting");
+// An escaped delimiter does not end the string.
+const escaped = `developer_instructions = """\nUse \\""" for a delimiter.\n[Rules]\n"""\n`;
+assert.deepEqual(reviewers(render(`${escaped}${SET.auto}\nmodel_reasoning_effort = "high"\n`)), [SET.auto], "a string with an escaped delimiter does not hide the user's reviewer");
+for (const text of [quoted, escaped]) {
+  for (const [config, expected] of [[`${text}${SET.auto}\n${none}`, SET.auto], [`${text}${none}`, SET.user]]) {
+    const once = render(mergeCodexConfig(template, config));
+    assert.ok(once.includes(text), "an update keeps a multi-line string whole");
+    assert.deepEqual(reviewers(once.replace(text, "")), [expected]);
+    assert.equal(render(mergeCodexConfig(template, once)), once);
+  }
+}
+// Text the user wrote inside a string is theirs, also when it reads like RoboRepo's own line.
+const instructions = `developer_instructions = """\n${SET.user}\n\n[Rules]\nask first\n"""`;
+const withInstructions = render(inBlock(instructions));
+assert.ok(withInstructions.includes(instructions), "a string inside the block is kept whole");
+assert.equal(render(withInstructions), withInstructions);
+const profile = render(`${none}\n[profiles.fast]\n${SET.auto}\n`);
+assert.deepEqual(reviewers(profile), [SET.user, SET.auto], "a profile's own reviewer does not stand in for the top-level one");
+
 // Earlier renders granted each managed repo's Git folders and marked protected branch refs read-only.
 // The profile no longer grants either, so an update drops those lines and keeps the user's own.
 const withGrants = `model = "x"

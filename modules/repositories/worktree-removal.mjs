@@ -89,7 +89,7 @@ export async function appendRemoval(stateRoot, entry, fsApi = fs) {
   }, fsApi);
 }
 
-async function branchIsUnoccupied(mainPath, branch, runGit) {
+export async function branchIsUnoccupied(mainPath, branch, runGit = runGitProcess) {
   const inUse = branchesInUse(path.join(mainPath, ".git"));
   if (inUse.some((name) => sameRef(name, branch))) return false;
   const ref = `refs/heads/${branch}`;

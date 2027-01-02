@@ -255,6 +255,7 @@
           "0e7740bdf3",
           "f0c1053e6c",
           "155f459cf9",
+          "4844516473",
           "0c40031e09",
           "01f255eb84",
           "3111844601",
@@ -270,6 +271,8 @@
           "47e0c3dc51",
           "ce0ce9df33",
           "a11d732d10",
+          "4b6f0cb7e5",
+          "e2078e7598",
           "ffa8022a8c",
           "45a1b9c7e0",
           "d9cdacef8c",
@@ -1076,6 +1079,11 @@
     },
     {
       "action": "shell",
+      "resource": "roborepo delivery next *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
       "resource": "roborepo delivery fetch *",
       "effect": "allow"
     },
@@ -1147,6 +1155,16 @@
     {
       "action": "shell",
       "resource": "roborepo plans stop-servers *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo dev delivery-check *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo dev delivery-check-preview *",
       "effect": "allow"
     },
     {

@@ -35,6 +35,10 @@ try {
     repo: "forge.example.test/example/project", head: scene.branch, base: "main", title: "Change", body: "- Change\n- Second change", draft: true,
   }, "a draft into the default branch, titled by the first commit and listing every commit");
   assert.equal(fetches, 1, "the tracking refs are refreshed before they are compared");
+  // A caller that read the branch and commit earlier gets no pull request for a checkout that moved since.
+  const moved = fresh();
+  await assert.rejects(moved.open({ expect: { branch: "another", head: git(moved.checkout, "rev-parse", "HEAD") } }), /This checkout moved from another at .* so no pull request was opened/);
+  assert.equal(moved.opened.length, 0);
   const named = fresh();
   await named.open({ title: "Guarded delivery", body: "Body text" });
   assert.deepEqual([named.opened[0].title, named.opened[0].body], ["Guarded delivery", "Body text"]);

@@ -25,6 +25,7 @@ export async function discoverInstances(options = {}) {
     runCommand = defaultRunCommand,
     probeHttp = probeHttpCandidate,
     probeConcurrency = PROBE_CONCURRENCY,
+    isPrivateProgram = null,
     resolveIdentity = resolveProjectIdentity,
     collectGit = collectGitContext,
     runGit = defaultRunGit,
@@ -90,6 +91,10 @@ export async function discoverInstances(options = {}) {
     // alias-resolved lookup rather than re-deriving it with a different rule.
     pending.push({ listener, identity, candidates, cwd, appSettings });
   }
+  // Listed but never sent a request (the harness contract's localPorts group). They stay in the scan
+  // because worktree cleanup keeps a checkout that an agent session listens from.
+  const isPrivate = isPrivateProgram ?? await harnessPrivatePrograms();
+  const unprobed = new Set(probeHttp ? pending.filter((item) => isPrivate(item.listener.command)) : []);
 
   // Git, Docker, and process-metrics collection are each a separate pass rather than work threaded
   // into the probe worker: all three are independent of the probe and of each other. Git dedupes by
@@ -98,7 +103,7 @@ export async function discoverInstances(options = {}) {
   // slowest single pass rather than the sum of all four.
   const [probes, gitByRoot, dockerResult, processByPid, dockerStatsByContainerId] = await Promise.all([
     probeHttp
-      ? probeCandidatesForInstances(pending, probeHttp, warnings, probeConcurrency)
+      ? probeCandidatesForInstances(pending.filter((item) => !unprobed.has(item)), probeHttp, warnings, probeConcurrency)
       : Promise.resolve(new Map()),
     collectGit
       ? collectGitForRoots(pending, { collectGit, scanCache, runGit })
@@ -147,13 +152,19 @@ export async function discoverInstances(options = {}) {
   // (association keys must be final first), and this carries the inputs across rather than having
   // that pass rebuild them from the flattened instance.
   const context = new Map();
+  const unprobedPids = new Set();
   for (const item of pending) {
+    // Nothing tells a private program's ports apart, so its process gets one record.
+    if (unprobed.has(item)) {
+      if (unprobedPids.has(item.listener.pid)) continue;
+      unprobedPids.add(item.listener.pid);
+    }
     const probe = probeHttp ? probes.get(item) : null;
     const docker = dockerByHostPort.get(item.listener.port) || null;
     // A container observation is independent confirmation the listener is a real service, so it
     // substitutes for a failed/inapplicable HTTP probe (e.g. Postgres) rather than being dropped
     // alongside actual noise (ControlCenter, Dropbox) that never got Docker corroboration either.
-    if (probeHttp && !probe && !docker) continue;
+    if (probeHttp && !probe && !docker && !unprobed.has(item)) continue;
     const instance = toInstance({
       listener: item.listener,
       identity: item.identity,
@@ -180,6 +191,13 @@ export async function discoverInstances(options = {}) {
   attachHealth(instances, { previousHealth, context, now });
 
   return { capabilities, warnings, instances, composeProjectGit };
+}
+
+// Loaded here and not at the top for the reason agent-sessions.mjs gives.
+async function harnessPrivatePrograms() {
+  const { listHarnessProviders } = await import("../../scripts/harnesses/registry.mjs");
+  const groups = listHarnessProviders().map((provider) => provider.adapters.localPorts).filter(Boolean);
+  return (program) => groups.some((group) => group.isPrivate(program));
 }
 
 // A listener under another state root shares a cwd, and so a repository and checkout, with real

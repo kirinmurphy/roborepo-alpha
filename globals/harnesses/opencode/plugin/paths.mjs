@@ -3,9 +3,14 @@ import path from 'node:path'
 
 // Path questions more than one part of the plugin asks.
 
+// How many links to missing targets one path may lead through. No system this runs on follows more, so a
+// write through a longer chain fails.
+const LINK_LIMIT = 40
+
 // The path with every link in its parent folders followed. The last part is left as it is, because
 // deleting a link removes the link, unless a trailing slash or dot makes it the folder behind it.
-export function physicalPath(absolute) {
+// `links` is how many more links to missing targets may be followed.
+export function physicalPath(absolute, links = { left: LINK_LIMIT }) {
   const separator = path.sep === '\\' ? /[\\/]/ : /\//
   const { root } = path.parse(absolute)
   const parts = absolute.slice(root.length).split(separator).filter(Boolean)
@@ -20,8 +25,32 @@ export function physicalPath(absolute) {
       current = fs.realpathSync(next)
     } catch (error) {
       if (error.code !== 'ENOENT') return null
-      current = next
+      current = landingPath(next, links)
     }
+  }
+  return current
+}
+
+// The path the system reaches for `absolute`, also where nothing exists yet: each link is replaced by its
+// own text, so a `..` in that text applies after the links before it. Node's `realpathSync` tidies the
+// text first, and can name another file.
+function systemPath(absolute) {
+  const split = (text) => text.split(path.sep === '\\' ? /[\\/]/ : /\//)
+  let current = path.parse(absolute).root
+  let rest = split(absolute.slice(current.length))
+  let left = LINK_LIMIT
+  while (rest.length) {
+    const [part, ...later] = rest
+    rest = later
+    if (part === '' || part === '.') continue
+    if (part === '..') { current = path.dirname(current); continue }
+    const next = path.join(current, part)
+    const text = left > 0 ? linkText(next) : null
+    if (text === null) { current = next; continue }
+    left -= 1
+    const { root } = path.parse(text)
+    if (root) current = root
+    rest = [...split(text.slice(root.length)), ...rest]
   }
   return current
 }
@@ -32,6 +61,37 @@ export function realPath(file) {
     return fs.realpathSync(file)
   } catch {
     return file
+  }
+}
+
+// Where a write to `file` lands. A link to a target that does not exist yet still leads there, though
+// the system cannot resolve it.
+function landingPath(file, links = { left: LINK_LIMIT }) {
+  let dir = file
+  const trailing = []
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(dir), ...trailing)
+    } catch {
+      const text = links.left > 0 ? linkText(dir) : null
+      if (text !== null) {
+        links.left -= 1
+        const target = physicalPath(path.isAbsolute(text) ? text : `${realPath(path.dirname(dir))}/${text}`, links)
+        if (target) return landingPath(path.join(target, ...trailing), links)
+      }
+      const up = path.dirname(dir)
+      if (up === dir) return file
+      trailing.unshift(path.basename(dir))
+      dir = up
+    }
+  }
+}
+
+function linkText(file) {
+  try {
+    return fs.readlinkSync(file)
+  } catch {
+    return null
   }
 }
 
@@ -48,11 +108,14 @@ export function repositoryRoot(start) {
   }
 }
 
-// A file resource as absolute paths: as written, and with its links followed.
+// A file resource as absolute paths: as written, and with its links followed, also where they lead to
+// a file that does not exist yet. A tool can apply `..` before the system follows links, or leave it to
+// the system, and the two can name different files, so both are here.
 export function filePaths(resource, cwd) {
   const written = path.isAbsolute(resource) ? resource : `${cwd}/${resource}`
   const folder = physicalPath(written)
-  return [...new Set([path.resolve(cwd, resource), ...(folder ? [folder, realPath(folder)] : [])])]
+  const plain = path.resolve(cwd, resource)
+  return [...new Set([plain, landingPath(plain), systemPath(written), ...(folder ? [folder, landingPath(folder)] : [])])]
 }
 
 // An OpenCode glob, where `*` spans folders and `?` is any one character, as a test in any letter

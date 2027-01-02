@@ -13,7 +13,7 @@ import { mcpServerOf } from "../harnesses/transcript-parse.mjs";
 import { shellOperation } from "./telemetry-classify.mjs";
 import { rollupSessions } from "./telemetry-analysis/sessions.mjs";
 
-export const METRIC_UNITS = new Set(["count", "ratio", "percent", "tokens", "ms", "tokens_per_task"]);
+export const METRIC_UNITS = new Set(["count", "ratio", "percent", "tokens", "ms", "tokens_per_task", "cost_units"]);
 export const METRIC_DIRECTIONS_GOOD = new Set(["lower", "higher", "neutral"]);
 
 // --- shared helpers ------------------------------------------------------------------------------
@@ -120,7 +120,9 @@ export function percentile(values, p) {
 // the raw value counts as an improvement), summary ("mean"|"median"|"trimmed_mean"|"rate"|"pooled"),
 // minimum_sample (below this many contributing sessions/calls the value is still returned but
 // callers should treat it as low-confidence — enforced by telemetry-compare.mjs, not here),
-// compute(captures) -> number|null.
+// compute(captures) -> number|null, optionally measuredSessions(captures) -> how many sessions the
+// value rests on, and comparableByModel(captures) -> the session rows a comparison may use when
+// values on two models do not compare.
 export const REGISTRY = new Map();
 
 function register(metric) {
@@ -197,6 +199,27 @@ register({
     const trusted = rollupSessions(captures).filter((session) => session.tokens_per_tool_call != null);
     const toolCalls = trusted.reduce((sum, session) => sum + session.tool_calls, 0);
     return toolCalls > 0 ? trusted.reduce((sum, session) => sum + session.total_tokens, 0) / toolCalls : null;
+  },
+});
+
+// The same pooled figure in cost units. Only sessions whose cost is complete and whose tool-call
+// count can be trusted enter, so both sides of a comparison are priced alike. A cost unit is relative
+// to a model's own input price, so a comparison also keeps to one model (`comparableByModel`).
+const costedSessions = (captures) => rollupSessions(captures)
+  .filter((session) => session.cost_state === "complete" && session.cost_per_tool_call != null && session.model);
+register({
+  id: "cost.per_tool_call",
+  label: "Cost per tool call",
+  unit: "cost_units",
+  direction_good: "lower",
+  summary: "pooled",
+  minimum_sample: 10,
+  measuredSessions: (captures) => costedSessions(captures).length,
+  comparableByModel: costedSessions,
+  compute(captures) {
+    const sessions = costedSessions(captures);
+    const toolCalls = sessions.reduce((sum, session) => sum + session.tool_calls, 0);
+    return toolCalls > 0 ? sessions.reduce((sum, session) => sum + session.cost, 0) / toolCalls : null;
   },
 });
 

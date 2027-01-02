@@ -1,0 +1,16 @@
+{
+  "path": [
+    "dev",
+    "delivery-check-preview"
+  ],
+  "kind": "command",
+  "title": "Preview the delivery check",
+  "description": "Say which harnesses the delivery check would start and what each would do, starting nothing",
+  "order": 39,
+  "usage": "roborepo dev delivery-check-preview [--harness <id>]",
+  "execution": {
+    "adapter": "module",
+    "module": "scripts/cli/dev-delivery-check.mjs",
+    "export": "devDeliveryCheckPreviewCommand"
+  }
+}

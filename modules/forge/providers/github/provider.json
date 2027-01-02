@@ -7,7 +7,8 @@
     "configSubfolder": "gh",
     "configDirVariable": "GH_CONFIG_DIR",
     "tokenVariables": ["GH_TOKEN", "GITHUB_TOKEN"],
-    "identityVariables": ["GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_HOST"]
+    "identityVariables": ["GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_HOST"],
+    "telemetryVariable": "GH_TELEMETRY"
   },
   "agent": {
     "packageId": "github-agent-identity",

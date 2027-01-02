@@ -377,21 +377,23 @@ The panel renders these sections:
 
 ### PR follow-up
 
-**PR Follow-up** (`pr-followup`), in Development Workflows, is off by default. It adds a skill and one hook on
-your messages, in every harness RoboRepo manages.
+**PR Follow-up** (`pr-followup`), in Development Workflows, is off by default. It adds a skill and an automatic
+start, in every harness RoboRepo manages.
 
 | What | Behavior |
 | --- | --- |
 | The `pr-followup` skill | Finishes the current branch's pull request: waits for CI, fixes failures and conflicts, then fixes or answers unresolved review comments. Ask for it in your own words, such as "get this PR green" |
-| The message hook | When the branch's pull request has a failed check, a conflict, a check still running, or review threads waiting for an answer, it adds a short note to your message so the agent picks the pull request up after doing what you asked |
+| The automatic start | When the agent has answered your message and the branch's pull request has a failed check, a conflict, a check still running, or review threads waiting for an answer, a hook hands it a short note and it picks the pull request up. In Claude and OpenCode it waits while a background command still runs, so a dev server the agent keeps running holds it off. Codex does not report background commands, so there a follow-up can start while one runs |
 
 Agents never merge, approve, or close the pull request.
 
 The hook looks only at a pull request that you or your agents' GitHub account opened, on a branch that
 is not protected, at the commit you have checked out. Plan commands, forks, and unpushed commits get
 no note. One session has a pull request at a time, for 30 minutes after its last activity, and each
-session hears about one occasion once. The hook keeps each answer from the host for a minute per branch,
-with a limit of three seconds on a read, and says nothing when the host is slow or unreachable.
+session hears about one occasion once. Each message you send leads to at most one follow-up, so review
+comments on its fixes wait for your next message. The hook keeps each answer from the host for a minute
+per branch, with a limit of three seconds on a read, and says nothing when the host is slow or
+unreachable.
 
 On a branch that belongs to an open plan, the automatic start does less: in `active/` it settles CI
 and conflicts but leaves review comments to the plan commands, and in `review/` it pushes nothing.
@@ -489,13 +491,14 @@ These default-allow behaviors cover the named workflow operations.
 
 | Behavior | Covered commands |
 | --- | --- |
-| `guarded-delivery` | `delivery ci`, `delivery fetch`, `delivery follow-up`, `delivery pr-body`, `delivery pr-ready`, `delivery retry-ci`, `delivery request-review`, `delivery review-threads list`, `delivery update-main`, `delivery worktree`, `delivery wrap-up` |
+| `guarded-delivery` | `delivery next`, `delivery ci`, `delivery fetch`, `delivery follow-up`, `delivery pr-body`, `delivery pr-ready`, `delivery retry-ci`, `delivery request-review`, `delivery review-threads list`, `delivery update-main`, `delivery worktree`, `delivery wrap-up` |
 | `plan-lifecycle` | `plans sync-base`, `plans stop-servers` |
 | `plan-store-commands` | Named plan-store reads, writes, lifecycle transitions, and checks, including `plans validate` and `plans repair` |
 | `scratch-folders` | `scratch <name>` |
 | `save-case-study` | `case-study save`. Creates one new file in the folder you set, from a draft in the scratch folder |
-| `apply-roborepo-update` | `update`. Claude asks, and Codex refuses, when the update would apply permission rules or hooks that changed since the last update, or when it shares a shell call with a command that updates the base branch (`delivery update-main`, `delivery wrap-up`, `plans sync-base`) |
-| `run-post-merge-commands` | `delivery post-merge`. Claude asks, and Codex refuses, in the same case, and when it shares a shell call with any other command |
+| `apply-roborepo-update` | `update`. Claude asks, and Codex refuses, when the update would apply permission rules or hooks that changed since the last update. Every harness refuses it in [a call the hook cannot check](claude-hooks.md#commands-that-need-their-own-call) |
+| `run-post-merge-commands` | `delivery post-merge`. Claude asks, and Codex refuses, in the same case. Every harness refuses it when it shares a shell call with any other command |
+| `dev-helpers` | `dev git-fixture`, `dev sandbox-home run`, `dev delivery-check-preview`. The delivery check itself, `dev delivery-check --deliver`, is `run-delivery-check` and asks |
 
 `roborepo scratch` checks the folder name, writes only under `~/.roborepo/scratch/`, and prunes
 scratch folders past the store's bounds without a prompt. The guarded delivery commands validate their repository, branch, and head targets before acting.
@@ -615,7 +618,7 @@ on it; `merge-pull-requests` does not, since `gh` runs outside it either way:
 
 | Behavior | Change | Why |
 | --- | --- | --- |
-| `delete-files` (`rm`, `git rm`) | Default `ask` → `allow` | The sandbox limits deletes to the checkout and temp folders, and the protected-branch hook asks before any delete in a checkout on `main` ([Deletes on a protected branch](claude-hooks.md#deletes-on-a-protected-branch)). |
+| `delete-files` (`rm`, `git rm`) | Default `ask` → `allow` | The sandbox limits deletes to the checkout and temp folders, and the protected-branch hook asks before any delete in a checkout on `main`. It refuses an `rm` in the session's own checkout that Claude runs outside the sandbox, so the agent reruns it inside ([Deletes on a protected branch](claude-hooks.md#deletes-on-a-protected-branch)). |
 | `merge-pull-requests` (`gh pr merge`) | New, default `deny` (was part of `change-github-directly`) | Agents never merge a pull request; you merge on GitHub. With the protected-branch hook's merge guard, agents also never merge into `main` locally ([Merges into a protected branch](claude-hooks.md#merges-into-a-protected-branch)) |
 | `switch-branches` (`git checkout`, `git switch`) | Default stays `ask`; the commands now run outside the sandbox | So the prompt also appears in the desktop app. `git switch main` stays denied (`occupy-main`). In a checkout on a protected branch the protected-branch hook denies, rather than asks, moving it to another branch or commit, and it denies creating and checking out a branch in the primary checkout ([Branch moves in a protected checkout](claude-hooks.md#branch-moves-in-a-protected-checkout)) |
 

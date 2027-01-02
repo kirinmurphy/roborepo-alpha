@@ -14,8 +14,10 @@ the push guard refuses that delete in a protected checkout or outside the sandbo
 outlive the work belongs in the plan or the repo.
 
 A script longer than a line or two (an edit script, a probe) goes in a file in one of these places,
-run by its path. Do not feed it to `python3 -` or `node -` through a heredoc: the push guard cannot
-read the heredoc's body, so it refuses one that mentions a push or unbalances its quotes. A script never
+created with your file-writing tool in its own step, then run by its path. Do not write it with a
+heredoc, in the call that runs it or into `python3 -` or `node -`: the push guard cannot tell a
+heredoc's text from commands, so it refuses one that mentions a push or a command that can change
+permissions, such as `roborepo update`, or unbalances its quotes. A script never
 pushes to a hosted remote: the guard does not read script files, so that push stays a plain `git push`
 command where it can check it. A push into a throwaway repo on this machine is the reverse: the guard
 refuses it as a command, and it runs without approval from a script file, inside the sandbox. For

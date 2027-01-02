@@ -117,7 +117,7 @@ place while preserving commands, handler positions, and unrelated hooks.
 | PostToolUse | Skill reference observer | Tells Codex which skill reference files it just read. Codex does not yet deliver this event after shell reads, so Codex reads are under-counted | `skill-visibility` |
 | SessionStart, PreToolUse, PostToolUse, UserPromptSubmit, Stop | Telemetry capture | Records token and tool usage locally | `telemetry`, once token tracking is enabled in the portal or CLI |
 | PreToolUse (shell) | Plan skill gate | Denies a plan-store write while a plan command loaded in the session has not had its always-required skills loaded, as on Claude (see [Claude Hooks](claude-hooks.md#what-runs)). Codex has no skill tool, so a skill counts as loaded when a person picks it by name (`$<name>`) or when any earlier tool call names its `skills/<name>/SKILL.md` path | `plan-suite` |
-| UserPromptSubmit | Pull request follow-up | Adds a note to your message when the branch's pull request needs attention, as on Claude (see [Claude Hooks](claude-hooks.md#what-runs)). Turn it off with `roborepo package disable pr-followup`. Like every hook here, Codex runs it only once you [trust it](#trusting-roborepos-hooks) | `pr-followup` |
+| UserPromptSubmit, Stop | Pull request follow-up | Once Codex has answered your message, hands it a note when the branch's pull request needs attention, as on Claude (see [Claude Hooks](claude-hooks.md#what-runs)). Codex does not tell the hook about background work. Turn it off with `roborepo package disable pr-followup`. Like every hook here, Codex runs them only once you [trust them](#trusting-roborepos-hooks) | `pr-followup` |
 
 Codex has no write guard.
 
@@ -143,7 +143,9 @@ the permission hook denies it.
 
 Codex's sandbox blocks GitHub by default, so Codex cannot push, and it hands pushes back to you.
 With the optional [GitHub Agent Identity](claude-hooks.md#acting-as-a-github-bot) package on, the
-sandbox opens network access for `github.com` and `api.github.com` only. Codex's sandbox denies
+sandbox opens network access for `github.com` and `api.github.com` only. Codex ends a running
+command that asks for any other host, so the package also sets `GH_TELEMETRY` to `false` in Codex's
+shells: otherwise `gh` occasionally sends a usage report to `cafe.github.com`. Codex's sandbox denies
 `*.pem` files, so `roborepo git github setup` copies the system CA bundle to
 `~/.roborepo/github-agent/ca-bundle.crt` and points Git at the copy; `roborepo doctor` warns when
 the copy goes stale after a system update. Codex then pushes feature branches as the bot without a prompt (the hooks still
@@ -167,7 +169,9 @@ fills in (`"$EP"`, a double-quoted `$` query) stays denied.
 
 Human versus automatic review is a separate [Codex setting](https://learn.chatgpt.com/docs/sandboxing).
 With `approvals_reviewer = "user"`, native approval requests go to the person; with `auto_review`,
-eligible requests go to the reviewer agent. RoboRepo preserves this setting. An unmatched command
+eligible requests go to the reviewer agent. RoboRepo writes `user` when your config has no such
+line, because Codex's own default can be the reviewer agent; a value you set yourself is kept. With
+`user`, an unattended Codex session waits at each request until you answer. An unmatched command
 falls through to Codex's own approval policy; `on-request` does not mean every command prompts.
 
 **Verification limit:** the native rules and hook responses are covered separately. Actual desktop

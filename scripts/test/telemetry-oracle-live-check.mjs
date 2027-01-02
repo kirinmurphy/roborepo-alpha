@@ -84,6 +84,7 @@ assert.equal(compare(event, { markers: [marker] }).status, "passed");
 hasIssue(compare(event, { markers: [{ ...marker, scope: "unknown" }] }), "unknown_marker_scope");
 hasIssue(compare(event, { markers: [{ ...marker, schema: 1 }] }), "unsupported_marker_schema");
 hasIssue(compare(event, { markers: [{ ...marker, watching_kinds: ["over-testing"] }] }), "unsupported_marker_kind");
+for (const session_skill of ["", " ", 3, ["code-style"]]) hasIssue(compare(event, { markers: [{ ...marker, session_skill }] }), "malformed_marker");
 hasIssue(compare(event, { snapshots: [{ ...snapshot, packages: "malformed" }] }), "malformed_snapshot");
 hasIssue(compare(event, { snapshots: [snapshot, { ...snapshot, packages: ["conflict"] }] }), "duplicate_snapshot_id");
 hasIssue(compare(event, { cohortFilter: { harness: "codex" } }), "unsupported_analysis_options");

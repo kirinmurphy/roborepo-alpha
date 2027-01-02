@@ -69,6 +69,12 @@ for (const [name, hook, toolName, key] of hooks) {
   for (const command of notDenied) {
     assert.notEqual(decide(hook, toolName, key, command), "deny", `${name} does not deny: ${command}`);
   }
+  // The delivery command ends on the line that says what to do next, after a wait of up to 90
+  // minutes. A hook that trimmed, rewrote or refused the call would lose that line.
+  for (const command of ["roborepo delivery next", "roborepo delivery next --timeout 300", "roborepo delivery next --branch fix-build --json", "roborepo delivery next --resolved"]) {
+    assert.equal(runHook(hook, toolName, key, command)?.updatedInput, undefined, `${name} does not rewrite: ${command}`);
+    assert.notEqual(decide(hook, toolName, key, command), "deny", `${name} does not deny: ${command}`);
+  }
 }
 
 for (const [name, hook, toolName, key] of hooks.filter(([name]) => name.startsWith("Codex"))) {

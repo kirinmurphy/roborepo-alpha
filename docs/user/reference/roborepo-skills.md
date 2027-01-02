@@ -70,8 +70,8 @@ whether to edit native config, run `roborepo skill adopt <name>`, or refresh man
 
 The optional `pr-followup` skill takes the current branch's pull request as far as it can go without
 you: CI green, conflicts settled, and trusted review comments fixed or answered. Ask for it in your own
-words, such as "follow up on this PR"; it has no slash command. Its package also starts it from your
-next message when the pull request needs it. See
+words, such as "follow up on this PR"; it has no slash command. Its package also starts it once
+the agent has answered your next message, when the pull request needs it. See
 [PR follow-up](config-control-panel.md#pr-follow-up).
 
 ## Trigger Fixtures

@@ -79,6 +79,7 @@
       "Bash(roborepo package dev validate:*)",
       "Bash(roborepo dev fixture status:*)",
       "Bash(roborepo dev status:*)",
+      "Bash(roborepo delivery next:*)",
       "Bash(roborepo delivery fetch:*)",
       "Bash(roborepo delivery commit:*)",
       "Bash(roborepo delivery move-edits:*)",
@@ -98,6 +99,7 @@
       "Bash(roborepo plans sync-base:*)",
       "Bash(roborepo plans stop-servers:*)",
       "Bash(roborepo scratch:*)",
+      "Bash(roborepo dev delivery-check-preview:*)",
       "Bash(roborepo dev git-fixture:*)",
       "Bash(roborepo dev sandbox-home run:*)",
       "Bash(roborepo web:*)",
@@ -220,7 +222,8 @@
       "Bash(roborepo case-study config:*)",
       "Bash(roborepo telemetry disable:*)",
       "Bash(roborepo telemetry purge:*)",
-      "Bash(roborepo git worktrees discard:*)"
+      "Bash(roborepo git worktrees discard:*)",
+      "Bash(roborepo dev delivery-check:*)"
     ]
   },
   "hooks": {

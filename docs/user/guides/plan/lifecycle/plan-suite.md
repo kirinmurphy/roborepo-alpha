@@ -269,7 +269,8 @@ Creates a plan, or updates an existing one. The request decides which:
 
 `/plan-write` never moves a plan between lifecycle folders and never writes an approval. It
 validates every plan it writes with `roborepo plans validate`, and pairs with `technical-writing`
-for the prose.
+for the prose. To edit a saved plan, every plan command writes a copy into a temporary folder with
+`roborepo plans show <plan> --out <folder>`, changes it there, and saves it with `roborepo plans save`.
 
 ## `/plan-promote`
 
@@ -347,6 +348,13 @@ is still being checked. Only the feature branch is pushed, never the base branch
 is refused, the plan's lifecycle still stands and the report gives you the command to push it
 yourself.
 
+A plan ships as one pull request by default: steps that depend on each other are commits in it, so
+you never have to merge a chain of pull requests in order. A plan is split only when you ask, or when
+each part can start from the default branch and merge in any order. If a branch is built on another
+open pull request anyway, its first push is
+[stopped](../../../reference/roborepo-cli.md#the-next-delivery-step) until the work moves there or
+you ask for the stack.
+
 Before `/plan-execute` moves a finished plan to `review/`, and after it fixes findings a review sent
 back, it hands the branch off without asking: it merges the base branch, freshly fetched, into the
 feature branch with `roborepo plans sync-base`, resolves conflicts within the plan's scope and
@@ -379,7 +387,7 @@ Once CI passes, the command finishes its remaining steps without waiting for a m
 stops at your decisions: approval in `/plan-review`, and the merge.
 
 With the [PR Follow-up](../../../reference/config-control-panel.md#pr-follow-up) package on, a message
-you send on a plan's branch can also start a follow-up when its pull request needs one. While the plan
+you send on a plan's branch can also start a follow-up, once it is answered, when its pull request needs one. While the plan
 is in `active/`, that follow-up settles CI and conflicts only. While it is in `review/`, it pushes
 nothing, so the commit you are reviewing stays the same, and names `/plan-review` for the fix.
 

@@ -119,7 +119,7 @@ Everything else (the two symlink levels, the layer table) lives in
   Edit sources, re-render, then check. `doctor.sh` flags drift.
 - **Installed hooks read a snapshot, not this checkout.** Edits to
   `manifests/inventory/agent-permissions.json` and to a module a hook imports (`modules/retention/`, and `modules/repositories/`,
-  `modules/plan-suite/` and `modules/forge/` for the EnterWorktree trust hook)
+  `modules/plan-suite/` and `modules/forge/` for the EnterWorktree trust hook and OpenCode's write check)
   reach the installed hooks only after `roborepo update`, which refreshes `~/.roborepo/hook-snapshot/`
   (`scripts/cli/hook-snapshot.mjs`). Agents run `roborepo update` and `roborepo delivery post-merge` without a prompt unless those
   files, or the permission hooks' source (`POLICY_ENTRIES`), differ from what the last update
@@ -168,7 +168,7 @@ Everything else (the two symlink levels, the layer table) lives in
 - **Prose-only edits** to a skill, rules file, package description, or doc: run
   `npm run check:prose` as the baseline. It runs the `prose` group in
   `scripts/test/check-groups.json`, the rendered-rules check, and the skill audit in check mode;
-  it passes in Claude's sandbox, changes no file, and has an allow rule in every harness. Beside
+  it passes in Claude's and Codex's sandboxes, changes no file, and has an allow rule in every harness. Beside
   it, run the checks that read the edited file (`git grep -l <path> -- scripts/test`),
   `roborepo skill triggers --check` when a skill description changed, and
   `docs-reference-check.mjs` for docs. No `doctor.sh`, no `npm run check`. A new check file that
@@ -354,7 +354,10 @@ Subcommands, grouped by category:
 - `web` / `web stop` / `telemetry ...` / `runtime` — local portal, telemetry capture/reporting, and
   the Runtime service.
 - `dev start|stop|status`, `dev fixture start|stop|status` (`cli/dev.mjs`), `dev git-fixture` and
-  `dev sandbox-home run` (`cli/dev-scratch.mjs`) — development-checkout-only tooling, gated by
+  `dev sandbox-home run` (`cli/dev-scratch.mjs`), `dev delivery-check` (`cli/dev-delivery-check.mjs`:
+  one real delivery per harness, compared; run it after changing delivery rules, hooks, or
+  permissions, and let its approval reach the user), `dev delivery-check-preview` (what that would run,
+  with no approval) — development-checkout-only tooling, gated by
   `requireDevelopmentCheckout()`. See the `dev` namespace note above before adding to it.
 - `update`/`uninstall`/`doctor` — lifecycle verbs that dispatch to the existing scripts. `update`
   re-runs `scripts/install/main.sh`; in package mode it aliases to `config apply`.

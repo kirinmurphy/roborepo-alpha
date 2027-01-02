@@ -22,6 +22,8 @@ import { checkoutRootsFor, loadRegistry, repositoryRecordFor } from "../../modul
 import { activeWorktreeNames, findPlanAbsorbingCommit, findPlanWorktree, needsWorktreeFolder, plansByWorktree, worktreeFolder } from "./worktree-policy.mjs";
 import { previewWorktreeDiscard, applyWorktreeDiscard, discardBlocker, sessionsHold } from "../../modules/repositories/worktree-discard.mjs";
 import { legacyRecovery, restoreLegacyBackup, legacyRecoveryCount } from "../../modules/repositories/worktree-legacy-recovery.mjs";
+import { closedWrapUpCommand } from "../../modules/delivery/merged-change.mjs";
+import { pullRequestPhrase, readWorktreePullRequests, standingOf } from "./worktree-pull-requests.mjs";
 import { STATE_ROOT } from "./paths.mjs";
 import { shellQuote } from "../harnesses/shell-quote.mjs";
 
@@ -36,8 +38,10 @@ import { shellQuote } from "../harnesses/shell-quote.mjs";
 // Without `remove` or `plan` this is the automatic sweep of every linked worktree. Three options apply
 // only to it: `detachedBranches: false` leaves landed branches that have no worktree alone; `budgetMs`
 // starts no landing proof and no removal once that much time has passed, checking the worktrees proven
-// longest ago first; `clock` is the time both the budget and the day's wait after landing read.
-export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_ROOT, apply = false, plan = null, base = "main", baseRef = null, remove = null, exactName = false, branchOnly = false, landedTip = null, retryRecord = null, confirm = false, currentPath = cwd, discover = discoverInstances, callerPids = null, detachedBranches = true, budgetMs = null, clock = Date.now } = {}) {
+// longest ago first; `clock` is the time both the budget and the day's wait after landing read. A sweep
+// without `budgetMs` also asks the Git host, once, which unlanded branches have an idle or closed pull
+// request; the answer only changes what a kept row says. `providers` replaces the shipped hosts (tests).
+export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_ROOT, apply = false, plan = null, base = "main", baseRef = null, remove = null, exactName = false, branchOnly = false, landedTip = null, retryRecord = null, confirm = false, currentPath = cwd, discover = discoverInstances, callerPids = null, detachedBranches = true, budgetMs = null, clock = Date.now, providers } = {}) {
   const startedAt = clock();
   const mainPath = mainCheckout(cwd);
   if (!mainPath) throw new Error("a non-bare Git checkout is required");
@@ -81,6 +85,9 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
     }
     context.plans = plansByWorktree(mainPath);
     const worktrees = linkedWorktrees(gitDir);
+    // Asked once, by the first row that needs it: most sweeps of a tidy repo need no answer.
+    let pullRequests = null;
+    if (sweep && budgetMs === null) context.pullRequests = () => pullRequests ??= readWorktreePullRequests(mainPath, worktrees.map((item) => item.branch).filter(Boolean), { stateRoot, providers });
     const reported = new Set(rows.filter((row) => row.kind === "registration").map((row) => row.name));
     const proofTimes = context.proofTimes = sweep ? readProofTimes(stateRoot, mainPath) : {};
     const queue = worktrees.filter((item) => sweep ? !item.prunable && !reported.has(item.name) : (!scopedName || item.name === scopedName) && (!remove || selects(item, remove)));
@@ -111,6 +118,7 @@ export async function cleanupWorktrees({ cwd = process.cwd(), stateRoot = STATE_
 }
 
 export const CLEANUP_RUNNING = "cleanup already running";
+export const PULL_REQUESTS_UNREAD = "pull requests could not be read, so idle and closed ones are not named";
 
 // Where the sweep looks for lost registrations and unregistered folders: the worktree folder, and the
 // one the desktop app keeps its own worktrees in. No registered worktree in the app's is removed.
@@ -174,7 +182,7 @@ async function cleanupWorktree(context, worktree) {
     path: worktree.path, name: worktree.name, branch: worktree.branch, action: "kept",
     state: landing.landed ? "landed" : ["not absorbed", "no own work"].includes(landing.reason) ? "not landed" : "unknown",
     eligible: guard.ok, warning: guard.warning,
-    reason: landing.reason === "scan unavailable" ? "landed scan unavailable" : guard.reason,
+    reason: landing.reason === "scan unavailable" && !preservation.limitReached ? "landed scan unavailable" : guard.reason,
     landingEvidence: landing.landed ? (landing.reused ? "reused" : "scanned") : null, landedAt: landedAt ?? null,
     preservation: preservation.state, assessedTip: preservation.tip || surveyTip, assessedBase: preservation.baseCommit || null, evidenceCommit: preservation.evidenceCommit || null,
     remainingPaths: preservation.remainingPaths || [], blockingPaths: preservation.blockingPaths || [], leftoverPaths: [],
@@ -230,6 +238,7 @@ async function describeKept(context, { worktree, row, preservation, landing, che
   // else's, so it does not mean the base holds the branch's commits.
   if (row.state === "not landed") row.unmergedCommits = await commitsMissingFrom(context.mainPath, preservation.baseRef ?? landing.base, worktree.branch);
   row.hasLocalFiles = preservation.hasLocalContent ?? null;
+  if (row.state === "not landed" && row.unmergedCommits !== 0) await describePullRequest(context, { worktree, row });
   const appMade = isAppManagedWorktreePath(worktree.path);
   if (!appMade && preservation.state === "preserved" && needsWorktreeFolder(context.mainPath, context.record, worktree)) {
     const inside = await checkRemoval({ worktreeRoot: path.dirname(worktree.path) });
@@ -242,6 +251,18 @@ async function describeKept(context, { worktree, row, preservation, landing, che
     row.discardBlocker = await discardBlocker({ worktree, mainPath: context.mainPath, currentPath: context.currentPath });
     if (row.discardBlocker) row.nextStep = null;
   }
+}
+
+// Adds the branch's pull request when nothing is moving it: `standing` is "idle" or "closed".
+async function describePullRequest({ mainPath, pullRequests, clock }, { worktree, row }) {
+  if (!pullRequests || !worktree.branch) return;
+  const { statuses, unread, staleDays } = await pullRequests();
+  if (unread) row.pullRequestUnread = true;
+  const pullRequest = statuses.get(worktree.branch);
+  if (!pullRequest) return;
+  // A commit not pushed yet is activity the host cannot see.
+  const lastCommitAt = await commitTime(mainPath, row.assessedTip);
+  row.pullRequest = { number: pullRequest.number, url: pullRequest.url, state: pullRequest.state, ...standingOf(pullRequest, { lastCommitAt, staleDays, now: clock() }) };
 }
 
 const DISCARD_PREVIEW = "roborepo git worktrees discard-preview";
@@ -260,21 +281,22 @@ function freeingStep({ worktree, plan, row, landing, base, inFolder }) {
   const preview = (scope) => ({ command: `${DISCARD_PREVIEW} ${shellQuote(worktree.name)} --scope ${scope}${base ? ` --base ${shellQuote(base)}` : ""}`, note: null });
   if (landing.reason === "no own work" && row.unmergedCommits === 0) return preview("all");
   if (landing.landed) return row.preservation === "remaining" ? preview("leftovers") : null;
-  return plan?.lifecycle === "archived" && worktree.branch ? preview("all --keep-branch") : null;
+  return (plan?.lifecycle === "archived" || row.pullRequest?.standing === "closed") && worktree.branch ? preview("all --keep-branch") : null;
 }
 
 // Why the sweep kept a worktree, and the step that frees it, as one phrase for a person to read.
 export function keptPhrase(row) {
   if (row.nextStep?.command.startsWith("/plan-")) return `landed, waiting on ${row.nextStep.command}${row.nextStep.note ? ` (${row.nextStep.note.replace(/\.$/, "")})` : ""}`;
   const commits = row.unmergedCommits ? `${row.unmergedCommits} commit${row.unmergedCommits === 1 ? "" : "s"} not in ${row.base ?? "the base branch"}` : null;
-  if (row.plan && ["active", "review"].includes(row.plan.lifecycle) && row.state === "not landed") return `open plan ${row.plan.id}, ${commits ?? (row.unmergedCommits === 0 ? "nothing committed yet, or already merged" : row.reason)}`;
+  const pullRequest = pullRequestPhrase(row.pullRequest);
+  if (row.plan && ["active", "review"].includes(row.plan.lifecycle) && row.state === "not landed") return [`open plan ${row.plan.id}`, commits ?? (row.unmergedCommits === 0 ? "nothing committed yet, or already merged" : row.reason), pullRequest].filter(Boolean).join(", ");
   const why = row.kind === "folder" ? `${row.reason}${row.remainingPaths.length ? `: ${row.remainingPaths.slice(0, 3).join(", ")}` : ""}${row.remainingPaths.length > 3 ? ", …" : ""}`
     : row.movedTo ? `${row.reason}; to reconnect it, run git worktree repair ${shellQuote(row.movedTo)}`
     : row.kind === "registration" ? [row.reason, commits].filter(Boolean).join("; ")
       : row.reason === "no own work" && row.unmergedCommits === 0 ? (row.hasLocalFiles ? `no commits ${row.base} lacks, but uncommitted files` : "never used, or already merged")
         : row.state === "landed" && row.preservation === "remaining" ? `landed, but local files are not all in ${row.base} (${row.reason})`
           : row.state === "landed" && row.preservation === "unknown" ? `landed, but its local files could not be checked (${row.reason})`
-            : [row.plan?.lifecycle === "archived" ? "archived plan" : null, commits ?? row.reason].filter(Boolean).join(", ");
+            : [row.plan?.lifecycle === "archived" ? "archived plan" : null, commits ?? row.reason, pullRequest].filter(Boolean).join(", ");
   if (row.discardBlocker) return `${why}; RoboRepo cannot discard it (${row.discardBlocker})`;
   return row.nextStep ? `${why}; to free it, run ${row.nextStep.command}` : why;
 }
@@ -382,6 +404,7 @@ export async function worktreeCleanupCommand(args) {
       row.leftoverPaths?.length ? `left in the folder: ${row.leftoverPaths.join(", ")}` : null].filter(Boolean).join("; ");
     console.log(`${row.branch || row.name || "worktree"}: ${action} (${row.state || "unknown"})${detail ? ` — ${detail}` : ""}`);
   }
+  if (!options.json && rows.some((row) => row.pullRequestUnread)) console.log(PULL_REQUESTS_UNREAD);
   if (!options.json && rows.some((row) => row.removedCurrent)) console.log("This shell's folder was the removed worktree; cd elsewhere before running more commands.");
   if (!options.json && rows[0]?.legacyRecoveryPending) console.log(`Legacy recovery pending: ${rows[0].legacyRecoveryPending}; run roborepo git worktrees legacy-recovery`);
   if (options.apply && ((options.remove && rows.some((row) => row.action !== "removed")) || rows.some((row) => ["failed", "skipped"].includes(row.action)))) process.exitCode = 1;
@@ -481,9 +504,20 @@ export async function worktreeDiscardPreviewCommand(args) {
     scope: options.plan ? "leftovers" : options.scope, base: options.base || (options.plan ? "refs/heads/main" : null), keepBranch: Boolean(options.keepBranch),
   });
   if (result.receipt) result.discardCommand = discardCommandFor(options, result.receipt);
+  // `--keep-branch` keeps the commits here, so there is nothing for the closed cleanup to add.
+  const closedCommand = options.plan || options.keepBranch ? null : await closedCommandFor(main, worktree.branch);
+  if (closedCommand) result.closedCommand = closedCommand;
   console.log(JSON.stringify(result, null, 2));
   if (!result.receipt) process.exitCode = 1;
   return result;
+}
+
+// The wrap-up that removes `branch` without asking once it proves the closed pull request keeps its
+// commits, or null when the branch's pull request is not closed or the host does not answer.
+export async function closedCommandFor(mainPath, branch, { stateRoot = STATE_ROOT, providers } = {}) {
+  if (!branch) return null;
+  const { statuses } = await readWorktreePullRequests(mainPath, [branch], { stateRoot, providers });
+  return statuses.get(branch)?.state === "closed" ? closedWrapUpCommand(branch) : null;
 }
 
 // The discard command a preview prints, quoted for the shell: a branch such as `feature/a&b` would

@@ -117,6 +117,12 @@ const claude = getHarnessProvider("claude");
 assert.deepEqual(claude.adapters.pairedSkillGate.loadedSkills({ transcriptPath: claudeTranscript }).sort(), ["other", "plan-x"],
   "a typed slash command and a Skill call count; tool results and non-message records do not");
 
+const claudeUnreadable = write("claude-unreadable.jsonl", jsonl([
+  { type: "assistant", message: { content: [{ type: "tool_use", name: "Skill", input: { name: "renamed" } }, { type: "tool_use", name: "Skill", input: { skill: "other" } }] } },
+]));
+assert.deepEqual(claude.adapters.pairedSkillGate.loadedSkills({ transcriptPath: claudeUnreadable }), ["other"],
+  "the gate skips a Skill call with no readable name and keeps the rest");
+
 const claudeInput = (command, transcriptPath = claudeTranscript, tool = "Bash") =>
   JSON.stringify({ tool_name: tool, tool_input: { command }, transcript_path: transcriptPath, session_id: "s" });
 

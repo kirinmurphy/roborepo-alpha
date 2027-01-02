@@ -272,11 +272,29 @@ try {
   });
   assert.equal(secureDiscovery.instances[0].origin, "https://127.0.0.1:5173");
 
+  // Codex ends the command it is running when anything sends its sandbox proxy a request, so its ports
+  // are never probed. The session stays listed: worktree cleanup keeps a checkout one listens from.
+  const probedPorts = [];
+  const besideCodex = await discoverInstances({
+    platform: "darwin",
+    runCommand: async (command, args) => (args.includes("-iTCP")
+      ? { stdout: ["p101", "cnode", "n127.0.0.1:5173", "p404", "ccodex", "n127.0.0.1:61019", "n127.0.0.1:61020"].join("\n") }
+      : { stdout: `n${appDir}\n` }),
+    ...noProviders,
+    probeHttp: async (candidate) => {
+      probedPorts.push(candidate.port);
+      return { http: true, status: 200, latencyMs: 1, protocol: "http", title: "Web" };
+    },
+  });
+  assert.deepEqual([...new Set(probedPorts)], [5173], "Codex's own ports get no request");
+  assert.deepEqual(besideCodex.instances.map((instance) => [instance.process.pid, instance.status]), [[101, 200], [404, null]], "the Codex session is listed once, unprobed");
+
   // A test portal and a real one started from the same checkout have the same page title and cwd.
   // The test portal's lower PID lists it first, which used to give it the checkout's link and fold
   // the real portal into its duplicate ports.
   const realStateRoot = "/Users/dev/.roborepo";
   const portalsListener = async (command, args) => {
+    if (command === "ps") return { stdout: "    1\n" };
     if (args.includes("-iTCP")) return { stdout: ["p101", "cnode", "n127.0.0.1:60254", "p202", "cnode", "n127.0.0.1:4318"].join("\n") };
     return { stdout: `n${appDir}\n` };
   };

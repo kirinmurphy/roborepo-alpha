@@ -8,6 +8,7 @@ import { repositoryNames } from "./telemetry-repository.mjs";
 import { attachActionStatus } from "./telemetry-insights.mjs";
 import { buildSetups, describeChanges } from "./telemetry-setups.mjs";
 import { sinceLastAudit } from "./telemetry-audit-window.mjs";
+import { sessionSkillUse } from "./telemetry-skill-use.mjs";
 
 export { spikeCause } from "./telemetry-analysis/spikes.mjs";
 
@@ -23,10 +24,11 @@ export function analyzeTelemetry(events, options = {}) {
   const operations = withCounterDeltas(canonicalFlowRows(normalizedFilter ? normalizeObservations(events) : observations), events);
   const rows = normalizedFilter ? applyCohortFilter(operations, normalizedFilter, { markers }) : operations;
   const report = analyzeRows(rows, scopedEvents, repositoryNameOf);
-  report.conditions = buildConditionsReport(scopedEvents, report, options, observations, events);
+  const useOf = sessionSkillUse(events);
+  report.conditions = buildConditionsReport(scopedEvents, report, options, observations, events, useOf);
   attachActionStatus(report);
   report.setups = buildSetups(observations.sessions, options.snapshots ?? [], report);
-  report.changes = describeChanges(report.conditions.changes, observations.sessions, report.setups.changes);
+  report.changes = describeChanges(report.conditions.changes, observations.sessions, report.setups.changes, useOf);
   report.since_last_audit = sinceLastAudit(rows, markers);
   return report;
 }

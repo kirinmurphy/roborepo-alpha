@@ -105,7 +105,7 @@ try {
     // The resolved check refuses a path that leaves the folder after naming it.
     assert.throws(() => checkSections([{ name: "include", subsection: null, keys: [["path", `../../${agent.stateFolder}/../other-agent/gitconfig.local`]] }], provider, "fixture", { fileDir: runtime, stateFolderDir }), /a plain include reaches only/);
 
-    // Config patches: only the CLI's identity variables beside the one include pair, and only the
+    // Config patches: only the CLI's identity variables and its usage-report switch beside the one include pair, and only the
     // provider's own network domains, every one of them.
     const config = JSON.parse(fs.readFileSync(path.join(packageDir, "package.config.json"), "utf8"));
     const patches = config.resources.filter((resource) => resource.type === "config-patch").flatMap((resource) => resource.patches);
@@ -121,6 +121,10 @@ try {
         if (slot) {
           const id = `${first}:${slot[2]}`;
           slots.set(id, { ...slots.get(id), [slot[1]]: patch.value });
+          continue;
+        }
+        if (variable === cli.telemetryVariable) {
+          assert.equal(patch.value, "false", `${agent.packageId}: ${variable} only turns usage reports off`);
           continue;
         }
         assert.ok(cli.identityVariables.includes(variable), `${agent.packageId}: patch sets ${variable}, one of ${provider.id}'s identity variables`);

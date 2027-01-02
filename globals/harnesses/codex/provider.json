@@ -55,7 +55,7 @@
     "telemetry-transcripts",
     "session-launch",
     "paired-skill-gate",
-    "prompt-context"
+    "turn-end-context"
   ],
   "extensions": {
     "app": {

@@ -1,3 +1,6 @@
+// Without a UTF-8 locale, as in many agent shells, `lsof` prints a folder's non-ASCII bytes as `\xNN`.
+export const LSOF_FOLDER_ENV = Object.freeze({ LC_ALL: "en_US.UTF-8" });
+
 export function parseLsofFieldOutput(output) {
   const listeners = [];
   let processInfo = null;

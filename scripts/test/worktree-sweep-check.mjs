@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 import { isolateGitConfig } from "./lib/git-config.mjs";
 import { ageWorktrees } from "./lib/worktree-age.mjs";
 import { addPlansStore } from "./lib/plan-store-fixture.mjs";
+import { fakeManifest, makeFakeProvider } from "./fixtures/forge-fake-provider/index.mjs";
+import { githubPullRequests } from "../../modules/forge/providers/github/pull-requests.mjs";
 import { cleanupWorktrees, worktreeCleanupCommand } from "../cli/worktree-cleanup.mjs";
 import { sweepOtherWorktrees } from "../../modules/delivery/other-worktrees.mjs";
 import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
@@ -660,6 +662,93 @@ async function honestReasons() {
   assert.equal(repo.hasBranch("filtered"), true);
 }
 
+// A provider whose branches have the pull requests in `byBranch`; a function there replaces the read.
+function pullRequestHost(byBranch) {
+  const reads = [];
+  const unused = () => { throw new Error("unexpected call"); };
+  const pullRequests = Object.fromEntries(Object.keys(githubPullRequests).map((method) => [method, unused]));
+  const provider = makeFakeProvider({
+    manifest: { ...fakeManifest, capabilities: [...fakeManifest.capabilities, "pull-requests"] },
+    adapters: { pullRequests: { ...pullRequests, branchStatuses: async (_cwd, repo, branches) => {
+      reads.push({ repo, branches });
+      return typeof byBranch === "function" ? byBranch() : new Map(Object.entries(byBranch));
+    } } },
+  });
+  return { reads, providers: [provider] };
+}
+
+// Runs with this stale interval, whatever the caller's environment sets.
+async function withStaleDays(days, run) {
+  const saved = process.env.ROBOREPO_WORKTREE_STALE_DAYS;
+  process.env.ROBOREPO_WORKTREE_STALE_DAYS = String(days);
+  try { return await run(); } finally {
+    if (saved === undefined) delete process.env.ROBOREPO_WORKTREE_STALE_DAYS;
+    else process.env.ROBOREPO_WORKTREE_STALE_DAYS = saved;
+  }
+}
+
+const daysAgo = (days) => new Date(Date.now() - days * 24 * HOUR - HOUR).toISOString();
+
+// Forgotten pull requests are named with their age and step; ones still moving are only counted.
+async function idleAndClosedPullRequests() {
+  const repo = repository("pull-requests", { plans: { "active/planned.md": "---\nid: plann123\nworktree: planned\n---\n" } });
+  git(repo.main, "remote", "add", "origin", "https://forge.example.test/example/project.git");
+  const old = Date.now() - 30 * 24 * HOUR;
+  const commitOld = (branch, target) => gitAt(old, repo.work(branch, target), "commit", "-q", "--amend", "--no-edit");
+  for (const branch of ["idle", "drafted", "moving", "dropped", "planned", "merged", "none"]) commitOld(branch);
+  repo.work("unpushed"); // Its last commit is two days old, newer than anything the host knows of.
+  commitOld("app", path.join(repo.main, ".claude", "worktrees", "app"));
+  const url = (number) => `https://forge.example.test/example/project/pull/${number}`;
+  const request = (number, state, updated, closedAt = null) => ({ number, url: url(number), state, updatedAt: daysAgo(updated), closedAt });
+  const host = pullRequestHost({
+    idle: request(1, "open", 17), drafted: request(2, "draft", 9), moving: request(3, "open", 6),
+    dropped: request(4, "closed", 1, daysAgo(14)), planned: request(5, "closed", 0, daysAgo(0)),
+    merged: request(6, "merged", 20, daysAgo(20)), unpushed: request(7, "open", 20), app: request(8, "open", 8),
+  });
+  const { rows, summary } = await withStaleDays(7, () => sweepOtherWorktrees({ ...repo.options, providers: host.providers }));
+  const shown = summary.split("\n").map((line) => line.trim());
+  for (const line of [
+    `idle: 1 commit not in main, pull request #1 idle for 17 days, merge or close it: ${url(1)}`,
+    `drafted: 1 commit not in main, draft pull request #2 idle for 9 days, merge or close it: ${url(2)}`,
+    "dropped: 1 commit not in main, pull request #4 closed without merging 14 days ago; to free it, run roborepo git worktrees discard-preview dropped --scope all --keep-branch",
+    "planned: open plan plann123, 1 commit not in main, pull request #5 closed without merging today",
+    `app: 1 commit not in main, pull request #8 idle for 8 days, merge or close it: ${url(8)}`,
+  ]) assert.ok(shown.includes(line), `${line}\nnot in\n${summary}`);
+  assert.match(summary, /^ {4}4 with work that has not landed: /m);
+  for (const branch of ["moving", "merged", "none", "unpushed"]) assert.equal(byBranch(rows, branch).pullRequest?.standing ?? null, null, branch);
+  assert.doesNotMatch(summary, /left to the app|could not be read/);
+  assert.equal(repo.registered().length, 9, "a closed or idle pull request removes nothing");
+  assert.equal(host.reads.length, 1, "one read covers every branch");
+  assert.equal(host.reads[0].repo, "forge.example.test/example/project");
+}
+
+async function pullRequestReads() {
+  const repo = repository("pull-request-reads");
+  git(repo.main, "remote", "add", "origin", "https://forge.example.test/example/project.git");
+  repo.work("moving");
+  gitAt(Date.now() - 30 * 24 * HOUR, path.join(repo.folder, "moving"), "commit", "-q", "--amend", "--no-edit");
+  const host = pullRequestHost({ moving: { number: 3, url: "https://forge.example.test/3", state: "open", updatedAt: daysAgo(6), closedAt: null } });
+  await sweepOtherWorktrees({ ...repo.options, providers: host.providers, budgetMs: 60_000 });
+  assert.equal(host.reads.length, 0, "a sweep with a time limit never waits on the host");
+
+  for (const [days, standing] of [[5, "idle"], [7, null]]) {
+    const rows = await withStaleDays(days, () => repo.sweep({ providers: host.providers }));
+    assert.equal(byBranch(rows, "moving").pullRequest.standing, standing, `the stale interval decides: ${days} days`);
+  }
+
+  const tidy = repository("pull-request-unneeded");
+  git(tidy.main, "remote", "add", "origin", "https://forge.example.test/example/project.git");
+  tidy.add("unused");
+  const unasked = pullRequestHost({});
+  await tidy.sweep({ providers: unasked.providers });
+  assert.equal(unasked.reads.length, 0, "a sweep with no unlanded commits does not ask the host");
+
+  const offline = pullRequestHost(() => { throw new Error("offline"); });
+  const unread = await sweepOtherWorktrees({ ...repo.options, providers: offline.providers });
+  assert.equal(unread.status, "ok", "a host that cannot be read does not stop the sweep");
+  assert.match(unread.summary, /^ {4}pull requests could not be read, so idle and closed ones are not named$/m);
+}
+
 async function withoutWorktreeFolder() {
   const repo = repository("no-folder", { store: false });
   const ready = repo.landed("ready");
@@ -838,7 +927,7 @@ async function skippedSweeps() {
 
 const CASES = [
   leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, baseBranchWorktree, branchNameCase, newWorktreeOfLandedBranch, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
-  claimedRegistration, switchedDuringSweep, reftableSwitch, proofTimesRetention, unreadableFolder, hollowWorktree, letterCase, letterCaseGuards, missingPlansStore, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, discardWouldRefuse, honestReasons, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, defaultBranchWithoutWorktree, failedBaseLookup, pausedBranchInUse, stackedBranchesInUse, rebaseDuringBisect, typedBranchInUse, skippedSweeps,
+  claimedRegistration, switchedDuringSweep, reftableSwitch, proofTimesRetention, unreadableFolder, hollowWorktree, letterCase, letterCaseGuards, missingPlansStore, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, discardWouldRefuse, honestReasons, idleAndClosedPullRequests, pullRequestReads, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, defaultBranchWithoutWorktree, failedBaseLookup, pausedBranchInUse, stackedBranchesInUse, rebaseDuringBisect, typedBranchInUse, skippedSweeps,
 ];
 
 try {

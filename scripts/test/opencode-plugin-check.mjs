@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { seedHookSnapshot } from "./lib/hook-snapshot.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const safeguards = path.join(repoRoot, "globals/system/safeguards");
@@ -85,11 +86,12 @@ function writeSidecar(hooks) {
 const minimizer = `node "${path.join(repoRoot, "globals/harnesses/codex/hooks/minimize-bash-output.mjs")}"`;
 
 let putCalls = [];
-let removeCalls = [];
+const continued = [];
+let removed = [];
 let titleUpdates = [];
 let sessionTitle;
 const rendered = JSON.parse(fs.readFileSync(path.join(repoRoot, "generated/opencode/opencode.json"), "utf8")).plugins[0].options;
-function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safeguards, timeLimitMs = 60000, cwd = work, canRemove = false, runHook } = {}) {
+function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safeguards, timeLimitMs = 60000, cwd = work, parentID, continueSession = async (input) => { continued.push(input); }, log, runHook } = {}) {
   return createRoborepoPlugin({
     options: { ...rendered, env, repoWriteBoundary: boundary, temporaryLocations: ["~/scratch"], ...options },
     bridgeDecision,
@@ -100,10 +102,15 @@ function plugin({ options = {}, env = backstop, boundary = "ask", coreDir = safe
     configFile: path.join(tmp, "opencode.json"),
     home,
     timeLimitMs,
-    getSession: async () => ({ location: { directory: cwd }, ...(sessionTitle ? { title: sessionTitle } : {}) }),
+    getSession: async () => ({ location: { directory: cwd }, ...(parentID ? { parentID } : {}), ...(sessionTitle ? { title: sessionTitle } : {}) }),
     updateSession: async (input) => { titleUpdates.push(input); },
     putInstruction: async (input) => { putCalls.push(input); },
-    removeInstruction: canRemove ? async (input) => { removeCalls.push(input); } : null,
+    removeInstruction: async (input) => {
+      removed.push(input);
+      throw new Error("no such entry");
+    },
+    continueSession,
+    log,
     runHook,
   }).hooks;
 }
@@ -397,6 +404,72 @@ try {
     assert.equal((await shell(plugin(), "rm README.md", { cwd: protectedCheckout })).event.effect, "deny", "rm in a checkout on main is denied (the core asks)");
   }
 
+  // --- the repo's own worktree folder -----------------------------------------------------------
+  {
+    const folder = path.join(home, ".worktrees", "work");
+    const tree = path.join(folder, "feat-x");
+    fs.mkdirSync(folder, { recursive: true });
+    git(work, "worktree", "add", "-q", "-b", "feat-x", tree);
+    git(work, "worktree", "add", "-q", "-b", "repo-plans", path.join(folder, "store"));
+    const stranger = path.join(folder, "stranger");
+    git(tmp, "init", "-q", stranger);
+    fs.mkdirSync(path.join(tree, ".opencode"));
+    fs.symlinkSync(path.join(tree, ".opencode"), path.join(tree, "oc"));
+    fs.symlinkSync(path.join(work, "notes.txt"), path.join(tree, "to-primary.txt"));
+    fs.symlinkSync(tree, path.join(work, "to-tree"));
+    const hooks = plugin();
+    const edit = async (resource, at = hooks) => {
+      const event = { sessionID: "s1", action: "edit", resources: [resource], effect: "allow" };
+      await at["permission.evaluate"](event);
+      return event.effect;
+    };
+    assert.equal((await outside(hooks, "edit", `${tree}/*`)).effect, "deny", "with no snapshot module to answer, a worktree is refused");
+    seedHookSnapshot(stateRoot);
+    writeSnapshot("ask");
+
+    for (const tool of ["edit", "bash"]) assert.equal((await outside(hooks, tool, `${tree}/*`)).effect, "allow", `${tool} may write in a worktree of this repo`);
+    assert.equal((await outside(hooks, "bash", tree)).effect, "allow", "and so may a request for its root, which moving the session raises");
+    assert.equal((await outside(hooks, "bash", `${tree}/new/folder/*`)).effect, "allow");
+    for (const file of ["a.js", "new/folder/b.js"]) assert.equal(await edit(path.join(tree, file)), "allow", `edit ${file} there`);
+
+    for (const file of [".opencode/plugins/x.js", "oc/plugins/x.js", "opencode.json", ".git", "to-primary.txt/../.opencode/x.js"]) {
+      assert.equal(await edit(path.join(tree, file)), "deny", `edit ${file} there is denied`);
+    }
+    assert.equal(await edit("to-tree/oc/x.js"), "deny", "also when a link in the session's own repo leads there");
+    // A write through a link to a missing file creates that file.
+    const missingHook = path.join(work, ".git", "hooks", "post-commit");
+    assert.ok(!fs.existsSync(missingHook) && !fs.existsSync(path.join(tree, ".opencode", "plugins")));
+    for (const [name, target] of [["d1", ".opencode/plug.js"], ["d2", "opencode.json"], ["d3", ".opencode/plugins"], ["d4", missingHook], ["d5", "d1"], ["d6", "./oc/../opencode.json"], ["d7", "d7"], ["d8", "later.js"]]) fs.symlinkSync(target, path.join(tree, name));
+    for (const file of ["d1", "d2", "d3/x.js", "d4", "d5"]) assert.equal(await edit(path.join(tree, file)), "deny", `edit through ${file}, a link to a missing guarded file, is denied`);
+    assert.equal(await edit(path.join(tree, "d6")), "deny", "a link's own text is walked as the system walks it");
+    assert.equal(await edit("to-tree/d1"), "deny");
+    assert.equal(await edit(path.join(tree, "d8")), "allow", "a link to a missing ordinary file is an ordinary write");
+    fs.mkdirSync(path.join(tree, "sub", "dir"), { recursive: true });
+    fs.symlinkSync("sub/dir", path.join(tree, "lk"));
+    assert.equal(await edit(`${tree}/lk/../oc/x.js`), "deny", "`..` applied before links are followed names a guarded file");
+    // A link's own `..` applies after the link before it, also when the tidied path names a file.
+    fs.mkdirSync(path.join(tree, ".opencode", "dir"), { recursive: true });
+    for (const name of ["plain.txt", "config"]) fs.writeFileSync(path.join(tree, name), "x");
+    for (const [link, alias, to, file] of [["s1", "a1", ".opencode/dir", "plain.txt"], ["s2", "a2", path.join(work, ".git", "hooks"), "config"]]) {
+      fs.symlinkSync(to, path.join(tree, link));
+      fs.symlinkSync(`${link}/../${file}`, path.join(tree, alias));
+      assert.equal(await edit(path.join(tree, alias)), "deny", `${alias} lands beside ${to}, not on ${file}`);
+    }
+    assert.equal(await edit(path.join(tree, "plain.txt")), "allow");
+    for (let n = 1; n <= 39; n += 1) fs.symlinkSync(n === 1 ? ".opencode/plug.js" : `c${n - 1}`, path.join(tree, `c${n}`));
+    for (const n of [17, 31, 39]) assert.equal(await edit(path.join(tree, `c${n}`)), "deny", `a chain of ${n} links to a missing guarded file is denied`);
+    await edit(path.join(tree, "d7")); // a link to itself must not hang
+    assert.equal(await edit(tree), "deny", "the worktree's own folder is not a file to edit");
+
+    for (const [name, dir] of [["the plan store", path.join(folder, "store")], ["another repo in the folder", stranger], ["the folder itself", folder], ["a worktree elsewhere", sibling]]) {
+      assert.equal((await outside(hooks, "edit", `${dir}/*`)).effect, "deny", `${name} stays closed`);
+    }
+    const inTree = plugin({ cwd: tree });
+    assert.equal((await outside(inTree, "edit", `${work}/*`)).effect, "deny", "a session in a worktree may not write in the primary checkout");
+    assert.equal(await edit("to-primary.txt", inTree), "deny", "nor through a link");
+    assert.equal((await shell(hooks, `rm ${tree}/a.js`)).event.effect, "deny", "a shell delete stays inside the session's own checkout");
+  }
+
   // --- outside the repo -------------------------------------------------------------------------
   {
     const hooks = plugin();
@@ -509,53 +582,38 @@ try {
     await hooks["tool.execute.before"]({ tool: "docs_api_find_page", id: "t3", sessionID: "s2", input: {} });
     const events = fs.readFileSync(recorded, "utf8").trim().split("\n").map((line) => JSON.parse(line));
     assert.deepEqual(events.map((e) => e.hook_event_name), ["SessionStart", "UserPromptSubmit", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "PreToolUse", "PreToolUse"], "one SessionStart on the first prompt, tool events around the call, Stop on idle");
-    // A prompt hook's note reaches the agent as one instruction, and the next message takes it back.
-    const noteFile = path.join(tmp, "note.txt");
-    const noteScript = path.join(tmp, "note-hook.mjs");
-    fs.writeFileSync(noteScript, `import fs from "node:fs";
-const note = fs.readFileSync(${JSON.stringify(noteFile)}, "utf8");
-if (note) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: note } }));`);
-    writeSidecar({ UserPromptSubmit: [{ matcher: "", hooks: [{ type: "command", command: `node "${noteScript}"` }] }] });
-    for (const canRemove of [true, false]) {
-      const noted = plugin({ cwd: home, canRemove });
-      const say = async (note) => {
-        putCalls = [];
-        removeCalls = [];
-        fs.writeFileSync(noteFile, note);
-        await noted["session.prompt"]({ sessionID: "s3", prompt: { text: "hello" } });
-        return [putCalls.map((call) => call.value), removeCalls.length];
-      };
-      const label = canRemove ? "with a remove call" : "without one";
-      assert.deepEqual(await say("Pull request 7 needs a follow-up"), [["Pull request 7 needs a follow-up"], 0], `${label}: the note is delivered`);
-      const { key } = putCalls[0];
-      assert.match(key, /^[a-z0-9][a-z0-9._-]*$/, "in the key format OpenCode accepts");
-      const [replaced, removed] = await say("");
-      assert.equal(removed, canRemove ? 1 : 0, label);
-      if (canRemove) assert.deepEqual([replaced, removeCalls[0]], [[], { sessionID: "s3", key }], "the next message removes that note");
-      else assert.deepEqual([replaced.length, putCalls[0].key, /No follow-up is due/.test(replaced[0])], [1, key, true], "the next message replaces that note");
-      assert.deepEqual(await say(""), [[], 0], `${label}: nothing more to take back`);
-    }
-    const crowded = plugin({ cwd: home });
-    fs.writeFileSync(noteFile, "Pull request 7 needs a follow-up");
-    await crowded["session.prompt"]({ sessionID: "s-noted", prompt: { text: "hello" } });
-    fs.writeFileSync(noteFile, "");
-    writeSidecar({});
-    for (let index = 0; index < 501; index += 1) await crowded["session.prompt"]({ sessionID: `s-other-${index}`, prompt: { text: "hello" } });
-    putCalls = [];
-    await crowded["session.prompt"]({ sessionID: "s-noted", prompt: { text: "hello" } });
-    assert.match(putCalls.map((call) => call.value).join(), /No follow-up is due/, "a note is taken back even after 500 other sessions");
-    // With a note in every session, the oldest still goes, so the list stays bounded.
-    const noteOutput = JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: "Pull request 7 needs a follow-up" } });
-    writeSidecar({ UserPromptSubmit: [{ matcher: "", hooks: [{ type: "command", command: "note" }] }] });
-    const full = plugin({ cwd: home, runHook: async () => noteOutput });
-    for (let index = 0; index < 501; index += 1) await full["session.prompt"]({ sessionID: `s-full-${index}`, prompt: { text: "hello" } });
-    writeSidecar({});
-    const takenBack = async (sessionID) => {
-      putCalls = [];
-      await full["session.prompt"]({ sessionID, prompt: { text: "hello" } });
-      return putCalls.some((call) => /No follow-up is due/.test(call.value));
+    // A Stop hook's text continues the turn, and the hook hears what state the turn ended in.
+    const stopInputs = [];
+    const note = "Pull request 7 needs a follow-up";
+    const speaking = async (command, text) => {
+      stopInputs.push(JSON.parse(text));
+      return JSON.stringify({ hookSpecificOutput: { hookEventName: "Stop", additionalContext: note } });
     };
-    assert.deepEqual([await takenBack("s-full-500"), await takenBack("s-full-1"), await takenBack("s-full-0")], [true, true, false], "only the oldest of 501 sessions with a note was dropped");
+    writeSidecar({ Stop: [{ hooks: [{ type: "command", command: "note" }] }] });
+    const state = ({ background_tasks, agent_id }) => [background_tasks, agent_id];
+    const ending = plugin({ cwd: home, runHook: speaking });
+    putCalls = [];
+    removed = [];
+    await ending["session.prompt"]({ sessionID: "s3", prompt: { text: "hello" } });
+    await ending["session.prompt"]({ sessionID: "s3", prompt: { text: "again" } });
+    assert.deepEqual(removed, [{ sessionID: "s3", key: "roborepo-note" }], "an earlier release's note is removed once, and a failure does not stop the prompt");
+    assert.deepEqual([continued, putCalls], [[], []], "nothing reaches the agent with the message");
+    await ending["session.experimental.idle"]({ sessionID: "s3", background: [] });
+    assert.deepEqual(continued, [{ sessionID: "s3", text: note }], "the text is sent once the turn ends");
+    await ending["session.experimental.idle"]({ sessionID: "s3", background: ["npm test"] });
+    assert.deepEqual(stopInputs.map(state), [[[], undefined], [["npm test"], undefined]],
+      "running shells are reported");
+    await plugin({ cwd: home, runHook: speaking, parentID: "s3" })["session.experimental.idle"]({ sessionID: "s4", background: [] });
+    assert.equal(stopInputs.at(-1).agent_id, "s4", "a child session's turn is a subagent's");
+    // A follow-up that cannot be sent never fails the turn, and the log says it was lost.
+    const refuses = async () => { throw new Error("session is gone"); };
+    for (const [continueSession, reason] of [[null, "this OpenCode release has no call for it"], [refuses, "session is gone"]]) {
+      const logged = [];
+      const hooks = plugin({ cwd: home, runHook: speaking, continueSession, log: (line) => logged.push(line) });
+      logged.length = 0; // starting the plugin can log what this system cannot do
+      await hooks["session.experimental.idle"]({ sessionID: "s5", background: [] });
+      assert.deepEqual(logged, [`roborepo: could not hand the agent its follow-up (${reason})`], "an unsent follow-up is logged");
+    }
     if (process.platform !== "win32") {
       // An instruction file swapped for a pipe would block a read until something writes to it, and a
       // huge one takes long to read: both are read in the child, and left out.

@@ -274,6 +274,16 @@ try {
       const commitBlock = cliRun(["delivery", "commit", "--message-file", "/tmp/m.txt", "--", "a.txt", "b.txt"]);
       assert.equal(commitBlock.status, 1);
       assert.match(commitBlock.stderr, /Run `roborepo delivery commit --message-file \/tmp\/m\.txt -- a\.txt b\.txt` in your own terminal/, `the command shown keeps its paths\n${commitBlock.stderr}`);
+      // The delivery command writes Git data in both forms: a worktree with --branch, and the index
+      // and shared Git folder a merge or fast-forward writes without it.
+      for (const args of [["delivery", "next"], ["delivery", "next", "--branch", "feat-x"]]) {
+        const nextBlock = cliRun(args);
+        assert.equal(nextBlock.status, 1, `a blocked ${args.join(" ")} exits 1\n${nextBlock.stdout}${nextBlock.stderr}`);
+        assert.match(nextBlock.stderr, /Blocked by the Codex sandbox/);
+        assert.match(nextBlock.stderr, new RegExp(`roborepo ${args.join(" ")}`), "the message names the whole command");
+        assert.doesNotMatch(nextBlock.stdout, /^next: /m, "and no next action is printed");
+        assert.equal(JSON.parse(cliRun([...args, "--json"]).stdout).error.code, SANDBOX_BLOCKED);
+      }
       // A blocked move prints the block, exits 1, and leaves the edit and the stash untouched.
       for (const json of [false, true]) {
         const moveBlock = cliRun(["delivery", "move-edits", "--to", target, ...(json ? ["--json"] : []), "--", "moved.txt"]);

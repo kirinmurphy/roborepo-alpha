@@ -16,6 +16,7 @@ process.env.ROBOREPO_ALLOW_LOCAL_GIT_REMOTES = "1";
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-update-main-")));
 const cli = fileURLToPath(new URL("../cli/main.mjs", import.meta.url));
 isolateGitConfig(root);
+const AFTER_MERGE = /\nNext, if a pull request just merged, alone in its shell call: roborepo delivery post-merge --branch <name> \(when a plan owns it, --plan <id> instead of --branch <name>\)\n$/;
 const author = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
 
 try {
@@ -26,6 +27,10 @@ try {
   let report;
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, new RegExp(`Fast-forwarded main in .* from ${fixture.initial.slice(0, 12)} to ${merged.slice(0, 12)} \\(origin/main\\)`));
+  assert.match(result.stdout, AFTER_MERGE, "an update names the command that follows a merge");
+  result = updateMain(fixture.worktree);
+  assert.match(result.stdout, /^main in .* is already up to date/);
+  assert.match(result.stdout, AFTER_MERGE, "so does a run that found nothing to update");
   assert.equal(git(fixture.primary, "rev-parse", "main"), merged);
   assert.equal(git(fixture.primary, "status", "--porcelain"), "", "the primary checkout's files follow main");
   result = updateMain(fixture.worktree, ["--json"]);
@@ -86,6 +91,7 @@ try {
   assert.equal(result.status, 0, result.stdout || result.stderr);
   assert.deepEqual(pick(JSON.parse(result.stdout)), { ok: true, status: "updated", before: null, after: release, branch: "release", upstream: "origin/release" });
   assertUnchanged(fixture, "main");
+  assert.match(updateMain(fixture.worktree, ["--base", "release"]).stdout, /: roborepo delivery post-merge --branch <name> --base release \(when a plan owns it, --plan <id> instead of --branch <name>\)\n$/, "the next command checks the same base");
   for (const args of [["--base"], ["--base", "-x"], ["--base", "a", "--base", "b"]]) {
     result = updateMain(fixture.worktree, args);
     assert.equal(result.status, 1);
@@ -205,6 +211,9 @@ try {
   assert.match(report.reason, /diverged from origin\/main/);
   assert.equal(report.command, `git -C ${shellQuote(fixture.primary)} log --oneline --left-right main...origin/main`);
   assert.equal(git(fixture.primary, "rev-parse", "main"), local);
+  result = updateMain(fixture.worktree);
+  assert.match(result.stdout + result.stderr, /Refused: .*diverged from origin\/main/);
+  assert.doesNotMatch(result.stdout + result.stderr, /post-merge/, "a refusal names no command that needs the update");
   console.log("✓ update-main refused a diverged main and changed nothing.");
 
   // Arguments: an option-like remote and extra arguments are refused before any Git call.

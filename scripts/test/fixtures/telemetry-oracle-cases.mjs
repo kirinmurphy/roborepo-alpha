@@ -25,6 +25,26 @@ function random(seed) {
   return () => ((state ^= state << 13, state ^= state >>> 17, state ^= state << 5, state >>>= 0) / 0x1_0000_0000);
 }
 
+// The seeded sessions again, each with a different trace of the skills it loaded, and a marker that
+// compares only the sessions using one of them.
+export function skillUseCase(seed) {
+  const base = seededCase(seed), next = random(seed ^ 0x5ca1ab1e), shapes = new Map();
+  const events = base.events.map((event) => {
+    const [, index, call] = /-(\d+)(?:-(\d+))?$/.exec(event.capture_id);
+    if (!shapes.has(index)) shapes.set(index, Math.floor(next() * 5));
+    const loads = [
+      { counter: "main", skills_loaded: ["other", "skill-a"] },
+      { counter: "main", skills_loaded: ["other"] },
+      { counter: "main", skills_loaded: Number(call ?? 0) ? null : [] },
+      { counter: null },
+      { counter: Number(call ?? 0) ? "child" : "main", skills_loaded: Number(call ?? 0) ? ["skill-a"] : [] },
+    ][shapes.get(index)];
+    const { counter, ...skills } = loads;
+    return { ...event, counter, session: { ...event.session, ...skills } };
+  });
+  return { ...base, events, markers: [...base.markers, { ...marker(`skill-${seed}`, base.markers[0].effective_at), session_skill: "skill-a" }] };
+}
+
 export function seededCase(seed) {
   const next = random(seed), boundary = "2026-09-15T12:00:00.000Z";
   const snapshots = [

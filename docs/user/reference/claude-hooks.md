@@ -11,14 +11,14 @@ them. Turn a package's hooks off by disabling the package in `/agents` or with
 | --- | --- | --- | --- |
 | SessionStart | Side-session notes cleanup | Removes folders in the Claude app's side-session notes folder that are unchanged for 14 days. Past 500 MB it also removes the oldest remaining folders, but never one changed in the last hour. The newest folder is always kept, and nothing a link points to outside the folder is removed | always |
 | SessionStart | Unmanaged skills notice | Counts skills in `~/.claude/skills` and `~/.codex/skills` that RoboRepo does not manage and suggests `roborepo skill adopt <name>` | always |
-| PreToolUse `Bash` | Protected-branch push | Allows a `git push` it verified lands on a feature branch; denies protected branches and force pushes; denies merges into a checkout on a protected branch and asks before a delete there (see below) | always |
+| PreToolUse `Bash` | Protected-branch push | Allows a `git push` it verified lands on a feature branch; denies protected branches and force pushes; denies merges into a checkout on a protected branch and asks before a delete there (see below). Denies `roborepo update`, `roborepo web`, or `roborepo delivery post-merge` in a call it cannot check ([Commands that need their own call](#commands-that-need-their-own-call)) | always |
 | PreToolUse `Bash` | Output minimizer | Trims noisy build, lint, and typecheck output; denies `--watch`, `--verbose`, and `--debug`, and points `gh pr checks --watch` to `roborepo delivery ci --wait`; auto-allows a short list of safe read-only commands, alone or piped into read-only filters such as `head` or `wc`, never with anything chained or redirected | always |
 | PreToolUse `Read`, `Write`, `Edit` | Repository scope | Reads across the repository and its worktrees are quiet, and so is any access in a temporary location; writes anywhere else outside the checkout in use prompt. See [Config Control Panel](config-control-panel.md#changing-path-scopes) | always |
 | PreToolUse `Write`, `Edit` | Write guard | When Claude edits under `~/.claude` or `~/.codex`, adds a reminder about which files RoboRepo manages. `settings.local.json` is exempt | always |
 | PostToolUse `Read` | Skill reference observer | Tells Claude which skill reference files it just read | `skill-visibility` |
 | SessionStart, PreToolUse, PostToolUse, UserPromptSubmit, Stop | Telemetry capture | Records token and tool usage locally | `telemetry`, once token tracking is enabled in the portal or CLI |
 | UserPromptSubmit | Session stage title (`roborepo plans session-title --harness claude`) | When a prompt opens with a plan command for a plan it can find (or `/plan-write` for a new one) or carries a `Session title:` line, sets the session title to the stage and plan, such as `/plan-review: <plan title>`. Leaves a title you wrote yourself alone, prints nothing for other prompts, and never blocks a prompt | `plan-suite` |
-| UserPromptSubmit | Pull request follow-up (`roborepo delivery follow-up --harness claude`) | When the branch's own pull request has a failed check, a conflict, a check still running, or review threads waiting for an answer, adds a note that has the agent follow up after your request. The note holds only RoboRepo's words, never text from GitHub. Prints nothing otherwise, and nothing when GitHub takes over three seconds. Turn it off with `roborepo package disable pr-followup`. See [PR follow-up](config-control-panel.md#pr-follow-up) | `pr-followup` |
+| UserPromptSubmit, Stop | Pull request follow-up (`roborepo delivery follow-up --harness claude --turn start` and `--turn end`) | When Claude has answered your message and the branch's own pull request has a failed check, a conflict, a check still running, or review threads waiting for an answer, hands Claude a note, and it follows up in the same turn. The note holds only RoboRepo's words, never text from GitHub. Prints nothing otherwise: after a plan command, in a subagent, while background work runs, or when GitHub takes over three seconds. The message hook only remembers whether you ran a plan command. Turn it off with `roborepo package disable pr-followup`. See [PR follow-up](config-control-panel.md#pr-follow-up) | `pr-followup` |
 | PreToolUse `Bash` | Plan skill gate (`plan-skill-gate.mjs`, then `roborepo plans skill-gate --harness claude`) | Denies a plan-store write (`roborepo plans save`, `approve`, `promote`, `start`, `submit`, `reopen`, `close`, `archive`) while a plan command loaded in the session has not had every skill its Paired Skills table marks `requires` and `Always` loaded too. The reason names the plan command and each missing skill. A `Skill` call or a typed slash command counts as a load. A session that ran no plan command, and any error, passes. The command is found after `&&`, `;`, or a pipe, in a subshell or `$(...)`, and in a script given to `sh`, `bash`, or `zsh` with `-c`; text inside quotes, a `#` comment, or a heredoc body is not a command. Limits: a plans command is not seen when a script file runs it, inside a double-quoted `$(...)`, more than three `-c` scripts deep, or on a line after a `<<` shift in shell arithmetic. Commands that do not name `roborepo plans` pass after one Node start | `plan-suite` |
 
 ## Protected Branches
@@ -290,7 +290,13 @@ A few more rules keep a temp-looking path from reaching a protected checkout:
   checked out, since the switch may fail. `-b main` (or `-bmain`, `--create=main`), `--track origin/main`, and a name the hook
   cannot read (`-`, `@{-1}`, a variable) count as protected. A detached HEAD counts as no branch.
 - When Claude runs a command outside its sandbox (`dangerouslyDisableSandbox`), nothing limits a
-  delete to the checkout, so any delete outside the temp folders asks.
+  delete to the checkout, so any delete outside the temp folders asks, with one exception. An `rm`,
+  `rmdir`, or `unlink` of something inside the session's own checkout is denied instead, because the same
+  delete runs inside the sandbox without a prompt. The reason says to rerun it there as its own call.
+  The checkout's root (a glob directly in it, such as `*.log`, counts as the root), `.git`, a sibling
+  worktree, and a folder that holds another checkout (a worktree of the same repo at any depth, or a
+  separate clone at most two folders down) still ask,
+  and so do `find -delete`, `xargs rm`, and Git commands that discard work, such as `git restore`.
 
 Protected branches are the same list as for pushes. `ROBOREPO_TEMP_ROOTS` (comma-separated)
 replaces the temp folder list.
@@ -298,6 +304,24 @@ replaces the temp folder list.
 The hook runs on every shell call, sandboxed or not. That matters because the desktop app was seen
 running a sandboxed `rm` without the prompt its ask rule called for, while a hook's ask on a
 sandboxed command did prompt.
+
+### Commands that need their own call
+
+`roborepo update`, `roborepo web`, and `roborepo delivery post-merge` can apply agent permission rules
+and hooks. The hook compares those files once, before the shell call starts, so it can vouch only for a
+call that does nothing else first.
+
+| The call | Result |
+| --- | --- |
+| Shares the command with another command, a heredoc, a substitution, or a second line | Denied: run the command as its own shell call |
+| Holds a word the shell fills in, so the hook cannot read the options | Denied: write the options out |
+| Only mentions the command, inside a script written by a heredoc for example | Denied when the hook cannot tell it from a call that runs it: create the file with the file-writing tool, then run it by path |
+| Runs the command alone while permission files differ from the merged ones | Asks |
+| Runs the command alone otherwise | Runs, no prompt |
+
+`update` and `web` may still share a call with a `cd`, a redirect to `/dev/null` or between file
+descriptors (`2>&1`), or a `head`, `tail`, `cat`, or `grep` that reads their output. A redirect to any other
+file is denied. For help, `roborepo help <command>` needs no exception.
 
 ## Opening Pull Requests With gh
 

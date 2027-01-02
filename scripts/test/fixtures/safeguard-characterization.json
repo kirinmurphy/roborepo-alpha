@@ -148,6 +148,9 @@
     "codex": "defer"
   },
   "unsandboxed-delete": {
+    "claude": "deny"
+  },
+  "unsandboxed-delete-elsewhere": {
     "claude": "ask"
   },
   "unsandboxed-temp-delete": {

@@ -24,8 +24,9 @@ import { transcriptStats, privacySafeRateLimits } from "../transcript-parse.mjs"
 import { tomlConfigEdit } from "../config-edit/toml.mjs";
 import { codexProjectInventory } from "./project-inventory.mjs";
 import { locateTranscriptIn } from "../transcript-locate.mjs";
+import { findCodexSession, readCodexSession } from "./session-log.mjs";
 import { codexPairedSkillGate } from "./paired-skill-gate.mjs";
-import { promptContextAdapter } from "../prompt-context.mjs";
+import { turnEndContextAdapter } from "../turn-end-context.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -170,6 +171,7 @@ export const codexProvider = defineHarnessProvider({
       locate,
       parse,
     },
+    sessionLog: { find: (query) => findCodexSession({ ...query, root: TRANSCRIPT_ROOT }), read: readCodexSession },
     rootConfig: {
       merge: (repoText, localText) => mergeCodexConfig(repoText, localText),
       render: (content) => normalizeRootConfigContent("codex", content),
@@ -196,10 +198,18 @@ export const codexProvider = defineHarnessProvider({
       remoteBlock: codexRemoteBlock,
       advice: codexBlockedAdvice,
     },
+    // Codex's own listeners include its sandbox's network proxy. The proxy refuses a request addressed
+    // to itself, and Codex then ends the command that is running, whoever sent the request (measured on
+    // Codex 0.175.0).
+    localPorts: { isPrivate: (program) => /^codex(-|$)/i.test(program) },
     projectInventory: codexProjectInventory,
     pairedSkillGate: codexPairedSkillGate({ locate }),
     // A person picks a skill in Codex as `$name`, which is `/name` everywhere else.
-    promptContext: promptContextAdapter({ typed: (prompt) => prompt.replace(/^\s*\$(?=[a-z])/, "/") }),
+    turnEndContext: turnEndContextAdapter({
+      typed: (prompt) => prompt.replace(/^\s*\$(?=[a-z])/, "/"),
+      // The one form Codex documents for continuing a turn. It sends the reason as the next prompt.
+      hookOutput: ({ context }) => JSON.stringify({ decision: "block", reason: context }),
+    }),
     permissions: {
       // The profile names no repository: guarded commands that write Git data run escalated, approved
       // by the permission hook for the repository they run in, so the same profile serves every

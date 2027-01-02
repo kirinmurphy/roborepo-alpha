@@ -14,12 +14,17 @@ import path from 'node:path'
 //   guardedProjectFiles    patterns (regular expressions, matched case-insensitively against the
 //                          path from a folder named in it) for files in a checkout that decide what
 //                          an agent may do, such as a harness's project settings
+//   trustsWorktree         optional, (cwd, checkout root) => boolean: which other checkouts a write
+//                          from cwd may land in. For a harness whose session works in a new worktree
+//                          by path instead of moving into it
 //
 // The zone differs by operation, deliberately:
 //
 //   WRITES  are bounded to the checkout in use. A worktree is its own boundary; writing from a
 //           worktree into its primary checkout prompts. That is how one session clobbers another's
 //           in-flight work, and it is rare — isolation is the reason to branch in the first place.
+//           Where the context supplies trustsWorktree, writes also reach the worktrees it accepts,
+//           never the primary checkout.
 //   READS   span the whole repository family: a worktree, its primary checkout, and its siblings.
 //           Reading main to compare against a branch is routine and harmless, and prompting for it
 //           would train approval reflex on an operation that never needed review.
@@ -58,14 +63,15 @@ export function decideFileRequest(request, context) {
   const home = os.homedir()
   const isRead = request.kind === 'file-read'
   // cwd is the session's working directory, which may be a subdirectory of the checkout.
-  const root = repositoryRoot(request.cwd || process.cwd(), home)
+  const cwd = request.cwd || process.cwd()
+  const root = repositoryRoot(cwd, home)
   // A path has two readings that can land in different places when a link precedes a `..`, in the
   // path or in a link's own text: the OS follows the link first, while a harness tool may drop
   // `x/..` as text before it writes (Claude Code's Write does), and Node's realpath tidies a link's
   // text the same way. Which one a harness uses is its own business, so both are judged and the
   // stricter answer wins: neither reading can carry a write past the boundary.
   const targets = [...new Set([realpath(path.resolve(request.filePath)), realpath(physicalPath(request.filePath))])]
-  const situation = { context, platform, home, isRead, root }
+  const situation = { context, platform, home, isRead, root, cwd }
   return targets
     .map((target) => decideTarget(target, situation))
     .reduce((strictest, answer) => (STRICTNESS[answer.decision] > STRICTNESS[strictest.decision] ? answer : strictest))
@@ -75,13 +81,13 @@ export function decideFileRequest(request, context) {
 const STRICTNESS = { allow: 0, defer: 1, ask: 2, deny: 3 }
 
 // Decides one resolved target.
-function decideTarget(target, { context, platform, home, isRead, root }) {
+function decideTarget(target, { context, platform, home, isRead, root, cwd }) {
   // The repository check comes FIRST, before the temporary locations. A checkout can live under a
   // temporary path — cloning into /tmp to test something is normal — and when it does, the
   // repository boundary is still the boundary that matters. Testing those first would hand back
   // "allowed" for every path in that clone, including writes into a sibling clone beside it.
   const zone = root ? (isRead ? repositoryFamily(root) : [root]) : []
-  const inZone = zone.find((dir) => contains(dir, target))
+  const inZone = zone.find((dir) => contains(dir, target)) ?? (isRead ? null : trustedCheckout(target, { context, home, root, cwd }))
   // A write that would change what the agent may do is never approved here; the harness's own
   // rules and protected-path prompts decide it.
   if (inZone && !isRead && guardedWriteTarget(target, home, context)) return DEFER
@@ -131,6 +137,14 @@ function decideTarget(target, { context, platform, home, isRead, root }) {
       ? `This path is outside the repository family you are working in (${root}). Reading here reaches files that are not part of this project.`
       : `This path is outside the repository you are working in (${root}). Writing here affects files that are not part of this checkout.`,
   }
+}
+
+// The root of the checkout holding `target`, when the context lets a write from this session land
+// there, else null. The search starts at the target itself, so a request for the root folder matches.
+function trustedCheckout(target, { context, home, root, cwd }) {
+  if (!root || !context.trustsWorktree) return null
+  const checkout = repositoryRoot(target, home)
+  return checkout && context.trustsWorktree(cwd, checkout) ? checkout : null
 }
 
 function readJson(file, fallback) {

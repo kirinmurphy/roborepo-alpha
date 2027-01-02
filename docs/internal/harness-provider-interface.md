@@ -158,8 +158,8 @@ Each capability maps to a required adapter group and method set, defined in
 | `session-title` | `sessionTitle` | `readHookInput(text)` returns `{ prompt, title }` from a prompt hook's input (`title` null when the session has no custom title); `hookOutput({ title })` returns the text a hook prints to set that title |
 | `session-title-rename` | `sessionTitle` | No methods: the agent renames its own session with its own tool, from the `Rename this session to:` line that ends `roborepo plans report --harness <id>`'s output. Requiring the `sessionTitle` group keeps a harness that cannot set any title from declaring it. A per-provider upper bound: Claude declares it for the desktop app, though Claude Code in a terminal has no rename tool, and the agent's own tool list is the last gate |
 | `paired-skill-gate` | `pairedSkillGate` | `readHookInput(text)` returns `{ command, ... }` from a pre-tool hook's input (`command` empty for a tool that runs no shell command); `loadedSkills(hookInput)` returns the skills the session has loaded, read from its transcript; `denyOutput({ reason })` returns the text a hook prints to refuse the tool call. Both read methods throw on input they cannot read, and the caller fails open. The platform side, `roborepo plans skill-gate` in `scripts/cli/plans-skill-gate.mjs` and `modules/plan-suite/skill-gate.mjs`, decides which commands are held and which skills are required |
-| `background-wake` | `rules` | No methods: an idle session resumes when a background command it started ends. Declaring it adds the rules in `globals/system/rules/capabilities/background-wake/`, which have the agent wait for CI in the background. Declare it only after seeing it happen; a per-provider upper bound, since a headless session of the same harness does not wake |
-| `prompt-context` | `promptContext` | `readHookInput(text)` returns `{ prompt, sessionId, cwd }` from a message hook's input, with the prompt as the person typed it (empty when the input has none) and `null` for a missing session or folder, and throws on input it cannot read; `hookOutput({ context })` returns the text a hook prints to show the agent `context` with that message. `promptContextAdapter` in `scripts/harnesses/prompt-context.mjs` covers harnesses that share Claude's hook shape, input and output both, and any other format needs its own adapter; a provider passes `typed` when its harness changes the prompt first (Codex's `$name`) |
+| `background-wake` | `rules` | No methods: an idle session resumes when a background command it started ends. Declaring it adds the rules in `globals/system/rules/capabilities/background-wake/`, which have the agent start `roborepo delivery next` in the background after a push. Declare it only after seeing it happen; a per-provider upper bound, since a headless session of the same harness does not wake |
+| `turn-end-context` | `turnEndContext` | `readHookInput(text)` returns `{ prompt, wake, sessionId, cwd, busy }` from a message hook's or an end-of-turn hook's input: the prompt as the person typed it (empty when the input has none), `wake` true for a prompt the harness wrote itself, `null` for a missing session or folder, and `busy` true when the turn's end is not the agent's last word (a subagent's turn, or background work still running). It throws on input it cannot read. `hookOutput({ context })` returns the text an end-of-turn hook prints to continue the turn with `context`. `turnEndContextAdapter` in `scripts/harnesses/turn-end-context.mjs` covers harnesses that share Claude's hook input; a provider passes `typed` when its harness changes the prompt first (Codex's `$name`), `isWake` when its message hook also runs on prompts the harness wrote (Claude's background wake-ups), and `hookOutput` when it continues a turn another way (Codex's `decision: "block"`) |
 
 ### Optional groups: project inventory, agent shell, safeguards, and sandbox
 
@@ -173,6 +173,8 @@ them; a provider may omit one, and one it supplies must have every method.
 | `safeguards` | `describe(rows)` | The safeguard floor (below) |
 | `sandbox` | `commandEnvironment()`, `remoteBlock({ remoteUrl, env, secretsHidden })`, `advice({ kind, primary, commandWords, command, hookApproved, env })` | The guarded-command preflight, which stops a command the harness's sandbox would block and prints the provider's next step ([Guarded commands under a harness sandbox](#guarded-commands-under-a-harness-sandbox)) |
 | `hostService` | `install({ dryRun })`, `remove({ dryRun })`, `check()` | Settings a harness keeps in a background service, reached only through its own CLI (OpenCode's service environment). Bundle apply calls `install` with the `base` bundle; uninstall and withdraw call `remove` through `scripts/cli/harness-host-service.mjs`; `doctor --installed` prints `check()`'s findings, each `{ level: ok \| warn \| fail, message }` |
+| `localPorts` | `isPrivate(program)` | Runtime's scan, which lists a private program's process once and sends its ports no request. Codex's network proxy ends the running command when anything sends it one |
+| `sessionLog` | `find({ marker, since })`, `read(ref, { cwd })` | `roborepo dev delivery-check`, which starts a session with a unique marker in its prompt, then reads what the agent did. `find` returns a reference to the session whose first prompt holds the marker, among those active since `since`, or null; `read` returns the record described in `scripts/harnesses/session-log.mjs`, the same shape for every harness. A harness without it is skipped by the command |
 
 `agentShell.envValue` reads one variable from the environment the harness gives its agents' shell
 commands, in the harness's own config layout (Claude: `env`; Codex:
@@ -400,10 +402,9 @@ Two constraints worth knowing before editing these scripts:
    that capability. Leave `background-wake` out until you have seen a background command's end wake an
    idle session.
 
-5. **Connect the message hook** when the harness can add text to a message: declare `prompt-context`,
-   build its adapter, with `promptContextAdapter` only when the hook takes `prompt`, `session_id`, and
-   `cwd` and prints `additionalContext` as Claude's does, and add a `hooks-<id>.json` resource for the harness
-   to `globals/packages/pr-followup/package.config.json`.
+5. **Connect the turn hooks** when a hook can continue the agent's turn as it ends: declare
+   `turn-end-context`, build its adapter, with `turnEndContextAdapter` only when the hooks take Claude's
+   input fields, and add a `hooks-<id>.json` resource for the harness to `globals/packages/pr-followup/package.config.json`.
 
 6. **Update the Windows installer.** `scripts/install/install-windows.ps1` maintains its own
    `$KnownHarnessIds` rather than deriving it from the manifests (every harness home is
@@ -433,9 +434,8 @@ hook entries. The plugin:
   so a package's `config-patch` reaches agent shells the way it reaches Claude's `env`;
 - runs the command hooks in the hooks sidecar, which uses Claude's event names plus the
   RoboRepo-only `ShellRewrite` event (the output minimizer), with Claude-shaped input on stdin.
-  So `session-title`, `prompt-context`, and `telemetry-capture` reuse the existing commands unchanged.
-  Added text goes to OpenCode as a session instruction, which stays until it is removed, so the
-  plugin clears a note on the next message.
+  So `session-title`, `turn-end-context`, and `telemetry-capture` reuse the existing commands unchanged.
+  Text from a `Stop` hook goes to OpenCode as a synthetic message, which continues the turn.
 
 Other provider-specific pieces:
 
@@ -484,17 +484,19 @@ The `policy-engine-toml-directory` permissions storage mode went with it.
   harness whose hooks are an in-process plugin
 - `scripts/harnesses/codex/` — a worked example of a shell-hook provider with a hooks sidecar
 
-### Optional headless summary arguments
+### Optional headless prompt arguments
 
-`extensions.app.headlessPromptArgs` makes a provider eligible for telemetry's optional synthesis.
+`extensions.app.headlessPromptArgs` is how RoboRepo starts one session with no person at it: telemetry's
+optional synthesis, and `roborepo dev delivery-check` for a provider that also has `sessionLog`.
 It is a nonempty array of nonempty strings containing exactly one whole argument `{prompt}`;
 embedded or repeated placeholders and nonstring values are rejected by the runtime contract and
 JSON Schema (2020-12). Omission means ineligible. For example, Claude declares
-`["-p", "--", "{prompt}"]` and Codex declares
-`["exec", "--skip-git-repo-check", "--", "{prompt}"]`.
+`["-p", "--", "{prompt}"]`, Codex declares
+`["exec", "--skip-git-repo-check", "--", "{prompt}"]`, and OpenCode declares `["run", "--", "{prompt}"]`.
+Never add a flag that approves requests by itself, such as OpenCode's `--auto`.
 Verify each template against the selected runtime's own help before adding it. Selection uses
 `createHarnessRuntime().enabledProviders()` in registry order and `selectedHarnessExecutable`;
-the consumer substitutes the summary directly into argv and never invokes a shell.
+the consumer substitutes the prompt directly into argv and never invokes a shell.
 
 ## Codex credential projection
 
@@ -534,6 +536,10 @@ uses to replace the default:
 | Default (no override) | `renderPermissionsTo` passes the trusted roots from `scripts/harnesses/permission-workspace-roots.mjs` (the worktree folder plus the plans config's extra `workspaceRoots`) to `permissions.render` as `options.workspaceRoots` |
 | Codex | Override returning `[]`: an agent edits a feature worktree from a session opened in it, where Codex already allows writes, and guarded commands reach Git data through the approval hook (below) |
 | Claude | Override returning `[]`: the `EnterWorktree` safety check ignores every rendered setting, so the `PermissionRequest` hook `globals/harnesses/claude/hooks/worktree-entry-trust.mjs` asks `worktreeEntryDecision` at runtime and answers allow or nothing |
+
+OpenCode has no override and renders no roots; its plugin decides each write. A session there cannot enter a
+worktree without being asked, so the write-scope check accepts any worktree `worktreeEntryDecision`
+trusts (`writesInWorktrees` in the bridge context).
 
 A provider without an override renders per repository, so doctor's drift preview skips it from
 other folders. `scripts/test/delivery-synthetic-provider-check.mjs` proves a fabricated provider

@@ -33,9 +33,11 @@ async function describeCommits(cwd, range) {
 
 // `fetch` is the test seam for the tracking-ref refresh; tests point the remote at a synthetic host
 // whose refs they set themselves.
-export async function openPullRequest(cwd, { title = null, body = null, base = null, providers, fetch = fetchTrackingRefs } = {}) {
+// `expect` names the branch and commit a caller already read; a checkout that has moved since is refused.
+export async function openPullRequest(cwd, { title = null, body = null, base = null, expect = null, providers, fetch = fetchTrackingRefs } = {}) {
   const target = await pushedTarget(cwd, providers);
   const { branch, head, remote, repo } = target;
+  if (expect && (expect.branch !== branch || expect.head !== head)) throw new Error(`This checkout moved from ${expect.branch} at ${expect.head} to ${branch} at ${head}, so no pull request was opened. Run the command again`);
   if (await isProtectedBranch(cwd, branch, remote)) throw new Error(`Current branch ${branch} is protected; pull requests come from a feature branch`);
   const host = pullRequestsOf(target, { providers });
   const info = await currentRepositoryInfo(cwd, target, { providers });
