@@ -1,6 +1,6 @@
 ---
 id: ai09i38b
-next_action: Ask the owner to approve the reviewed commit on PR 199 once CI and the Validator pass after the second 2026-12-29 decision are clean.
+next_action:
 blocked_by: []
 depends_on: []
 related: [w4n8tq2d, vttxofoy]
@@ -616,3 +616,7 @@ None.
 | --- | --- |
 | `docs/internal/hooks-internals.md` | The **Merged permission files** paragraph lists "it spans lines or defines an alias or function" among the reasons a call may run the guarded command: replace with the new `runsGuarded` rules and the subprocess test for interpreter scripts |
 | `docs/user/reference/claude-hooks.md`, `docs/user/reference/codex-hooks.md` | No change: neither describes the shared-call ask; `codex-hooks.md` describes only the digest refusal, which this plan keeps |
+
+## Archived
+
+2027-01-02: Superseded by Routine Agent Work Stops Waiting for Approvals That Protect Nothing (oprgovrx), merged as pull request 238 on 2027-01-02. Its section 1 refuses a badly shaped call with the form to use instead of asking, which removes the waiting this plan was built to remove with far less code. Pull request 199 was closed without merging; its branch policy-guard-reads-what-runs keeps the unmerged work.
