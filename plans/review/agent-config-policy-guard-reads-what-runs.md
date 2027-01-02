@@ -509,6 +509,7 @@ None.
 - [x] A long digit run (`simpleCommands`, `unsharedCompanion`) and repeated `<<E` lines (`withoutHeredocBodies`, `withoutComments`) were quadratic on the policy path (3 s and 19 s at 32K); the alias and cookie ratio rows passed on their old patterns; the ratio baseline could go negative under load — fixed in review (ac5e26fe)
 - [x] CI: the OpenCode reader-limit check relied on repeated `cat <<EOF` lines being slow to read — fixed in review (2117e307)
 - [x] Many heredoc openers on one line (`withoutHeredocBodies`) re-read the line at each opener (over 20 s at 32K), and the quote mask in `unsharedCompanion` and `definesDeferredCommand` backtracked on an open quote ending in a lone backslash; the over-cap timing comment named readings that block never reaches — fixed in review (185e88cd)
+- [x] Base moved: main (#238) turned the shared-call and unread-word asks into refusals (`refuseCallShape`) and runs `classifyPolicyApply` after every other refusal; the merge keeps this plan's rules for when they apply, and the size cap and unread-code rule now refuse the same way — resolved by hand in the merge (4c1241b0, 0ef5b63e); the cap's refusal, where the eleventh decision said ask, is for the human to confirm
 - [x] The `--experimental-sea-config sea.json` snapshot row passes on the old code; the docs leave out the SEA build options and `--build-snapshot` — fixed in review (c208b5a5)
 
 ### Verification
