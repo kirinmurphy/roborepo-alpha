@@ -1,6 +1,6 @@
 ---
 id: oprgovrx
-next_action: The review is complete and waits for your decision; approve the reviewed commit in the /plan-review session, then merge the pull request and run /plan-close.
+next_action: The work is approved; merge its pull request (GitHub needs an approving review first), then run /plan-close.
 blocked_by: []
 depends_on: []
 related: [ai09i38b, w4n8tq2d, vttxofoy, q3ie7412, h7c3pz5k, p1o5lnxt, i7utahxg]
@@ -480,6 +480,7 @@ path rewritten to a fixture worktree.
 - `safeguard-bridge-check.mjs` failed once at 63c9ac5d2 while six checks ran together, then passed three times.
   The guard refuses when Git does not answer in time; a stalled Git gives the same refusal on demand.
 - CI passed at 4bc7c2a5d on Linux, macOS, and Windows.
+- The user approved 4bc7c2a5d in the /plan-review session on 2027-01-01: "I approve".
 
 ### Result
 
