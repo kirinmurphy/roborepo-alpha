@@ -1592,7 +1592,14 @@ function inSessionCheckout(target) {
   if (!top || target === top) return false
   const folder = nearestFolder(target)
   if (topFolder(folder) !== top) return false
-  return folder !== target || !containedCheckout(folder, CONTAINED_CHECKOUT_DEPTH, () => true)
+  return folder !== target || !(containedCheckout(folder, CONTAINED_CHECKOUT_DEPTH, () => true) || holdsWorktree(folder, top))
+}
+
+// Whether `folder` holds a worktree registered with the repository at `top`, however deep it is.
+function holdsWorktree(folder, top) {
+  const inside = realDirectory(folder) + path.sep
+  return git(top, ['worktree', 'list', '--porcelain']).split('\n')
+    .some((line) => line.startsWith('worktree ') && realDirectory(line.slice('worktree '.length)).startsWith(inside))
 }
 
 // `target` when it is a folder, else its nearest existing parent folder. A symbolic link counts as a

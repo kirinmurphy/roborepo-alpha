@@ -141,7 +141,7 @@ async function worktreeHolding(checkout, branch) {
 // `post-merge` defaults to origin and its default branch, so any other choice is carried over.
 function afterMerge({ remote, branch, baseGiven }) {
   const options = `${remote === "origin" ? "" : ` --remote ${shellQuote(remote)}`}${baseGiven ? ` --base ${shellQuote(branch)}` : ""}`;
-  return `\nNext, if a pull request just merged, alone in its shell call: roborepo delivery post-merge --branch <name>${options} (--plan <id> when a plan owns it)`;
+  return `\nNext, if a pull request just merged, alone in its shell call: roborepo delivery post-merge --branch <name>${options} (when a plan owns it, --plan <id> instead of --branch <name>)`;
 }
 
 export function formatUpdateMain(report) {

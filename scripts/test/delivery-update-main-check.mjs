@@ -16,7 +16,7 @@ process.env.ROBOREPO_ALLOW_LOCAL_GIT_REMOTES = "1";
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-update-main-")));
 const cli = fileURLToPath(new URL("../cli/main.mjs", import.meta.url));
 isolateGitConfig(root);
-const AFTER_MERGE = /\nNext, if a pull request just merged, alone in its shell call: roborepo delivery post-merge --branch <name> \(--plan <id> when a plan owns it\)\n$/;
+const AFTER_MERGE = /\nNext, if a pull request just merged, alone in its shell call: roborepo delivery post-merge --branch <name> \(when a plan owns it, --plan <id> instead of --branch <name>\)\n$/;
 const author = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
 
 try {
@@ -91,7 +91,7 @@ try {
   assert.equal(result.status, 0, result.stdout || result.stderr);
   assert.deepEqual(pick(JSON.parse(result.stdout)), { ok: true, status: "updated", before: null, after: release, branch: "release", upstream: "origin/release" });
   assertUnchanged(fixture, "main");
-  assert.match(updateMain(fixture.worktree, ["--base", "release"]).stdout, /: roborepo delivery post-merge --branch <name> --base release \(--plan <id> when a plan owns it\)\n$/, "the next command checks the same base");
+  assert.match(updateMain(fixture.worktree, ["--base", "release"]).stdout, /: roborepo delivery post-merge --branch <name> --base release \(when a plan owns it, --plan <id> instead of --branch <name>\)\n$/, "the next command checks the same base");
   for (const args of [["--base"], ["--base", "-x"], ["--base", "a", "--base", "b"]]) {
     result = updateMain(fixture.worktree, args);
     assert.equal(result.status, 1);

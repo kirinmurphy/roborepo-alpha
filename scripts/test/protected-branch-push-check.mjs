@@ -1321,6 +1321,7 @@ assert.equal(unsandboxedDecision(`rm ${path.join(scratch, "x")}`, onFeature), "d
   gitOk(own, "switch", "-q", "-c", "own-feature");
   const nested = path.join(own, "nested", "sibling");
   gitOk(own, "worktree", "add", "-q", "-b", "sibling-feature", nested);
+  gitOk(own, "worktree", "add", "-q", "-b", "buried-feature", path.join(own, "far", "one", "two", "three", "buried"));
   fs.mkdirSync(path.join(own, "build", "deep"), { recursive: true });
   fs.symlinkSync(onFeature, path.join(own, "out"));
   for (const command of [
@@ -1346,6 +1347,8 @@ assert.equal(unsandboxedDecision(`rm ${path.join(scratch, "x")}`, onFeature), "d
     `rm ${path.join(nested, "a.txt")}`,
     `rm -rf ${nested}`,
     "rm -rf nested", // holds the sibling
+    "rm -rf far", // holds a worktree deeper than the folder search goes
+    "rm -rf far/one/",
     `rm ${path.join(onFeature, "a.txt")}`,
     `rm a.txt ${path.join(onFeature, "a.txt")}`,
     `rm ${path.join(onMain, "a.txt")}`,

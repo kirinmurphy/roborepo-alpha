@@ -9,8 +9,10 @@ import os from "node:os";
 import path from "node:path";
 import { findCheckoutServers, stopCheckoutServers } from "../../modules/developer-runtime/stop.mjs";
 import { callerProcessIds } from "../../modules/developer-runtime/process-ancestry.mjs";
+import { isolateGitConfig } from "./lib/git-config.mjs";
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "roborepo-runtime-stop-")));
+isolateGitConfig(tmp);
 const primary = path.join(tmp, "primary");
 const nested = path.join(primary, ".claude", "worktrees", "nested");
 const worktree = path.join(tmp, "worktrees", "feature");
