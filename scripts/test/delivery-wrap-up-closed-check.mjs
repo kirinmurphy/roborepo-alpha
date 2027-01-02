@@ -71,6 +71,23 @@ try {
   }
   console.log(`✓ Each of ${refusals.length} failed proofs keeps the worktree and both branches, and names what failed.`);
 
+  // A comparison Git could not make is a refusal of its own, not a claim of extra commits.
+  scene = closedScene("incomparable");
+  const shims = path.join(tmp, "shims");
+  const realPath = process.env.PATH;
+  const realGit = realPath.split(path.delimiter).map((dir) => path.join(dir, "git")).find((file) => fs.existsSync(file));
+  write(path.join(shims, "git"), `#!/bin/sh\ncase " $* " in *" --is-ancestor "*) exit 128 ;; esac\nexec "${realGit}" "$@"\n`);
+  fs.chmodSync(path.join(shims, "git"), 0o755);
+  process.env.PATH = `${shims}${path.delimiter}${realPath}`;
+  try {
+    report = await run(scene);
+  } finally {
+    process.env.PATH = realPath;
+  }
+  assertSteps(report, { "merge-evidence": "refused", cleanup: "not-run", "remote-branch": "not-run" });
+  assert.match(step(report, "merge-evidence").summary, /local branch feature\/incomparable could not be compared with pull request #7/);
+  assertKept(scene);
+
   scene = closedScene("session");
   report = await run(scene, { stop: async () => ({ ok: false, supported: true, warnings: [], servers: [], sessions: [{ pid: 1, ports: [], agent: "claude" }] }) });
   assertSteps(report, { servers: "refused", cleanup: "not-run" });

@@ -57,7 +57,11 @@ export async function proveClosed({ primary, forge, remote, target, cwd, tip }) 
 
   const remoteTip = await revParse(primary, `refs/remotes/${remote}/${branch}`);
   for (const [name, commit] of [[`local branch ${branch}`, tip], [`${remote}/${branch}`, remoteTip]]) {
-    if (!commit || (await git(primary, ["merge-base", "--is-ancestor", commit, state.head])).code === 0) continue;
+    if (!commit) continue;
+    const contained = await git(primary, ["merge-base", "--is-ancestor", commit, state.head]);
+    if (contained.code === 0) continue;
+    // Git answers 1 for "not an ancestor"; anything else is a failure to compare.
+    if (contained.code !== 1) return refused(`${name} could not be compared with pull request #${number}: ${contained.error}`, { ...evidence, remoteTip });
     const extra = await git(primary, ["log", "--oneline", "--no-decorate", `${state.head}..${commit}`]);
     return refused(`${name} has commits that are not in pull request #${number}: ${listed(extra.stdout.trim().split("\n"))}`, { ...evidence, remoteTip });
   }

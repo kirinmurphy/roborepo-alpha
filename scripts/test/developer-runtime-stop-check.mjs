@@ -124,6 +124,27 @@ const base = { platform: "darwin", resolveTopLevel, callerPids: [SELF, AGENT], s
   assert.deepEqual(unnamed.warnings, ["the folder of pid 203 could not be read"], "the reason names the process");
 }
 
+// ── A folder whose name `lsof` may escape ───────────────────────────────────────────────────────
+{
+  const accented = path.join(tmp, "worktrees", "prüf");
+  fs.mkdirSync(accented);
+  // Like the real `lsof`, prints non-ASCII characters only when asked for a UTF-8 locale.
+  const escaping = (honorsLocale) => {
+    const { runCommand } = fakeLsof({ extra: [{ pid: 301, command: "claude", ports: [57100], cwd: accented }] });
+    return async (command, args, options = {}) => {
+      const result = await runCommand(command, args);
+      const readable = honorsLocale && /UTF-8/.test(options.env?.LC_ALL ?? "");
+      return command === "lsof" && !readable ? { stdout: result.stdout.replaceAll("ü", "\\xc3\\xbc") } : result;
+    };
+  };
+  const options = { ...base, resolveTopLevel: (cwd) => (cwd === accented ? accented : resolveTopLevel(cwd)), signal: fakeSignals({ alive: new Set([301]) }).signal };
+  const found = await findCheckoutServers(accented, { ...options, runCommand: escaping(true) });
+  assert.deepEqual([found.sessions.map(({ pid }) => pid), found.unread], [[301], undefined], "a session in a folder with an accented name is found");
+  const unreadable = await findCheckoutServers(accented, { ...options, runCommand: escaping(false) });
+  assert.equal(unreadable.unread, true, "a folder that stays escaped is unknown, never somewhere else");
+  assert.ok(unreadable.warnings.includes("the folder of pid 301 could not be read"), "the reason names the process");
+}
+
 // ── Nothing is listening: `lsof` exits 1 and prints nothing ─────────────────────────────────────
 {
   const failing = (error, { hidden = false } = {}) => async (command, args) => {

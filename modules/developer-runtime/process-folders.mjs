@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { LSOF_FOLDER_ENV } from "./lsof.mjs";
 
 const TIMEOUT_MS = 5000;
 const MAX_BUFFER_BYTES = 16 * 1024 * 1024;
@@ -18,7 +19,7 @@ export async function processWorkingFolders({ platform = process.platform, run =
 // caller is asking about, so only a clean exit counts.
 function runLsof(args) {
   return new Promise((resolve) => {
-    execFile("lsof", args, { encoding: "utf8", timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER_BYTES }, (error, stdout) => {
+    execFile("lsof", args, { encoding: "utf8", timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER_BYTES, env: { ...process.env, ...LSOF_FOLDER_ENV } }, (error, stdout) => {
       resolve(error ? null : stdout || null);
     });
   });

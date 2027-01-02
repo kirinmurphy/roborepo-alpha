@@ -1,5 +1,5 @@
 import { defaultRunCommand } from "./command-exec.mjs";
-import { parseCwdFieldOutput, parseLsofFieldOutput } from "./lsof.mjs";
+import { LSOF_FOLDER_ENV, parseCwdFieldOutput, parseLsofFieldOutput } from "./lsof.mjs";
 
 export const LISTENER_DISCOVERY_TIMEOUT_MS = 3000;
 
@@ -46,11 +46,14 @@ async function seesOtherPrograms(runCommand, timeoutMs) {
   }
 }
 
+// Null when the folder is unknown. A backslash means `lsof` escaped something in the name, so the text
+// is not the folder's path.
 // Exported for stop.mjs, which re-reads a PID's working directory immediately before signalling it.
 export async function resolvePidCwd(pid, runCommand, timeoutMs, warnings) {
   try {
-    const result = await runCommand("lsof", ["-a", "-p", String(pid), "-d", "cwd", "-F", "n"], { timeoutMs });
-    return parseCwdFieldOutput(result.stdout ?? result);
+    const result = await runCommand("lsof", ["-a", "-p", String(pid), "-d", "cwd", "-F", "n"], { timeoutMs, env: LSOF_FOLDER_ENV });
+    const folder = parseCwdFieldOutput(result.stdout ?? result);
+    return folder?.includes("\\") ? null : folder;
   } catch (err) {
     warnings.push(`cwd lookup failed for pid ${pid}: ${err.message}`);
     return null;
