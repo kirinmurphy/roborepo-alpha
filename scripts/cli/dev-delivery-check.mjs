@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHarnessRuntime } from "../harnesses/harness-runtime.mjs";
 import { isValidHeadlessPromptArgs } from "../harnesses/contract.mjs";
-import { missingExecutableReason, selectedHarnessExecutable } from "../harnesses/discovery.mjs";
+import { findHarnessExecutable } from "../harnesses/discovery.mjs";
 import { resolveHarnessPath } from "../harnesses/paths.mjs";
 import { defaultForge } from "../../modules/delivery/merged-change.mjs";
 import { primaryCheckout } from "../../modules/delivery/update-main.mjs";
@@ -109,8 +109,8 @@ export function previewDeliveryCheck({ primary, harness = null, print, ...found 
 }
 
 // The harnesses a run would start, after printing the ones it skips; refuses when there is none.
-function startableHarnesses({ harness, print, providers = createHarnessRuntime().enabledProviders(), executableFor = (provider) => selectedHarnessExecutable(provider.manifest), missingReason = (provider) => missingExecutableReason(provider.manifest) }) {
-  const { harnesses, skipped } = selectHarnesses(providers, { harness, executableFor, missingReason });
+function startableHarnesses({ harness, print, providers = createHarnessRuntime().enabledProviders(), executableFor = (provider) => findHarnessExecutable(provider.manifest) }) {
+  const { harnesses, skipped } = selectHarnesses(providers, { harness, executableFor });
   for (const line of skipped) print(line);
   if (harnesses.length === 0) throw new Error(harness ? `${harness} is not an enabled harness this command can start` : "no enabled harness can be started without a person");
   return harnesses;
@@ -120,12 +120,12 @@ function startableHarnesses({ harness, print, providers = createHarnessRuntime()
 // that just ran. Returns the exit code: 0 when every enabled harness was started and delivered with no
 // deviation, and nothing was left behind.
 export async function runDeliveryCheck({
-  primary, harness = null, print, providers, executableFor, missingReason,
+  primary, harness = null, print, providers, executableFor,
   runSession = startSession, forge = null, stateRoot = stateDir, runId = randomBytes(4).toString("hex"), limitMs = SESSION_LIMIT_MS,
   hostReadGapMs = HOST_READ_GAP_MS, discard = discardWorktree,
 }) {
   let skipped = 0;
-  const harnesses = startableHarnesses({ harness, providers, executableFor, missingReason, print: (line) => { skipped += 1; print(line); } });
+  const harnesses = startableHarnesses({ harness, providers, executableFor, print: (line) => { skipped += 1; print(line); } });
   await refuseUnsafeStart({ harnesses, primary, stateRoot });
   forge ??= await defaultForge({ primary, remote: REMOTE });
   if (!forge) throw new Error(`${REMOTE} is not on a Git host RoboRepo can close pull requests on`);
@@ -148,7 +148,7 @@ export async function runDeliveryCheck({
   return clean ? 0 : 1;
 }
 
-function selectHarnesses(providers, { harness, executableFor, missingReason }) {
+function selectHarnesses(providers, { harness, executableFor }) {
   const harnesses = [];
   const skipped = [];
   for (const provider of providers) {
@@ -156,9 +156,9 @@ function selectHarnesses(providers, { harness, executableFor, missingReason }) {
     if (harness && id !== harness) continue;
     const args = manifest.extensions?.app?.headlessPromptArgs;
     const startable = isValidHeadlessPromptArgs(args) && Boolean(adapters.sessionLog);
-    const executable = startable ? executableFor(provider) : null;
+    const { executable, reason } = startable ? executableFor(provider) : { executable: null, reason: "it cannot be started without a person, or its log cannot be read" };
     if (executable) harnesses.push({ id, name: manifest.displayName, executable, args, log: adapters.sessionLog, home: resolveHarnessPath(manifest, "home") });
-    else skipped.push(`Skipped ${manifest.displayName}: ${startable ? missingReason(provider) : "it cannot be started without a person, or its log cannot be read"}`);
+    else skipped.push(`Skipped ${manifest.displayName}: ${reason}`);
   }
   return { harnesses, skipped };
 }
