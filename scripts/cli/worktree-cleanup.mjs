@@ -281,6 +281,9 @@ function freeingStep({ worktree, plan, row, landing, base, inFolder }) {
   const preview = (scope) => ({ command: `${DISCARD_PREVIEW} ${shellQuote(worktree.name)} --scope ${scope}${base ? ` --base ${shellQuote(base)}` : ""}`, note: null });
   if (landing.reason === "no own work" && row.unmergedCommits === 0) return preview("all");
   if (landing.landed) return row.preservation === "remaining" ? preview("leftovers") : null;
+  // An archived plan's closed pull request keeps its commits, so the closed wrap-up can drop the branch
+  // too, the step `/plan-archive` takes.
+  if (plan?.lifecycle === "archived" && row.pullRequest?.state === "closed" && worktree.branch) return { command: closedWrapUpCommand(worktree.branch), note: null };
   return (plan?.lifecycle === "archived" || row.pullRequest?.standing === "closed") && worktree.branch ? preview("all --keep-branch") : null;
 }
 

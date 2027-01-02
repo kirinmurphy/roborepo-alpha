@@ -691,18 +691,21 @@ const daysAgo = (days) => new Date(Date.now() - days * 24 * HOUR - HOUR).toISOSt
 
 // Forgotten pull requests are named with their age and step; ones still moving are only counted.
 async function idleAndClosedPullRequests() {
-  const repo = repository("pull-requests", { plans: { "active/planned.md": "---\nid: plann123\nworktree: planned\n---\n" } });
+  const repo = repository("pull-requests", { plans: {
+    "active/planned.md": "---\nid: plann123\nworktree: planned\n---\n",
+    "archived/abandoned.md": "---\nid: aband123\nworktree: abandoned\n---\n",
+  } });
   git(repo.main, "remote", "add", "origin", "https://forge.example.test/example/project.git");
   const old = Date.now() - 30 * 24 * HOUR;
   const commitOld = (branch, target) => gitAt(old, repo.work(branch, target), "commit", "-q", "--amend", "--no-edit");
-  for (const branch of ["idle", "drafted", "moving", "dropped", "planned", "merged", "none"]) commitOld(branch);
+  for (const branch of ["idle", "drafted", "moving", "dropped", "planned", "abandoned", "merged", "none"]) commitOld(branch);
   repo.work("unpushed"); // Its last commit is two days old, newer than anything the host knows of.
   commitOld("app", path.join(repo.main, ".claude", "worktrees", "app"));
   const url = (number) => `https://forge.example.test/example/project/pull/${number}`;
   const request = (number, state, updated, closedAt = null) => ({ number, url: url(number), state, updatedAt: daysAgo(updated), closedAt });
   const host = pullRequestHost({
     idle: request(1, "open", 17), drafted: request(2, "draft", 9), moving: request(3, "open", 6),
-    dropped: request(4, "closed", 1, daysAgo(14)), planned: request(5, "closed", 0, daysAgo(0)),
+    dropped: request(4, "closed", 1, daysAgo(14)), planned: request(5, "closed", 0, daysAgo(0)), abandoned: request(9, "closed", 3, daysAgo(3)),
     merged: request(6, "merged", 20, daysAgo(20)), unpushed: request(7, "open", 20), app: request(8, "open", 8),
   });
   const { rows, summary } = await withStaleDays(7, () => sweepOtherWorktrees({ ...repo.options, providers: host.providers }));
@@ -712,12 +715,14 @@ async function idleAndClosedPullRequests() {
     `drafted: 1 commit not in main, draft pull request #2 idle for 9 days, merge or close it: ${url(2)}`,
     "dropped: 1 commit not in main, pull request #4 closed without merging 14 days ago; to free it, run roborepo git worktrees discard-preview dropped --scope all --keep-branch",
     "planned: open plan plann123, 1 commit not in main, pull request #5 closed without merging today",
+    // An archived plan's closed pull request keeps its commits, so the closed wrap-up drops the branch too.
+    "abandoned: archived plan, 1 commit not in main, pull request #9 closed without merging 3 days ago; to free it, run roborepo delivery wrap-up --branch abandoned --closed",
     `app: 1 commit not in main, pull request #8 idle for 8 days, merge or close it: ${url(8)}`,
   ]) assert.ok(shown.includes(line), `${line}\nnot in\n${summary}`);
   assert.match(summary, /^ {4}4 with work that has not landed: /m);
   for (const branch of ["moving", "merged", "none", "unpushed"]) assert.equal(byBranch(rows, branch).pullRequest?.standing ?? null, null, branch);
   assert.doesNotMatch(summary, /left to the app|could not be read/);
-  assert.equal(repo.registered().length, 9, "a closed or idle pull request removes nothing");
+  assert.equal(repo.registered().length, 10, "a closed or idle pull request removes nothing");
   assert.equal(host.reads.length, 1, "one read covers every branch");
   assert.equal(host.reads[0].repo, "forge.example.test/example/project");
 }
