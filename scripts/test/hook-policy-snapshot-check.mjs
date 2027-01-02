@@ -550,8 +550,8 @@ else if (endpoint === "repos/example/merged-app/git/trees/main?recursive=1") {
       fs.renameSync(`${evidenceScript}.off`, evidenceScript);
       fs.writeFileSync(manifest, pending);
     }
-    // An edit script whose text names a guarded command is refused with the form that passes; the same
-    // script created by the file-writing tool and run by its path is.
+    // An edit script whose text names a guarded command is refused. The same script, created by the
+    // file-writing tool and run by its path, runs.
     const heredoc = guard("cat > /tmp/edit.py <<'EOF'\ntext = 'then run roborepo update'\nEOF\npython3 /tmp/edit.py");
     assert.equal(heredoc.permissionDecision, "deny", "a heredoc naming the command is refused, not asked about");
     assert.match(heredoc.permissionDecisionReason, /file-writing tool/);

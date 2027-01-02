@@ -147,8 +147,9 @@ The other two send the agent to a form that needs no approval, so an ask would o
   delete needs no prompt. The target must belong to the checkout that holds `sessionCwd`, found as the
   nearest checkout and not by path prefix, so a nested sibling worktree still asks. The checkout's root,
   `.git`, a folder holding a nested checkout, a request with no session folder, and deletes whose targets
-  the guard cannot see (`find -delete`, `xargs rm`) ask as before. In a delete with mixed targets, the ask
-  wins. Nothing new is allowed, so a misread target costs a retry, not a file.
+  the guard cannot see (`find -delete`, `xargs rm`) ask as before. A nested checkout is found at any depth
+  when Git lists it as a worktree of the same repository, and at most two folders down when it is a
+  separate clone. In a delete with mixed targets, the ask wins. Nothing new is allowed, so a misread target costs a retry, not a file.
 
 **Merged permission files.** `classifyPolicyApply` guards `roborepo update`, `roborepo delivery
 post-merge`, and `roborepo web` (`POLICY_GUARDED_COMMANDS`; for `web` it reads `launchedCommands`, so

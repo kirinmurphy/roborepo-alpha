@@ -293,8 +293,9 @@ A few more rules keep a temp-looking path from reaching a protected checkout:
   delete to the checkout, so any delete outside the temp folders asks, with one exception. An `rm`,
   `rmdir`, or `unlink` of something inside the session's own checkout is denied instead, because the same
   delete runs inside the sandbox without a prompt. The reason says to rerun it there as its own call.
-  The checkout's root (a glob directly in it, such as `*.log`, counts as the root), `.git`, a folder
-  that holds another checkout, and a sibling worktree still ask,
+  The checkout's root (a glob directly in it, such as `*.log`, counts as the root), `.git`, a sibling
+  worktree, and a folder that holds another checkout (a worktree of the same repo at any depth, or a
+  separate clone at most two folders down) still ask,
   and so do `find -delete`, `xargs rm`, and Git commands that discard work, such as `git restore`.
 
 Protected branches are the same list as for pushes. `ROBOREPO_TEMP_ROOTS` (comma-separated)
