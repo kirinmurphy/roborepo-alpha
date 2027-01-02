@@ -496,8 +496,9 @@ These default-allow behaviors cover the named workflow operations.
 | `plan-store-commands` | Named plan-store reads, writes, lifecycle transitions, and checks, including `plans validate` and `plans repair` |
 | `scratch-folders` | `scratch <name>` |
 | `save-case-study` | `case-study save`. Creates one new file in the folder you set, from a draft in the scratch folder |
-| `apply-roborepo-update` | `update`. Claude asks, and Codex refuses, when the update would apply permission rules or hooks that changed since the last update, or when it shares a shell call with a command that updates the base branch (`delivery update-main`, `delivery wrap-up`, `plans sync-base`) |
-| `run-post-merge-commands` | `delivery post-merge`. Claude asks, and Codex refuses, in the same case, and when it shares a shell call with any other command |
+| `apply-roborepo-update` | `update`. Claude asks, and Codex refuses, when the update would apply permission rules or hooks that changed since the last update. Every harness refuses it in [a call the hook cannot check](claude-hooks.md#commands-that-need-their-own-call) |
+| `run-post-merge-commands` | `delivery post-merge`. Claude asks, and Codex refuses, in the same case. Every harness refuses it when it shares a shell call with any other command |
+| `dev-helpers` | `dev git-fixture`, `dev sandbox-home run`, `dev delivery-check-preview`. The delivery check itself, `dev delivery-check --deliver`, is `run-delivery-check` and asks |
 
 `roborepo scratch` checks the folder name, writes only under `~/.roborepo/scratch/`, and prunes
 scratch folders past the store's bounds without a prompt. The guarded delivery commands validate their repository, branch, and head targets before acting.
@@ -617,7 +618,7 @@ on it; `merge-pull-requests` does not, since `gh` runs outside it either way:
 
 | Behavior | Change | Why |
 | --- | --- | --- |
-| `delete-files` (`rm`, `git rm`) | Default `ask` → `allow` | The sandbox limits deletes to the checkout and temp folders, and the protected-branch hook asks before any delete in a checkout on `main` ([Deletes on a protected branch](claude-hooks.md#deletes-on-a-protected-branch)). |
+| `delete-files` (`rm`, `git rm`) | Default `ask` → `allow` | The sandbox limits deletes to the checkout and temp folders, and the protected-branch hook asks before any delete in a checkout on `main`. It refuses an `rm` in the session's own checkout that Claude runs outside the sandbox, so the agent reruns it inside ([Deletes on a protected branch](claude-hooks.md#deletes-on-a-protected-branch)). |
 | `merge-pull-requests` (`gh pr merge`) | New, default `deny` (was part of `change-github-directly`) | Agents never merge a pull request; you merge on GitHub. With the protected-branch hook's merge guard, agents also never merge into `main` locally ([Merges into a protected branch](claude-hooks.md#merges-into-a-protected-branch)) |
 | `switch-branches` (`git checkout`, `git switch`) | Default stays `ask`; the commands now run outside the sandbox | So the prompt also appears in the desktop app. `git switch main` stays denied (`occupy-main`). In a checkout on a protected branch the protected-branch hook denies, rather than asks, moving it to another branch or commit, and it denies creating and checking out a branch in the primary checkout ([Branch moves in a protected checkout](claude-hooks.md#branch-moves-in-a-protected-checkout)) |
 

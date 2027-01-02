@@ -376,7 +376,8 @@ only under the scratch store, and refuse a scratch store that sits inside a Git 
 | --- | --- |
 | `roborepo dev git-fixture <name> [--bare-remote] [--default-branch <branch>] [--branch <branch>] [--commits <n>]` | Creates a throwaway Git repo in a new folder under `~/.roborepo/scratch/<name>/` and prints its path: `--commits` commits (1 by default) on the default branch (`main`), then with `--bare-remote` a bare clone wired up as `origin`, then `--branch` checked out. User and system Git config, hooks included, do not apply |
 | `roborepo dev sandbox-home run <name> -- <init\|setup> [<args>…]` | Runs `init` or `setup` with `HOME`, the state root, and the working folder under `~/.roborepo/scratch/<name>/`, with no terminal attached, so `init` does not open the portal. Variables that name a harness home (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, the XDG folders) are cleared. Any other subcommand is refused: a moved `HOME` does not isolate the current repo. A reused folder whose workspace, or a folder `setup` writes into, leads outside it through a link is refused |
-| `roborepo dev delivery-check [--deliver] [--harness <id>]` | Compares how each enabled harness delivers finished work. Without `--deliver` it only says what would run. With it, one agent session per harness, one after another, adds a line to a doc, opens a real draft pull request on `origin`, and waits for CI. For each harness it prints every shell command, approval request (and who answered), refusal, and blocked host, where the session moved and its last message, then the steps a clean delivery does not take |
+| `roborepo dev delivery-check-preview [--harness <id>]` | Says which harnesses `delivery-check` would start and what it would do. Starts nothing, so agents run it without a prompt |
+| `roborepo dev delivery-check --deliver [--harness <id>]` | Compares how each enabled harness delivers finished work. Without `--deliver` it refuses and names the preview. One agent session per harness, one after another, adds a line to a doc, opens a real draft pull request on `origin`, and waits for CI. For each harness it prints every shell command, approval request (and who answered), refusal, and blocked host, where the session moved and its last message, then the steps a clean delivery does not take |
 
 `dev delivery-check --deliver` asks for approval every time, uses model tokens and CI time, and takes
 about an hour per harness. Run it from a terminal, or approve it outside the shell sandbox: it stops
@@ -627,7 +628,7 @@ main after it merges.
 | `roborepo delivery update-main [<remote>] [--base <branch>] [--json]` | Fast-forward the local default branch, or the branch `--base` names, to `<remote>/<branch>` (remote `origin` by default), from any worktree of the repo |
 | `roborepo delivery worktree <branch> [<remote>] [--json]` | Create `<branch>` in a new worktree at `<worktree folder>/<branch>`, started from `<remote>/<default>` with no upstream (remote `origin` by default), and print its path, its Git worktree name, and how to open it as a new session. Refuses a branch that exists locally or on the remote, and a folder that exists. Just before it creates the worktree, it [sweeps the other worktrees](repositories.md#when-the-sweep-runs), starting no landing proof or removal after 3 seconds, and prints an `Other worktrees` row (`otherWorktrees` in JSON); a sweep that fails or cannot write never stops it |
 | `roborepo delivery post-merge (--plan <id> \| --branch <name>) [--remote <name>] [--base <branch>] [--json]` | After a pull request merges and `update-main` ran: prove the merge landed, check CI, and run the repo's post-merge commands |
-| `roborepo delivery wrap-up [--branch <name> \| --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]` | After a pull request merges: update main, prove the merge landed, check CI, stop the worktree's dev servers, remove the remote branch, worktree, and local branch, and sweep the repo's other worktrees |
+| `roborepo delivery wrap-up [--branch <name> [--closed] \| --plan <id>] [--remote <name>] [--base <branch>] [--dry-run] [--json]` | After a pull request merges: update main, prove the merge landed, check CI, stop the worktree's dev servers, remove the remote branch, worktree, and local branch, and sweep the repo's other worktrees. With `--closed`, clean up a branch whose pull request [was closed without merging](#cleaning-up-a-closed-pull-request) |
 
 Under a harness sandbox that keeps `.git` read-only (Codex), the commands that write Git data
 (`commit`, `fetch`, `move-edits`, `worktree`, `update-main`, `wrap-up`, and the `roborepo plans` commands that
@@ -722,9 +723,10 @@ differ from what the last update applied, and are not exactly the files on the d
 GitHub repo `roborepo update` recorded, Claude asks you first, and Codex refuses so that you run the
 command yourself. A change you merged therefore installs without a prompt; a local edit, a link, a
 checkout of another repo, or no answer from GitHub still asks. The check compares files once, before a
-shell call starts, so `post-merge` is also stopped when it shares a call with any other command, and
+shell call starts, so in every harness `post-merge` is refused when it shares a call with any other command, and
 `roborepo update` and `roborepo web` when they share one with anything beyond a `cd`, an output
-redirect, or a `head`, `tail`, `cat`, or `grep` reading their output.
+redirect, or a `head`, `tail`, `cat`, or `grep` reading their output. The refusal tells the agent to
+rerun the command as its own call, so you are not asked.
 
 `wrap-up` cleans up after a merged pull request, in one command. It does not run the post-merge
 commands. `--branch` names a quick change's branch (the default is the current
@@ -732,9 +734,9 @@ worktree's), and `--plan` a closed plan. Its steps, in order:
 
 | Step | What it does | Stops the run when |
 | --- | --- | --- |
-| Target | Finds the worktree and branch | An unfinished plan names the worktree (it names `/plan-close <plan>`), or the plan is not closed |
+| Target | Finds the worktree and branch | An unfinished plan names the worktree (it names `/plan-close <plan>`), the plan is not closed, or the branch is protected: `main`, `master`, the remote's default branch, the base, or one named in `ROBOREPO_PROTECTED_BRANCHES` |
 | Update main | Runs `update-main` | Never: a refusal is reported and the rest is checked against `<remote>/<base>` |
-| Merge evidence | Branch mode: the merged pull request for the branch, into the base, at the branch's own commit or a later one (a local branch behind the head holds nothing the merge lacks) | No merged pull request, another base, local commits after its head, or the host could not be asked |
+| Merge evidence | Branch mode: the merged pull request for the branch, into the base, at the branch's own commit or a later one (a local branch behind the head holds nothing the merge lacks) | No merged pull request, unless the branch's work is already in the base (below), another base, local commits after its head, or the host could not be asked |
 | Landing | Proves the branch's work is in the base, after a squash or rebase too; plan mode verifies the plan's recorded absorbing commit | Not landed |
 | CI | Reads the base branch's runs for the merge or absorbing commit | A run failed, or CI could not be read from the Git host. A job the host never started (it had no machine free) does not count when the same job passed on the pull request and the merge changed no files. A cancelled run is not a failure; the row says it was cancelled |
 | Dev servers | Sends `SIGTERM` to servers listening from the worktree, never to an agent session | One keeps running, or another agent session is listening from the worktree. The row names the session, and no server is stopped: leave the worktree there or close that session, then rerun |
@@ -749,6 +751,40 @@ says the session is safe to archive only when every step is `ok` or `skipped`, a
 post-merge commands and checks are done too, which this command does not know; `--json` gives
 the same as `steps` rows (`ok`, `skipped`, `refused`, `failed`, or `not-run`) and `safeToArchive`.
 It exits 1 when a step refused or failed. `post-merge` reports in the same shape.
+
+**Work already in the base.** `wrap-up --branch` also accepts a branch with no merged pull request of
+its own when its work reached the base another way, such as through another pull request. The local
+branch must exist and have work of its own, the remote branch may hold nothing the local one lacks, and
+no pull request for it may be open. The report ends with the `git branch` command that restores the
+branch, which works until Git prunes its commits. `post-merge` still requires a merged pull request.
+
+#### Cleaning up a closed pull request
+
+`wrap-up --branch <name> --closed` removes the worktree and both branches of a pull request that was
+closed without merging. Nothing landed, so it first proves that the commits can be brought back. It
+refuses, keeping everything, unless all of these hold:
+
+- the branch is not a protected one;
+- the branch's latest pull request is closed and unmerged, and none is open;
+- the Git host still serves its head commit from a reference that outlives the branch (on GitHub,
+  `refs/pull/<number>/head`), and that reference can be fetched;
+- the local and remote branches hold no commit beyond that head;
+- the worktree has no uncommitted change to a tracked file;
+- no active or in-review plan names the worktree, and no other agent session is listening on a local
+  port from it. A session with no open port is not seen. When the lookup fails, a sandbox hides other
+  programs from it, or this system has none, it refuses;
+- the worktree is not locked and has no submodules;
+- a worktree whose folder was deleted by hand is no longer registered with Git. The refusal prints the
+  command that clears it;
+- the command runs from outside the worktree.
+
+It then stops the worktree's dev servers, moves untracked and ignored files to the scratch folder that
+`wrap-up` uses for leftovers, and removes the worktree, the local branch, and the remote branch. Build
+output such as `node_modules` is deleted, not moved. A file that appears after the move keeps the
+worktree and both branches. The report ends with the `git fetch` command that restores the branch.
+`--dry-run` runs the proof and lists what would move and go. `--closed` does not work with `--plan`.
+Without the flag, `wrap-up` and `roborepo git worktrees discard-preview` print this form when they find
+a closed pull request.
 
 A repo lists its post-merge commands in the tracked file `.roborepo/post-merge.json`, read from the
 fetched `<remote>/<base>`, never from a working tree:
@@ -842,6 +878,12 @@ restarts a failed first attempt the agent judges to be a runner or network error
 `--branch <name>` command carries `--remote` alone. `check-on-base` prints a check's bare name
 where that names one failing check and needs no quoting, and its `workflow / name` label, quoted,
 otherwise; a quoted command is one Codex asks the user to approve.
+
+Before it prints a push, it records the remote's default branch in `refs/remotes/<remote>/HEAD` when
+that is missing, because the push hook asks about a push it cannot compare with the default branch. A
+recorded value is left alone. When the remote names none, the push is still printed, with a note that it
+may wait for your approval. The exception is a branch not yet pushed whose base is not known: the command
+refuses, so pass `--base <branch>`.
 
 A stacked branch is one built on another branch whose pull request is still open, so the two have to
 merge in order. Before the first push of one, the run ends on `stop` with cause `stacked`, names that

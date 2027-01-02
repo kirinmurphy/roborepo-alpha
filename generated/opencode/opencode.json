@@ -272,6 +272,7 @@
           "ce0ce9df33",
           "a11d732d10",
           "4b6f0cb7e5",
+          "e2078e7598",
           "ffa8022a8c",
           "45a1b9c7e0",
           "d9cdacef8c",
@@ -1160,6 +1161,11 @@
       "action": "shell",
       "resource": "roborepo dev delivery-check *",
       "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "roborepo dev delivery-check-preview *",
+      "effect": "allow"
     },
     {
       "action": "shell",

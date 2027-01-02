@@ -147,6 +147,7 @@ const shellCases = [
   { id: "nested-codex-no-identity", command: "codex exec -c 'shell_environment_policy.inherit=all' 'open a pr'" },
   { id: "plain-command", command: "git status" },
   { id: "unsandboxed-delete", command: "rm {work}/a.txt", sandboxBypass: true, claudeOnly: true },
+  { id: "unsandboxed-delete-elsewhere", command: "rm {onMain}/../elsewhere/a.txt", sandboxBypass: true, claudeOnly: true },
   { id: "unsandboxed-temp-delete", command: "rm {scratch}/x", sandboxBypass: true, claudeOnly: true },
   { id: "unsandboxed-push", command: "git push origin feat", sandboxBypass: true, claudeOnly: true },
 ];

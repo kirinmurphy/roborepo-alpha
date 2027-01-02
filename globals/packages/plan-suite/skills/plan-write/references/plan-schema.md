@@ -92,10 +92,13 @@ a plan is the same from every checkout and never merges into a code branch.
 
 Plans change only through named `roborepo plans` commands. To edit one:
 
-1. Read it with `roborepo plans show <plan>`, which refreshes from the remote first.
-2. Write your edited copy in a temporary folder outside the code checkout (see the Temporary Files
-   rule), under the plan's own filename.
-3. Run `roborepo plans save <file.md>`. It validates, commits, and pushes.
+1. Run `roborepo plans show <plan> --out <folder>`, where the folder is an existing temporary one (see
+   the Temporary Files rule). It refreshes from the remote, writes the plan there under its own
+   filename, and prints the save command. It never overwrites, so use a new folder for each edit.
+   Never redirect `plans show` into a file.
+2. Edit that file with your file-editing tool. A new plan starts as a new file in such a folder instead.
+3. Run the printed `roborepo plans save <file.md>` alone in its shell call. It validates, commits, and
+   pushes.
 
 `plans save` keeps an existing plan's path and lifecycle, and puts a new plan in `backlog/`. It
 refuses a change to `id`, `worktree`, or `### Approval`; lifecycle commands and `plans approve` own

@@ -79,6 +79,21 @@ export async function remoteDefaultBranch(cwd, remote) {
   return branch;
 }
 
+// Records the remote's default branch as `refs/remotes/<remote>/HEAD` when nothing is recorded, as
+// `git clone` does. The push guard reads only that record, and asks before a push it cannot compare
+// with the default branch. A recorded value is left alone. Returns false when none could be recorded.
+export async function recordDefaultBranch(cwd, remote, defaultBranch = remoteDefaultBranch) {
+  const head = `refs/remotes/${remote}/HEAD`;
+  if ((await runGitProcess(cwd, ["symbolic-ref", "--quiet", head], { timeoutMs: GIT_NETWORK_TIMEOUT_MS })).ok) return true;
+  try {
+    const target = `refs/remotes/${remote}/${await defaultBranch(cwd, remote)}`;
+    if (!(await refExists(cwd, target))) return false;
+    return (await runGitProcess(cwd, ["symbolic-ref", head, target], { timeoutMs: GIT_NETWORK_TIMEOUT_MS })).ok;
+  } catch {
+    return false;
+  }
+}
+
 async function refExists(cwd, ref) {
   const result = await runGitProcess(cwd, ["show-ref", "--verify", "--quiet", ref], { timeoutMs: GIT_NETWORK_TIMEOUT_MS });
   if (result.code === 0) return true;

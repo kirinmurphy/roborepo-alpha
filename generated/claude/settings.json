@@ -99,6 +99,7 @@
       "Bash(roborepo plans sync-base:*)",
       "Bash(roborepo plans stop-servers:*)",
       "Bash(roborepo scratch:*)",
+      "Bash(roborepo dev delivery-check-preview:*)",
       "Bash(roborepo dev git-fixture:*)",
       "Bash(roborepo dev sandbox-home run:*)",
       "Bash(roborepo web:*)",
