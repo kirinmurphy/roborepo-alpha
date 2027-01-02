@@ -1,6 +1,6 @@
 ---
 id: oprgovrx
-next_action: The work is merged and installed; on or after 2027-01-07, once three working days of prompts can be counted, run /plan-close to settle the three post-merge checks.
+next_action: The work is merged and installed; on or after 2027-01-07, count approval prompts for 2027-01-04 to 2027-01-06 by running /plan-close, which settles the last post-merge check.
 blocked_by: []
 depends_on: []
 related: [ai09i38b, w4n8tq2d, vttxofoy, q3ie7412, h7c3pz5k, p1o5lnxt, i7utahxg]
@@ -393,18 +393,20 @@ path rewritten to a fixture worktree.
 
 ## Post-merge checks
 
-- [ ] In a fresh Claude session in default mode, `plans show --out`, `dev delivery-check-preview`, and
+- [x] In a fresh Claude session in default mode, `plans show --out`, `dev delivery-check-preview`, and
       `wrap-up --closed` on a throwaway closed pull request each run with no prompt. Needs the merge:
-      installed hooks and permissions change only when the merged version is installed. Waits for: a
-      fresh default-mode session and a throwaway closed pull request. The merged version was installed
-      2027-01-02.
+      installed hooks and permissions change only when the merged version is installed.
+      — Verified by agent 2027-01-02 at 8bc257666: ran the three commands in a fresh default-mode session,
+      with `wrap-up --closed` on pull request 243 → all succeeded, and the session's log shows every call
+      accepted by a rule, none by a person. The worktree and both branches are gone.
 - [ ] Count prompts over three working days with `scripts/dev/count-permission-prompts.mjs`, and
       record them beside the 226 above. Expect no shared-call or unread-word prompt. Needs the merge:
       the count reads sessions that ran the installed version. Waits for: three working days after the
       2027-01-02 install, 2027-01-04 to 2027-01-06, so it can run from 2027-01-07.
-- [ ] Pull request 199 is closed and its plan (`ai09i38b`) is archived with `/plan-archive`. Needs the
-      merge: section 1 replaces it only once it is installed. Waits for: the user's yes to close pull
-      request 199, which was still open on 2027-01-02.
+- [x] Pull request 199 is closed and its plan (`ai09i38b`) is archived with `/plan-archive`. Needs the
+      merge: section 1 replaces it only once it is installed.
+      — Verified by agent 2027-01-02 at 8bc257666: with the user's yes, `gh pr close 199` and
+      `roborepo plans archive ai09i38b` → pull request closed unmerged, plan in `archived/`.
 
 ## Risks
 
