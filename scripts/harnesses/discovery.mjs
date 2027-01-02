@@ -72,11 +72,13 @@ function collectEvidence(manifest, { platform = process.platform, desktopRootPat
   const validation = executableValidation(detection);
   const evidence = [];
   const warnings = [];
+  const rejected = []; // installed programs that failed the version check: { resolvedPath, version (null when it did not answer) }
   let unsupported = false;
 
   for (const executable of detection.executables ?? []) {
     const resolvedPath = resolveExecutable(executable);
     const version = resolvedPath && executableVersion(resolvedPath, validation);
+    if (resolvedPath && !(version && meetsMinimumVersion(version, validation.minimumVersion))) rejected.push({ resolvedPath, version });
     if (version && !meetsMinimumVersion(version, validation.minimumVersion)) {
       unsupported = true;
       warnings.push(`${manifest.displayName} at ${resolvedPath} reports "${version}"; RoboRepo supports ${validation.minimumVersion} and later, so it is not managed. Upgrade it, then run roborepo update.`);
@@ -87,7 +89,11 @@ function collectEvidence(manifest, { platform = process.platform, desktopRootPat
   if (platform === "darwin") {
     const desktop = resolveDesktopRuntimes(detection.desktopCandidates ?? [], {
       rootPath: desktopRootPath ?? testDesktopRootPath(),
-      probe: (executable) => executableVersion(executable, validation),
+      probe: (executable) => {
+        const version = executableVersion(executable, validation);
+        if (!version) rejected.push({ resolvedPath: executable, version });
+        return version;
+      },
     });
     evidence.push(...desktop.observations);
     warnings.push(...desktop.warnings);
@@ -101,7 +107,7 @@ function collectEvidence(manifest, { platform = process.platform, desktopRootPat
   if (evidence.some((item) => item.kind === "executable") && !evidence.some((item) => item.kind === "home" || item.kind === "config")) {
     warnings.push(`Launch ${manifest.displayName} once, then run roborepo update.`);
   }
-  return { evidence, warnings, unsupported };
+  return { evidence, warnings, rejected, unsupported };
 }
 
 function testDesktopRootPath() {
@@ -167,32 +173,32 @@ export function discoverHarnessProviders(providers) {
   return providers.map((provider) => detectHarnessProvider(provider.manifest));
 }
 
-// Why `selectedHarnessExecutable` found no command, in words that follow "Skipped <name>: ". An installed
-// command that fails its version check counts as absent there, but telling a person it was not found sends
-// them to install it again. A sandbox that blocks the program's own folders is a common cause.
-export function missingExecutableReason(manifest) {
-  const detection = effectiveDetection(manifest);
-  const validation = executableValidation(detection);
-  for (const executable of detection.executables ?? []) {
-    const resolvedPath = resolveExecutable(executable);
-    if (!resolvedPath) continue;
-    const version = executableVersion(resolvedPath, validation);
-    if (version && !meetsMinimumVersion(version, validation.minimumVersion)) return `${resolvedPath} reports "${version}", and RoboRepo supports ${validation.minimumVersion} and later`;
-    return `${resolvedPath} is installed but did not answer \`${[executable, ...validation.args].join(" ")}\`. If this ran in a sandbox, run it again outside it`;
-  }
-  return "its command was not found";
-}
-
 // Command operations resolve live: versioned desktop directories may be replaced by an update.
 // A CLI on PATH first, then the desktop bundle's own binary. `prefer: "desktop"` reverses that for a
 // caller that opens the harness for the user, where the binary bundled with the app the user
 // installed is the one known to match it.
-export function selectedHarnessExecutable(manifest, { prefer = "cli", ...options } = {}) {
-  const evidence = detectHarnessProvider(manifest, options).evidence;
+export function selectedHarnessExecutable(manifest, options) {
+  return findHarnessExecutable(manifest, options).executable;
+}
+
+// The same selection as `{ executable, reason }`. Without an executable, `reason` says why, in words that
+// follow "Skipped <name>: ". An installed command that failed its version check is named, because "not
+// found" would send a person to install it again. A sandbox that blocks the program's own folders is a
+// common cause.
+export function findHarnessExecutable(manifest, { prefer = "cli", ...options } = {}) {
+  const { evidence, rejected } = collectEvidence(manifest, options);
   const order = prefer === "desktop" ? ["desktop", "cli"] : ["cli", "desktop"];
   for (const source of order) {
     const found = evidence.find((item) => item.kind === "executable" && item.source === source)?.resolvedPath;
-    if (found) return found;
+    if (found) return { executable: found, reason: null };
   }
-  return null;
+  if (rejected.length === 0) return { executable: null, reason: "its command was not found" };
+  const { resolvedPath, version } = rejected[0];
+  const { args, minimumVersion } = executableValidation(effectiveDetection(manifest, options.platform));
+  return {
+    executable: null,
+    reason: version
+      ? `${resolvedPath} reports "${version}", and RoboRepo supports ${minimumVersion} and later`
+      : `${resolvedPath} is installed but did not answer \`${args.join(" ")}\`. If this ran in a sandbox, run it again outside it`,
+  };
 }

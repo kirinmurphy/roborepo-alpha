@@ -77,7 +77,7 @@ async function run(sessions, options = {}) {
   };
   const code = await runDeliveryCheck({
     primary, runId: "run1", stateRoot, forge, runSession, hostReadGapMs: 0,
-    providers: Object.keys(sessions).map(provider), executableFor: ({ id }) => `/bin/${id}`, print: (text) => printed.push(text), discard: quickDiscard, ...options,
+    providers: Object.keys(sessions).map(provider), executableFor: ({ id }) => ({ executable: `/bin/${id}` }), print: (text) => printed.push(text), discard: quickDiscard, ...options,
   });
   return { code, started, text: printed.join("\n") };
 }
@@ -120,7 +120,7 @@ try {
   {
     const said = [];
     const startable = (id) => ({ id, manifest: { id, displayName: id.toUpperCase(), paths: { home: { path: `~/.${id}`, kind: "directory" } }, extensions: { app: { headlessPromptArgs: ["run", "{prompt}"] } } }, adapters: { sessionLog: {} } });
-    previewDeliveryCheck({ primary, providers: [startable("one"), startable("two")], executableFor: ({ id }) => id, print: (text) => said.push(text) });
+    previewDeliveryCheck({ primary, providers: [startable("one"), startable("two")], executableFor: ({ id }) => ({ executable: id }), print: (text) => said.push(text) });
     assert.match(said.join("\n"), /ONE, TWO/);
     assert.match(said.join("\n"), /Nothing was started/);
     const cli = (...args) => spawnSync(process.execPath, [path.resolve("scripts/cli/main.mjs"), "dev", ...args], { encoding: "utf8" });
@@ -375,12 +375,9 @@ try {
     assert.equal(all.code, 0, all.text);
     assert.match(all.text, /Moved itself into: 1\n {2}\/trees\/a/);
     assert.match(all.text, /Last message: Delivered\. All green\./);
-    const missing = await run({ one: [cleanly], two: [unused] }, { executableFor: ({ id }) => (id === "two" ? null : `/bin/${id}`) });
-    assert.match(missing.text, /Skipped TWO: its command was not found/);
+    const missing = await run({ one: [cleanly], two: [unused] }, { executableFor: ({ id }) => (id === "two" ? { executable: null, reason: "/bin/two did not start" } : { executable: `/bin/${id}` }) });
+    assert.match(missing.text, /Skipped TWO: \/bin\/two did not start/);
     assert.equal(missing.code, 1, "a harness that was not checked is not a clean result");
-    const failed = await run({ one: [cleanly], two: [unused] }, { executableFor: ({ id }) => (id === "two" ? null : `/bin/${id}`), missingReason: ({ id }) => `/bin/${id} did not start` });
-    assert.match(failed.text, /Skipped TWO: \/bin\/two did not start/);
-    assert.equal(failed.code, 1);
     console.log("✓ A skipped harness is named, and the run does not count as clean.");
   }
 

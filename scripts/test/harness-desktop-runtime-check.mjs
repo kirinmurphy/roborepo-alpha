@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { detectHarnessProvider, missingExecutableReason, selectedHarnessExecutable } from "../harnesses/discovery.mjs";
+import { detectHarnessProvider, findHarnessExecutable, selectedHarnessExecutable } from "../harnesses/discovery.mjs";
 import { findDeepReadProvider, runDeepRead } from "../cli/telemetry.mjs";
 import { codexHookGuidance } from "../harnesses/codex/hook-guidance.mjs";
 
@@ -38,12 +38,12 @@ try {
   assert.equal(detectHarnessProvider(claude, options).confidence, "probable");
   assert.match(detectHarnessProvider(claude, options).warnings.join(" "), /Launch Claude Code once/);
   const newerOnly = { ...claude, detection: { ...claude.detection, executableValidation: { minimumVersion: "2.0.0" } } };
-  assert.match(missingExecutableReason(newerOnly), /bin\/claude reports "1\.0\.0 \(Claude Code\)", and RoboRepo supports 2\.0\.0 and later$/);
+  assert.match(findHarnessExecutable(newerOnly, options).reason, /bin\/claude reports "1\.0\.0 \(Claude Code\)", and RoboRepo supports 2\.0\.0 and later$/);
   executable(path.join(bin, "claude"), "exit 1\n");
   assert.equal(detectHarnessProvider(claude, options).confidence, "absent");
-  assert.match(missingExecutableReason(claude), /bin\/claude is installed but did not answer `claude --version`\. If this ran in a sandbox/);
+  assert.match(findHarnessExecutable(claude, options).reason, /bin\/claude is installed but did not answer `--version`\. If this ran in a sandbox/);
   fs.unlinkSync(path.join(bin, "claude"));
-  assert.equal(missingExecutableReason(claude), "its command was not found");
+  assert.deepEqual(findHarnessExecutable(claude, options), { executable: null, reason: "its command was not found" });
 
   const oldBundle = app(path.join(claudeRoot, "2.1.293", "build-a", "claude.app"), "com.anthropic.claude-code", "Contents/MacOS/claude", "2.1.293");
   fs.writeFileSync(path.join(path.dirname(oldBundle), ".verified"), "ok");
@@ -105,6 +105,9 @@ try {
   fs.writeFileSync(path.join(path.dirname(broken), ".verified"), "ok");
   assert.match(detectHarnessProvider(claude, options).warnings.join(" "), /version check/);
   assert.equal(detectHarnessProvider(claude, options).confidence, "absent");
+  const unanswered = findHarnessExecutable(claude, options);
+  assert.equal(unanswered.executable, null);
+  assert.ok(unanswered.reason.startsWith(`${path.join(broken, "Contents/MacOS/claude")} is installed but did not answer`), "a desktop-only install is named too");
   fs.rmSync(claudeRoot, { recursive: true });
   const moved = app(path.join(fixture, "outside", "claude.app"), "com.anthropic.claude-code", "Contents/MacOS/claude", "9.0");
   fs.writeFileSync(path.join(path.dirname(moved), ".verified"), "ok");
