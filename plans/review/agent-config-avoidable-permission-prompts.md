@@ -443,6 +443,8 @@ path rewritten to a fixture worktree.
 - [x] `wrap-up --closed` read a lookup blinded by a sandbox as proof that no agent session was in the worktree — fixed (bdef99462)
 - [x] `wrap-up --closed` stopped the worktree's dev servers before refusing on an incomplete session lookup — fixed (7d4a5b62e)
 - [x] The `merged-pr-wrapup` skill misread `--closed` refusals as a stuck dev server or as work missing from the base — fixed (2e67eb5e8)
+- [ ] `wrap-up --closed` misses an agent session when the worktree's path has a non-ASCII character and no UTF-8 locale is set, because `lsof` prints the folder escaped (`modules/developer-runtime/listeners.mjs`)
+- [ ] The CLI reference says `delivery next` refuses whenever no base is known; a branch already pushed still gets its push line (`docs/user/reference/roborepo-cli.md`)
 
 ### Verification
 
