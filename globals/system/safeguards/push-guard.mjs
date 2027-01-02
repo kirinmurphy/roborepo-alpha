@@ -1795,14 +1795,34 @@ function changedDirectory(cwd, args) {
 // Where a simple command's program word sits, past variable assignments, shell keywords, and
 // wrappers with their options (`if … then rm`, `env rm`, `sudo -u x rm`).
 function programIndex(words) {
-  let i = 0
+  const scan = { i: 0, options: undefined }
+  scanToProgram((i) => words[i], words.length, scan)
+  return scan.i
+}
+
+// Moves `scan` ({ i, options }) along the `length` words `word(i)` reads, toward the program word:
+// past assignments, and past each shell keyword or wrapper with its options. Returns whether it
+// reached the program before the words ran out. When they run out, `scan` keeps where it stood
+// (`options` is set inside a wrapper's options), so a caller that adds words goes on from there.
+function scanToProgram(word, length, scan) {
   for (;;) {
-    while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(words[i])) i += 1
-    if (!SHELL_KEYWORDS.has(words[i])) return i
-    const valueOptions = WRAPPER_VALUE_OPTIONS[words[i]]
-    i += 1
-    while (i < words.length && words[i].startsWith('-')) i += valueOptions?.has(words[i]) ? 2 : 1
+    if (scan.options !== undefined) {
+      if (!skipOptions(word, length, scan, scan.options)) return false
+      scan.options = undefined
+    }
+    while (scan.i < length && /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(word(scan.i))) scan.i += 1
+    if (scan.i >= length) return false
+    if (!SHELL_KEYWORDS.has(word(scan.i))) return true
+    scan.options = WRAPPER_VALUE_OPTIONS[word(scan.i)] ?? null
+    scan.i += 1
   }
+}
+
+// Moves `scan.i` past option words, and past the value of each one `valueOptions` names. Returns
+// whether a word that is not an option comes before the words run out.
+function skipOptions(word, length, scan, valueOptions) {
+  while (scan.i < length && word(scan.i).startsWith('-')) scan.i += valueOptions?.has(word(scan.i)) ? 2 : 1
+  return scan.i < length
 }
 
 // Walks every simple command looking for deletes, following `cd`, `cd -`, `pushd`, and `popd`,
@@ -2617,12 +2637,255 @@ function mayRunScripts(text) {
 // or a substitution), `tee`, a git message read from stdin, or a body for a provider's CLI (gh).
 function readsHeredocAsData(words) {
   const p = programIndex(words)
-  const program = path.basename(words[p] ?? '')
+  const reads = heredocReadsByProgram(words[p])
+  if (reads !== 'git') return reads
+  const scan = { i: p + 1 }
+  skipOptions((i) => words[i], words.length, scan, GIT_VALUE_OPTIONS)
+  return GIT_DATA_SUBCOMMANDS.includes(words[scan.i])
+}
+
+const GIT_DATA_SUBCOMMANDS = ['commit', 'tag', 'notes']
+
+// How `readsHeredocAsData` judges a command by its program word: as data (true), not (false), or by
+// git's subcommand ('git').
+function heredocReadsByProgram(word) {
+  const program = path.basename(word ?? '')
   if (['cat', 'tee'].includes(program) || hostCliFor(program)) return true
-  if (program !== 'git') return false
-  let j = p + 1
-  while (j < words.length && words[j].startsWith('-')) j += GIT_VALUE_OPTIONS.has(words[j]) ? 2 : 1
-  return ['commit', 'tag', 'notes'].includes(words[j])
+  return program === 'git' ? 'git' : false
+}
+
+// Reads, for each heredoc opener on a line, the simple command it belongs to: whether
+// `readsHeredocAsData` takes it for data, and its program, as `simpleCommands` gives the last command
+// of the line so far. It does not read the line again at every opener: `put` takes each piece
+// written to the line and `newLine` starts the next one. It masks the line as `maskQuotedOperators`
+// does and splits its words as `simpleCommands` does, one character at a time, and resumes the
+// program scan where it stopped, so a thousand openers on one command cost about what one does. The
+// program is a function, built only for a body that is found.
+//
+// `withoutComments` runs first in `simpleCommands`, and a comment hides what follows it. A `#` it could
+// take for one (at the line's start or after a blank, operator, paren, or backtick) sends the reader
+// to the full reading of the line. When that finds no comment, the line reads on as before; when the
+// comment runs to the line's end, its reading holds until a newline or backtick could end it. A line
+// holding a newline never takes either shortcut, since `withoutComments` looks past a newline for a
+// heredoc's closing line.
+function heredocCommandReader() {
+  let pieces = [] // written since the last read
+  let raw = [] // the line's characters
+  let pos = 0
+  let open = []
+  let previous = '' // the last masked character
+  let risk = false
+  let newline = false
+  let lastBreak = -1 // the last newline or backtick
+  let held = null // { upTo, reading } while the line's last comment runs to its end
+  let command
+  const startCommand = () => {
+    command = { words: [], standIns: [], skipNext: false, token: null, firstWord: null, program: { i: 0, options: undefined, found: false }, git: null, settled: null }
+  }
+  startCommand()
+  // A word of the command ends: kept as `simpleCommands` keeps it, past a leading redirect.
+  const endWord = () => {
+    const { token } = command
+    const word = token.chars.join('')
+    command.token = null
+    command.firstWord = null
+    if (command.skipNext) command.skipNext = false
+    else if (!command.words.length && token.redirect === 5) command.skipNext = /^(\d*|\{\w+\})[<>]+&?$/.test(word)
+    else {
+      const kept = command.words.length ? word : withoutRedirect(word)
+      command.words.push(kept)
+      command.standIns.push(standInOf(kept))
+    }
+  }
+  const add = (c) => {
+    if (/\s/.test(c)) {
+      if (command.token) endWord()
+      return
+    }
+    command.token ??= wordFacts()
+    if (c !== "'" && c !== '"' && c !== '\\') addWordChar(command.token, c)
+  }
+  const scan = () => {
+    for (const piece of pieces) for (let k = 0; k < piece.length; k += 1) raw.push(piece[k])
+    pieces = []
+    for (; pos < raw.length; pos += 1) {
+      const ch = raw[pos]
+      const top = open.at(-1)
+      let emit = ch
+      if (top === "'" || top === "$'") {
+        if (top === "$'" && ch === '\\' && pos + 1 < raw.length) {
+          emit = '__'
+        } else {
+          if (ch === "'") open.pop()
+          if (/[;&|()<>`\n{}$]/.test(ch)) emit = '_'
+        }
+      } else if (ch === '\\' && pos + 1 < raw.length) {
+        emit = ch + raw[pos + 1]
+      } else if (ch === '$' && raw[pos + 1] === '(') {
+        open.push('$(')
+        emit = '$('
+      } else if (top === '"') {
+        if (ch === '"') open.pop()
+        else if (ch === '`') open.push('`')
+        if (/[;&|()<>\n{}]/.test(ch)) emit = '_'
+      } else if (ch === '$' && raw[pos + 1] === "'") {
+        open.push("$'")
+        emit = "$'"
+      } else if (ch === "'" || ch === '"') open.push(ch)
+      else if (ch === '`') top === '`' ? open.pop() : open.push('`')
+      else if (ch === '(') open.push('(')
+      else if (ch === ')' && (top === '$(' || top === '(')) open.pop()
+      for (let k = 0; k < emit.length; k += 1) {
+        const at = pos + k
+        if (raw[at] === '#' && (at === 0 || /[\s;&|<>()`]/.test(raw[at - 1]))) risk = true
+        if (raw[at] === '\n') newline = true
+        if (raw[at] === '\n' || raw[at] === '`') lastBreak = at
+        const c = emit[k]
+        // `>|` is a redirect, not a pipe.
+        if (/[;&()`\n]/.test(c) || (c === '|' && previous !== '>')) startCommand()
+        else if (c !== '|') add(c)
+        previous = c
+      }
+      pos += emit.length - 1
+    }
+  }
+  const describe = (words) => ({ asData: readsHeredocAsData(words), program: () => programName(words[programIndex(words)]) })
+  // The reading of the command so far, from its words' stand-ins and the word still being written.
+  const readCommand = () => {
+    const c = command
+    if (c.settled) return c.settled
+    const n = c.standIns.length
+    let partial = null // { standIn, exact }
+    if (c.token && !c.skipNext) {
+      const { token } = c
+      const { chars } = token
+      const written = chars.length
+      const whole = { standIn: standIn(token), exact: () => chars.slice(0, written).join('') }
+      if (n || token.firstAngle === -1) partial = n || token.redirect !== 5 ? whole : null
+      else if (token.redirect !== 5) {
+        // A first word is cut at its redirect, so what it reads stops changing there.
+        if (!c.firstWord) {
+          const word = withoutRedirect(chars.slice(0, token.firstAngle + 1).join(''))
+          c.firstWord = { standIn: standInOf(word), exact: () => word }
+        }
+        partial = c.firstWord
+      }
+    }
+    const length = n + (partial ? 1 : 0)
+    const word = (i) => (i < n ? c.standIns[i] : i === n && partial ? partial.standIn : undefined)
+    const written = (i) => c.standIns[i]
+    if (!c.program.found) c.program.found = scanToProgram(written, n, c.program)
+    let p = c.program.i
+    if (!c.program.found) {
+      const rest = { ...c.program }
+      scanToProgram(word, length, rest)
+      p = rest.i
+    }
+    const reads = heredocReadsByProgram(word(p))
+    let asData = reads === true
+    let last = p
+    if (reads === 'git') {
+      let j = p + 1
+      if (p < n) {
+        c.git ??= { i: p + 1, found: false }
+        if (!c.git.found) c.git.found = skipOptions(written, n, c.git, GIT_VALUE_OPTIONS)
+        j = c.git.i
+        if (!c.git.found) {
+          const rest = { ...c.git }
+          skipOptions(word, length, rest, GIT_VALUE_OPTIONS)
+          j = rest.i
+        }
+      }
+      asData = GIT_DATA_SUBCOMMANDS.includes(word(j))
+      last = j
+    }
+    const exact = p < n ? c.words[p] : p === n && partial ? partial.exact : null
+    const reading = { asData, program: () => programName(typeof exact === 'function' ? exact() : exact ?? undefined) }
+    // Words after the last one read change nothing.
+    if (last < n) c.settled = reading
+    return reading
+  }
+  return {
+    put(piece) {
+      pieces.push(piece)
+    },
+    newLine() {
+      pieces = []
+      raw = []
+      pos = 0
+      open = []
+      previous = ''
+      risk = false
+      newline = false
+      lastBreak = -1
+      held = null
+      startCommand()
+    },
+    read() {
+      scan()
+      if (risk) {
+        if (held && lastBreak < held.upTo) return held.reading
+        const line = raw.join('')
+        const cleaned = withoutComments(line)
+        if (cleaned !== line || newline) {
+          const reading = describe(simpleCommands(line).at(-1))
+          held = !newline && withoutComments(`${line} x`) === cleaned ? { upTo: raw.length, reading } : null
+          return reading
+        }
+        risk = false
+      }
+      return readCommand()
+    },
+  }
+}
+
+// A stand-in for a word `scanToProgram` and `readsHeredocAsData` read: the word itself when short,
+// else a short word they read the same way. A word past this length is no program, keyword, or
+// option name they compare; what counts of it is whether it is an assignment, its first character,
+// and its base name.
+const STAND_IN_LIMIT = 64
+
+// What a stand-in and the leading-redirect rule of `simpleCommands` need of a word, kept as its
+// characters come one at a time.
+function wordFacts() {
+  return { chars: [], assignment: 0, redirect: 0, firstAngle: -1, baseStart: 0, baseEnd: 0 }
+}
+
+function addWordChar(facts, c) {
+  const k = facts.chars.length
+  facts.chars.push(c)
+  // /^[A-Za-z_][A-Za-z0-9_]*\+?=/: 1 in the name, 2 after `+`, 3 matched, -1 cannot match.
+  if (facts.assignment === 0) facts.assignment = /[A-Za-z_]/.test(c) ? 1 : -1
+  else if (facts.assignment === 1) facts.assignment = /\w/.test(c) ? 1 : c === '+' ? 2 : c === '=' ? 3 : -1
+  else if (facts.assignment === 2) facts.assignment = c === '=' ? 3 : -1
+  // /^(\d*|\{\w+\})[<>]/: 1 in digits, 2 after `{`, 3 in the braced name, 4 after `}`, 5 matched.
+  const angle = c === '<' || c === '>'
+  if (facts.redirect === 0) facts.redirect = angle ? 5 : /\d/.test(c) ? 1 : c === '{' ? 2 : -1
+  else if (facts.redirect === 1) facts.redirect = angle ? 5 : /\d/.test(c) ? 1 : -1
+  else if (facts.redirect === 2) facts.redirect = /\w/.test(c) ? 3 : -1
+  else if (facts.redirect === 3) facts.redirect = /\w/.test(c) ? 3 : c === '}' ? 4 : -1
+  else if (facts.redirect === 4) facts.redirect = angle ? 5 : -1
+  if (angle && facts.firstAngle === -1) facts.firstAngle = k
+  // The base name is the last run of characters other than `/`, as `path.basename` reads it.
+  if (c !== '/') {
+    if (k === 0 || facts.chars[k - 1] === '/') facts.baseStart = k
+    facts.baseEnd = k + 1
+  }
+}
+
+function standIn(facts) {
+  const { chars } = facts
+  if (chars.length <= STAND_IN_LIMIT) return chars.join('')
+  if (facts.assignment === 3) return 'x='
+  const short = facts.baseEnd && facts.baseEnd - facts.baseStart <= STAND_IN_LIMIT
+  return `${chars[0]}\0/${short ? chars.slice(facts.baseStart, facts.baseEnd).join('') : '\0'}`
+}
+
+function standInOf(word) {
+  if (word.length <= STAND_IN_LIMIT) return word
+  const facts = wordFacts()
+  for (let k = 0; k < word.length; k += 1) addWordChar(facts, word[k])
+  return standIn(facts)
 }
 
 // The lines of `text` by what they read, raw and with leading tabs taken off (for `<<-`), each as
@@ -2670,12 +2933,21 @@ function closingLineEnd(lines, from, delimiter, stripTabs) {
 // the shell expands it, and whether its command pipes onward.
 function withoutHeredocBodies(text, skeleton = false, expanded = null, bodies = null) {
   let out = ''
+  const ownCommand = heredocCommandReader()
+  const put = (piece) => {
+    out += piece
+    ownCommand.put(piece)
+  }
   const open = [] // quotes and substitutions still open: ' $' " $( ( `
   let pending = []
   let i = 0
-  // Where the line being read starts in `out`. A heredoc's own command is on it, so each opener reads
-  // only its own line, not everything before.
-  let lineStart = 0
+  // The next newline and pipe at or after a position. Openers come in text order, so each search
+  // starts where the last one found nothing to reuse, and a line of openers is searched once.
+  const found = { '\n': -2, '|': -2 }
+  const next = (char, from) => {
+    if (found[char] !== -1 && found[char] < from) found[char] = text.indexOf(char, from)
+    return found[char] === -1 ? text.length : found[char]
+  }
   let lines = null
   const runsScripts = !skeleton && mayRunScripts(withoutHeredocBodies(text, true))
   while (i < text.length) {
@@ -2683,36 +2955,36 @@ function withoutHeredocBodies(text, skeleton = false, expanded = null, bodies = 
     const top = open.at(-1)
     if (top === "'" || top === "$'") {
       if (ch === '\\' && top === "$'" && i + 1 < text.length) {
-        out += ch + text[i + 1]
+        put(ch + text[i + 1])
         i += 2
         continue
       }
       if (ch === "'") open.pop()
-      out += ch
+      put(ch)
       i += 1
       continue
     }
     if (ch === '\\' && i + 1 < text.length) {
-      out += ch + text[i + 1]
+      put(ch + text[i + 1])
       i += 2
       continue
     }
     if (ch === '$' && text[i + 1] === '(') {
       open.push('$(')
-      out += '$('
+      put('$(')
       i += 2
       continue
     }
     if (top === '"') {
       if (ch === '"') open.pop()
       else if (ch === '`') open.push('`')
-      out += ch
+      put(ch)
       i += 1
       continue
     }
     if (ch === '$' && text[i + 1] === "'") {
       open.push("$'")
-      out += "$'"
+      put("$'")
       i += 2
       continue
     }
@@ -2724,11 +2996,11 @@ function withoutHeredocBodies(text, skeleton = false, expanded = null, bodies = 
     else if (ch === '#' && (i === 0 || /[\s;&|]/.test(text[i - 1])
       || (text[i - 1] === '(' && (i < 2 || /[\s;&|(<>$]/.test(text[i - 2]))))) {
       const end = text.indexOf('\n', i)
-      out += text.slice(i, end === -1 ? text.length : end)
+      put(text.slice(i, end === -1 ? text.length : end))
       i = end === -1 ? text.length : end
       continue
     } else if (text.startsWith('<<<', i)) {
-      out += '<<<'
+      put('<<<')
       i += 3
       continue
     } else if (text.startsWith('<<', i)) {
@@ -2755,18 +3027,16 @@ function withoutHeredocBodies(text, skeleton = false, expanded = null, bodies = 
         else delimiter += c
       }
       if (delimiter && !quote) {
-        const ownCommand = simpleCommands(out.slice(lineStart)).at(-1)
-        const lineEnd = text.indexOf('\n', k)
-        const pipedOn = text.slice(k, lineEnd === -1 ? text.length : lineEnd).includes('|')
-        const program = ownCommand ? programName(ownCommand[programIndex(ownCommand)]) : ''
-        pending.push({ delimiter, stripTabs, literal, program, pipedOn, kept: !skeleton && (runsScripts || pipedOn || !readsHeredocAsData(ownCommand)) })
+        const { program, asData } = ownCommand.read()
+        const pipedOn = next('|', k) < next('\n', k)
+        pending.push({ delimiter, stripTabs, literal, program, pipedOn, kept: !skeleton && (runsScripts || pipedOn || !asData) })
       }
-      out += text.slice(i, k)
+      put(text.slice(i, k))
       i = k
       continue
     } else if (ch === '\n' && pending.length) {
-      out += ch
-      lineStart = out.length
+      put(ch)
+      ownCommand.newLine()
       i += 1
       lines ??= linesByContent(text)
       for (const heredoc of pending) {
@@ -2778,18 +3048,18 @@ function withoutHeredocBodies(text, skeleton = false, expanded = null, bodies = 
         // written here.
         const expands = !heredoc.literal && /\$\(|`/.test(body)
         const fills = !heredoc.literal && /\$[A-Za-z0-9_{@*#?!$-]/.test(body)
-        bodies?.push({ program: heredoc.program, body, expands, fills, pipedOn: heredoc.pipedOn })
+        bodies?.push({ program: heredoc.program(), body, expands, fills, pipedOn: heredoc.pipedOn })
         if (expanded) {
-          if (heredoc.kept) out += body
+          if (heredoc.kept) put(body)
           if (expands) expanded.push(body)
-        } else if (heredoc.kept || expands) out += body
+        } else if (heredoc.kept || expands) put(body)
         i = closing
       }
       pending = []
       continue
     }
-    out += ch
-    if (ch === '\n') lineStart = out.length
+    put(ch)
+    if (ch === '\n') ownCommand.newLine()
     i += 1
   }
   return out
@@ -3572,8 +3842,9 @@ function classifySharedCall(text, guarded) {
 // `roborepo update | cat evil.json > manifests/inventory/agent-permissions.json`.
 function unsharedCompanion(text, commands) {
   // A redirect's digits start where no digit comes before, so a long run of digits is searched once.
-  // A double quote left open runs to the end, as the shell reads it; the match never restarts inside it.
-  const masked = withoutComments(text).replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*(?:"|$)/g, 'Q')
+  // A double quote left open runs to the end, as the shell reads it, even when it ends in a lone
+  // backslash; the match never restarts inside it.
+  const masked = withoutComments(text).replace(/'[^']*'|"(?:\\[\s\S]?|[^"\\])*(?:"|$)/g, 'Q')
   if (/\$\(|`|<\(|>\(|<</.test(masked.trim())) return 'a substitution or heredoc'
   const redirects = masked.replace(/((?<!\d)\d*|&)([<>]+)&?\s*/g, (match) => match.replace(/\s+$/, '')).match(/(?:(?<!\d)\d+|&)?[<>]+&?[^\s;&|]*/g) ?? []
   const strange = redirects.find((redirect) => !/^(?:\d?>&\d|(?:\d|&)?>\/dev\/null)$/.test(redirect))
@@ -4051,7 +4322,7 @@ const COMPOUND_WORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done'
 // it. Quoted text is data here (a commit message that says `trap`); a shell reader such as `eval` or
 // `bash -c` counts on its own.
 function definesDeferredCommand(text) {
-  const unquoted = withoutComments(text).replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*(?:"|$)/g, 'Q')
+  const unquoted = withoutComments(text).replace(/'[^']*'|"(?:\\[\s\S]?|[^"\\])*(?:"|$)/g, 'Q')
   return definesAlias(unquoted) || /(?:^|[\s;&|(])(?:function\s+[^\s;&|()]+|[A-Za-z_][\w.:-]*\s*\(\s*\)|hash\s+(?:-[A-Za-z]*p\s|[^\s=;&|-][^\s=;&|]*=)|trap\s+(?!-[lp]\b)\S|alias\.[\w-]+|gh\s+alias\s+(?:set|import)\b)/.test(unquoted)
 }
 

@@ -730,8 +730,9 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
   decide(body("x = 1  # " + "_".repeat(250000) + "sy\n"));
   assert.ok(Date.now() - started < 5000, "long Python bodies took over 5 seconds");
 }
-// sed, awk, Perl, and Ruby code, and `alias` words, beside the policy command are searched in time
-// linear in their size.
+// Calls just past the size cap that hold a guarded command get the cap's ask before any policy
+// reading runs, so these bound that path and the rest of the decision. The digit and heredoc calls
+// stay under the cap and reach the readings; the ratio check below times every reading.
 {
   const started = Date.now();
   decide("echo roborepo update; sed -n '/" + "e".repeat(40000) + "x!' f; git push --force origin main");
@@ -786,6 +787,11 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
     (n) => "echo roborepo update; " + "1".repeat(n),
     (n) => "python3 -c '" + "<<E\n".repeat(n / 4) + "' ; roborepo update",
     (n) => "cat " + "<<E\n".repeat(n / 4) + " ; roborepo update #",
+    (n) => "cat " + "<<E ".repeat(n / 4) + "; roborepo update",
+    (n) => "cat " + "<<E\\\n".repeat(n / 5) + "; roborepo update",
+    (n) => "roborepo update; " + '\\"'.repeat(n / 2) + "\\",
+    (n) => "roborepo update; " + "<<E ".repeat(n / 4),
+    (n) => "roborepo update; git " + "<<E".repeat(n / 3),
   ]) {
     const fastest = (n) => Math.min(...[0, 1, 2].map(() => {
       const started = process.hrtime.bigint();
