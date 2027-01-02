@@ -1,6 +1,6 @@
 ---
 id: i7utahxg
-next_action: Every post-merge check is settled; run /plan-close on this plan to move it to completed.
+next_action:
 blocked_by: []
 depends_on: []
 related: [vttxofoy, q3ie7412, h7c3pz5k, r7zlk6zh, oprgovrx]
