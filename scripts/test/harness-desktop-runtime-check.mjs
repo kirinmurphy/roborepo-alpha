@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { detectHarnessProvider, selectedHarnessExecutable } from "../harnesses/discovery.mjs";
+import { detectHarnessProvider, missingExecutableReason, selectedHarnessExecutable } from "../harnesses/discovery.mjs";
 import { findDeepReadProvider, runDeepRead } from "../cli/telemetry.mjs";
 import { codexHookGuidance } from "../harnesses/codex/hook-guidance.mjs";
 
@@ -37,7 +37,13 @@ try {
   executable(path.join(bin, "claude"), 'echo "1.0.0 (Claude Code)"\n');
   assert.equal(detectHarnessProvider(claude, options).confidence, "probable");
   assert.match(detectHarnessProvider(claude, options).warnings.join(" "), /Launch Claude Code once/);
+  const newerOnly = { ...claude, detection: { ...claude.detection, executableValidation: { minimumVersion: "2.0.0" } } };
+  assert.match(missingExecutableReason(newerOnly), /bin\/claude reports "1\.0\.0 \(Claude Code\)", and RoboRepo supports 2\.0\.0 and later$/);
+  executable(path.join(bin, "claude"), "exit 1\n");
+  assert.equal(detectHarnessProvider(claude, options).confidence, "absent");
+  assert.match(missingExecutableReason(claude), /bin\/claude is installed but did not answer `claude --version`\. If this ran in a sandbox/);
   fs.unlinkSync(path.join(bin, "claude"));
+  assert.equal(missingExecutableReason(claude), "its command was not found");
 
   const oldBundle = app(path.join(claudeRoot, "2.1.293", "build-a", "claude.app"), "com.anthropic.claude-code", "Contents/MacOS/claude", "2.1.293");
   fs.writeFileSync(path.join(path.dirname(oldBundle), ".verified"), "ok");

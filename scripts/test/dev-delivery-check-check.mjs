@@ -378,6 +378,9 @@ try {
     const missing = await run({ one: [cleanly], two: [unused] }, { executableFor: ({ id }) => (id === "two" ? null : `/bin/${id}`) });
     assert.match(missing.text, /Skipped TWO: its command was not found/);
     assert.equal(missing.code, 1, "a harness that was not checked is not a clean result");
+    const failed = await run({ one: [cleanly], two: [unused] }, { executableFor: ({ id }) => (id === "two" ? null : `/bin/${id}`), missingReason: ({ id }) => `/bin/${id} did not start` });
+    assert.match(failed.text, /Skipped TWO: \/bin\/two did not start/);
+    assert.equal(failed.code, 1);
     console.log("✓ A skipped harness is named, and the run does not count as clean.");
   }
 
