@@ -167,6 +167,22 @@ export function discoverHarnessProviders(providers) {
   return providers.map((provider) => detectHarnessProvider(provider.manifest));
 }
 
+// Why `selectedHarnessExecutable` found no command, in words that follow "Skipped <name>: ". An installed
+// command that fails its version check counts as absent there, but telling a person it was not found sends
+// them to install it again. A sandbox that blocks the program's own folders is a common cause.
+export function missingExecutableReason(manifest) {
+  const detection = effectiveDetection(manifest);
+  const validation = executableValidation(detection);
+  for (const executable of detection.executables ?? []) {
+    const resolvedPath = resolveExecutable(executable);
+    if (!resolvedPath) continue;
+    const version = executableVersion(resolvedPath, validation);
+    if (version && !meetsMinimumVersion(version, validation.minimumVersion)) return `${resolvedPath} reports "${version}", and RoboRepo supports ${validation.minimumVersion} and later`;
+    return `${resolvedPath} is installed but did not answer \`${[executable, ...validation.args].join(" ")}\`. If this ran in a sandbox, run it again outside it`;
+  }
+  return "its command was not found";
+}
+
 // Command operations resolve live: versioned desktop directories may be replaced by an update.
 // A CLI on PATH first, then the desktop bundle's own binary. `prefer: "desktop"` reverses that for a
 // caller that opens the harness for the user, where the binary bundled with the app the user
