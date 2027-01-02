@@ -15,6 +15,7 @@ import { fakeManifest, makeFakeProvider } from "./fixtures/forge-fake-provider/i
 import { githubPullRequests } from "../../modules/forge/providers/github/pull-requests.mjs";
 import { cleanupWorktrees, worktreeCleanupCommand } from "../cli/worktree-cleanup.mjs";
 import { sweepOtherWorktrees } from "../../modules/delivery/other-worktrees.mjs";
+import { worktreeFor } from "../../modules/delivery/merged-change.mjs";
 import { runGitProcess } from "../../modules/repositories/git-exec.mjs";
 import { withCleanupLock } from "../../modules/repositories/worktree-cleanup-lock.mjs";
 import { RESERVED_PLANS_LOCK_REASON, linkedWorktrees, worktreeCheckedOutAt } from "../../modules/repositories/worktree-inventory.mjs";
@@ -727,6 +728,24 @@ async function idleAndClosedPullRequests() {
   assert.equal(host.reads[0].repo, "forge.example.test/example/project");
 }
 
+// The closed wrap-up removes a branch's first checkout, so a branch checked out twice names it only on
+// that checkout's row; the other keeps the preview that targets its own worktree.
+async function closedBranchCheckedOutTwice() {
+  const archived = (id, worktree) => `---\nid: ${id}\nworktree: ${worktree}\n---\n`;
+  const repo = repository("closed-twice", { plans: { "archived/one.md": archived("twina123", "twin"), "archived/two.md": archived("twinb123", "twin-copy") } });
+  git(repo.main, "remote", "add", "origin", "https://forge.example.test/example/project.git");
+  repo.work("twin");
+  git(repo.main, "worktree", "add", "-q", "--force", path.join(repo.folder, "twin-copy"), "twin");
+  ageWorktrees(repo.main, LANDED_AT);
+  const host = pullRequestHost({ twin: { number: 9, url: "https://forge.example.test/9", state: "closed", updatedAt: daysAgo(3), closedAt: daysAgo(3) } });
+  const { rows } = await sweepOtherWorktrees({ ...repo.options, providers: host.providers });
+  const first = worktreeFor(repo.main, { branch: "twin" }).name;
+  const other = first === "twin" ? "twin-copy" : "twin";
+  const command = (name) => rows.find((row) => row.name === name)?.nextStep?.command;
+  assert.equal(command(first), "roborepo delivery wrap-up --branch twin --closed");
+  assert.equal(command(other), `roborepo git worktrees discard-preview ${other} --scope all --keep-branch`);
+}
+
 async function pullRequestReads() {
   const repo = repository("pull-request-reads");
   git(repo.main, "remote", "add", "origin", "https://forge.example.test/example/project.git");
@@ -932,7 +951,7 @@ async function skippedSweeps() {
 
 const CASES = [
   leftoversAfterRemoval, emptyParents, dayAfterLanding, freshBranchWithoutNetChange, baseBranchWorktree, branchNameCase, newWorktreeOfLandedBranch, serversOnlyBeforeRemoval, timeLimit, lostRegistrations,
-  claimedRegistration, switchedDuringSweep, reftableSwitch, proofTimesRetention, unreadableFolder, hollowWorktree, letterCase, letterCaseGuards, missingPlansStore, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, discardWouldRefuse, honestReasons, idleAndClosedPullRequests, pullRequestReads, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, defaultBranchWithoutWorktree, failedBaseLookup, pausedBranchInUse, stackedBranchesInUse, rebaseDuringBisect, typedBranchInUse, skippedSweeps,
+  claimedRegistration, switchedDuringSweep, reftableSwitch, proofTimesRetention, unreadableFolder, hollowWorktree, letterCase, letterCaseGuards, missingPlansStore, movedFolder, callersBase, nameThatIsAnotherBranch, cleanupCommandOutput,  unregisteredFolders, namedNextSteps, discardWouldRefuse, honestReasons, idleAndClosedPullRequests, closedBranchCheckedOutTwice, pullRequestReads, withoutWorktreeFolder, folderWouldNotHelp, branchesWithoutWorktree, defaultBranchWithoutWorktree, failedBaseLookup, pausedBranchInUse, stackedBranchesInUse, rebaseDuringBisect, typedBranchInUse, skippedSweeps,
 ];
 
 try {
