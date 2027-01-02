@@ -730,7 +730,7 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
   decide(body("x = 1  # " + "_".repeat(250000) + "sy\n"));
   assert.ok(Date.now() - started < 5000, "long Python bodies took over 5 seconds");
 }
-// Calls just past the size cap that hold a guarded command get the cap's ask before any policy
+// Calls just past the size cap that hold a guarded command get the cap's refusal before any policy
 // reading runs, so these bound that path and the rest of the decision. The digit and heredoc calls
 // stay under the cap and reach the readings; the ratio check below times every reading.
 {
@@ -750,11 +750,11 @@ for (const decision of ["allow", "deny", "ask", "defer"]) {
   decide("cat " + "<<E\n".repeat(8000) + " ; roborepo update #");
   assert.ok(Date.now() - started < 5000, "long sed, awk, Perl, Ruby, alias, roborepo, digit, or heredoc text took over 5 seconds");
 }
-// A call over the size cap that holds a guarded command asks, a deny beside it stays a deny, and one
-// that holds no guarded command is not asked about.
+// A call over the size cap that holds a guarded command is refused, a deny beside it stays a deny, and
+// one that holds no guarded command is not asked about.
 {
   const long = "'" + "x".repeat(33000) + "'";
-  assert.equal(decide(`echo roborepo update; echo ${long}`), "ask", "a long call with roborepo update asks");
+  assert.equal(decide(`echo roborepo update; echo ${long}`), "deny", "a long call with roborepo update is refused");
   assert.equal(decide(`echo ${long}; git push --force origin main; roborepo update`), "deny", "a force push beside it is still denied");
   assert.equal(decide(`echo ${long}; ls`), "defer", "a long call without a guarded command needs no prompt");
 }
